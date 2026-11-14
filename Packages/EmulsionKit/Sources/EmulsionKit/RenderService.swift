@@ -153,7 +153,7 @@ public actor RenderService {
         // Only the open photo takes its clipped light from a full-size develop; library thumbnails use their own, so
         // they underestimate the halos of lamps a few pixels wide.
         let fullSizeClippedLight =
-            adjustments.halation > 0 && adjustments.highlightEnergyStops > 0 && openPhoto.withLock { $0 } == url
+            adjustments.usesClippedHighlightEstimate && openPhoto.withLock { $0 } == url
         let preview = try negative(
             url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance, fullSizeClippedLight: fullSizeClippedLight)
         let image = try renderer.cgImage(renderer.render(preview.negative, adjustments))

@@ -38,9 +38,12 @@ public struct Adjustments: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// The ranges `clamped()` enforces, which the editor's controls share.
+    public static let exposureRange = -3.0...3.0
+    public static let balanceRange = -1.0...1.0
+    public static let amountRange = 0.0...1.0
     static let ratingRange = -2.0...2.0
     static let highlightEnergyRange = 0.0...10.0
-    static let amountRange = 0.0...1.0
     public static let neutral: Adjustments = {
         var a = Adjustments()
         a.grain = 0
@@ -50,15 +53,24 @@ public struct Adjustments: Codable, Equatable, Sendable {
 
     public func clamped() -> Adjustments {
         var a = self
-        a.exposure = min(3, max(-3, exposure))
-        for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] { a[keyPath: k] = min(1, max(-1, a[keyPath: k])) }
-        a.grain = min(1, max(0, grain))
-        a.halation = min(1, max(0, halation))
+        a.exposure = exposure.clamped(to: Self.exposureRange)
+        for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] {
+            a[keyPath: k] = a[keyPath: k].clamped(to: Self.balanceRange)
+        }
+        a.grain = grain.clamped(to: Self.amountRange)
+        a.halation = halation.clamped(to: Self.amountRange)
         a.whiteBalance = whiteBalance?.clamped()
         a.ratingStops = ratingStops.clamped(to: Self.ratingRange)
         a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
         a.scanToning = scanToning.clamped(to: Self.amountRange)
         return a
+    }
+
+    /// Whether these adjustments, clamped, use the clipped-highlight estimate (`highlightEnergyStops`): it feeds the
+    /// halation glow only. The input also needs a clip level (`Negative.clipLevel`).
+    public var usesClippedHighlightEstimate: Bool {
+        let a = clamped()
+        return a.halation > 0 && a.highlightEnergyStops > 0
     }
 }
 

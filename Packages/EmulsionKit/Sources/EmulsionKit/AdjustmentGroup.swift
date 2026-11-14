@@ -9,10 +9,10 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    /// The ranges `Adjustments.clamped()` enforces before rendering; a test keeps them in step.
-    static let exposureRange: ClosedRange<Double> = -3...3
-    static let balanceRange: ClosedRange<Double> = -1...1
-    static let amountRange: ClosedRange<Double> = 0...1
+    /// The ranges `Adjustments.clamped()` enforces before rendering.
+    static let exposureRange = Adjustments.exposureRange
+    static let balanceRange = Adjustments.balanceRange
+    static let amountRange = Adjustments.amountRange
     /// One ruler tick of white balance tint, in Apple's units (−150…150).
     static let whiteBalanceTintIncrement = 2.0
 
