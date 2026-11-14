@@ -411,18 +411,23 @@ extension RenderServiceTests {
 // MARK: Clipped-highlight estimate (MOV-148)
 
 extension RenderServiceTests {
-    /// The open photo's clipped light is measured once, off the service's actor, when a render first uses the
-    /// estimate: that render uses the preview's own and points at the measurement, every later one (white balance
-    /// steps included) uses the measured one without measuring again. Closing the photo drops it.
+    /// The open photo's clipped light is measured once, as its own job on the service's actor (isolated by
+    /// construction: `measureClippedLight` is an actor method, and the develop it counts in `fileReadCount` is too),
+    /// after the first render that uses the estimate: that render uses the preview's own and points at the
+    /// measurement, every later one (white balance steps included) uses the measured one without measuring again.
+    /// Closing the photo drops it.
     @Test func theOpenPhotoMeasuresItsClippedLightOnce() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
         let service = library.renderService
         service.open(url)
 
+        let reads = await service.fileReadCount
         _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
         let measurement = try #require(service.clippedLightMeasurement(for: url), "the first render waits for it")
         await measurement.value
+        let afterMeasuring = await service.fileReadCount
+        #expect(afterMeasuring == reads + 2, "the preview's decoder, then the full-size develop on the actor")
         #expect(service.hasMeasuredClippedLight(url))
         var step = Adjustments.clippedHighlightEstimate
         for kelvin in [3000.0, 3400, 9000] {

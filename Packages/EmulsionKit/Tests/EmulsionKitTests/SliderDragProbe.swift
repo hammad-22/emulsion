@@ -56,6 +56,7 @@ struct SliderDragProbe {
         let estimate = Adjustments.clippedHighlightEstimate
         let estimateOn = try await clock.measure { _ = try await service.image(url, estimate, maxDimension: Self.previewPixels) }
         await service.clippedLightMeasurement(for: url)?.value
+        let measurement = await service.lastClippedLightMeasurement
         let estimateWarmth = try await drag(estimate, warmth)
         let estimateWhiteBalance = try await drag(estimate, whiteBalance)
         // The same halation without the estimate: what a drag with it should match.
@@ -71,7 +72,7 @@ struct SliderDragProbe {
         print(
             String(
                 format:
-                    "  clipped-highlight estimate on: first render %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%.0f without the estimate)",
-                estimateOn / .milliseconds(1), estimateWarmth, estimateWhiteBalance, halationWhiteBalance))
+                    "  clipped-highlight estimate on: first render %.0f ms, full-size measurement %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%.0f without the estimate)",
+                estimateOn / .milliseconds(1), measurement / .milliseconds(1), estimateWarmth, estimateWhiteBalance, halationWhiteBalance))
     }
 }
