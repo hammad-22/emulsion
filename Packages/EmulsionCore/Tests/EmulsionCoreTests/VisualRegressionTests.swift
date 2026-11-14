@@ -42,8 +42,9 @@ struct VisualRegressionTests {
         #expect(!VisualRegression.thresholds.accepts(summary), "\(name) with \(edit) passes: \(summary)")
     }
 
-    /// Losing the grain or changing its seed fails the photo thresholds (numbers on
-    /// `VisualRegression.photoThresholds`).
+    /// Losing the grain or changing its seed on a photo fails the photo thresholds. With grain v2
+    /// (white, per-pixel density noise) the per-pixel ΔE00 limit catches it; SSIM alone mostly does
+    /// not (numbers on `VisualRegression.photoThresholds`).
     @Test(arguments: ["iphone12pro-proraw.default-look", "pixel8pro-dng.default-look"])
     func grainChangesFailThePhotoThresholds(name: String) throws {
         let regressionCase = try RegressionCase.named(name)
@@ -55,8 +56,10 @@ struct VisualRegressionTests {
             let edited = RegressionImage(rendering: try VisualRegression.renderer.render(negative, adjustments))
             let comparison = try #require(VisualRegression.compare(reference, edited, structure: true))
             let ssim = try #require(comparison.structuralSimilarity)
-            print(String(format: "structure %@ %@: SSIM %.5f, ΔE00 max %.3f", name, edit, ssim, comparison.summary.max))
-            #expect(!VisualRegression.photoThresholds.accepts(comparison.summary, structuralSimilarity: ssim), "\(name) \(edit) passes")
+            let s = comparison.summary
+            print(String(format: "structure %@ %@: SSIM %.5f, ΔE00 mean %.3f p95 %.3f max %.3f", name, edit, ssim, s.mean, s.p95, s.max))
+            #expect(!VisualRegression.thresholds.accepts(s), "\(name) \(edit): ΔE00 no longer catches a grain change")
+            #expect(!VisualRegression.photoThresholds.accepts(s, structuralSimilarity: ssim), "\(name) \(edit) passes")
         }
     }
 

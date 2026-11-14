@@ -105,8 +105,12 @@ extension Adjustments {
     /// develops at 3200 K, so tungsten light renders near neutral and daylight blue), else nil (as shot). Approximated:
     /// a von Kries-style adaptation in the RAW decoder's camera space, not the film's spectral response. Photos that
     /// aren't RAW keep the balance baked into them.
-    public var developWhiteBalance: CameraWhiteBalance? {
-        whiteBalance ?? model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
+    public var developWhiteBalance: CameraWhiteBalance? { whiteBalance ?? filmWhiteBalance }
+
+    /// The stock's colour balance as a RAW white balance (tint 0), or nil when the stock has none and RAW develops as
+    /// shot: where the editor's white balance rests while the user has set none.
+    public var filmWhiteBalance: CameraWhiteBalance? {
+        model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
     }
 }
 
