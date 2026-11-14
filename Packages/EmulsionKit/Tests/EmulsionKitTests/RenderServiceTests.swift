@@ -224,4 +224,31 @@ extension RenderServiceTests {
         // Measured 0 codes at 2856 K, 98 as shot.
         #expect(corrected <= 1, "gray cast \(corrected) codes at 2856 K")
     }
+
+    /// A tungsten stock develops RAW at its 3200 K balance when no white balance is set (MOV-148): the gray patch lit by
+    /// illuminant A (2856 K) prints near neutral in the preview and the export alike, where the daylight stock prints
+    /// it as shot; a white balance the user sets still wins.
+    @Test func tungstenStockDevelopsAtItsFilmBalance() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestRAW.tungstenTaggedAsDaylight, fileExtension: "dng"))
+        let service = library.renderService
+        var tungsten = Adjustments.neutral
+        tungsten.stock = .tungsten
+
+        func exported(_ adjustments: Adjustments) async throws -> CGImage {
+            let data = try await service.export(url, adjustments, format: .jpeg)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        }
+        let asShot = try TestRAW.grayCast(await service.image(url, .neutral, maxDimension: 900))
+        let preview = try TestRAW.grayCast(await service.image(url, tungsten, maxDimension: 900))
+        let export = try TestRAW.grayCast(await exported(tungsten))
+        #expect(preview < asShot / 4, "gray cast \(preview) codes on the tungsten stock, \(asShot) as shot")
+        #expect(abs(preview - export) <= 2, "preview \(preview), export \(export)")
+        var userBalance = tungsten
+        userBalance.whiteBalance = CameraWhiteBalance(temperature: SyntheticDNG.illuminantAKelvin, tint: 0)
+        let corrected = try TestRAW.grayCast(await service.image(url, userBalance, maxDimension: 900))
+        #expect(corrected <= 1, "gray cast \(corrected) codes at the user's 2856 K")
+        #expect(corrected < preview, "the user's white balance replaces the film's")
+    }
 }

@@ -4,10 +4,16 @@ import Testing
 @testable import EmulsionKit
 
 struct AdjustmentGroupTests {
+    /// The grain seed, and the night-film settings only a curated look sets so far (MOV-148: rating, the
+    /// clipped-highlight estimate and scan toning; whether they get sliders is an owner decision).
+    static let withoutSlider: Set<String> = ["seed", "ratingStops", "highlightEnergyStops", "scanToning"]
+
     @Test func everyEditableValueHasExactlyOneControl() {
-        // Every Double the engine reads except the seed should have a slider; a new one
-        // added to Adjustments fails here until it gets one.
-        let editable = Mirror(reflecting: Adjustments()).children.filter { $0.value is Double && $0.label != "seed" }
+        // Every Double the engine reads except the seed and the look-only settings should have a slider; a new one
+        // added to Adjustments fails here until it gets one or is listed below.
+        let editable = Mirror(reflecting: Adjustments()).children.filter {
+            $0.value is Double && !Self.withoutSlider.contains($0.label ?? "")
+        }
         let controls = AdjustmentGroup.allCases.flatMap(\.controls)
         #expect(controls.count == editable.count)
         #expect(Set(controls.map(\.keyPath)).count == controls.count)

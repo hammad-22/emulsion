@@ -90,7 +90,7 @@ public actor RenderService {
         try Task.checkCancellation()
         let renderer = try engine()
         let image = try renderer.cgImage(
-            renderer.render(negative(url, maxDimension: maxDimension, whiteBalance: adjustments.whiteBalance), adjustments))
+            renderer.render(negative(url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance), adjustments))
         thumbnails.keep(image, url, adjustments, maxDimension: maxDimension)
         latestRenders.keep(image, url, maxDimension: maxDimension)
         return image
@@ -174,7 +174,7 @@ public actor RenderService {
     /// Full-resolution develop and encode, look baked in.
     public func export(_ url: URL, _ adjustments: Adjustments, format: Renderer.ExportFormat) throws -> Data {
         let renderer = try engine()
-        let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.whiteBalance)
+        let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         return try renderer.export(renderer.render(full, adjustments), format: format)
     }
 
