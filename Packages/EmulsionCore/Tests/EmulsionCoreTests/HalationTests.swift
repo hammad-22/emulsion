@@ -117,28 +117,28 @@ struct HalationTests {
 
     /// The kernel `halationSourceClipped` against its Swift mirror: layer exposure of the light scaled by
     /// `Halation.highlightEnergyGain`, over brightest channels from 0.3 to 1.5 × the clip level, neutral and chromatic,
-    /// at local clipped shares below, inside and above the fade. Measured: 3e-7 relative.
-    @Test(arguments: [0.0, 0.3, 0.6])
-    func highlightEnergySourceMatchesItsMirror(_ clippedShare: Double) throws {
+    /// at surround brightnesses below, inside and above the fade. Measured: 3e-7 relative.
+    @Test(arguments: [0.0, 0.15, 0.5])
+    func highlightEnergySourceMatchesItsMirror(_ surroundBrightness: Double) throws {
         let (clip, stops) = (2.0, 6.0)
         let colors: [SIMD3<Float>] = (0..<64).flatMap { i -> [SIMD3<Float>] in
             let v = Float((0.3 + 1.2 * Double(i) / 63) * clip)
             return [SIMD3(v, v, v), SIMD3(v, 0.4 * v, 0.1 * v), SIMD3(0.2 * v, v, 0.6 * v)]
         }
         let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
-        let share = Fixtures.image(width: colors.count, height: 1, space: Fixtures.linearSRGB) { _, _ in
-            SIMD3(repeating: Float(clippedShare))
+        let surround = Fixtures.image(width: colors.count, height: 1, space: Fixtures.linearSRGB) { _, _ in
+            SIMD3(repeating: Float(surroundBrightness))
         }
         let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
         let kernels = EmulsionTestCase.kernels
         let model = FilmLook.tungstenStock
         let source = try kernels.run(
             kernels.halationSourceClipped, scene.extent,
-            [scene, share] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(energy)])
+            [scene, surround] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(energy)])
         var worst = 0.0
         for (measured, color) in zip(Fixtures.linear(source), colors) {
             let rgb = SIMD3<Double>(color)
-            let gain = Halation.highlightEnergyGain(brightest: rgb.max(), stops: stops, clipLevel: clip, clippedShare: clippedShare)
+            let gain = Halation.highlightEnergyGain(brightest: rgb.max(), stops: stops, clipLevel: clip, surround: surroundBrightness)
             let expected = simd_max(model.sensitivity * (Self.p3FromWorking * rgb * gain), .zero)
             worst = max(worst, simd_reduce_max(simd_abs(measured - expected)) / max(expected.max(), 1e-6))
         }
@@ -157,17 +157,34 @@ struct HalationTests {
         )
     }
 
-    /// A small clipped source (a lamp: radius 1 base thickness, so a local clipped share of about 0.005) on black feeds
-    /// the glow the full 2^stops more, at and above the clip level.
-    @Test(arguments: [1.0, 1.4])
-    func smallClippedSourceGetsTheFullBoost(_ shareOfClip: Double) throws {
-        let (clip, stops, size) = (3.0, 6.0, 400)
+    /// The lamp's own glow at its centre (radius 1 base thickness, at `shareOfClip` × the clip level, on a field of
+    /// `field` × the clip level, whose glow is subtracted): with the estimate over without.
+    private static func lampBoost(shareOfClip: Double, field: Double, stops: Double) throws -> Double {
+        let (clip, size) = (3.0, 400)
         let radius = Float(Halation.pixelsPerBaseThickness(longEdge: Double(size)))
-        let lamp = SceneFixtures.disc(size: size, radius: radius, light: SIMD3(repeating: Float(shareOfClip * clip)), background: 0)
-        let (estimated, plain) = try Self.glowWithAndWithoutEstimate(lamp, stops: stops, clip: clip)
+        func scene(_ lamp: Double) -> CIImage {
+            SceneFixtures.disc(size: size, radius: radius, light: SIMD3(repeating: Float(lamp * clip)), background: Float(field * clip))
+        }
+        let (estimated, plain) = try glowWithAndWithoutEstimate(scene(shareOfClip), stops: stops, clip: clip)
+        let fieldOnly = try glowWithAndWithoutEstimate(scene(field), stops: 0, clip: clip).plain
         let centre = EmulsionTestCase.pixel(x: size / 2, y: size / 2, width: size)
-        let ratio = estimated[centre].y / plain[centre].y
-        #expect(abs(ratio / pow(2, stops) - 1) < 0.01, "ratio \(ratio)")
+        return (estimated[centre].y - fieldOnly[centre].y) / (plain[centre].y - fieldOnly[centre].y)
+    }
+
+    /// A lamp on a dark surround (black, or 2% of the clip level, a night street) feeds the glow the full 2^stops
+    /// more, at and above the clip level. Measured: within 0.01% on black; 2.0% on the field, whose glow is subtracted
+    /// from half-float glows.
+    @Test(arguments: [1.0, 1.4], [0.0, 0.02])
+    func lampOnADarkSurroundGetsTheFullBoost(_ shareOfClip: Double, _ field: Double) throws {
+        let stops = 6.0
+        let ratio = try Self.lampBoost(shareOfClip: shareOfClip, field: field, stops: stops)
+        #expect(abs(ratio / pow(2, stops) - 1) < (field > 0 ? 0.03 : 0.001), "ratio \(ratio)")
+    }
+
+    /// The same lamp on a bright surround (half the clip level, a daylight sky around a clipped cloud) gets no boost.
+    @Test func lampOnABrightSurroundGetsNoBoost() throws {
+        let ratio = try Self.lampBoost(shareOfClip: 1, field: 0.5, stops: 6)
+        #expect(abs(ratio - 1) < 1e-3, "ratio \(ratio)")
     }
 
     /// An extended clipped area (a sky, a lit wall) gets no boost: a uniform clipped field's glow is unchanged, and a

@@ -57,30 +57,33 @@ enum Halation {
     /// its full value at the clip, so (nearly) clipped highlights get part of it. ARTISTIC: at 0.6 bright but unclipped
     /// skies counted too (MOV-148).
     static let highlightEnergyStartShare = 0.85
-    /// The width (Gaussian sigma, base thicknesses: 1.4 mm on the frame) over which the local share of clipped pixels
-    /// is measured. ARTISTIC: wide enough that a sky or a lit wall reads as extended, narrow enough that a lamp beside
-    /// one still reads as small.
-    static let highlightEnergyAreaSigma = 10.0
-    /// Local shares of clipped pixels over which the boost fades out: below the first, a small source with the full
-    /// boost; above the second, an extended clipped area with none. ARTISTIC.
-    static let highlightEnergyExtendedShare = 0.15...0.5
+    /// The width (Gaussian sigma, base thicknesses: 1.4 mm on the frame) of the surround whose brightness is measured.
+    /// ARTISTIC: wide enough to see the sky around a cloud, narrow enough that a lamp is judged by its own street.
+    static let highlightEnergySurroundSigma = 10.0
+    /// Surround brightness (the Gaussian mean of `relativeBrightness` over the surround) over which the boost fades out:
+    /// below the first, a source on a dark surround (a lamp at night) gets the full boost; above the second, one in a
+    /// bright surround (a clipped cloud in a daylight sky, a lit wall) gets none. ARTISTIC: lamps sit on dark
+    /// surroundings and clipped clouds in bright sky, which the share of clipped pixels could not tell apart (patchy
+    /// clipping in clouds gives a low share; MOV-148).
+    static let highlightEnergySurround = 0.08...0.3
 
     /// Estimated energy of clipped highlights, for the halation source only (`Adjustments.highlightEnergyStops`):
     /// scene light (working space) whose brightest channel `brightest` reaches `clipLevel` feeds the glow up to 2^stops
-    /// times stronger, from 1× at `highlightEnergyStartShare`·clip (smoothstep), but only where the local share of
-    /// clipped pixels `clippedShare` is small (`highlightEnergyExtendedShare`). ARTISTIC, a heuristic: sensor clipping
-    /// destroys the true radiance (night iPhone DNGs clip about 3–4 stops over mid-gray, where real lamps are 10 or
-    /// more), and small clipped sources are assumed to be lamps, far brighter than a clipped sky or wall. The stops are
-    /// chosen by eye against scans of the night film. Without a clip level (camera log, video) it is 1.
-    static func highlightEnergyGain(brightest: Double, stops: Double, clipLevel: Double?, clippedShare: Double) -> Double {
+    /// times stronger, from 1× at `highlightEnergyStartShare`·clip (smoothstep), but only where its `surround` is dark
+    /// (`highlightEnergySurround`). ARTISTIC, a heuristic: sensor clipping destroys the true radiance (night iPhone DNGs
+    /// clip about 3–4 stops over mid-gray, where real lamps are 10 or more), and clipped sources on dark surroundings
+    /// are assumed to be lamps, far brighter than a clipped cloud or wall in a bright surround. The stops are chosen by
+    /// eye against scans of the night film. Without a clip level (camera log, video) it is 1.
+    static func highlightEnergyGain(brightest: Double, stops: Double, clipLevel: Double?, surround: Double) -> Double {
         let energy = highlightEnergy(stops: stops, clipLevel: clipLevel)
-        let extended = FilmModel.smoothstep(highlightEnergyExtendedShare.lowerBound, highlightEnergyExtendedShare.upperBound, clippedShare)
-        return 1 + energy.x * clippedWeight(brightest: brightest, energy: energy) * (1 - extended)
+        let bright = FilmModel.smoothstep(highlightEnergySurround.lowerBound, highlightEnergySurround.upperBound, surround)
+        return 1 + energy.x * FilmModel.smoothstep(energy.y, energy.z, brightest) * (1 - bright)
     }
 
-    /// The clipped weight w (kernel `highlightClipped`): 0 below the estimate's start, 1 at the clip level.
-    static func clippedWeight(brightest: Double, energy: SIMD4<Double>) -> Double {
-        FilmModel.smoothstep(energy.y, energy.z, brightest)
+    /// Brightness relative to the clip level, clamped to 0…1 (kernel `highlightSurroundSource`): what the renderer
+    /// blurs into the surround.
+    static func relativeBrightness(brightest: Double, energy: SIMD4<Double>) -> Double {
+        min(max(brightest / energy.z, 0), 1)
     }
 
     /// The kernel `halationSourceClipped`'s `energy`: (2^stops − 1, start, clip, 0). Off (no stops or no clip level),
@@ -146,9 +149,9 @@ enum Halation {
     static func halvings(sigma: Double, minPixels: Double = minBlurPixels, maxHalvings: Int = maxHalvings) -> Int {
         (0...maxHalvings).last { $0 == 0 || sigma / pow(2, Double($0)) >= minPixels } ?? 0
     }
-    /// The local share of clipped pixels only needs to be coarse: its blur runs at most this many halvings down, kept
-    /// at least `exactBlurPixels` wide (Core Image's blur from there). At 4032 px: 5 halvings, a 126 × 95 image.
-    static let areaMaxHalvings = 6
+    /// The surround brightness only needs to be coarse: its blur runs at most this many halvings down, kept at least
+    /// `exactBlurPixels` wide (Core Image's blur from there). At 4032 px: 5 halvings, a 126 × 95 image.
+    static let surroundMaxHalvings = 6
 
     /// The Gaussian, in reduced pixels after `halvings`, whose result has sigma `sigma` in image
     /// pixels: narrowed by the variance the halvings (a box of N px: (N² − 1)/12) and the bilinear
@@ -174,8 +177,8 @@ extension Kernels {
         let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
         let source: CIImage
         if energy.x > 0 {
-            let share = try clippedShare(of: scene, energy: energy, sigma: Halation.highlightEnergyAreaSigma * pixelsPerBase)
-            source = try run(halationSourceClipped, extent, [scene, share] + exposure + [CIVector(energy)])
+            let surround = try surroundBrightness(of: scene, energy: energy, sigma: Halation.highlightEnergySurroundSigma * pixelsPerBase)
+            source = try run(halationSourceClipped, extent, [scene, surround] + exposure + [CIVector(energy)])
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
@@ -198,14 +201,14 @@ extension Kernels {
         return try run(halationMix, extent, returned + [weights])
     }
 
-    /// The local share of clipped pixels around each pixel of `scene`: the clipped weight (kernel `highlightClipped`,
-    /// `energy`) blurred by a Gaussian of `sigma` image pixels, taken at reduced scale (`Halation.areaMaxHalvings`)
-    /// and returned bilinearly to full size.
-    private func clippedShare(of scene: CIImage, energy: SIMD4<Double>, sigma: Double) throws -> CIImage {
+    /// The surround brightness around each pixel of `scene`: its brightness relative to the clip level (kernel
+    /// `highlightSurroundSource`, `energy`) blurred by a Gaussian of `sigma` image pixels, taken at reduced scale
+    /// (`Halation.surroundMaxHalvings`) and returned bilinearly to full size.
+    private func surroundBrightness(of scene: CIImage, energy: SIMD4<Double>, sigma: Double) throws -> CIImage {
         let extent = scene.extent
-        let weight = try run(highlightClipped, extent, [scene, CIVector(energy)])
-        let level = Halation.halvings(sigma: sigma, minPixels: Halation.exactBlurPixels, maxHalvings: Halation.areaMaxHalvings)
-        let pyramid = try mirroredPyramid(weight, levels: [level])
+        let brightness = try run(highlightSurroundSource, extent, [scene, CIVector(energy)])
+        let level = Halation.halvings(sigma: sigma, minPixels: Halation.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
+        let pyramid = try mirroredPyramid(brightness, levels: [level])
         let n = pow(2, CGFloat(level))
         return try gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level))
             .transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
