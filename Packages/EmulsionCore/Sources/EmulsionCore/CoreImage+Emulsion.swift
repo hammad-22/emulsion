@@ -11,6 +11,8 @@ extension CIVector {
     static func rows(of m: simd_double3x3) -> [CIVector] { m.rows.map { CIVector(x: $0.x, y: $0.y, z: $0.z, w: 0) } }
 
     convenience init(_ v: SIMD3<Double>, w: Double) { self.init(x: v.x, y: v.y, z: v.z, w: w) }
+
+    convenience init(_ v: SIMD4<Double>) { self.init(x: v.x, y: v.y, z: v.z, w: v.w) }
 }
 
 extension CIImage {

@@ -115,50 +115,87 @@ struct HalationTests {
         SIMD3(0.8224619687, 0.1775380313, 0), SIMD3(0.0331941989, 0.9668058011, 0), SIMD3(0.0170826307, 0.0723974407, 0.9105199286),
     ])
 
-    /// The kernel `halationSource` with the clipped-highlight estimate against its Swift mirror: layer exposure of the
-    /// light scaled by `Halation.highlightEnergyGain`, over brightest channels from 0.3 to 1.5 × the clip level,
-    /// neutral and chromatic. Measured: 3e-7 relative.
-    @Test func highlightEnergySourceMatchesItsMirror() throws {
+    /// The kernel `halationSourceClipped` against its Swift mirror: layer exposure of the light scaled by
+    /// `Halation.highlightEnergyGain`, over brightest channels from 0.3 to 1.5 × the clip level, neutral and chromatic,
+    /// at local clipped shares below, inside and above the fade. Measured: 3e-7 relative.
+    @Test(arguments: [0.0, 0.3, 0.6])
+    func highlightEnergySourceMatchesItsMirror(_ clippedShare: Double) throws {
         let (clip, stops) = (2.0, 6.0)
         let colors: [SIMD3<Float>] = (0..<64).flatMap { i -> [SIMD3<Float>] in
             let v = Float((0.3 + 1.2 * Double(i) / 63) * clip)
             return [SIMD3(v, v, v), SIMD3(v, 0.4 * v, 0.1 * v), SIMD3(0.2 * v, v, 0.6 * v)]
         }
         let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
+        let share = Fixtures.image(width: colors.count, height: 1, space: Fixtures.linearSRGB) { _, _ in
+            SIMD3(repeating: Float(clippedShare))
+        }
         let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
         let kernels = EmulsionTestCase.kernels
         let model = FilmLook.tungstenStock
         let source = try kernels.run(
-            kernels.halationSource, scene.extent,
-            [scene] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(x: energy.x, y: energy.y, z: energy.z, w: energy.w)])
+            kernels.halationSourceClipped, scene.extent,
+            [scene, share] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(energy)])
         var worst = 0.0
         for (measured, color) in zip(Fixtures.linear(source), colors) {
             let rgb = SIMD3<Double>(color)
-            let gain = Halation.highlightEnergyGain(brightest: rgb.max(), stops: stops, clipLevel: clip)
+            let gain = Halation.highlightEnergyGain(brightest: rgb.max(), stops: stops, clipLevel: clip, clippedShare: clippedShare)
             let expected = simd_max(model.sensitivity * (Self.p3FromWorking * rgb * gain), .zero)
             worst = max(worst, simd_reduce_max(simd_abs(measured - expected)) / max(expected.max(), 1e-6))
         }
         #expect(worst < 1e-5, "relative error \(worst)")
     }
 
-    /// Light at or above the clip level feeds the glow exactly 2^stops times more; light below the estimate's start
-    /// is left bit for bit. Uniform fields, so the glow is the field's own layer exposure.
-    @Test(arguments: [1.0, 1.4])
-    func clippedLightFeedsTheGlowByTheEstimate(_ shareOfClip: Double) throws {
-        let (clip, stops) = (3.0, 6.0)
-        func glow(_ level: Double, energy: SIMD4<Double>) throws -> [SIMD3<Double>] {
-            let field = Fixtures.image(width: 96, height: 64, space: Fixtures.linearSRGB) { _, _ in SIMD3(repeating: Float(level)) }
-            return Fixtures.linear(
-                try EmulsionTestCase.kernels.halationGlow(of: field, model: FilmLook.stock, saturation: 1, energy: energy))
+    /// The glow of `scene` with the estimate at `stops` (clip level `clip`) and without it.
+    private static func glowWithAndWithoutEstimate(
+        _ scene: CIImage, stops: Double, clip: Double
+    ) throws -> (estimated: [SIMD3<Double>], plain: [SIMD3<Double>]) {
+        func glow(_ energy: SIMD4<Double>) throws -> [SIMD3<Double>] {
+            Fixtures.linear(try EmulsionTestCase.kernels.halationGlow(of: scene, model: FilmLook.stock, saturation: 1, energy: energy))
         }
-        let on = Halation.highlightEnergy(stops: stops, clipLevel: clip)
-        let off = Halation.highlightEnergy(stops: 0, clipLevel: clip)
-        let boosted = try glow(shareOfClip * clip, energy: on)
-        let plain = try glow(shareOfClip * clip, energy: off)
-        let ratios = zip(boosted, plain).map { $0.y / $1.y }
-        #expect(ratios.allSatisfy { abs($0 / pow(2, stops) - 1) < 1e-3 }, "\(ratios.min() ?? 0)…\(ratios.max() ?? 0)")
-        let below = Halation.highlightEnergyStartShare * clip * 0.99
-        #expect(try glow(below, energy: on) == glow(below, energy: off))
+        return (
+            try glow(Halation.highlightEnergy(stops: stops, clipLevel: clip)), try glow(Halation.highlightEnergy(stops: 0, clipLevel: clip))
+        )
+    }
+
+    /// A small clipped source (a lamp: radius 1 base thickness, so a local clipped share of about 0.005) on black feeds
+    /// the glow the full 2^stops more, at and above the clip level.
+    @Test(arguments: [1.0, 1.4])
+    func smallClippedSourceGetsTheFullBoost(_ shareOfClip: Double) throws {
+        let (clip, stops, size) = (3.0, 6.0, 400)
+        let radius = Float(Halation.pixelsPerBaseThickness(longEdge: Double(size)))
+        let lamp = SceneFixtures.disc(size: size, radius: radius, light: SIMD3(repeating: Float(shareOfClip * clip)), background: 0)
+        let (estimated, plain) = try Self.glowWithAndWithoutEstimate(lamp, stops: stops, clip: clip)
+        let centre = EmulsionTestCase.pixel(x: size / 2, y: size / 2, width: size)
+        let ratio = estimated[centre].y / plain[centre].y
+        #expect(abs(ratio / pow(2, stops) - 1) < 0.01, "ratio \(ratio)")
+    }
+
+    /// An extended clipped area (a sky, a lit wall) gets no boost: a uniform clipped field's glow is unchanged, and a
+    /// clipped disc 40 base thicknesses wide renders as without the estimate in its interior. Light below the
+    /// estimate's start is left bit for bit.
+    @Test func extendedClippedAreaGetsNoBoost() throws {
+        let (clip, stops) = (3.0, 6.0)
+        let field = Fixtures.image(width: 96, height: 64, space: Fixtures.linearSRGB) { _, _ in SIMD3(repeating: Float(1.4 * clip)) }
+        let (estimated, plain) = try Self.glowWithAndWithoutEstimate(field, stops: stops, clip: clip)
+        let ratios = zip(estimated, plain).map { $0.y / $1.y }
+        #expect(ratios.allSatisfy { abs($0 - 1) < 1e-3 }, "\(ratios.min() ?? 0)…\(ratios.max() ?? 0)")
+        let below = Fixtures.image(width: 96, height: 64, space: Fixtures.linearSRGB) { _, _ in
+            SIMD3(repeating: Float(Halation.highlightEnergyStartShare * clip * 0.99))
+        }
+        let unboosted = try Self.glowWithAndWithoutEstimate(below, stops: stops, clip: clip)
+        #expect(unboosted.estimated == unboosted.plain)
+
+        let size = 400
+        let radius = Float(20 * Halation.pixelsPerBaseThickness(longEdge: Double(size)))
+        let wall = Negative(
+            image: SceneFixtures.disc(size: size, radius: radius, light: SIMD3(repeating: Float(clip))), contract: .sceneReferred,
+            clipLevel: clip)
+        var a = Self.adjustments(1, .unbacked)
+        let before = EmulsionTestCase.codes(try EmulsionTestCase.sharedRenderer.render(wall, a))
+        a.highlightEnergyStops = stops
+        let after = EmulsionTestCase.codes(try EmulsionTestCase.sharedRenderer.render(wall, a))
+        let centre = EmulsionTestCase.pixel(x: size / 2, y: size / 2, width: size)
+        #expect(simd_reduce_max(simd_abs(after[centre] - before[centre])) < 0.5, "\(before[centre]) → \(after[centre])")
     }
 
     /// The estimate off (0 stops), or without a clip level (camera log, video), renders exactly what the engine
