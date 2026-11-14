@@ -6,6 +6,7 @@ import Testing
 /// Full-resolution renders of named look variants for tuning a look (MOV-148): every DNG in
 /// `EMULSION_LOOK_REVIEW_FILES` (colon-separated paths) is developed at full size, at each variant's develop white
 /// balance, and written as a Display P3 JPEG (quality 0.95), `<file>.<variant>.jpg`, into `EMULSION_LOOK_REVIEW_DIR`.
+/// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) develops smaller for quick tuning; full size by default.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
 /// licence, so their renders stay local).
 ///
@@ -18,6 +19,10 @@ struct LookReviewRenders {
 
     static var files: [URL] {
         (environment["EMULSION_LOOK_REVIEW_FILES"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+    }
+
+    static var maxDimension: CGFloat? {
+        environment["EMULSION_LOOK_REVIEW_MAX_DIMENSION"].flatMap(Double.init).map { CGFloat($0) }
     }
 
     static var tungsten800: Adjustments {
@@ -35,8 +40,8 @@ struct LookReviewRenders {
         return [
             ("default-look", seeded(Adjustments())),
             ("tungsten800", seeded(tungsten800)),
-            ("tungsten800-halation-soft", seeded(tungsten800) { $0.highlightEnergyStops = 4 }),
-            ("tungsten800-halation-strong", seeded(tungsten800) { $0.highlightEnergyStops = 8 }),
+            ("tungsten800-halation-soft", seeded(tungsten800) { $0.highlightEnergyStops = 3 }),
+            ("tungsten800-halation-strong", seeded(tungsten800) { $0.highlightEnergyStops = 5 }),
         ]
     }
 
@@ -54,7 +59,7 @@ struct LookReviewRenders {
                 var agreed: Data?
                 var negative: Negative?
                 while agreed == nil && renders.count < Self.maximumRenders {
-                    let developed = try renderer.developer.develop(data, whiteBalance: balance)
+                    let developed = try renderer.developer.develop(data, maxDimension: Self.maxDimension, whiteBalance: balance)
                     let jpeg = try renderer.export(renderer.render(developed, variant.adjustments), format: .jpeg, quality: 0.95)
                     agreed = renders.first { $0 == jpeg }
                     renders.append(jpeg)
