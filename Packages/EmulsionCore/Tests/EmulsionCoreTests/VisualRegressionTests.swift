@@ -13,7 +13,7 @@ struct VisualRegressionTests {
     @Test func rendersMatchGoldens() throws {
         let items = RegressionCase.all.map { c in
             VisualRegression.Item(name: c.name, thresholds: c.thresholds) {
-                try VisualRegression.render(c.scene(), c.adjustments, contract: c.contract)
+                try VisualRegression.render(c.scene(), c.adjustments, contract: c.contract, clipLevel: c.clipLevel)
             }
         }
         try VisualRegression.run(

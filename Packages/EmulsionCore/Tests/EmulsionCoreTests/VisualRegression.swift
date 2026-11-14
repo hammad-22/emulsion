@@ -62,9 +62,12 @@ enum VisualRegression {
 
     static let renderer = EmulsionTestCase.sharedRenderer
 
-    static func render(_ scene: CIImage, _ adjustments: Adjustments, contract: InputContract = .sceneReferred) throws -> RegressionImage {
+    static func render(
+        _ scene: CIImage, _ adjustments: Adjustments, contract: InputContract = .sceneReferred, clipLevel: Double? = nil
+    ) throws -> RegressionImage {
         let negative =
-            contract == .displayReferred ? try renderer.developer.sceneFromDisplay(scene) : Negative(image: scene, contract: contract)
+            contract == .displayReferred
+            ? try renderer.developer.sceneFromDisplay(scene) : Negative(image: scene, contract: contract, clipLevel: clipLevel)
         return RegressionImage(rendering: try renderer.render(negative, adjustments))
     }
 
