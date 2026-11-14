@@ -83,7 +83,9 @@ extension Adjustments {
         try decode(.backing, into: &backing)
         try decode(.seed, into: &seed)
         try decode(.whiteBalance, into: &whiteBalance)
-        try decode(.stock, into: &stock)
+        // A stock a later version added is unknown here: print with the standard stock rather than fail to read the
+        // whole library (the edit's other settings still apply).
+        stock = (try? saved.decodeIfPresent(FilmStockChoice.self, forKey: .stock)).flatMap { $0 } ?? stock
         try decode(.ratingStops, into: &ratingStops)
         try decode(.highlightEnergyStops, into: &highlightEnergyStops)
         try decode(.scanToning, into: &scanToning)

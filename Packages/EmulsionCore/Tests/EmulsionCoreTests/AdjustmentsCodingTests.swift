@@ -36,6 +36,14 @@ struct AdjustmentsCodingTests {
         #expect(saved.stock == .standard && saved.ratingStops == 0 && saved.highlightEnergyStops == 0 && saved.scanToning == 0)
     }
 
+    /// An edit saved by a later version with a stock this one doesn't know prints with the standard stock and keeps
+    /// its other settings, rather than making the library unreadable.
+    @Test func anUnknownStockPrintsWithTheStandardStock() throws {
+        let saved = try JSONDecoder().decode(
+            Adjustments.self, from: Data(#"{"stock": "infrared", "exposure": 0.5, "scanToning": 1}"#.utf8))
+        #expect(saved.stock == .standard && saved.exposure == 0.5 && saved.scanToning == 1)
+    }
+
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
         #expect(Mirror(reflecting: edited).children.count == 15, "a new field needs a line in init(from:) and here")
