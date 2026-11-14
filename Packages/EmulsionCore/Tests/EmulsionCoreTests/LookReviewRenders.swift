@@ -6,7 +6,9 @@ import Testing
 /// Full-resolution renders of named look variants for tuning a look (MOV-148): every DNG in
 /// `EMULSION_LOOK_REVIEW_FILES` (colon-separated paths) is developed at full size, at each variant's develop white
 /// balance, and written as a Display P3 JPEG (quality 0.95), `<file>.<variant>.jpg`, into `EMULSION_LOOK_REVIEW_DIR`.
-/// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) develops smaller for quick tuning; full size by default.
+/// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) develops a preview instead, as the editor does: a draft
+/// develop at that size with the clipped light of a full-size develop (`Renderer.attachingClippedLight`). Full size by
+/// default.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
 /// licence, so their renders stay local).
 ///
@@ -59,7 +61,11 @@ struct LookReviewRenders {
                 var agreed: Data?
                 var negative: Negative?
                 while agreed == nil && renders.count < Self.maximumRenders {
-                    let developed = try renderer.developer.develop(data, maxDimension: Self.maxDimension, whiteBalance: balance)
+                    var developed = try renderer.developer.develop(data, maxDimension: Self.maxDimension, whiteBalance: balance)
+                    if Self.maxDimension != nil {
+                        developed = try renderer.attachingClippedLight(
+                            of: renderer.developer.develop(data, whiteBalance: balance), to: renderer.materialize(developed))
+                    }
                     let jpeg = try renderer.export(renderer.render(developed, variant.adjustments), format: .jpeg, quality: 0.95)
                     agreed = renders.first { $0 == jpeg }
                     renders.append(jpeg)
