@@ -123,10 +123,9 @@ public struct Developer {
             if anchorStops != 0 {
                 output = output.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: anchorStops])
             }
-            // The decoder's white is 1.0 scaled by the file's BaselineExposure (measured on iPhone 15 Pro Max DNGs:
-            // the brightest pixels sit at 0.96–1.09 with BaselineExposure set to 0, at 2^BaselineExposure × that as
-            // decoded), then the anchor's multiply. White balance gains can lift one channel of a clipped highlight
-            // somewhat above it.
+            // The decoder's white is 1.0 scaled by the file's BaselineExposure, then the anchor's multiply. Measured
+            // with BaselineExposure set to 0 on two iPhone 15 Pro Max night DNGs and an iPhone 12 Pro file: per-channel
+            // maxima 0.91–1.09, one channel up to 1.47 where white-balance gains lift clipped light.
             let clipLevel = pow(2, Double(raw.baselineExposure) + anchorStops)
             return Negative(
                 image: Self.normalized(output), contract: .sceneReferred, exposureAnchorStops: anchorStops,
