@@ -251,7 +251,7 @@ struct DisplayReferredTests {
             try EmulsionTestCase.kernels.halationGlow(of: negative.image, model: FilmLook.stock, saturation: a.printSaturation))
         let noise = Fixtures.linear(try EmulsionTestCase.kernels.grainNoise(extent, seed: a.seed))
         let estimates = Fixtures.encodedFloats(negative.image, space: SceneFixtures.linearP3)
-        let k = Halation.layerReturn(amount: a.halation, backing: a.backing)
+        let k = Halation.layerReturn(amount: a.halation, backing: a.backing, greenShare: a.model.halationGreenShare)
         let gain = pow(2, a.exposure)
         var worst = 0.0
         for i in colors.indices {

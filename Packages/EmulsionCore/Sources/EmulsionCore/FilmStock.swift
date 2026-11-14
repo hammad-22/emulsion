@@ -21,13 +21,9 @@ public struct FilmStock: Codable, Sendable, Equatable {
     /// The light the negative is balanced for, in kelvin (a tungsten stock: 3200), or nil for a stock developed at the
     /// photo's own white balance. Optional in the file: absent means as shot.
     public var colorBalanceKelvin: Double?
-    /// The green layer's share of the red layer's halation, or nil for the engine's default
-    /// (`Halation.defaultGreenShare`). Optional in the file.
-    public var halationGreenShare: Double?
 
     public init(
-        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil,
-        halationGreenShare: Double? = nil
+        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil
     ) {
         self.formatVersion = Self.supportedFormatVersion
         self.name = name
@@ -36,7 +32,6 @@ public struct FilmStock: Codable, Sendable, Equatable {
         self.print = print
         self.rendering = rendering
         self.colorBalanceKelvin = colorBalanceKelvin
-        self.halationGreenShare = halationGreenShare
     }
 
     /// Where the parameters came from: hand-tuned or fitted, from what, by which tool.
@@ -173,18 +168,20 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var highlightChromaRetention: Double
         /// Display-linear value scene mid-gray is timed to, on every channel.
         public var middleGrayOut: Double
+        /// The green layer's share of the red layer's halation (artistic), or nil for the engine's default
+        /// (`Halation.defaultGreenShare`). Optional in the file.
+        public var halationGreenShare: Double?
 
-        public init(highlightChromaRetention: Double, middleGrayOut: Double) {
+        public init(highlightChromaRetention: Double, middleGrayOut: Double, halationGreenShare: Double? = nil) {
             self.highlightChromaRetention = highlightChromaRetention
             self.middleGrayOut = middleGrayOut
+            self.halationGreenShare = halationGreenShare
         }
     }
 
     // MARK: Files
 
-    private enum CodingKeys: String, CodingKey {
-        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, halationGreenShare
-    }
+    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -200,7 +197,6 @@ public struct FilmStock: Codable, Sendable, Equatable {
         print = try c.decode(Print.self, forKey: .print)
         rendering = try c.decode(Rendering.self, forKey: .rendering)
         colorBalanceKelvin = try c.decodeIfPresent(Double.self, forKey: .colorBalanceKelvin)
-        halationGreenShare = try c.decodeIfPresent(Double.self, forKey: .halationGreenShare)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.

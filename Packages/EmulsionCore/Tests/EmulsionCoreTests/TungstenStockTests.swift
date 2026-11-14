@@ -25,18 +25,6 @@ struct TungstenStockTests {
         #expect(a.developWhiteBalance == daylight)
     }
 
-    @Test(arguments: [100.0, 60000, .nan])
-    func balanceOutsideTheDecoderRangeIsRejected(_ kelvin: Double) throws {
-        var stock = try FilmStock.bundled(named: "tungsten-500")
-        stock.colorBalanceKelvin = kelvin
-        #expect {
-            try FilmModel(stock: stock)
-        } throws: { error in
-            guard case .invalidStock(let reason) = error as? EmulsionError else { return false }
-            return reason.contains("color balance")
-        }
-    }
-
     /// The halation green share is the tungsten stock's own (0.03, Tungsten 800 only); the default stock keeps the
     /// engine's 0.1, and the kernel's k follows the stock (MOV-148).
     @Test func halationGreenShareFollowsTheStock() {
@@ -45,18 +33,6 @@ struct TungstenStockTests {
         for (model, share) in [(FilmLook.stock, 0.1), (FilmLook.tungstenStock, 0.03)] {
             let k = Halation.kernelArguments(for: model, amount: 1, backing: .unbacked)[0]
             #expect(abs(k.y / k.x - share) < 1e-12)
-        }
-    }
-
-    @Test(arguments: [-0.01, 1.01, .nan])
-    func greenShareOutsideZeroToOneIsRejected(_ share: Double) throws {
-        var stock = try FilmStock.bundled(named: "tungsten-500")
-        stock.halationGreenShare = share
-        #expect {
-            try FilmModel(stock: stock)
-        } throws: { error in
-            guard case .invalidStock(let reason) = error as? EmulsionError else { return false }
-            return reason.contains("green share")
         }
     }
 

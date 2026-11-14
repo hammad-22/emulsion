@@ -37,7 +37,7 @@ struct HalationTests {
 
     /// Added layer exposure ΔE = E′ − E per pixel, E′ from the measured glow.
     static func addedExposure(_ scene: CIImage, _ a: Adjustments) throws -> [SIMD3<Double>] {
-        let k = Halation.layerReturn(amount: a.halation, backing: a.backing)
+        let k = Halation.layerReturn(amount: a.halation, backing: a.backing, greenShare: a.model.halationGreenShare)
         return zip(layerExposure(scene, a), try glow(scene, saturation: a.printSaturation)).map { exposure, glow in
             Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero) * pow(2, a.exposure), layerReturn: k) - exposure
         }
@@ -45,7 +45,7 @@ struct HalationTests {
 
     /// k / (1 + k) per layer: the share of a layer's exposure the glow replaces.
     static func share(_ backing: AntihalationBacking = .unbacked) -> SIMD3<Double> {
-        let k = Halation.layerReturn(amount: 1, backing: backing)
+        let k = Halation.layerReturn(amount: 1, backing: backing, greenShare: FilmLook.stock.halationGreenShare)
         return k / (1 + k)
     }
 
@@ -413,7 +413,7 @@ struct HalationTests {
         let printed = try EmulsionTestCase.sharedRenderer.filmPrint(
             Negative(image: scene, contract: .sceneReferred), glow: glow, noise: black, a)
         let gpu = EmulsionTestCase.codes(printed)
-        let k = Halation.layerReturn(amount: a.halation, backing: a.backing)
+        let k = Halation.layerReturn(amount: a.halation, backing: a.backing, greenShare: a.model.halationGreenShare)
         let gain = pow(2, a.exposure)
         var worst = 0.0
         for i in colors.indices {
@@ -472,7 +472,7 @@ struct HalationTests {
         #expect(abs(net) <= 0.01 * moved, "net \(net) of \(moved) moved")
         print(String(format: "HALATION net %.2f of %.1f moved", net, moved))
 
-        let k = Halation.layerReturn(amount: 1, backing: .unbacked)
+        let k = Halation.layerReturn(amount: 1, backing: .unbacked, greenShare: FilmLook.stock.halationGreenShare)
         let centre = SIMD2(Double(size / 2), Double(size / 2))
         let exposure = disc.discExposure()
         let measured = exposure.x + added[EmulsionTestCase.pixel(x: size / 2, y: size / 2, width: size)].x

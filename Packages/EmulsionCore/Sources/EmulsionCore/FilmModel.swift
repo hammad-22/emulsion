@@ -87,7 +87,7 @@ public struct FilmModel: Sendable, Equatable {
         highlightChromaRetention = stock.rendering.highlightChromaRetention
         middleGrayOut = stock.rendering.middleGrayOut
         colorBalanceKelvin = stock.colorBalanceKelvin
-        halationGreenShare = stock.halationGreenShare ?? Halation.defaultGreenShare
+        halationGreenShare = stock.rendering.halationGreenShare ?? Halation.defaultGreenShare
         calibrate()
         try validateCalibration()
     }
@@ -286,7 +286,7 @@ extension FilmModel {
                 CameraWhiteBalance.temperatureRange.contains(kelvin),
                 "the color balance must be a temperature the RAW decoder accepts (\(CameraWhiteBalance.temperatureRange) K).")
         }
-        if let share = stock.halationGreenShare {
+        if let share = stock.rendering.halationGreenShare {
             try require((0...1).contains(share), "the halation green share must be between 0 and 1.")
         }
     }

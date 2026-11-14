@@ -143,6 +143,8 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
     case printingDensityNotFinite, printingDensityDiagonalNotPositive, printingDensitySingular, printingDensityGammaNotPositive
     case zeroPrintRange, zeroPrintShape, negativeMinimumDensity, middleGrayOutOfRange, retentionOutOfRange
     case sensitivityRowNotOne, dyeRowNotOne, calibrationCannotConverge
+    case balanceBelowTheDecoderRange, balanceAboveTheDecoderRange, balanceNotANumber
+    case greenShareBelowZero, greenShareAboveOne, greenShareNotANumber
 
     var testDescription: String { "\(self)" }
 
@@ -181,6 +183,12 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
         case .dyeRowNotOne: s.print.dyes[2, 2] -= 0.01
         // A nearly flat print curve stays near density 0.8: mid-gray can't print as bright as 0.17.
         case .calibrationCannotConverge: s.print.gamma = SIMD3(repeating: 0.01)
+        case .balanceBelowTheDecoderRange: s.colorBalanceKelvin = 100
+        case .balanceAboveTheDecoderRange: s.colorBalanceKelvin = 60000
+        case .balanceNotANumber: s.colorBalanceKelvin = .nan
+        case .greenShareBelowZero: s.rendering.halationGreenShare = -0.01
+        case .greenShareAboveOne: s.rendering.halationGreenShare = 1.01
+        case .greenShareNotANumber: s.rendering.halationGreenShare = .nan
         }
         return s
     }
@@ -206,6 +214,8 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
         case .sensitivityRowNotOne: "sensitivity"
         case .dyeRowNotOne: "dye"
         case .calibrationCannotConverge: "printer lights"
+        case .balanceBelowTheDecoderRange, .balanceAboveTheDecoderRange, .balanceNotANumber: "color balance"
+        case .greenShareBelowZero, .greenShareAboveOne, .greenShareNotANumber: "green share"
         }
     }
 }

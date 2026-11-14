@@ -22,13 +22,11 @@ enum Halation {
     /// (`geometry.returned_fraction`).
     static let baseReturnFraction = 0.584
     /// Green layer's share of the red layer's halation, for a stock that doesn't set one
-    /// (`FilmStock.halationGreenShare`). ESTIMATED, an artistic choice made by eye, not a measurement:
-    /// the green layer sits above the red one, so the returning light reaches it second. In night
-    /// photographs on a negative with the backing removed (looked at, not stored), halos around point
-    /// lights are saturated red discs with a white core; at 0.25 the unbacked halo at amount 1 turned
-    /// orange-yellow next to the source. The tungsten stock sets 0.03 (Tungsten 800 only, MOV-148): by eye
-    /// against the owner's night scans, its unbacked halos boosted by the clipped-highlight estimate read
-    /// yellow-orange at 0.1 and red around a near-white core at 0.03 (rim ≈ (190, 90, 45) display RGB).
+    /// (`FilmStock.Rendering.halationGreenShare`; the tungsten stock's is in docs/ENGINE.md). ESTIMATED, an artistic
+    /// choice made by eye, not a measurement: the green layer sits above the red one, so the returning light reaches
+    /// it second. In night photographs on a negative with the backing removed (looked at, not stored), halos around
+    /// point lights are saturated red discs with a white core; at 0.25 the unbacked halo at amount 1 turned
+    /// orange-yellow next to the source.
     static let defaultGreenShare = 0.1
 
     /// Kernel value h·t² at `radius` base thicknesses (per unit returned light).
@@ -50,7 +48,7 @@ enum Halation {
     /// k per layer (red, green, blue): returned light per unit of the exposing light. The amount
     /// (0…1) reads as the share of the exposing light that scatters into the base (a modelling
     /// assumption). Blue is 0: the yellow filter layer stops blue light above the green and red layers.
-    static func layerReturn(amount: Double, backing: AntihalationBacking, greenShare: Double = defaultGreenShare) -> SIMD3<Double> {
+    static func layerReturn(amount: Double, backing: AntihalationBacking, greenShare: Double) -> SIMD3<Double> {
         let red = amount * baseReturnFraction * backing.returnFraction
         return SIMD3(red, red * greenShare, 0)
     }
