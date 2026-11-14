@@ -19,7 +19,9 @@ public actor RenderService {
     /// white balance replaces it, so dragging the temperature doesn't fill the cache. A photo that
     /// isn't RAW (no `asShotWhiteBalance`) is never developed again for a white balance. The open
     /// photo develops again from its kept decoder (`openDecoder`); any other reads its file again.
-    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?)] = [:]
+    /// `fullSizeClippedLight` records that the negative carries the clipped light of a full-size develop
+    /// (`Renderer.attachingClippedLight`).
+    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, fullSizeClippedLight: Bool)] = [:]
     /// Least recently used first; the oldest preview is dropped past `maxCachedPreviews`.
     private var lruKeys: [String] = []
     private let maxCachedPreviews = 12
@@ -67,12 +69,22 @@ public actor RenderService {
         return new
     }
 
-    private func negative(_ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?) throws -> Negative {
+    /// The preview develop of `url`, cached. With `fullSizeClippedLight` (the open photo with the clipped-highlight
+    /// estimate on), it carries the clipped light of a full-size develop at the same white balance, taken once per
+    /// preview: a preview's own pixels average small lamps below the clip, so its estimate would differ from the
+    /// export's (MOV-148).
+    private func negative(
+        _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, fullSizeClippedLight: Bool = false
+    ) throws -> Negative {
         let maxDimension = (requested / previewSizeStep).rounded(.up) * previewSizeStep
         let key = "\(url.absoluteString)@\(Int(maxDimension))"
         if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
             markUsed(key)
-            return cached.negative
+            guard fullSizeClippedLight, !cached.fullSizeClippedLight, cached.negative.clipLevel != nil else { return cached.negative }
+            let attached = try engine().attachingClippedLight(
+                of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: cached.negative)
+            previews[key] = (attached, cached.whiteBalance, true)
+            return attached
         }
         let renderer = try engine()
         let developed =
@@ -82,8 +94,12 @@ public actor RenderService {
         // Draft RAW decode may come back larger than asked; fit it exactly. Then render it
         // once into a half-float buffer, so slider moves don't redo the RAW develop or the
         // JPEG inversion (Core Image doesn't cache intermediates for us).
-        let fitted = try renderer.materialize(try renderer.resized(developed, longestEdge: maxDimension))
-        previews[key] = (fitted, whiteBalance)
+        var fitted = try renderer.materialize(try renderer.resized(developed, longestEdge: maxDimension))
+        let attachesClippedLight = fullSizeClippedLight && fitted.clipLevel != nil
+        if attachesClippedLight {
+            fitted = try renderer.attachingClippedLight(of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: fitted)
+        }
+        previews[key] = (fitted, whiteBalance, attachesClippedLight)
         markUsed(key)
         if lruKeys.count > maxCachedPreviews { previews[lruKeys.removeFirst()] = nil }
         return fitted
@@ -100,8 +116,15 @@ public actor RenderService {
         if let cached = cachedThumbnail(url, adjustments, maxDimension: maxDimension) { return cached }
         try Task.checkCancellation()
         let renderer = try engine()
+        // Only the open photo takes its clipped light from a full-size develop; library thumbnails use their own, so
+        // they underestimate the halos of lamps a few pixels wide.
+        let fullSizeClippedLight =
+            adjustments.halation > 0 && adjustments.highlightEnergyStops > 0 && openPhoto.withLock { $0 } == url
         let image = try renderer.cgImage(
-            renderer.render(negative(url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance), adjustments))
+            renderer.render(
+                negative(
+                    url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance,
+                    fullSizeClippedLight: fullSizeClippedLight), adjustments))
         thumbnails.keep(image, url, adjustments, maxDimension: maxDimension)
         latestRenders.keep(image, url, maxDimension: maxDimension)
         return image

@@ -54,10 +54,29 @@ struct SliderDragProbe {
             adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
             return adjustments
         }
+        // The night look's clipped-highlight estimate takes the preview's clipped light from a full-size develop (MOV-148).
+        var night = Adjustments()
+        (night.halation, night.backing, night.highlightEnergyStops) = (1, .unbacked, 4)
+        let estimateOn = try await clock.measure { _ = try await service.image(url, night, maxDimension: Self.previewPixels) }
+        let nightWarmth = try await updatesPerSecond { amount in
+            var adjustments = night
+            adjustments.warmth = amount
+            return adjustments
+        }
+        let nightWhiteBalance = try await updatesPerSecond { amount in
+            var adjustments = night
+            adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
+            return adjustments
+        }
         print(
             String(
                 format:
                     "12 MP %@, %d px preview: open %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%d file reads)",
                 "\(mosaic)", Int(Self.previewPixels), open / .milliseconds(1), printerLights, whiteBalance, await service.fileReadCount))
+        print(
+            String(
+                format:
+                    "  clipped-highlight estimate on: first render %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s",
+                estimateOn / .milliseconds(1), nightWarmth, nightWhiteBalance))
     }
 }

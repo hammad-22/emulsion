@@ -407,3 +407,33 @@ extension RenderServiceTests {
         #expect(await service.asShotWhiteBalance(library.folder.appending(path: "missing.dng")) == nil)
     }
 }
+
+// MARK: Clipped-highlight estimate (MOV-148)
+
+extension RenderServiceTests {
+    /// With the clipped-highlight estimate on, the open photo's preview takes its clipped light from one full-size
+    /// develop (its file read once more), kept with the preview, so slider moves don't develop it again. Without the
+    /// estimate, or for a photo that isn't open (library thumbnails), there is no full-size develop.
+    @Test func theOpenPhotoTakesItsClippedLightFromOneFullSizeDevelop() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        var estimate = Adjustments.neutral
+        (estimate.halation, estimate.backing, estimate.highlightEnergyStops) = (1, .unbacked, 4)
+
+        _ = try await service.image(url, estimate, maxDimension: 512)
+        #expect(await service.fileReadCount == 1, "not open: the preview's own clipped light")
+
+        service.open(url)
+        _ = try await service.image(url, .neutral, maxDimension: 1024)
+        let opened = await service.fileReadCount
+        _ = try await service.image(url, estimate, maxDimension: 1024)
+        #expect(await service.fileReadCount == opened + 1, "one full-size develop for the clipped light")
+        for warmth in [0.1, 0.2, 0.3] {
+            var step = estimate
+            step.warmth = warmth
+            _ = try await service.image(url, step, maxDimension: 1024)
+        }
+        #expect(await service.fileReadCount == opened + 1, "kept with the preview")
+    }
+}
