@@ -24,24 +24,30 @@ public struct Negative: @unchecked Sendable {
     /// the scene estimate of display white. Light at or above it lost its true radiance; the halation estimate of
     /// clipped energy (`Adjustments.highlightEnergyStops`) starts below it.
     public let clipLevel: Double?
+    /// The clipped light (`Halation.clippedLight`) of the full-resolution input, resized to this image, when this
+    /// image is smaller than the input (`Renderer.resized`, `Renderer.attachingClippedLight`); nil at the input's own
+    /// size, where the renderer takes it from `image`. A lazy image until a renderer materializes it.
+    let clippedLight: CIImage?
     public var size: CGSize { image.extent.size }
 
     init(
         image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
-        clipLevel: Double? = nil
+        clipLevel: Double? = nil, clippedLight: CIImage? = nil
     ) {
         self.image = image
         self.contract = contract
         self.exposureAnchorStops = exposureAnchorStops
         self.asShotWhiteBalance = asShotWhiteBalance
         self.clipLevel = clipLevel
+        self.clippedLight = clippedLight
     }
 
-    /// This negative with another image of the same light (resized or rendered into a buffer).
-    func with(image: CIImage) -> Negative {
+    /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped light
+    /// at that image's size.
+    func with(image: CIImage, clippedLight: CIImage?) -> Negative {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
-            clipLevel: clipLevel)
+            clipLevel: clipLevel, clippedLight: clippedLight)
     }
 }
 

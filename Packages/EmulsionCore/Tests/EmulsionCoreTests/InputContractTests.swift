@@ -44,7 +44,7 @@ struct InputContractTests {
         #expect(developed.contract == .displayReferred)
         let materialized = try renderer.materialize(developed)
         #expect(materialized.contract == .displayReferred)
-        let resized = renderer.resized(materialized, longestEdge: materialized.size.width / 2)
+        let resized = try renderer.resized(materialized, longestEdge: materialized.size.width / 2)
         #expect(resized.size.width < materialized.size.width)
         #expect(resized.contract == .displayReferred)
     }

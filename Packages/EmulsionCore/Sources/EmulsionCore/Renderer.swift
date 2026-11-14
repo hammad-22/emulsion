@@ -39,7 +39,8 @@ public final class Renderer: @unchecked Sendable {
             a.halation > 0
             ? try kernels.halationGlow(
                 of: exposedScene(negative, a), model: a.model, saturation: a.printSaturation,
-                energy: Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: negative.clipLevel)) : nil
+                energy: Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: negative.clipLevel),
+                clippedLight: negative.clippedLight) : nil
         let noise = a.grain > 0 ? try kernels.grainNoise(extent, seed: a.seed) : nil
         var image = try filmPrint(negative, glow: glow, noise: noise, a)
         if a.scanToning > 0 {
@@ -91,25 +92,50 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// Develop once: render the (lazy) negative into a half-float buffer so interactive edits
-    /// only re-run the look, never the RAW demosaic. Extended-range values are preserved.
+    /// only re-run the look, never the RAW demosaic. Extended-range values are preserved. Its clipped light stays lazy
+    /// (most edits never read it); `attachingClippedLight` materializes one.
     public func materialize(_ negative: Negative) throws -> Negative {
-        let w = Int(negative.size.width)
-        let h = Int(negative.size.height)
-        var buffer: CVPixelBuffer?
-        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary
-        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_64RGBAHalf, attributes, &buffer) == kCVReturnSuccess, let buffer else {
-            throw EmulsionError.renderFailed
-        }
-        context.render(negative.image, to: buffer, bounds: negative.image.extent, colorSpace: Self.workingSpace)
-        return negative.with(image: CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace]))
+        try negative.with(image: materialized(negative.image), clippedLight: negative.clippedLight)
     }
 
-    public func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
+    /// `image` rendered into a half-float buffer of its size.
+    private func materialized(_ image: CIImage) throws -> CIImage {
+        var buffer: CVPixelBuffer?
+        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary
+        guard
+            CVPixelBufferCreate(nil, Int(image.extent.width), Int(image.extent.height), kCVPixelFormatType_64RGBAHalf, attributes, &buffer)
+                == kCVReturnSuccess, let buffer
+        else { throw EmulsionError.renderFailed }
+        context.render(image, to: buffer, bounds: image.extent, colorSpace: Self.workingSpace)
+        return CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace])
+    }
+
+    /// `negative` fitted within `longestEdge` (Lanczos). With a clip level, its clipped light, taken at `negative`'s
+    /// size, is resized the same way, so the clipped-highlight estimate doesn't depend on the size (area resampling
+    /// keeps the clipped light's energy where the resized image no longer reaches the clip).
+    public func resized(_ negative: Negative, longestEdge: CGFloat) throws -> Negative {
         let scale = min(1, longestEdge / max(negative.size.width, negative.size.height))
         guard scale < 1 else { return negative }
-        let image = negative.image.lanczosScaled(by: scale)
         let e = CGRect(x: 0, y: 0, width: floor(negative.size.width * scale), height: floor(negative.size.height * scale))
-        return negative.with(image: image.cropped(to: e))
+        return negative.with(
+            image: negative.image.lanczosScaled(by: scale).cropped(to: e),
+            clippedLight: try clippedLight(of: negative).map { $0.lanczosScaled(by: scale).cropped(to: e) })
+    }
+
+    /// `preview`, a smaller develop of the same photo, white balance and anchor as `full` (a RAW draft decode, which
+    /// averages small lamps away before any clip test), with `full`'s clipped light resized to it and materialized.
+    /// The clipped-highlight estimate then matches the full-size render's. Unchanged without a clip level.
+    public func attachingClippedLight(of full: Negative, to preview: Negative) throws -> Negative {
+        guard let clipped = try clippedLight(of: full) else { return preview }
+        let scale = max(preview.size.width, preview.size.height) / max(full.size.width, full.size.height)
+        let fitted = (scale < 1 ? clipped.lanczosScaled(by: scale) : clipped).cropped(to: preview.image.extent)
+        return preview.with(image: preview.image, clippedLight: try materialized(fitted))
+    }
+
+    /// The clipped light at `negative`'s size: its own, or taken from its image; nil without a clip level.
+    private func clippedLight(of negative: Negative) throws -> CIImage? {
+        guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return nil }
+        return try negative.clippedLight ?? kernels.clippedLight(of: negative.image, energy: Halation.clippedRange(clipLevel: clipLevel))
     }
 
     public func cgImage(_ image: CIImage) throws -> CGImage {

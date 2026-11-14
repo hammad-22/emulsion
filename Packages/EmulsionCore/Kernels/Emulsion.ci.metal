@@ -378,15 +378,21 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 // Light re-exposing the emulsion from behind after reflecting at the back of the base; linear in
 // exposure. The film kernels add the glow to the layer exposure (exposeLayers).
 
-// Estimated energy of clipped highlights (Halation.highlightEnergyGain; ARTISTIC): the source light is
-// scaled by 1 + (2^stops − 1)·w·s. w = smoothstep(start, clip, brightest channel of the working-space scene
-// light rgb), energy = (2^stops − 1, start, clip, 0); s keeps the boost for sources on dark surroundings:
-// 1 − smoothstep(highlightEnergySurround, surround), surround the scene's brightness relative to the clip
-// (highlightSurroundSource) blurred wide. A heuristic: lamps sit on dark surroundings, clipped clouds in bright sky.
+// Estimated energy of clipped highlights (Halation.highlightEnergySource; ARTISTIC): the source light p
+// becomes p + (2^stops − 1)·s·c. c is the clipped light, p·w with w = smoothstep(start, clip, brightest
+// channel), taken at the input's full resolution and resized with the image, so its energy doesn't depend on
+// the preview size; energy = (2^stops − 1, start, clip, 0). s keeps the boost for sources on dark
+// surroundings: 1 − smoothstep(highlightEnergySurround, surround), surround the scene's brightness relative
+// to the clip (highlightSurroundSource) blurred wide. A heuristic: lamps sit on dark surroundings, clipped
+// clouds in bright sky.
 constant float2 highlightEnergySurround=float2(0.08,0.3);
-float highlightEnergyGain(float3 rgb, float4 energy, float surround) {
-    float bright=smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround);
-    return 1.0+energy.x*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z)))*(1.0-bright);
+// The boosted source's largest layer exposure: 2^14, a quarter of half float's largest value (65504), so the
+// blurs (Core Image's working format is half float) and the profile's positive weights (sum 2.0) stay finite.
+constant float halationMaxSourceExposure=16384.0;
+// Scene light (working space, premultiplied) → the clipped light c = rgb·w (working space), opaque.
+extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energy) {
+    float3 rgb=sample.rgb/max(sample.a,1e-6);
+    return float4(rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z))),1.0);
 }
 // Scene light (working space, premultiplied) → its brightness relative to the clip level, clamp(brightest channel
 // / energy.z, 0, 1) (rgb), opaque; the renderer blurs it into the surround for halationSourceClipped.
@@ -404,13 +410,14 @@ float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturat
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
-// halationSource with clipped highlights' estimated energy (`energy`, above); `surround` (r) is the blurred
-// highlightSurroundSource.
-extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t surround, float4 m0, float4 m1,
-                                        float4 m2, float saturation, float4 energy) {
-    float3 rgb=sample.rgb/max(sample.a,1e-6);
-    float3 p=toP3(rgb)*highlightEnergyGain(rgb,energy,surround.r);
-    return float4(halationExposure(p,m0,m1,m2,saturation),1.0);
+// halationSource with clipped highlights' estimated energy (`energy`, above): `clippedLight` (rgb) is
+// highlightClippedLight at this size, `surround` (r) the blurred highlightSurroundSource. Capped at
+// halationMaxSourceExposure.
+extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
+                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy) {
+    float dark=1.0-smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r);
+    float3 p=toP3(sample.rgb/max(sample.a,1e-6)+energy.x*dark*clippedLight.rgb);
+    return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }
 // Warp: destination coordinate → the source coordinate reflected at the edges of `extent` (x, y,
 // width, height), repeating without end. Pixel centres map to pixel centres (edge pixels are

@@ -31,7 +31,7 @@ public struct Adjustments: Codable, Equatable, Sendable {
     /// Push or pull processing is not modelled (docs/FILM-THEORY.md G-13).
     public var ratingStops: Double = 0
     /// Estimated energy of clipped highlights for halation only, in stops (0…10; 0 off): light at the input's clip
-    /// level feeds the halation glow 2^stops times stronger (`Halation.highlightEnergyGain`). Artistic.
+    /// level feeds the halation glow 2^stops times stronger (`Halation.highlightEnergySource`). Artistic.
     public var highlightEnergyStops: Double = 0
     /// Scan toning (0…1; 0 off): an artistic lab-scan grade of the print (`ScanToning`).
     public var scanToning: Double = 0

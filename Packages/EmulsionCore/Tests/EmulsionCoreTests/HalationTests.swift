@@ -115,34 +115,121 @@ struct HalationTests {
         SIMD3(0.8224619687, 0.1775380313, 0), SIMD3(0.0331941989, 0.9668058011, 0), SIMD3(0.0170826307, 0.0723974407, 0.9105199286),
     ])
 
-    /// The kernel `halationSourceClipped` against its Swift mirror: layer exposure of the light scaled by
-    /// `Halation.highlightEnergyGain`, over brightest channels from 0.3 to 1.5 × the clip level, neutral and chromatic,
-    /// at surround brightnesses below, inside and above the fade. Measured: 3e-7 relative.
-    @Test(arguments: [0.0, 0.15, 0.5])
-    func highlightEnergySourceMatchesItsMirror(_ surroundBrightness: Double) throws {
-        let (clip, stops) = (2.0, 6.0)
-        let colors: [SIMD3<Float>] = (0..<64).flatMap { i -> [SIMD3<Float>] in
+    /// Chromatic and neutral scene light with brightest channels from 0.3 to 1.5 × `clip` (working space).
+    private static func clipSweep(clip: Double) -> [SIMD3<Float>] {
+        (0..<64).flatMap { i -> [SIMD3<Float>] in
             let v = Float((0.3 + 1.2 * Double(i) / 63) * clip)
             return [SIMD3(v, v, v), SIMD3(v, 0.4 * v, 0.1 * v), SIMD3(0.2 * v, v, 0.6 * v)]
         }
+    }
+
+    /// The kernels `highlightClippedLight` and `highlightSurroundSource` against their Swift mirrors
+    /// (`Halation.clippedLight`, `Halation.relativeBrightness`), over the clip sweep. Measured: 1e-7 relative.
+    @Test func clippedLightAndSurroundSourceMatchTheirMirrors() throws {
+        let clip = 2.0
+        let colors = Self.clipSweep(clip: clip)
         let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
+        let energy = Halation.clippedRange(clipLevel: clip)
+        let kernels = EmulsionTestCase.kernels
+        let clipped = Fixtures.linear(try kernels.clippedLight(of: scene, energy: energy))
+        let surround = Fixtures.linear(try kernels.run(kernels.highlightSurroundSource, scene.extent, [scene, CIVector(energy)]))
+        for (i, color) in colors.enumerated() {
+            let rgb = SIMD3<Double>(color)
+            let expected = Halation.clippedLight(rgb, energy: energy)
+            #expect(simd_reduce_max(simd_abs(clipped[i] - expected)) <= 1e-5 * max(rgb.max(), 1), "\(rgb): \(clipped[i]) vs \(expected)")
+            let u = Halation.relativeBrightness(brightest: rgb.max(), energy: energy)
+            #expect(abs(surround[i].x - u) < 1e-5, "\(rgb): \(surround[i].x) vs \(u)")
+        }
+    }
+
+    /// The kernel `halationSourceClipped` against its Swift mirror: layer exposure of `Halation.highlightEnergySource`,
+    /// over the clip sweep, at surround brightnesses below, inside and above the fade. The clipped light is the scene's
+    /// own (a full-size render) or a different one (a preview's, resized from full size). Measured: 3e-7 relative.
+    @Test(arguments: [0.0, 0.15, 0.5], [false, true])
+    func highlightEnergySourceMatchesItsMirror(_ surroundBrightness: Double, _ resizedClippedLight: Bool) throws {
+        let (clip, stops) = (2.0, 6.0)
+        let colors = Self.clipSweep(clip: clip)
+        let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
+        let clippedLight = colors.map { color in
+            resizedClippedLight
+                ? SIMD3<Float>(0.3 * color.z, 0.5 * color.x, 0.1 * color.y)
+                : SIMD3<Float>(Halation.clippedLight(SIMD3<Double>(color), energy: energy))
+        }
+        let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
+        let clipped = Fixtures.row(clippedLight, space: Fixtures.linearSRGB)
         let surround = Fixtures.image(width: colors.count, height: 1, space: Fixtures.linearSRGB) { _, _ in
             SIMD3(repeating: Float(surroundBrightness))
         }
-        let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
         let kernels = EmulsionTestCase.kernels
         let model = FilmLook.tungstenStock
         let source = try kernels.run(
             kernels.halationSourceClipped, scene.extent,
-            [scene, surround] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(energy)])
+            [scene, clipped, surround] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(energy)])
         var worst = 0.0
-        for (measured, color) in zip(Fixtures.linear(source), colors) {
-            let rgb = SIMD3<Double>(color)
-            let gain = Halation.highlightEnergyGain(brightest: rgb.max(), stops: stops, clipLevel: clip, surround: surroundBrightness)
-            let expected = simd_max(model.sensitivity * (Self.p3FromWorking * rgb * gain), .zero)
+        for (i, measured) in Fixtures.linear(source).enumerated() {
+            let boosted = Halation.highlightEnergySource(
+                SIMD3(colors[i]), clippedLight: SIMD3(clippedLight[i]), energy: energy, surround: surroundBrightness)
+            let expected = simd_max(model.sensitivity * (Self.p3FromWorking * boosted), .zero)
             worst = max(worst, simd_reduce_max(simd_abs(measured - expected)) / max(expected.max(), 1e-6))
         }
         #expect(worst < 1e-5, "relative error \(worst)")
+    }
+
+    /// At the top of the stops range with a clip level far above any phone's (2^7, so the boosted light is 2^17), the
+    /// boosted source is capped at `Halation.maxSourceExposure` and the glow stays finite in Core Image's half-float
+    /// working format.
+    @Test func extremeEstimateKeepsTheGlowFinite() throws {
+        let (clip, stops, size) = (128.0, 10.0, 200)
+        let radius = Float(4 * Halation.pixelsPerBaseThickness(longEdge: Double(size)))
+        let lamp = SceneFixtures.disc(size: size, radius: radius, light: SIMD3(repeating: Float(clip)), background: 0)
+        let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
+        let image = try EmulsionTestCase.kernels.halationGlow(of: lamp, model: FilmLook.stock, saturation: 1.5, energy: energy)
+        // Rendered as the renderer renders: half-float working format, float output.
+        let halfFloat = CIContext(options: [.workingColorSpace: Fixtures.linearSRGB, .workingFormat: CIFormat.RGBAh])
+        var values = [Float](repeating: 0, count: size * size * 4)
+        halfFloat.render(
+            image, toBitmap: &values, rowBytes: size * 16, bounds: image.extent, format: .RGBAf, colorSpace: Fixtures.linearSRGB)
+        #expect(values.allSatisfy { $0.isFinite })
+        let peak = Double(values.max() ?? 0)
+        #expect(peak > 0.5 * Halation.maxSourceExposure && peak <= 2.01 * Halation.maxSourceExposure, "peak \(peak)")
+        let negative = Negative(image: lamp, contract: .sceneReferred, clipLevel: clip)
+        var a = Self.adjustments(1, .unbacked)
+        a.highlightEnergyStops = stops
+        a.color = 1
+        let codes = EmulsionTestCase.codes(try EmulsionTestCase.sharedRenderer.render(negative, a))
+        #expect(codes.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+    }
+
+    /// A lamp a few pixels wide at full size keeps its boost in a preview: the preview's clipped light is the full
+    /// size's resized (energy kept), where the preview's own pixels no longer reach the clip. Measured as the glow the
+    /// estimate adds (red layer, summed over the frame, per full-size pixel area) for lamps of radius 3, 6 and 12 px at
+    /// 4032 px and in a 1200 px preview of them. Measured: preview within 0.1%, +5.9% and +2.0% of full size. With the
+    /// preview's own clipped light (the clip test on its averaged pixels, as before) 3%, 45% and 80% of it; the review
+    /// that found this measured halo boosts of 1.0×, 1.0× and 7.4× in the preview against 11–16× (MOV-148).
+    @Test(arguments: [3.0, 6.0, 12.0])
+    func previewKeepsTheBoostOfSmallLamps(_ radius: Double) throws {
+        let (width, height, clip, stops) = (4032, 3024, 2.0, 4.0)
+        let renderer = EmulsionTestCase.sharedRenderer
+        let scene = Fixtures.image(width: width, height: height, space: Fixtures.linearSRGB) { x, y in
+            hypot(Double(x - width / 2), Double(y - height / 2)) < radius ? SIMD3(repeating: Float(clip)) : SIMD3(repeating: 0.01)
+        }
+        let full = Negative(image: scene, contract: .sceneReferred, clipLevel: clip)
+        func addedGlow(_ negative: Negative) throws -> Double {
+            let pixelArea = pow(Double(width) / negative.size.width, 2)
+            func glow(_ stops: Double) throws -> Double {
+                let image = try EmulsionTestCase.kernels.halationGlow(
+                    of: negative.image, model: FilmLook.stock, saturation: 1,
+                    energy: Halation.highlightEnergy(stops: stops, clipLevel: clip), clippedLight: negative.clippedLight)
+                return Fixtures.linear(image).reduce(0) { $0 + $1.x } * pixelArea
+            }
+            return try glow(stops) - glow(0)
+        }
+        let preview = try renderer.materialize(try renderer.resized(full, longestEdge: 1200))
+        let atFullSize = try addedGlow(full)
+        let inPreview = try addedGlow(preview)
+        #expect(atFullSize > 0 && abs(inPreview / atFullSize - 1) < 0.1, "full size \(atFullSize), preview \(inPreview)")
+        let ownClippedLight = try addedGlow(Negative(image: preview.image, contract: .sceneReferred, clipLevel: clip))
+        if radius == 3 { #expect(ownClippedLight < 0.1 * atFullSize, "preview's own clipped light \(ownClippedLight)") }
     }
 
     /// The glow of `scene` with the estimate at `stops` (clip level `clip`) and without it.

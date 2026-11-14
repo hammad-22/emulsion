@@ -67,19 +67,33 @@ enum Halation {
     /// clipping in clouds gives a low share; MOV-148).
     static let highlightEnergySurround = 0.08...0.3
 
+    /// The boosted source's largest layer exposure: 2^14, a quarter of half float's largest value (65504), so the
+    /// glow's blurs (Core Image's working format is half float) and the profile's positive weights (sum 2.0) stay
+    /// finite at the top of the stops range with a high clip level (kernel `halationSourceClipped`).
+    static let maxSourceExposure = 16384.0
+
+    /// The clipped light c = scene · w (working space), w = smoothstep(`highlightEnergyStartShare`·clip, clip,
+    /// brightest channel) (kernel `highlightClippedLight`). Taken at the input's full resolution and resized with the
+    /// image (`Renderer.resized`, `Renderer.attachingClippedLight`): area resampling keeps its energy, so a lamp
+    /// smaller than a preview pixel keeps its boost.
+    static func clippedLight(_ scene: SIMD3<Double>, energy: SIMD4<Double>) -> SIMD3<Double> {
+        scene * FilmModel.smoothstep(energy.y, energy.z, scene.max())
+    }
+
     /// Estimated energy of clipped highlights, for the halation source only (`Adjustments.highlightEnergyStops`):
-    /// scene light (working space) whose brightest channel `brightest` reaches `clipLevel` feeds the glow up to 2^stops
-    /// times stronger, from 1× at `highlightEnergyStartShare`·clip (smoothstep), but only where its `surround` is dark
-    /// (`highlightEnergySurround`). ARTISTIC, a heuristic: sensor clipping destroys the true radiance (night iPhone DNGs
-    /// clip about 3–4 stops over mid-gray; a lamp is roughly 10–17 stops over it, an ESTIMATE, not a measurement: its
-    /// emitting surface at about 10^4–10^5 cd/m² against lit night surfaces at about 1–10 cd/m², which a night
-    /// exposure puts near mid-gray), and clipped sources on dark surroundings are assumed to be lamps, far brighter
-    /// than a clipped cloud or wall in a bright surround. The stops are chosen by eye against scans of the night film.
-    /// Without a clip level (camera log, video) it is 1.
-    static func highlightEnergyGain(brightest: Double, stops: Double, clipLevel: Double?, surround: Double) -> Double {
-        let energy = highlightEnergy(stops: stops, clipLevel: clipLevel)
+    /// scene light `scene` (working space) plus (2^stops − 1) times its `clippedLight`, so light at the clip feeds the
+    /// glow up to 2^stops times stronger, from 1× at `highlightEnergyStartShare`·clip, but only where its `surround` is
+    /// dark (`highlightEnergySurround`); `energy` is `highlightEnergy`. ARTISTIC, a heuristic: sensor clipping destroys
+    /// the true radiance (night iPhone DNGs clip about 3–4 stops over mid-gray; a lamp is roughly 10–17 stops over it,
+    /// an ESTIMATE, not a measurement: its emitting surface at about 10^4–10^5 cd/m² against lit night surfaces at
+    /// about 1–10 cd/m², which a night exposure puts near mid-gray), and clipped sources on dark surroundings are
+    /// assumed to be lamps, far brighter than a clipped cloud or wall in a bright surround. The stops are chosen by
+    /// eye against scans of the night film. Without a clip level (camera log, video) the renderer leaves it out.
+    static func highlightEnergySource(
+        _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, energy: SIMD4<Double>, surround: Double
+    ) -> SIMD3<Double> {
         let bright = FilmModel.smoothstep(highlightEnergySurround.lowerBound, highlightEnergySurround.upperBound, surround)
-        return 1 + energy.x * FilmModel.smoothstep(energy.y, energy.z, brightest) * (1 - bright)
+        return scene + energy.x * (1 - bright) * clippedLight
     }
 
     /// Brightness relative to the clip level, clamped to 0…1 (kernel `highlightSurroundSource`): what the renderer
@@ -89,10 +103,16 @@ enum Halation {
     }
 
     /// The kernel `halationSourceClipped`'s `energy`: (2^stops − 1, start, clip, 0). Off (no stops or no clip level),
-    /// the gain is exactly 1 and the renderer runs `halationSource`, the glow without the estimate.
+    /// the renderer runs `halationSource`, the glow without the estimate.
     static func highlightEnergy(stops: Double, clipLevel: Double?) -> SIMD4<Double> {
         guard stops > 0, let clipLevel, clipLevel > 0 else { return SIMD4(0, 1, 2, 0) }
-        return SIMD4(pow(2, stops) - 1, highlightEnergyStartShare * clipLevel, clipLevel, 0)
+        return clippedRange(clipLevel: clipLevel) + SIMD4(pow(2, stops) - 1, 0, 0, 0)
+    }
+
+    /// `highlightEnergy` without the stops, (0, start, clip, 0): all the clipped light (kernel `highlightClippedLight`)
+    /// and the surround depend on.
+    static func clippedRange(clipLevel: Double) -> SIMD4<Double> {
+        SIMD4(0, highlightEnergyStartShare * clipLevel, clipLevel, 0)
     }
 
     /// Layer exposure with its halation: E′ = (E + k·glow) / (1 + k). Film speed is defined on
@@ -168,19 +188,22 @@ enum Halation {
 extension Kernels {
     /// The halation glow G over `scene`'s extent: rgb = `model`'s layer exposure without the exposure
     /// control (kernel `halationSource`, at the Color control's `saturation`; with the clipped-highlight estimate
-    /// `energy`, `Halation.highlightEnergy`, kernel `halationSourceClipped`) blurred by the profile, sized to the image's long edge. The film kernels
+    /// `energy`, `Halation.highlightEnergy`, kernel `halationSourceClipped`, and `clippedLight`, the full-resolution
+    /// clipped light resized to `scene`, else `scene`'s own) blurred by the profile, sized to the image's long edge. The film kernels
     /// clamp it at 0 and add it to the layer exposure; it is unclamped here, because one of the profile's weights is
     /// negative.
     func halationGlow(
-        of scene: CIImage, model: FilmModel, saturation: Double, energy: SIMD4<Double> = Halation.highlightEnergy(stops: 0, clipLevel: nil)
+        of scene: CIImage, model: FilmModel, saturation: Double, energy: SIMD4<Double> = Halation.highlightEnergy(stops: 0, clipLevel: nil),
+        clippedLight: CIImage? = nil
     ) throws -> CIImage {
         let extent = scene.extent
         let pixelsPerBase = Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
         let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
         let source: CIImage
         if energy.x > 0 {
+            let clipped = try clippedLight ?? self.clippedLight(of: scene, energy: energy)
             let surround = try surroundBrightness(of: scene, energy: energy, sigma: Halation.highlightEnergySurroundSigma * pixelsPerBase)
-            source = try run(halationSourceClipped, extent, [scene, surround] + exposure + [CIVector(energy)])
+            source = try run(halationSourceClipped, extent, [scene, clipped, surround] + exposure + [CIVector(energy)])
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
@@ -201,6 +224,14 @@ extension Kernels {
             blur.transformed(by: CGAffineTransform(scaleX: pow(2, CGFloat(level)), y: pow(2, CGFloat(level)))).cropped(to: extent)
         }
         return try run(halationMix, extent, returned + [weights])
+    }
+
+    /// The clipped light of `scene` at its own size (kernel `highlightClippedLight`, `Halation.clippedLight`), as an
+    /// intermediate: Core Image would otherwise move a later downscale (the glow's halvings, a preview's resize) in
+    /// front of the kernel, which then tests averaged pixels against the clip and drops small lamps (measured: a lamp
+    /// of radius 3 px at 4032 px lost 45% of its added glow).
+    func clippedLight(of scene: CIImage, energy: SIMD4<Double>) throws -> CIImage {
+        try run(highlightClippedLight, scene.extent, [scene, CIVector(energy)]).insertingIntermediate(cache: false)
     }
 
     /// The surround brightness around each pixel of `scene`: its brightness relative to the clip level (kernel

@@ -229,7 +229,7 @@ enum GrainMeasurement {
         let exportSD = lumaSD(linearCrop(export, x: margin, y: margin, size: crop))
         return try edges.map { edge in
             let scale = Double(w) / Double(edge)
-            let preview = try renderer.render(renderer.resized(negative, longestEdge: CGFloat(edge)), a)
+            let preview = try renderer.render(try renderer.resized(negative, longestEdge: CGFloat(edge)), a)
             let start = Double(margin) * scale
             let sourceOrigin = Int(start.rounded(.down))
             let sourceSide = Int((Double(crop) * scale).rounded(.up)) + 2

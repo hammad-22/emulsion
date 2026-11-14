@@ -198,7 +198,7 @@ struct VisualRegressionTests {
         for scene in RealScene.allCases {
             let raw = try Data(contentsOf: source.appending(path: scene.sourceName))
             let developed = try renderer.developer.develop(raw, maxDimension: RealScene.developDimension)
-            let frozen = renderer.resized(developed, longestEdge: RealScene.frozenLongEdge)
+            let frozen = try renderer.resized(developed, longestEdge: RealScene.frozenLongEdge)
             let half = SceneFile.halfImage(rendering: frozen.image)
             let file = try SceneFile.tiffData(half)
             #expect(try SceneFile.halfImage(tiffData: file) == half)
