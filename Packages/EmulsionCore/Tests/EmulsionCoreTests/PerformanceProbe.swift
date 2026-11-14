@@ -23,7 +23,8 @@ final class PerformanceProbe: XCTestCase {
                     .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
             }
             let scene = upscaled(SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
-            try time(r, Negative(image: scene, contract: .sceneReferred), "", full: a, w, h)
+            // Clipped at 2.0, so the Tungsten 800 look's clipped-highlight estimate is timed on its live path.
+            try time(r, Negative(image: scene, contract: .sceneReferred, clipLevel: 2), "", full: a, w, h)
             // A JPEG/HEIC: developed and materialized once (not timed), then rendered.
             let picture = upscaled(DisplayFixtures.displayP3) { x, y in SIMD3(Float(x) / 63, Float(y) / 47, 0.5) }
             try time(r, try r.materialize(try r.developer.sceneFromDisplay(picture)), "display-referred ", full: a, w, h)
@@ -35,7 +36,9 @@ final class PerformanceProbe: XCTestCase {
     }
 
     private func time(_ r: Renderer, _ neg: Negative, _ kind: String, full a: Adjustments, _ w: Int, _ h: Int) throws {
-        for (label, adj) in [("look only", Adjustments.neutral), ("full", a)] {
+        var tungsten800 = CuratedLooks.recipes.first { $0.adjustments.stock == .tungsten }?.adjustments ?? a
+        tungsten800.seed = a.seed
+        for (label, adj) in [("look only", Adjustments.neutral), ("full", a), ("tungsten 800", tungsten800)] {
             let times = try Self.milliseconds(runs: 5) {
                 let cg = try r.cgImage(try r.render(neg, adj))
                 _ = cg.dataProvider?.data
