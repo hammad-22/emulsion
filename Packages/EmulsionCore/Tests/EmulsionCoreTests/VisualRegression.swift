@@ -44,12 +44,15 @@ enum VisualRegression {
     static let photoLocalToneThresholds = Thresholds(
         mean: thresholds.mean, p95: thresholds.p95, max: thresholds.max, allowsIsolatedOutliers: true,
         minimumStructuralSimilarity: 0.999)
-    /// Real photographs: the ΔE00 limits plus structure (MOV-146). ΔE00 misses grain: removing the
-    /// default look's grain (0.35) from a frozen photo moves it by mean 0.075, p95 0.19, max 0.40,
-    /// inside every limit, but drops SSIM to 0.99952 (iPhone 12 Pro) and 0.99970 (Pixel 8 Pro); a
-    /// new grain seed drops it to 0.99906 and 0.99941. Blur of σ 0.3 px gives 0.994–0.997. Rendered
-    /// twice, SSIM is 1. The local-tone cases above take 0.999 instead: CI's isolated outliers
-    /// (16 pixels moved ≈ 4 ΔE00, simulated) cost them up to 0.00034, and they have no grain.
+    /// Real photographs: the ΔE00 limits plus structure (MOV-146). Measured with grain v1 (MOV-146):
+    /// removing the default look's grain (0.35) moved a frozen photo by ΔE00 max 0.40, inside every
+    /// limit, and dropped SSIM to 0.99952 (iPhone 12 Pro) and 0.99970 (Pixel 8 Pro). With grain v2
+    /// (MOV-30) the same edits move ΔE00 max by 1.2–1.4 (no grain) and 1.8–2.0 (new seed), so ΔE00
+    /// catches them, while SSIM stays at 0.99986–0.99993 (no grain) and 0.99973–0.99986 (new seed):
+    /// the floor no longer catches grain loss alone and needs recalibrating for grain v2. Blur of
+    /// σ 0.3 px gives 0.994–0.997. Rendered twice, SSIM is 1. The local-tone cases above take 0.999
+    /// instead: CI's isolated outliers (16 pixels moved ≈ 4 ΔE00, simulated) cost them up to
+    /// 0.00034, and they have no grain.
     static let photoThresholds = Thresholds(
         mean: thresholds.mean, p95: thresholds.p95, max: thresholds.max, minimumStructuralSimilarity: 0.9998)
     /// ΔE00 shown as white in diff heat maps: twice the per-pixel limit.
