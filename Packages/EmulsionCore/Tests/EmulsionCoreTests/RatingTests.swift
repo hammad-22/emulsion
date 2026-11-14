@@ -30,7 +30,7 @@ struct RatingTests {
 
     /// Rendered: mid-gray (a chromatic tint too, within a code) is unchanged by the rating, and a deep shadow four stops
     /// under prints lighter. Measured: 13.0 → 14.9 codes (luminance, ×255 encoded).
-    @Test func renderKeepsMidGrayAndDeepensShadows() throws {
+    @Test func renderKeepsMidGrayAndLiftsShadows() throws {
         let colors: [SIMD3<Float>] = [SIMD3(repeating: 0.18), SIMD3(0.2, 0.17, 0.15), SIMD3(repeating: 0.18 / 16)]
         let scene = Fixtures.row(colors, space: SceneFixtures.linearP3)
         var boxSpeed = Adjustments.neutral

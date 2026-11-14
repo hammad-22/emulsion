@@ -47,10 +47,9 @@ public actor RenderService {
     private nonisolated let latestRenders: LatestRenderCache
     /// The open photo's clipped light, measured once from a full-size develop (MOV-148), on this actor right after the
     /// first render of it that uses the clipped-highlight estimate, at that render's white balance, and resized to each
-    /// of its previews: a preview's
-    /// own pixels (a RAW draft decode) average lamps a few pixels wide below the clip. Other white balances use it
-    /// unchanged, an approximation (white balance changes which light is clipped only slightly); export measures its
-    /// own. Every render of a photo with the estimate uses it while it is held, so the thumbnail cache keys on it.
+    /// of its previews: a preview's own pixels (a RAW draft decode) average lamps a few pixels wide below the clip.
+    /// Other white balances use it unchanged, an approximation (white balance changes which light is clipped only
+    /// slightly); export measures its own. Every render of a photo with the estimate uses it while it is held, so the thumbnail cache keys on it.
     /// Dropped when the photo closes. A nil value: measured, with none to use (no clip level, or the develop failed).
     private nonisolated let clippedLights = Mutex<[URL: ClippedLight?]>([:])
     /// The measurement in flight, and the photos rendered with their own clipped light while it ran: those renders
@@ -109,7 +108,7 @@ public actor RenderService {
     }
 
     /// The photo's measured clipped light, for a render that uses the clipped-highlight estimate (MOV-148): the held
-    /// one, else nil, and for the open photo a measurement starts off this actor, at `whiteBalance`.
+    /// one, else nil; for the open photo it queues the measurement as its own job on this actor, at `whiteBalance`.
     private func measuredClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) -> ClippedLight? {
         if let held = clippedLights.withLock({ $0[url] }) {
             // Measured: renders no longer wait for the measurement.
@@ -132,7 +131,7 @@ public actor RenderService {
         let light = try? engine().measureClippedLight(of: develop(url, maxDimension: nil, whiteBalance: whiteBalance))
         lastClippedLightMeasurement = ContinuousClock.now - start
         guard openPhoto.withLock({ $0 }) == url else { return }
-        clippedLights.withLock { $0[url] = .some(light ?? nil) }
+        clippedLights.withLock { $0[url] = .some(light) }
     }
 
     /// The measurement of `url`'s clipped light, while one is in flight or a render made during it hasn't been

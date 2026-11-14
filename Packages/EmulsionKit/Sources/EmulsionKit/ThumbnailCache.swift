@@ -22,12 +22,12 @@ final class ThumbnailCache: @unchecked Sendable {
         images.totalCostLimit = 64 << 20  // bytes; about 60 thumbnails at 512 px
     }
 
-    func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool = false) -> CGImage? {
+    func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool) -> CGImage? {
         guard let key = key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measuredClippedLight) else { return nil }
         return purgesUnderMemoryPressure ? images.object(forKey: key) : lock.withLock { unpurged[key] }
     }
 
-    func keep(_ image: CGImage, _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool = false) {
+    func keep(_ image: CGImage, _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool) {
         guard let key = key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measuredClippedLight) else { return }
         if purgesUnderMemoryPressure {
             images.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)

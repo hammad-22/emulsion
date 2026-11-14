@@ -23,7 +23,7 @@ public struct Negative: @unchecked Sendable {
     /// known clip (camera log and video): RAW, the decoder's white 2^(BaselineExposure + anchor); display-referred,
     /// the scene estimate of display white. Light at or above it lost its true radiance; the halation estimate of
     /// clipped energy (`Adjustments.highlightEnergyStops`) starts below it.
-    public let clipLevel: Double?
+    let clipLevel: Double?
     /// The clipped-highlight estimate's inputs at this image's size, when this image is smaller than the input
     /// (`Renderer.preview`); nil at the input's own size, where the renderer takes them from `image`.
     let clippedHighlights: ClippedHighlights?
