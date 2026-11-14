@@ -71,9 +71,11 @@ enum Halation {
     /// scene light (working space) whose brightest channel `brightest` reaches `clipLevel` feeds the glow up to 2^stops
     /// times stronger, from 1× at `highlightEnergyStartShare`·clip (smoothstep), but only where its `surround` is dark
     /// (`highlightEnergySurround`). ARTISTIC, a heuristic: sensor clipping destroys the true radiance (night iPhone DNGs
-    /// clip about 3–4 stops over mid-gray, where real lamps are 10 or more), and clipped sources on dark surroundings
-    /// are assumed to be lamps, far brighter than a clipped cloud or wall in a bright surround. The stops are chosen by
-    /// eye against scans of the night film. Without a clip level (camera log, video) it is 1.
+    /// clip about 3–4 stops over mid-gray; a lamp is roughly 10–17 stops over it, an ESTIMATE, not a measurement: its
+    /// emitting surface at about 10^4–10^5 cd/m² against lit night surfaces at about 1–10 cd/m², which a night
+    /// exposure puts near mid-gray), and clipped sources on dark surroundings are assumed to be lamps, far brighter
+    /// than a clipped cloud or wall in a bright surround. The stops are chosen by eye against scans of the night film.
+    /// Without a clip level (camera log, video) it is 1.
     static func highlightEnergyGain(brightest: Double, stops: Double, clipLevel: Double?, surround: Double) -> Double {
         let energy = highlightEnergy(stops: stops, clipLevel: clipLevel)
         let bright = FilmModel.smoothstep(highlightEnergySurround.lowerBound, highlightEnergySurround.upperBound, surround)
