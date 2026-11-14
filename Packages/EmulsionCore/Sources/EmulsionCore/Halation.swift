@@ -24,9 +24,10 @@ enum Halation {
     /// Green layer's share of the red layer's halation. ESTIMATED, an artistic choice made by eye, not
     /// a measurement: the green layer sits above the red one, so the returning light reaches it
     /// second. In night photographs on a negative with the backing removed (looked at, not stored),
-    /// halos around point lights are saturated red discs with a white core; at 0.25 the unbacked halo
-    /// at amount 1 turned orange-yellow next to the source.
-    static let greenShare = 0.1
+    /// halos around point lights are saturated red discs with a white core. Chosen by eye against the
+    /// owner's scans (MOV-148): at 0.1 the unbacked halos boosted by the clipped-highlight estimate read
+    /// yellow-orange; at 0.03 red around a near-white core, as in the scans (rim ≈ (190, 90, 45) display RGB).
+    static let greenShare = 0.03
 
     /// Kernel value h·t² at `radius` base thicknesses (per unit returned light).
     static func profile(radiusInBaseThicknesses radius: Double) -> Double {
