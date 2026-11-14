@@ -61,6 +61,10 @@ public struct FilmModel: Sendable, Equatable {
     /// the user sets one (`Adjustments.developWhiteBalance`).
     public let colorBalanceKelvin: Double?
 
+    /// The green layer's share of the red layer's halation (`Halation.layerReturn`): the stock's, else
+    /// `Halation.defaultGreenShare`.
+    let halationGreenShare: Double
+
     /// Printer lights (log10 print exposure per channel) solved for a neutral mid-gray.
     public private(set) var printerLights = SIMD3<Double>(repeating: 0)
 
@@ -83,6 +87,7 @@ public struct FilmModel: Sendable, Equatable {
         highlightChromaRetention = stock.rendering.highlightChromaRetention
         middleGrayOut = stock.rendering.middleGrayOut
         colorBalanceKelvin = stock.colorBalanceKelvin
+        halationGreenShare = stock.halationGreenShare ?? Halation.defaultGreenShare
         calibrate()
         try validateCalibration()
     }
@@ -280,6 +285,9 @@ extension FilmModel {
             try require(
                 CameraWhiteBalance.temperatureRange.contains(kelvin),
                 "the color balance must be a temperature the RAW decoder accepts (\(CameraWhiteBalance.temperatureRange) K).")
+        }
+        if let share = stock.halationGreenShare {
+            try require((0...1).contains(share), "the halation green share must be between 0 and 1.")
         }
     }
 
