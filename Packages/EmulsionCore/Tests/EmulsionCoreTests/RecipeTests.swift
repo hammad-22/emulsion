@@ -70,8 +70,8 @@ struct RecipeTests {
     }
 
     @Test func curatedLooksAreValidDistinctAndSeedIndependent() throws {
-        #expect(CuratedLooks.recipes.count == 4)
-        #expect(Set(CuratedLooks.recipes.map(\.id)).count == 4)
+        #expect(CuratedLooks.recipes.count == 5)
+        #expect(Set(CuratedLooks.recipes.map(\.id)).count == 5)
         for recipe in CuratedLooks.recipes {
             #expect(try Recipe.decode(recipe.encoded()) == recipe)
             var settings = Adjustments()
@@ -80,16 +80,15 @@ struct RecipeTests {
         }
     }
 
-    /// Format 2 stores the backing beside the numeric adjustments, in one `adjustments` object, and
-    /// requires it; an unknown backing is rejected.
-    @Test func formatTwoRequiresTheBacking() throws {
+    /// Format 2 and later store the backing beside the numeric adjustments, in one `adjustments` object, and
+    /// require it; an unknown backing is rejected.
+    @Test func backingIsRequired() throws {
         var unbacked = Adjustments()
         unbacked.backing = .unbacked
         let data = try Recipe(name: "Glow", adjustments: unbacked).encoded()
-        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(object["formatVersion"] as? Int == 2)
-        let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 9 && settings["backing"] as? String == "none")
+        let settings = try #require(
+            (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["adjustments"] as? [String: Any])
+        #expect(settings["backing"] as? String == "none")
         #expect(try Recipe.decode(data).adjustments.backing == .unbacked)
         let json = String(decoding: data, as: UTF8.self)
         let withoutBacking = json.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
@@ -99,6 +98,65 @@ struct RecipeTests {
         #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(unknown.utf8)) }
     }
 
+    /// Format 3 (MOV-148) writes and requires the stock, the rating, the clipped-highlight estimate and scan toning;
+    /// an unknown stock is rejected.
+    @Test func formatThreeRequiresTheNightSettings() throws {
+        let data = try Recipe(name: "Night", adjustments: Self.night).encoded()
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["formatVersion"] as? Int == 3)
+        let settings = try #require(object["adjustments"] as? [String: Any])
+        #expect(settings.count == 13 && settings["stock"] as? String == "tungsten")
+        #expect(try Recipe.decode(data).adjustments == Self.night)
+        let json = String(decoding: data, as: UTF8.self)
+        for key in ["stock", "ratingStops", "highlightEnergyStops", "scanToning"] {
+            var trimmed = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var adjustments = try #require(trimmed["adjustments"] as? [String: Any])
+            adjustments[key] = nil
+            trimmed["adjustments"] = adjustments
+            #expect(throws: EmulsionError.invalidRecipe, "\(key)") {
+                try Recipe.decode(JSONSerialization.data(withJSONObject: trimmed))
+            }
+        }
+        let unknown = json.replacingOccurrences(of: "\"stock\" : \"tungsten\"", with: "\"stock\" : \"infrared\"")
+        #expect(unknown != json)
+        #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(unknown.utf8)) }
+    }
+
+    /// Formats 1 and 2 have none of the format-3 settings; their keys there are unknown and ignored, so an older
+    /// file prints as every older reader prints it.
+    @Test func formatTwoIgnoresTheNightSettings() throws {
+        let json = String(decoding: try Recipe(name: "Night", adjustments: Self.night).encoded(), as: UTF8.self)
+        let formatTwo = json.replacingOccurrences(of: "\"formatVersion\" : 3", with: "\"formatVersion\" : 2")
+        #expect(formatTwo != json)
+        let read = try Recipe.decode(Data(formatTwo.utf8)).adjustments
+        #expect(read.stock == .standard && read.ratingStops == 0 && read.highlightEnergyStops == 0 && read.scanToning == 0)
+        #expect(read.backing == .unbacked && read.halation == Self.night.halation)
+    }
+
+    private static var night: Adjustments {
+        var a = Adjustments()
+        a.stock = .tungsten
+        a.ratingStops = -2.0 / 3.0
+        a.backing = .unbacked
+        a.halation = 1
+        a.highlightEnergyStops = 6
+        a.scanToning = 0.5
+        return a
+    }
+
+    @Test func rejectsNightSettingsOutsideTheirRanges() {
+        let invalid: [(WritableKeyPath<Adjustments, Double>, [Double])] = [
+            (\.ratingStops, [-2.01, 2.01, .nan]), (\.highlightEnergyStops, [-0.01, 10.01, .infinity]), (\.scanToning, [-0.01, 1.01]),
+        ]
+        for (path, values) in invalid {
+            for value in values {
+                var settings = Adjustments()
+                settings[keyPath: path] = value
+                #expect(throws: EmulsionError.invalidRecipe) { try Recipe(name: "Bad", adjustments: settings) }
+            }
+        }
+    }
+
     /// Format 1 has no backing and prints with rem-jet. A `backing` key in a format-1 file is an
     /// unknown key: ignored, as every format-1 reader ignores it, so it cannot change rendering
     /// without a version change (docs/RECIPES.md).
@@ -106,7 +164,7 @@ struct RecipeTests {
         var unbacked = Adjustments()
         unbacked.backing = .unbacked
         let json = String(decoding: try Recipe(name: "Glow", adjustments: unbacked).encoded(), as: UTF8.self)
-        let formatOne = json.replacingOccurrences(of: "\"formatVersion\" : 2", with: "\"formatVersion\" : 1")
+        let formatOne = json.replacingOccurrences(of: "\"formatVersion\" : 3", with: "\"formatVersion\" : 1")
         #expect(formatOne != json)
         #expect(try Recipe.decode(Data(formatOne.utf8)).adjustments.backing == .remJet)
         let withoutBacking = formatOne.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
@@ -129,8 +187,8 @@ struct RecipeTests {
     @Test func compatibilityAndCorruptionAreExplicit() throws {
         let data = try Recipe(name: "Test", adjustments: Adjustments()).encoded()
         let json = String(decoding: data, as: UTF8.self)
-        for version in [0, 3] {
-            let changed = Data(json.replacingOccurrences(of: "\"formatVersion\" : 2", with: "\"formatVersion\" : \(version)").utf8)
+        for version in [0, 4] {
+            let changed = Data(json.replacingOccurrences(of: "\"formatVersion\" : 3", with: "\"formatVersion\" : \(version)").utf8)
             #expect(throws: EmulsionError.recipeVersionUnsupported) { try Recipe.decode(changed) }
             #expect(throws: EmulsionError.recipeVersionUnsupported) { try JSONDecoder().decode(Recipe.self, from: changed) }
         }

@@ -18,14 +18,20 @@ public struct FilmStock: Codable, Sendable, Equatable {
     public var negative: Negative
     public var print: Print
     public var rendering: Rendering
+    /// The light the negative is balanced for, in kelvin (a tungsten stock: 3200), or nil for a stock developed at the
+    /// photo's own white balance. Optional in the file: absent means as shot.
+    public var colorBalanceKelvin: Double?
 
-    public init(name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering) {
+    public init(
+        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil
+    ) {
         self.formatVersion = Self.supportedFormatVersion
         self.name = name
         self.provenance = provenance
         self.negative = negative
         self.print = print
         self.rendering = rendering
+        self.colorBalanceKelvin = colorBalanceKelvin
     }
 
     /// Where the parameters came from: hand-tuned or fitted, from what, by which tool.
@@ -171,7 +177,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
 
     // MARK: Files
 
-    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering }
+    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -186,6 +192,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         negative = try c.decode(Negative.self, forKey: .negative)
         print = try c.decode(Print.self, forKey: .print)
         rendering = try c.decode(Rendering.self, forKey: .rendering)
+        colorBalanceKelvin = try c.decodeIfPresent(Double.self, forKey: .colorBalanceKelvin)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.

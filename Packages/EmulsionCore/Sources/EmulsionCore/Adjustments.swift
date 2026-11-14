@@ -22,8 +22,25 @@ public struct Adjustments: Codable, Equatable, Sendable {
     /// RAW white balance, applied when the photo is developed (nil: as shot); the printer lights
     /// above act at print.
     public var whiteBalance: CameraWhiteBalance?
+    /// The negative the photo is printed with.
+    public var stock: FilmStockChoice = .standard
+    /// Exposure index relative to the stock's box speed, in stops (−2…2; 0 = box speed, −2/3 = a 500-speed stock rated
+    /// 800). The negative gets 2^rating times the light and the printer lights make up the density it lost at mid-gray
+    /// (`FilmModel.ratingPrinterLights`), so mid-gray prints the same while the shadows sink into the toe, where they
+    /// lose less density than mid-gray: they print lighter and flatter, and grain rises with the thinner negative.
+    /// Push or pull processing is not modelled (docs/FILM-THEORY.md G-13).
+    public var ratingStops: Double = 0
+    /// Estimated energy of clipped highlights for halation only, in stops (0…10; 0 off): light at the input's clip
+    /// level feeds the halation glow 2^stops times stronger (`Halation.highlightEnergyGain`). Artistic.
+    public var highlightEnergyStops: Double = 0
+    /// Scan toning (0…1; 0 off): an artistic lab-scan grade of the print (`ScanToning`).
+    public var scanToning: Double = 0
 
     public init() {}
+
+    static let ratingRange = -2.0...2.0
+    static let highlightEnergyRange = 0.0...10.0
+    static let amountRange = 0.0...1.0
     public static let neutral: Adjustments = {
         var a = Adjustments()
         a.grain = 0
@@ -38,6 +55,9 @@ public struct Adjustments: Codable, Equatable, Sendable {
         a.grain = min(1, max(0, grain))
         a.halation = min(1, max(0, halation))
         a.whiteBalance = whiteBalance?.clamped()
+        a.ratingStops = ratingStops.clamped(to: Self.ratingRange)
+        a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
+        a.scanToning = scanToning.clamped(to: Self.amountRange)
         return a
     }
 }
@@ -63,6 +83,10 @@ extension Adjustments {
         try decode(.backing, into: &backing)
         try decode(.seed, into: &seed)
         try decode(.whiteBalance, into: &whiteBalance)
+        try decode(.stock, into: &stock)
+        try decode(.ratingStops, into: &ratingStops)
+        try decode(.highlightEnergyStops, into: &highlightEnergyStops)
+        try decode(.scanToning, into: &scanToning)
     }
 }
 
@@ -73,4 +97,19 @@ extension Adjustments {
     var printerLights: SIMD3<Double> { SIMD3(-warmth, tint, warmth) * FilmLook.printerPoint }
     /// Saturation the film system applies to the scene, from the Color control.
     var printSaturation: Double { 1 + color * (color >= 0 ? FilmLook.colorBoost : FilmLook.colorCut) }
+
+    /// The film system this edit prints with.
+    var model: FilmModel { stock.model }
+
+    /// The white balance a RAW photo is developed at: the user's, else the stock's colour balance (a tungsten stock
+    /// develops at 3200 K, so tungsten light renders near neutral and daylight blue), else nil (as shot). Approximated:
+    /// a von Kries-style adaptation in the RAW decoder's camera space, not the film's spectral response. Photos that
+    /// aren't RAW keep the balance baked into them.
+    public var developWhiteBalance: CameraWhiteBalance? {
+        whiteBalance ?? model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
+    }
+}
+
+extension Double {
+    fileprivate func clamped(to range: ClosedRange<Double>) -> Double { min(range.upperBound, max(range.lowerBound, self)) }
 }

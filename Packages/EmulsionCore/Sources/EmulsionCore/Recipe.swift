@@ -1,11 +1,13 @@
 import Foundation
 
-/// An artistic adjustment snapshot for the single built-in film model. A photo owns its grain
+/// An artistic adjustment snapshot for the built-in film models. A photo owns its grain
 /// seed and its RAW white balance, which describes the light it was shot under.
 public struct Recipe: Codable, Equatable, Identifiable, Sendable {
-    /// The format written. Format 2 added the required `backing` (MOV-32).
-    public static let formatVersion = 2
-    /// Formats read: format 1 (no backing) prints with rem-jet.
+    /// The format written. Format 2 added the required `backing` (MOV-32); format 3 the required `stock`,
+    /// `ratingStops`, `highlightEnergyStops` and `scanToning` (MOV-148).
+    public static let formatVersion = 3
+    /// Formats read: format 1 (no backing) prints with rem-jet; formats 1 and 2 print with the standard stock at box
+    /// speed, without the clipped-highlight estimate or scan toning.
     static let readableFormatVersions: ClosedRange<Int> = 1...formatVersion
     public static let engineModel = "emulsion-default-v1"
     public static let maximumFileSize = 65_536
@@ -77,6 +79,13 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         // Format 1 has no backing (a `backing` key there is unknown and ignored, as format 1
         // readers ignore it) and prints with rem-jet; format 2 requires it (docs/RECIPES.md).
         adjustments.backing = version == 1 ? .remJet : try settings.decode(AntihalationBacking.self, forKey: .backing)
+        // Formats 1 and 2 keep the defaults for the format-3 settings; their keys there are unknown and ignored.
+        if version >= 3 {
+            for field in Self.formatThreeNumericFields {
+                adjustments[keyPath: field.path] = try settings.decode(Double.self, forKey: field.key)
+            }
+            adjustments.stock = try settings.decode(FilmStockChoice.self, forKey: .stock)
+        }
         try self.init(
             id: container.decode(UUID.self, forKey: .id), name: container.decode(String.self, forKey: .name),
             summary: container.decode(String.self, forKey: .summary), adjustments: adjustments)
@@ -90,13 +99,17 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         try container.encode(name, forKey: .name)
         try container.encode(summary, forKey: .summary)
         var settings = container.nestedContainer(keyedBy: Field.self, forKey: .adjustments)
-        for field in Self.numericFields { try settings.encode(adjustments[keyPath: field.path], forKey: field.key) }
+        for field in Self.numericFields + Self.formatThreeNumericFields {
+            try settings.encode(adjustments[keyPath: field.path], forKey: field.key)
+        }
         try settings.encode(adjustments.backing, forKey: .backing)
+        try settings.encode(adjustments.stock, forKey: .stock)
     }
 
-    /// The keys of the `adjustments` object: the numeric adjustments and the backing.
+    /// The keys of the `adjustments` object: the numeric adjustments, the backing and the stock.
     private enum Field: String, CodingKey {
         case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
+        case stock, ratingStops, highlightEnergyStops, scanToning
     }
 
     private static var numericFields: [(key: Field, path: WritableKeyPath<Adjustments, Double>)] {
@@ -104,5 +117,9 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
             (.exposure, \.exposure), (.warmth, \.warmth), (.tint, \.tint), (.color, \.color), (.highlights, \.highlights),
             (.shadows, \.shadows), (.grain, \.grain), (.halation, \.halation),
         ]
+    }
+
+    private static var formatThreeNumericFields: [(key: Field, path: WritableKeyPath<Adjustments, Double>)] {
+        [(.ratingStops, \.ratingStops), (.highlightEnergyStops, \.highlightEnergyStops), (.scanToning, \.scanToning)]
     }
 }

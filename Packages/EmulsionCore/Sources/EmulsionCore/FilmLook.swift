@@ -5,14 +5,18 @@ import simd
 /// The color and tone system itself is `FilmModel`; its parameters come from a stock file.
 public enum FilmLook {
     /// The default stock, `Resources/Stocks/emulsion-default.json`.
-    public static let stock: FilmModel = {
+    public static let stock = bundledModel(named: "emulsion-default")
+    /// The tungsten-balanced stock, `Resources/Stocks/tungsten-500.json` (`FilmStockChoice.tungsten`).
+    static let tungstenStock = bundledModel(named: "tungsten-500")
+
+    private static func bundledModel(named name: String) -> FilmModel {
         do throws(EmulsionError) {
-            return try FilmModel(stock: .bundled(named: "emulsion-default"))
+            return try FilmModel(stock: .bundled(named: name))
         } catch {
-            // The default ships inside the engine and is tested, so failing here is a build mistake, not user input.
-            fatalError("The bundled default stock is unusable: \(error.developerDescription)")
+            // Bundled stocks ship inside the engine and are tested, so failing here is a build mistake, not user input.
+            fatalError("The bundled stock \(name) is unusable: \(error.developerDescription)")
         }
-    }()
+    }
     /// Width of the assumed frame: the full-aperture 35 mm camera gate, 0.980 in. The image's long
     /// edge maps to it (halation's spread, grain's pixel size). Other gauges are MOV-31.
     static let frameWidthMillimetres = 24.89
@@ -28,6 +32,8 @@ public enum FilmLook {
     /// measurements: the film prints neither pure white nor pure black, so a finite estimate
     /// is picked that keeps edits smooth (see `FilmModel.SoftEnds`).
     static let displayCeilingStops = 4.0
+    /// The scene estimate of display white (neutral), the clip level of display-referred inputs.
+    static let displayWhiteScene = 0.18 * pow(2, displayCeilingStops)
     /// The deepest exposure at which the fitted negative's toe still gives the print a usable
     /// slope; chosen by the near-black banding sweep (docs/ENGINE.md), not measured.
     static let displayFloorStops = -6.0

@@ -108,6 +108,78 @@ struct HalationTests {
         #expect(EmulsionTestCase.codes(withGlow.cropped(to: scene.extent)) == clean)
     }
 
+    // MARK: Clipped highlights (MOV-148)
+
+    /// Working-space light (Core Image's linear sRGB) → linear P3, the kernels' `toP3`.
+    private static let p3FromWorking = simd_double3x3(rows: [
+        SIMD3(0.8224619687, 0.1775380313, 0), SIMD3(0.0331941989, 0.9668058011, 0), SIMD3(0.0170826307, 0.0723974407, 0.9105199286),
+    ])
+
+    /// The kernel `halationSource` with the clipped-highlight estimate against its Swift mirror: layer exposure of the
+    /// light scaled by `Halation.highlightEnergyGain`, over brightest channels from 0.3 to 1.5 × the clip level,
+    /// neutral and chromatic. Measured: 3e-7 relative.
+    @Test func highlightEnergySourceMatchesItsMirror() throws {
+        let (clip, stops) = (2.0, 6.0)
+        let colors: [SIMD3<Float>] = (0..<64).flatMap { i -> [SIMD3<Float>] in
+            let v = Float((0.3 + 1.2 * Double(i) / 63) * clip)
+            return [SIMD3(v, v, v), SIMD3(v, 0.4 * v, 0.1 * v), SIMD3(0.2 * v, v, 0.6 * v)]
+        }
+        let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
+        let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
+        let kernels = EmulsionTestCase.kernels
+        let model = FilmLook.tungstenStock
+        let source = try kernels.run(
+            kernels.halationSource, scene.extent,
+            [scene] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(x: energy.x, y: energy.y, z: energy.z, w: energy.w)])
+        var worst = 0.0
+        for (measured, color) in zip(Fixtures.linear(source), colors) {
+            let rgb = SIMD3<Double>(color)
+            let gain = Halation.highlightEnergyGain(brightest: rgb.max(), stops: stops, clipLevel: clip)
+            let expected = simd_max(model.sensitivity * (Self.p3FromWorking * rgb * gain), .zero)
+            worst = max(worst, simd_reduce_max(simd_abs(measured - expected)) / max(expected.max(), 1e-6))
+        }
+        #expect(worst < 1e-5, "relative error \(worst)")
+    }
+
+    /// Light at or above the clip level feeds the glow exactly 2^stops times more; light below the estimate's start
+    /// is left bit for bit. Uniform fields, so the glow is the field's own layer exposure.
+    @Test(arguments: [1.0, 1.4])
+    func clippedLightFeedsTheGlowByTheEstimate(_ shareOfClip: Double) throws {
+        let (clip, stops) = (3.0, 6.0)
+        func glow(_ level: Double, energy: SIMD4<Double>) throws -> [SIMD3<Double>] {
+            let field = Fixtures.image(width: 96, height: 64, space: Fixtures.linearSRGB) { _, _ in SIMD3(repeating: Float(level)) }
+            return Fixtures.linear(
+                try EmulsionTestCase.kernels.halationGlow(of: field, model: FilmLook.stock, saturation: 1, energy: energy))
+        }
+        let on = Halation.highlightEnergy(stops: stops, clipLevel: clip)
+        let off = Halation.highlightEnergy(stops: 0, clipLevel: clip)
+        let boosted = try glow(shareOfClip * clip, energy: on)
+        let plain = try glow(shareOfClip * clip, energy: off)
+        let ratios = zip(boosted, plain).map { $0.y / $1.y }
+        #expect(ratios.allSatisfy { abs($0 / pow(2, stops) - 1) < 1e-3 }, "\(ratios.min() ?? 0)…\(ratios.max() ?? 0)")
+        let below = Halation.highlightEnergyStartShare * clip * 0.99
+        #expect(try glow(below, energy: on) == glow(below, energy: off))
+    }
+
+    /// The estimate off (0 stops), or without a clip level (camera log, video), renders exactly what the engine
+    /// rendered before it existed; on, it brightens the glow around a clipped point and nothing far from it.
+    @Test func highlightEnergyOffIsTheRenderWithout() throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let point = SceneFixtures.highlightPoint(size: 200, level: 1)
+        let unclipped = Negative(image: point, contract: .sceneReferred)
+        let clipped = Negative(image: point, contract: .sceneReferred, clipLevel: 1)
+        var a = Self.adjustments(1, .unbacked)
+        let before = EmulsionTestCase.codes(try renderer.render(unclipped, a))
+        #expect(EmulsionTestCase.codes(try renderer.render(clipped, a)) == before)
+        a.highlightEnergyStops = 6
+        #expect(EmulsionTestCase.codes(try renderer.render(unclipped, a)) == before)
+        let estimated = EmulsionTestCase.codes(try renderer.render(clipped, a))
+        let ring = EmulsionTestCase.pixel(x: 100 + 9, y: 100, width: 200)
+        #expect(estimated[ring].x > before[ring].x + 5, "ring \(before[ring]) → \(estimated[ring])")
+        let corner = EmulsionTestCase.pixel(x: 2, y: 2, width: 200)
+        #expect(abs(estimated[corner].x - before[corner].x) < 0.5)
+    }
+
     // MARK: Exposure order (MOV-102)
 
     /// Halation is linear in exposure, so doubling the scene light and opening one stop give the

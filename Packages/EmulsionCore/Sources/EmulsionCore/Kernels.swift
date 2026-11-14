@@ -7,7 +7,7 @@ struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
     let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain: CIColorKernel
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
-    let halationSource, halationMix, grainNoise, lightnessGuide, localTone: CIColorKernel
+    let halationSource, halationMix, grainNoise, scanToning, lightnessGuide, localTone: CIColorKernel
     let mirroredEdges: CIWarpKernel
     let gaussianPass: CIKernel
 
@@ -34,6 +34,7 @@ struct Kernels {
         halationSource = try load("halationSource")
         halationMix = try load("halationMix")
         grainNoise = try load("grainNoise")
+        scanToning = try load("scanToning")
         lightnessGuide = try load("lightnessGuide")
         localTone = try load("localTone")
         mirroredEdges = try CIWarpKernel(functionName: "mirroredEdges", fromMetalLibraryData: data)

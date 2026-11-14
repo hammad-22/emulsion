@@ -14,7 +14,7 @@ extension Developer {
     /// from the Swift mirror, with the built-in `CIColorCurves`, and the matrix with
     /// `CIColorMatrix`. No per-pixel iteration.
     public func viewfinderNegative(from image: CIImage) -> Negative {
-        Negative(image: Self.viewfinderEstimate.apply(to: image), contract: .previewEstimate)
+        Negative(image: Self.viewfinderEstimate.apply(to: image), contract: .previewEstimate, clipLevel: FilmLook.displayWhiteScene)
     }
 
     /// Sampled once per process from the stock the renderer prints with.

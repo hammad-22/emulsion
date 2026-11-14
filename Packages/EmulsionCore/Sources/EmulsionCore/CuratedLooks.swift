@@ -37,6 +37,21 @@ public enum CuratedLooks {
             $0.backing = .unbacked
             $0.grain = 0.45
         },
+        // Every amount here is an artistic choice pending owner approval (MOV-148). A 500-speed tungsten negative rated
+        // 800, unbacked: red halation around lights, and with the clipped-highlight estimate lamps carry enough energy
+        // for a visible ring.
+        make(
+            "00000000-0000-0000-0000-000000000005", String(localized: "Tungsten 800", bundle: .module),
+            String(localized: "Tungsten-balanced night film: red halation, visible grain.", bundle: .module)
+        ) {
+            $0.stock = .tungsten
+            $0.ratingStops = -2.0 / 3.0
+            $0.backing = .unbacked
+            $0.halation = 1
+            $0.highlightEnergyStops = 6
+            $0.grain = 1
+            $0.scanToning = 1
+        },
     ].compactMap { $0 }
 
     private static func make(_ id: String, _ name: String, _ summary: String, edit: (inout Adjustments) -> Void) -> Recipe? {

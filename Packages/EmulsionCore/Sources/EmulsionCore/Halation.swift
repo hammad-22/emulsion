@@ -52,6 +52,27 @@ enum Halation {
         return SIMD3(red, red * greenShare, 0)
     }
 
+    /// Where the clipped-highlight estimate starts, as a share of the clip level: the gain rises smoothly from here to
+    /// its full value at the clip, so partly clipped highlights get part of it. ARTISTIC.
+    static let highlightEnergyStartShare = 0.6
+
+    /// Estimated energy of clipped highlights, for the halation source only (`Adjustments.highlightEnergyStops`):
+    /// scene light (working space) whose brightest channel `brightest` reaches `clipLevel` feeds the glow 2^stops times
+    /// stronger, from 1× at `highlightEnergyStartShare`·clip (smoothstep). ARTISTIC: sensor clipping destroys the true
+    /// radiance (night iPhone DNGs clip about 3–4 stops over mid-gray, where real lamps are 10 or more), so the stops
+    /// are chosen by eye against scans of the night film. Without a clip level (camera log, video) it is 1.
+    static func highlightEnergyGain(brightest: Double, stops: Double, clipLevel: Double?) -> Double {
+        let energy = highlightEnergy(stops: stops, clipLevel: clipLevel)
+        return 1 + energy.x * FilmModel.smoothstep(energy.y, energy.z, brightest)
+    }
+
+    /// The kernel `halationSource`'s `energy`: (2^stops − 1, start, clip, 0). Off (no stops or no clip level), the gain
+    /// is exactly 1 and the glow bit-identical to the one without the estimate.
+    static func highlightEnergy(stops: Double, clipLevel: Double?) -> SIMD4<Double> {
+        guard stops > 0, let clipLevel, clipLevel > 0 else { return SIMD4(0, 1, 2, 0) }
+        return SIMD4(pow(2, stops) - 1, highlightEnergyStartShare * clipLevel, clipLevel, 0)
+    }
+
     /// Layer exposure with its halation: E′ = (E + k·glow) / (1 + k). Film speed is defined on
     /// uniform patches, which already include their own halation, so a uniform field is unchanged.
     static func exposureWithHalation(_ exposure: SIMD3<Double>, glow: SIMD3<Double>, layerReturn k: SIMD3<Double>) -> SIMD3<Double> {
@@ -121,12 +142,17 @@ enum Halation {
 
 extension Kernels {
     /// The halation glow G over `scene`'s extent: rgb = `model`'s layer exposure without the exposure
-    /// control (kernel `halationSource`, at the Color control's `saturation`) blurred by the profile,
-    /// sized to the image's long edge. The film kernels clamp it at 0 and add it to the layer
-    /// exposure; it is unclamped here, because one of the profile's weights is negative.
-    func halationGlow(of scene: CIImage, model: FilmModel, saturation: Double) throws -> CIImage {
+    /// control (kernel `halationSource`, at the Color control's `saturation`, with the clipped-highlight estimate
+    /// `energy`, `Halation.highlightEnergy`) blurred by the profile, sized to the image's long edge. The film kernels
+    /// clamp it at 0 and add it to the layer exposure; it is unclamped here, because one of the profile's weights is
+    /// negative.
+    func halationGlow(
+        of scene: CIImage, model: FilmModel, saturation: Double, energy: SIMD4<Double> = Halation.highlightEnergy(stops: 0, clipLevel: nil)
+    ) throws -> CIImage {
         let extent = scene.extent
-        let source = try run(halationSource, extent, [scene] + CIVector.rows(of: model.sensitivity) + [saturation])
+        let source = try run(
+            halationSource, extent,
+            [scene] + CIVector.rows(of: model.sensitivity) + [saturation, CIVector(x: energy.x, y: energy.y, z: energy.z, w: energy.w)])
         let pixelsPerBase = Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
         let sigmas = (0..<3).map { Halation.sigmasInBaseThicknesses[$0] * pixelsPerBase }
         let levels = Halation.levels(sigmas: sigmas)

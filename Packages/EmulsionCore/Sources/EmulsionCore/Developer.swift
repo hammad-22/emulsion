@@ -19,13 +19,29 @@ public struct Negative: @unchecked Sendable {
     /// The white balance the RAW file reports (DNG AsShotNeutral), whatever it was developed at;
     /// nil when the photo isn't RAW, so white balance doesn't apply to it.
     public let asShotWhiteBalance: CameraWhiteBalance?
+    /// The scene-linear value (working space, brightest channel) at which the input clipped, or nil when it has no
+    /// known clip (camera log and video): RAW, the decoder's white 2^(BaselineExposure + anchor); display-referred,
+    /// the scene estimate of display white. Light at or above it lost its true radiance; the halation estimate of
+    /// clipped energy (`Adjustments.highlightEnergyStops`) starts below it.
+    public let clipLevel: Double?
     public var size: CGSize { image.extent.size }
 
-    init(image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil) {
+    init(
+        image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
+        clipLevel: Double? = nil
+    ) {
         self.image = image
         self.contract = contract
         self.exposureAnchorStops = exposureAnchorStops
         self.asShotWhiteBalance = asShotWhiteBalance
+        self.clipLevel = clipLevel
+    }
+
+    /// This negative with another image of the same light (resized or rendered into a buffer).
+    func with(image: CIImage) -> Negative {
+        Negative(
+            image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
+            clipLevel: clipLevel)
     }
 }
 
@@ -107,9 +123,14 @@ public struct Developer {
             if anchorStops != 0 {
                 output = output.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: anchorStops])
             }
+            // The decoder's white is 1.0 scaled by the file's BaselineExposure (measured on iPhone 15 Pro Max DNGs:
+            // the brightest pixels sit at 0.96–1.09 with BaselineExposure set to 0, at 2^BaselineExposure × that as
+            // decoded), then the anchor's multiply. White balance gains can lift one channel of a clipped highlight
+            // somewhat above it.
+            let clipLevel = pow(2, Double(raw.baselineExposure) + anchorStops)
             return Negative(
                 image: Self.normalized(output), contract: .sceneReferred, exposureAnchorStops: anchorStops,
-                asShotWhiteBalance: asShot)
+                asShotWhiteBalance: asShot, clipLevel: clipLevel)
         }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
         // PQ/HLG stills are tone-mapped by Core Image), so HDR headroom is discarded until MOV-49.
@@ -178,7 +199,9 @@ public struct Developer {
     /// (`FilmModel.sceneEstimate(fromDisplay:)`). Not a recovery of the scene.
     public func sceneFromDisplay(_ image: CIImage) throws -> Negative {
         let args: [Any] = [image] + FilmLook.stock.displayToSceneArguments()
-        return Negative(image: try kernels.run(kernels.displayToScene, image.extent, args), contract: .displayReferred)
+        return Negative(
+            image: try kernels.run(kernels.displayToScene, image.extent, args), contract: .displayReferred,
+            clipLevel: FilmLook.displayWhiteScene)
     }
 
     /// Decode R′G′B′ code values (an image created without color matching, sample = code / 1023)

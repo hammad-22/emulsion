@@ -378,11 +378,19 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 // Light re-exposing the emulsion from behind after reflecting at the back of the base; linear in
 // exposure. The film kernels add the glow to the layer exposure (exposeLayers).
 
+// Estimated energy of clipped highlights (Halation.highlightEnergyGain; ARTISTIC): the source light is
+// scaled by 1 + (2^stops − 1)·w, w = smoothstep(start, clip, brightest channel of the working-space scene
+// light rgb); energy = (2^stops − 1, start, clip, 0). With energy.x = 0 the gain is exactly 1.
+float highlightEnergyGain(float3 rgb, float4 energy) {
+    return 1.0+energy.x*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z)));
+}
 // Scene light (working space, premultiplied) → layer exposure E = max(sensitivity·saturated(p), 0)
 // (rgb = red, green, blue layer), opaque: the film kernels' layer exposure without the exposure
-// control. The renderer blurs it with each of the profile's Gaussians.
-extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
-    float3 p=toP3(sample.rgb/max(sample.a,1e-6));
+// control, with clipped highlights' estimated energy (`energy`, above). The renderer blurs it with each
+// of the profile's Gaussians.
+extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation, float4 energy) {
+    float3 rgb=sample.rgb/max(sample.a,1e-6);
+    float3 p=toP3(rgb)*highlightEnergyGain(rgb,energy);
     return float4(max(layerExposure(saturated(p,saturation),m0.xyz,m1.xyz,m2.xyz),0.0),1.0);
 }
 // Warp: destination coordinate → the source coordinate reflected at the edges of `extent` (x, y,
@@ -443,6 +451,30 @@ extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
     }
     // A uniform on [−1, 1) has variance 1/3.
     return float4(n*sqrt(3.0/4.0),1.0);
+}
+
+// ---- Scan toning (see ScanToning.swift; constants must match). ARTISTIC throughout: the look of a typical
+// lab scan of night film (cool shadows, warm highlights, lifted blacks), chosen by eye, not measured. ----
+constant float scanBlackLift=0.01;
+constant float3 scanShadowTint=float3(-0.020,0.006,0.012);
+constant float3 scanHighlightTint=float3(0.015,0.004,-0.020);
+constant float2 scanShadowLightness=float2(0.0,0.35);
+constant float2 scanHighlightLightness=float2(0.45,0.9);
+// Display-linear P3 c → toned at `amount` (0…1): black lifted toward scanBlackLift (white stays), then the
+// shadow and highlight tints weighted by cube-root lightness. The tint is scaled down (one factor for
+// all channels, so its direction is kept) where it would take a channel below 0.
+float3 scanToned(float3 c, float amount) {
+    float L=pow(max(lumaP3(c),0.0),1.0/3.0);
+    float3 lifted=c+amount*scanBlackLift*(1.0-c);
+    float3 t=amount*(scanShadowTint*(1.0-smoothstep(scanShadowLightness.x,scanShadowLightness.y,L))
+                     +scanHighlightTint*smoothstep(scanHighlightLightness.x,scanHighlightLightness.y,L));
+    float3 room=select(float3(1.0),max(lifted,0.0)/max(-t,1e-9),t<0.0);
+    return lifted+min(1.0,min(room.x,min(room.y,room.z)))*t;
+}
+// Displayed print (working space, premultiplied) → the same, scan-toned in display-linear P3.
+extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
+    float a=s.a;
+    return float4(fromP3(scanToned(toP3(s.rgb/max(a,1e-6)),amount))*a,a);
 }
 
 // ---- Local tone (Highlights / Shadows), carried over from the GradingCore study ----

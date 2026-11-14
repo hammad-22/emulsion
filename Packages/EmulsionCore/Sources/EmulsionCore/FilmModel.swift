@@ -57,6 +57,10 @@ public struct FilmModel: Sendable, Equatable {
     /// Scene mid-gray (18%) is timed to this display-linear value on every channel.
     public let middleGrayOut: Double
 
+    /// The light the negative is balanced for (kelvin), or nil: RAW photos then develop at this white balance unless
+    /// the user sets one (`Adjustments.developWhiteBalance`).
+    public let colorBalanceKelvin: Double?
+
     /// Printer lights (log10 print exposure per channel) solved for a neutral mid-gray.
     public private(set) var printerLights = SIMD3<Double>(repeating: 0)
 
@@ -78,6 +82,7 @@ public struct FilmModel: Sendable, Equatable {
         printDyes = stock.print.dyes
         highlightChromaRetention = stock.rendering.highlightChromaRetention
         middleGrayOut = stock.rendering.middleGrayOut
+        colorBalanceKelvin = stock.colorBalanceKelvin
         calibrate()
         try validateCalibration()
     }
@@ -190,6 +195,17 @@ public struct FilmModel: Sendable, Equatable {
         return SIMD3((0..<3).map { pow(10, -(dPrint[$0] - paper[$0])) })
     }
 
+    /// The printer lights (log10, added to the calibrated ones) that print a negative rated `stops` from box speed
+    /// (`Adjustments.ratingStops`) as the box-speed negative prints mid-gray. The negative gets 2^stops times the light,
+    /// so mid-gray sits at log10 exposure stops·log10 2 and its printing density changes by
+    /// ΔD_c = D_c(stops·log10 2) − D_c(0); the lights move by the same ΔD_c, so logP = lights − D is unchanged at
+    /// mid-gray, exactly, on every channel. Modeled: a thinner negative printed with less light. Push-processing
+    /// contrast changes are not (no source; docs/FILM-THEORY.md G-13).
+    func ratingPrinterLights(stops: Double) -> SIMD3<Double> {
+        guard stops != 0 else { return .zero }
+        return negativePrintingDensity(SIMD3(repeating: stops * log10(2))) - negativePrintingDensity(.zero)
+    }
+
     /// Bisection range for each printer light, in log10 print exposure: far wider than any printable timing.
     private static let printerLightBracket = 4.0
 
@@ -260,6 +276,11 @@ extension FilmModel {
             (0...1).contains(rendering.highlightChromaRetention), "highlight chroma retention must be between 0 and 1.")
         try requireRowsSumToOne(negative.sensitivity, "sensitivity")
         try requireRowsSumToOne(print.dyes, "print dye")
+        if let kelvin = stock.colorBalanceKelvin {
+            try require(
+                CameraWhiteBalance.temperatureRange.contains(kelvin),
+                "the color balance must be a temperature the RAW decoder accepts (\(CameraWhiteBalance.temperatureRange) K).")
+        }
     }
 
     /// Each layer's dye amount must not fall as exposure rises, over every exposure the engine reaches. The curve's slope

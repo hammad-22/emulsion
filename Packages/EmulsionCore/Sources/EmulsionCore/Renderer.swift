@@ -12,8 +12,6 @@ public final class Renderer: @unchecked Sendable {
     /// Core Image working space: extended linear sRGB, half float.
     static let workingSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
     let kernels: Kernels
-    /// The film every render prints with; the halation glow and the film kernels take it from here.
-    let model = FilmLook.stock
     public let developer: Developer
     private let context: CIContext
 
@@ -34,33 +32,54 @@ public final class Renderer: @unchecked Sendable {
     /// negatives are printed relative to the photo they were developed from.
     public func render(_ negative: Negative, _ adjustments: Adjustments) throws -> CIImage {
         let a = adjustments.clamped()
-        let scene = negative.image
-        let extent = scene.extent
+        let extent = negative.image.extent
         // Halation and grain act inside the film kernels, on layer exposure and negative density
         // (see `Halation`, `Grain`); with both off the film kernels run without them.
-        let glow = a.halation > 0 ? try kernels.halationGlow(of: scene, model: model, saturation: a.printSaturation) : nil
+        let glow =
+            a.halation > 0
+            ? try kernels.halationGlow(
+                of: exposedScene(negative, a), model: a.model, saturation: a.printSaturation,
+                energy: Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: negative.clipLevel)) : nil
         let noise = a.grain > 0 ? try kernels.grainNoise(extent, seed: a.seed) : nil
         var image = try filmPrint(negative, glow: glow, noise: noise, a)
+        if a.scanToning > 0 {
+            image = try kernels.scanToned(image, amount: a.scanToning)
+        }
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
         return image.cropped(to: extent)
     }
 
-    /// The film kernels: `negative` printed under clamped adjustments `a`, with the halation `glow`
+    /// The scene light the negative is exposed to: what the halation source and the film kernels both read, so
+    /// anything that adds exposure here (a light leak, MOV-150) gets halation and grain with it. Today the developed
+    /// light itself; the exposure control and the rating act inside the kernels (`filmPrint`). For display-referred
+    /// negatives the film kernels also read this as the photo's own estimate (`filmSystemRelative`), so added light
+    /// must keep that reading in mind.
+    func exposedScene(_ negative: Negative, _ a: Adjustments) -> CIImage {
+        negative.image
+    }
+
+    /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) and grain `noise` (`Kernels.grainNoise`) over its extent; a missing
     /// one adds exactly nothing (a black sampler, and k = 0 or σ·0). With neither, the variants
     /// without samplers and texture arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run.
+    /// The rating (`Adjustments.ratingStops`) is folded into the exposure and printer-light arguments.
     func filmPrint(_ negative: Negative, glow: CIImage?, noise: CIImage?, _ a: Adjustments) throws -> CIImage {
-        let extent = negative.image.extent
-        let film = model.kernelArguments(lights: a.printerLights, exposure: a.exposure, saturation: a.printSaturation)
+        let scene = exposedScene(negative, a)
+        let extent = scene.extent
+        let model = a.model
+        let film = model.kernelArguments(
+            lights: a.printerLights + model.ratingPrinterLights(stops: a.ratingStops), exposure: a.exposure + a.ratingStops,
+            saturation: a.printSaturation)
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
-        // output gamut fit (chroma above 85% of the P3 boundary is compressed).
+        // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
+        // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
         guard glow != nil || noise != nil else {
             return try kernels.run(
-                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [negative.image] + film + ends)
+                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [scene] + film + ends)
         }
         let black = CIImage(color: .black).cropped(to: extent)
         let texture =
@@ -68,7 +87,7 @@ public final class Renderer: @unchecked Sendable {
             + Grain.kernelArguments(amount: a.grain, longEdge: max(extent.width, extent.height))
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [negative.image, glow ?? black, noise ?? black] + film + ends + texture)
+            [scene, glow ?? black, noise ?? black] + film + ends + texture)
     }
 
     /// Develop once: render the (lazy) negative into a half-float buffer so interactive edits
@@ -82,10 +101,7 @@ public final class Renderer: @unchecked Sendable {
             throw EmulsionError.renderFailed
         }
         context.render(negative.image, to: buffer, bounds: negative.image.extent, colorSpace: Self.workingSpace)
-        let image = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace])
-        return Negative(
-            image: image, contract: negative.contract, exposureAnchorStops: negative.exposureAnchorStops,
-            asShotWhiteBalance: negative.asShotWhiteBalance)
+        return negative.with(image: CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace]))
     }
 
     public func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
@@ -93,9 +109,7 @@ public final class Renderer: @unchecked Sendable {
         guard scale < 1 else { return negative }
         let image = negative.image.lanczosScaled(by: scale)
         let e = CGRect(x: 0, y: 0, width: floor(negative.size.width * scale), height: floor(negative.size.height * scale))
-        return Negative(
-            image: image.cropped(to: e), contract: negative.contract, exposureAnchorStops: negative.exposureAnchorStops,
-            asShotWhiteBalance: negative.asShotWhiteBalance)
+        return negative.with(image: image.cropped(to: e))
     }
 
     public func cgImage(_ image: CIImage) throws -> CGImage {

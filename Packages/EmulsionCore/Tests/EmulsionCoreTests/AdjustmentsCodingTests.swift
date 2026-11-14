@@ -29,9 +29,16 @@ struct AdjustmentsCodingTests {
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(unbacked)).backing == .unbacked)
     }
 
+    /// Edits saved before MOV-148 print with the standard stock at box speed, without the clipped-highlight estimate
+    /// or scan toning, exactly as before.
+    @Test func editsWithoutTheNightSettingsPrintAsBefore() throws {
+        let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
+        #expect(saved.stock == .standard && saved.ratingStops == 0 && saved.highlightEnergyStops == 0 && saved.scanToning == 0)
+    }
+
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 11, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 15, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -51,6 +58,10 @@ extension Adjustments {
         a.backing = .undercoat
         a.seed = 8
         a.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 9)
+        a.stock = .tungsten
+        a.ratingStops = -0.5
+        a.highlightEnergyStops = 4
+        a.scanToning = 0.9
         return a
     }
 }
