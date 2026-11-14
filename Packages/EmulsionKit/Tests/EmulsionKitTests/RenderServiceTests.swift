@@ -436,4 +436,33 @@ extension RenderServiceTests {
         }
         #expect(await service.fileReadCount == opened + 1, "kept with the preview")
     }
+
+    /// A white balance drag with the estimate on reuses the preview's full-size clipped light at every step, so it
+    /// reads the file no more than a drag without it; settling replaces it with a full-size develop's at the last white
+    /// balance, once, and the next render of that edit is a new one, not the reused render kept as a thumbnail.
+    @Test func aWhiteBalanceDragReusesTheClippedLightUntilItSettles() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        service.open(url)
+        var estimate = Adjustments.neutral
+        (estimate.halation, estimate.backing, estimate.highlightEnergyStops) = (1, .unbacked, 4)
+
+        _ = try await service.image(url, estimate, maxDimension: 512)
+        let started = await service.fileReadCount
+        var step = estimate
+        for kelvin in [3000.0, 3400, 4200, 9000] {
+            step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
+            _ = try await service.image(url, step, maxDimension: 512)
+        }
+        #expect(await service.fileReadCount == started, "no full-size develop during the drag")
+        #expect(service.cachedThumbnail(url, step, maxDimension: 512) == nil, "a reused render isn't kept as the edit's")
+
+        #expect(try await service.settleClippedLight(url))
+        #expect(await service.fileReadCount == started + 1, "one full-size develop at the last white balance")
+        #expect(try await service.settleClippedLight(url) == false, "already fresh")
+        _ = try await service.image(url, step, maxDimension: 512)
+        #expect(service.cachedThumbnail(url, step, maxDimension: 512) != nil)
+        #expect(await service.fileReadCount == started + 1)
+    }
 }

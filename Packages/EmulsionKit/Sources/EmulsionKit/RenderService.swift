@@ -19,9 +19,19 @@ public actor RenderService {
     /// white balance replaces it, so dragging the temperature doesn't fill the cache. A photo that
     /// isn't RAW (no `asShotWhiteBalance`) is never developed again for a white balance. The open
     /// photo develops again from its kept decoder (`openDecoder`); any other reads its file again.
-    /// `fullSizeClippedLight` records that the negative carries the clipped light of a full-size develop
-    /// (`Renderer.attachingClippedLight`).
-    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, fullSizeClippedLight: Bool)] = [:]
+    /// `clippedLight` records whether the negative carries the clipped light of a full-size develop.
+    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight)] = [:]
+
+    /// The full-size clipped light a cached preview carries (MOV-148).
+    enum ClippedLight {
+        /// None: the preview's own pixels give it.
+        case none
+        /// From a full-size develop at the preview's white balance (`Renderer.attachingClippedLight`).
+        case fresh
+        /// Reused from the same preview at another white balance, during a white balance drag
+        /// (`Renderer.reusingClippedLight`); `settleClippedLight` makes it fresh.
+        case reused
+    }
     /// Least recently used first; the oldest preview is dropped past `maxCachedPreviews`.
     private var lruKeys: [String] = []
     private let maxCachedPreviews = 12
@@ -69,22 +79,26 @@ public actor RenderService {
         return new
     }
 
-    /// The preview develop of `url`, cached. With `fullSizeClippedLight` (the open photo with the clipped-highlight
-    /// estimate on), it carries the clipped light of a full-size develop at the same white balance, taken once per
-    /// preview: a preview's own pixels average small lamps below the clip, so its estimate would differ from the
-    /// export's (MOV-148).
+    /// The preview develop of `url`, cached, and whether it carries a full-size clipped light. With
+    /// `fullSizeClippedLight` (the open photo with the clipped-highlight estimate on), it carries the clipped light of a
+    /// full-size develop, taken once per preview: a preview's own pixels average small lamps below the clip, so its
+    /// estimate would differ from the export's (MOV-148). A new white balance of a preview that has one reuses it
+    /// instead of developing the full size at every step of a drag; `settleClippedLight` refreshes it.
     private func negative(
         _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, fullSizeClippedLight: Bool = false
-    ) throws -> Negative {
+    ) throws -> (negative: Negative, clippedLight: ClippedLight) {
         let maxDimension = (requested / previewSizeStep).rounded(.up) * previewSizeStep
         let key = "\(url.absoluteString)@\(Int(maxDimension))"
-        if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
+        let previous = previews[key]
+        if let cached = previous, cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
             markUsed(key)
-            guard fullSizeClippedLight, !cached.fullSizeClippedLight, cached.negative.clipLevel != nil else { return cached.negative }
+            guard fullSizeClippedLight, cached.clippedLight == .none, cached.negative.clipLevel != nil else {
+                return (cached.negative, cached.clippedLight)
+            }
             let attached = try engine().attachingClippedLight(
                 of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: cached.negative)
-            previews[key] = (attached, cached.whiteBalance, true)
-            return attached
+            previews[key] = (attached, cached.whiteBalance, .fresh)
+            return (attached, .fresh)
         }
         let renderer = try engine()
         let developed =
@@ -95,14 +109,34 @@ public actor RenderService {
         // once into a half-float buffer, so slider moves don't redo the RAW develop or the
         // JPEG inversion, and the RAW decode never reaches the interactive context (MOV-147).
         var fitted = try renderer.materialize(try renderer.resized(developed, longestEdge: maxDimension))
-        let attachesClippedLight = fullSizeClippedLight && fitted.clipLevel != nil
-        if attachesClippedLight {
-            fitted = try renderer.attachingClippedLight(of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: fitted)
+        var clippedLight = ClippedLight.none
+        if fullSizeClippedLight, fitted.clipLevel != nil {
+            if let previous, previous.clippedLight != .none, let reused = renderer.reusingClippedLight(of: previous.negative, for: fitted) {
+                (fitted, clippedLight) = (reused, .reused)
+            } else {
+                fitted = try renderer.attachingClippedLight(of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: fitted)
+                clippedLight = .fresh
+            }
         }
-        previews[key] = (fitted, whiteBalance, attachesClippedLight)
+        previews[key] = (fitted, whiteBalance, clippedLight)
         markUsed(key)
         if lruKeys.count > maxCachedPreviews { previews[lruKeys.removeFirst()] = nil }
-        return fitted
+        return (fitted, clippedLight)
+    }
+
+    /// Replaces the clipped light a white balance drag reused on `url`'s previews with a full-size develop's at their
+    /// white balance. Call when the edit settles. True when a preview changed, so the editor renders it again.
+    public func settleClippedLight(_ url: URL) throws -> Bool {
+        let prefix = "\(url.absoluteString)@"
+        var settled = false
+        for (key, entry) in previews where key.hasPrefix(prefix) {
+            guard case .reused = entry.clippedLight else { continue }
+            let fresh = try engine().attachingClippedLight(
+                of: develop(url, maxDimension: nil, whiteBalance: entry.whiteBalance), to: entry.negative)
+            previews[key] = (fresh, entry.whiteBalance, .fresh)
+            settled = true
+        }
+        return settled
     }
 
     private func markUsed(_ key: String) {
@@ -120,12 +154,11 @@ public actor RenderService {
         // they underestimate the halos of lamps a few pixels wide.
         let fullSizeClippedLight =
             adjustments.halation > 0 && adjustments.highlightEnergyStops > 0 && openPhoto.withLock { $0 } == url
-        let image = try renderer.cgImage(
-            renderer.render(
-                negative(
-                    url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance,
-                    fullSizeClippedLight: fullSizeClippedLight), adjustments))
-        thumbnails.keep(image, url, adjustments, maxDimension: maxDimension)
+        let preview = try negative(
+            url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance, fullSizeClippedLight: fullSizeClippedLight)
+        let image = try renderer.cgImage(renderer.render(preview.negative, adjustments))
+        // A render with reused clipped light is replaced once the edit settles, so it isn't kept as this edit's.
+        if preview.clippedLight != .reused { thumbnails.keep(image, url, adjustments, maxDimension: maxDimension) }
         latestRenders.keep(image, url, maxDimension: maxDimension)
         return image
     }

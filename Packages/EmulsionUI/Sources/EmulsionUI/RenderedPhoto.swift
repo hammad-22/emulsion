@@ -15,6 +15,7 @@ public struct RenderedPhoto: View {
     private let adjustments: Adjustments
     private let contentMode: ContentMode
     private let showsOriginal: Bool
+    private let revision: Int
 
     @Environment(\.renderService) private var renderService
     @Environment(\.displayScale) private var displayScale
@@ -22,16 +23,19 @@ public struct RenderedPhoto: View {
     @State private var failed = false
     @State private var order = RenderOrder()
 
-    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false) {
+    /// `revision` renders the same edit again when it changes (`EditSession.previewRevision`).
+    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, revision: Int = 0) {
         self.url = url
         self.adjustments = adjustments
         self.contentMode = contentMode
         self.showsOriginal = showsOriginal
+        self.revision = revision
     }
 
     public var body: some View {
         GeometryReader { proxy in
-            let request = Request(url: url, adjustments: adjustments, showsOriginal: showsOriginal, pixels: pixels(for: proxy.size))
+            let request = Request(
+                url: url, adjustments: adjustments, showsOriginal: showsOriginal, pixels: pixels(for: proxy.size), revision: revision)
             content(request)
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .task(id: request) { await render(request) }
@@ -103,5 +107,6 @@ public struct RenderedPhoto: View {
         let adjustments: Adjustments
         let showsOriginal: Bool
         let pixels: CGFloat
+        let revision: Int
     }
 }

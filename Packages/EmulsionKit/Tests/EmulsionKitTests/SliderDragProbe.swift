@@ -68,6 +68,13 @@ struct SliderDragProbe {
             adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
             return adjustments
         }
+        // The same halation without the estimate: what a drag with it should match (it reuses the clipped light).
+        let halationWhiteBalance = try await updatesPerSecond { amount in
+            var adjustments = night
+            adjustments.highlightEnergyStops = 0
+            adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
+            return adjustments
+        }
         print(
             String(
                 format:
@@ -76,7 +83,7 @@ struct SliderDragProbe {
         print(
             String(
                 format:
-                    "  clipped-highlight estimate on: first render %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s",
-                estimateOn / .milliseconds(1), nightWarmth, nightWhiteBalance))
+                    "  clipped-highlight estimate on: first render %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%.0f without the estimate)",
+                estimateOn / .milliseconds(1), nightWarmth, nightWhiteBalance, halationWhiteBalance))
     }
 }

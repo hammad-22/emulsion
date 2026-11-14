@@ -142,6 +142,14 @@ public final class Renderer: @unchecked Sendable {
         return preview.with(image: preview.image, clippedLight: try materialized(fitted))
     }
 
+    /// `preview` with the clipped light `previous` carries (`attachingClippedLight`), for a develop of the same photo
+    /// at the same size and another white balance: what an interactive white balance drag shows until it settles,
+    /// since white balance changes the clipped light only slightly. Nil when `previous` carries none or differs in size.
+    public func reusingClippedLight(of previous: Negative, for preview: Negative) -> Negative? {
+        guard let clipped = previous.clippedLight, previous.size == preview.size, preview.clipLevel != nil else { return nil }
+        return preview.with(image: preview.image, clippedLight: clipped)
+    }
+
     /// The clipped light at `negative`'s size: its own, or taken from its image; nil without a clip level.
     private func clippedLight(of negative: Negative) throws -> CIImage? {
         guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return nil }

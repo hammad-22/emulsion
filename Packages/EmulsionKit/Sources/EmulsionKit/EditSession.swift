@@ -15,6 +15,10 @@ public final class EditSession {
     /// the stock has a film balance (`Adjustments.filmWhiteBalance`);
     /// nil until `editorAppeared()` has read it, and for photos that aren't RAW.
     public private(set) var asShotWhiteBalance: CameraWhiteBalance?
+    /// Rises when the preview changes without an edit: after a white balance drag with the clipped-highlight estimate
+    /// on, the full-size clipped light the drag reused is refreshed (`RenderService.settleClippedLight`). The editor
+    /// renders again on it (`RenderedPhoto(revision:)`).
+    public private(set) var previewRevision = 0
 
     private let store: PhotoStore
     @ObservationIgnored private(set) var pendingSave: Task<Void, Never>?
@@ -82,6 +86,8 @@ public final class EditSession {
             try? await Task.sleep(for: Self.saveDelay)
             guard !Task.isCancelled, let self else { return }
             store.update(photo.id, adjustments: adjustments)
+            // The edit has settled: refresh what the drag reused (off the main actor, on the render service).
+            if (try? await store.renderService.settleClippedLight(url)) == true, !Task.isCancelled { previewRevision += 1 }
         }
     }
 }
