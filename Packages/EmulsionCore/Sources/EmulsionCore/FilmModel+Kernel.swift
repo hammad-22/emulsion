@@ -34,7 +34,7 @@ extension FilmModel {
     }
 
     /// The rows of the inverse layer sensitivity, which carry a change of layer exposure back to light.
-    var inverseSensitivityRows: [CIVector] { CIVector.rows(of: sensitivity.inverse) }
+    var inverseSensitivityRows: [CIVector] { CIVector.rows(of: inverseSensitivity) }
 
     /// The arguments `filmSystemRelative` takes after `kernelArguments`: the soft ends and the
     /// calibrated printer lights the zero-edit print is made with.

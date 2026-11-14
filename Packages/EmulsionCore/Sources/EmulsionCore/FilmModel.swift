@@ -18,6 +18,8 @@ public struct FilmModel: Sendable, Equatable {
     /// this is a fitted basis change, not a model of density-dependent interimage (DIR) effects.
     /// Strongly saturated light can drive a layer's exposure negative, which is clamped.
     public let sensitivity: simd_double3x3
+    /// `sensitivity.inverse`, computed once: it carries a change of layer exposure back to light.
+    let inverseSensitivity: simd_double3x3
 
     /// Negative characteristic curves, per layer (red-, green-, blue-sensitive), as dye amount above
     /// minimum density against log10 exposure x relative to mid-gray (`negativeDyeAmount`): zero far
@@ -73,6 +75,7 @@ public struct FilmModel: Sendable, Equatable {
     public init(stock: FilmStock) throws(EmulsionError) {
         try Self.validate(stock)
         sensitivity = stock.negative.sensitivity
+        inverseSensitivity = stock.negative.sensitivity.inverse
         negativeGamma = stock.negative.gamma
         negativeToeExposure = stock.negative.toeExposure
         negativeToeWidth = stock.negative.toeWidth
@@ -148,7 +151,7 @@ public struct FilmModel: Sendable, Equatable {
         let exposure = simd_max(sensitivity * light, .zero)
         let halated = Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero), layerReturn: k)
         // The light the layers see, with the halation's change of exposure (for chroma retention).
-        let s = light + sensitivity.inverse * simd_max(halated - exposure, .zero)
+        let s = light + inverseSensitivity * simd_max(halated - exposure, .zero)
         let perLayer = system(logExposure: Self.logExposure(halated), lights: lights, grain: grain)
         let m = max(s.max(), 1e-7)
         let w = highlightChromaRetention * Self.smoothstep(1.5, 4.0, log2(m / 0.18))

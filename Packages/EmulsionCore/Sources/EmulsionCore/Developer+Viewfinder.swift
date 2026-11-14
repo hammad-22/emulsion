@@ -49,7 +49,7 @@ struct ViewfinderEstimate {
         }
         table = exposures.map { Float(Self.encode($0)) }.flatMap { [$0, $0, $0] }.withUnsafeBytes { Data($0) }
         let toWorking = InputColorSpace.displayP3.toWorking
-        let m = toWorking * model.sensitivity.inverse * toWorking.inverse
+        let m = toWorking * model.inverseSensitivity * toWorking.inverse
         rows = CIVector.rows(of: m)
     }
 

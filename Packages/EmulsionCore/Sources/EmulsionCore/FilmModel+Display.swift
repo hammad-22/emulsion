@@ -49,7 +49,7 @@ extension FilmModel {
     /// print matches the soft-ended display value.
     func sceneEstimate(fromDisplay display: SIMD3<Double>) -> SIMD3<Double> {
         let ends = softEnds
-        return sensitivity.inverse * SIMD3((0..<3).map { layerExposure(fromDisplay: display[$0], ends: ends) })
+        return inverseSensitivity * SIMD3((0..<3).map { layerExposure(fromDisplay: display[$0], ends: ends) })
     }
 
     /// One layer's exposure for a display-linear value: the neutral light whose print matches
