@@ -19,19 +19,8 @@ public actor RenderService {
     /// white balance replaces it, so dragging the temperature doesn't fill the cache. A photo that
     /// isn't RAW (no `asShotWhiteBalance`) is never developed again for a white balance. The open
     /// photo develops again from its kept decoder (`openDecoder`); any other reads its file again.
-    /// `clippedLight` records whether the negative carries the clipped light of a full-size develop.
-    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight)] = [:]
-
-    /// The full-size clipped light a cached preview carries (MOV-148).
-    enum ClippedLight {
-        /// None: the preview's own pixels give it.
-        case none
-        /// From a full-size develop at the preview's white balance (`Renderer.attachingClippedLight`).
-        case fresh
-        /// Reused from the same preview at another white balance, during a white balance drag
-        /// (`Renderer.reusingClippedLight`); `settleClippedLight` makes it fresh.
-        case reused
-    }
+    /// `measured` records that the preview carries the photo's measured clipped light (`clippedLights`).
+    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, measured: Bool)] = [:]
     /// Least recently used first; the oldest preview is dropped past `maxCachedPreviews`.
     private var lruKeys: [String] = []
     private let maxCachedPreviews = 12
@@ -56,6 +45,16 @@ public actor RenderService {
     private var openDecoder: (url: URL, maxDimension: CGFloat, decoder: RAWDecoder?)?
     private nonisolated let thumbnails: ThumbnailCache
     private nonisolated let latestRenders: LatestRenderCache
+    /// The open photo's clipped light, measured once from a full-size develop (MOV-148) when a render of it first uses
+    /// the clipped-highlight estimate, at that render's white balance, and resized to each of its previews: a preview's
+    /// own pixels (a RAW draft decode) average lamps a few pixels wide below the clip. Other white balances use it
+    /// unchanged, an approximation (white balance changes which light is clipped only slightly); export measures its
+    /// own. Every render of a photo with the estimate uses it while it is held, so the thumbnail cache keys on it.
+    /// Dropped when the photo closes. A nil value: measured, with none to use (no clip level, or the develop failed).
+    private nonisolated let clippedLights = Mutex<[URL: ClippedLight?]>([:])
+    /// The measurement in flight, and the photos rendered with their own clipped light while it ran: those renders
+    /// wait for it (`clippedLightMeasurement(for:)`) and render once more.
+    private nonisolated let clippedLightMeasurements = Mutex<[URL: Task<Void, Never>]>([:])
 
     /// Tests pass one renderer to every service so they don't each start a GPU context
     /// (MOV-127), and caches the system never purges so caching is checkable (MOV-130).
@@ -79,28 +78,21 @@ public actor RenderService {
         return new
     }
 
-    /// The preview develop of `url`, cached, and whether it carries a full-size clipped light. With
-    /// `fullSizeClippedLight` (the open photo with the clipped-highlight estimate on), it carries the clipped light of a
-    /// full-size develop, taken once per preview: a preview's own pixels average small lamps below the clip, so its
-    /// estimate would differ from the export's (MOV-148). A new white balance of a preview that has one reuses it
-    /// instead of developing the full size at every step of a drag; `settleClippedLight` refreshes it.
+    /// The preview develop of `url`, cached, with `clippedLight` (the photo's measured one) when given.
     private func negative(
-        _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, fullSizeClippedLight: Bool = false
-    ) throws -> (negative: Negative, clippedLight: ClippedLight) {
+        _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight?
+    ) throws -> Negative {
         let maxDimension = (requested / previewSizeStep).rounded(.up) * previewSizeStep
-        let key = "\(url.absoluteString)@\(Int(maxDimension))"
-        let previous = previews[key]
-        if let cached = previous, cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
-            markUsed(key)
-            guard fullSizeClippedLight, cached.clippedLight == .none, cached.negative.clipLevel != nil else {
-                return (cached.negative, cached.clippedLight)
-            }
-            let attached = try engine().attachingClippedLight(
-                of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: cached.negative)
-            previews[key] = (attached, cached.whiteBalance, .fresh)
-            return (attached, .fresh)
-        }
+        let key = Self.previewKey(url) + "\(Int(maxDimension))"
         let renderer = try engine()
+        if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
+            markUsed(key)
+            guard let clippedLight, !cached.measured else { return cached.negative }
+            // The measurement arrived after this preview was made: attach it once.
+            let attached = try renderer.preview(cached.negative, longestEdge: maxDimension, clippedLight: clippedLight)
+            previews[key] = (attached, cached.whiteBalance, true)
+            return attached
+        }
         let developed =
             try openDecoder(for: url, maxDimension: maxDimension)?.negative(whiteBalance: whiteBalance)
             ?? develop(url, maxDimension: maxDimension, whiteBalance: whiteBalance)
@@ -108,36 +100,58 @@ public actor RenderService {
         // Draft RAW decode may come back larger than asked; fit it exactly. Then render it
         // once into a half-float buffer, so slider moves don't redo the RAW develop or the
         // JPEG inversion, and the RAW decode never reaches the interactive context (MOV-147).
-        var fitted = try renderer.materialize(try renderer.resized(developed, longestEdge: maxDimension))
-        var clippedLight = ClippedLight.none
-        if fullSizeClippedLight, fitted.clipLevel != nil {
-            if let previous, previous.clippedLight != .none, let reused = renderer.reusingClippedLight(of: previous.negative, for: fitted) {
-                (fitted, clippedLight) = (reused, .reused)
-            } else {
-                fitted = try renderer.attachingClippedLight(of: develop(url, maxDimension: nil, whiteBalance: whiteBalance), to: fitted)
-                clippedLight = .fresh
-            }
-        }
-        previews[key] = (fitted, whiteBalance, clippedLight)
+        let fitted = try renderer.preview(developed, longestEdge: maxDimension, clippedLight: clippedLight)
+        previews[key] = (fitted, whiteBalance, clippedLight != nil)
         markUsed(key)
         if lruKeys.count > maxCachedPreviews { previews[lruKeys.removeFirst()] = nil }
-        return (fitted, clippedLight)
+        return fitted
     }
 
-    /// Replaces the clipped light a white balance drag reused on `url`'s previews with a full-size develop's at their
-    /// white balance. Call when the edit settles. True when a preview changed, so the editor renders it again.
-    public func settleClippedLight(_ url: URL) throws -> Bool {
-        let prefix = "\(url.absoluteString)@"
-        var settled = false
-        for (key, entry) in previews where key.hasPrefix(prefix) {
-            guard case .reused = entry.clippedLight else { continue }
-            let fresh = try engine().attachingClippedLight(
-                of: develop(url, maxDimension: nil, whiteBalance: entry.whiteBalance), to: entry.negative)
-            previews[key] = (fresh, entry.whiteBalance, .fresh)
-            settled = true
+    /// The photo's measured clipped light, for a render that uses the clipped-highlight estimate (MOV-148): the held
+    /// one, else nil, and for the open photo a measurement starts off this actor, at `whiteBalance`.
+    private func measuredClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) throws -> ClippedLight? {
+        if let held = clippedLights.withLock({ $0[url] }) {
+            // Measured: renders no longer wait for the measurement.
+            clippedLightMeasurements.withLock { $0[url] = nil }
+            return held
         }
-        return settled
+        guard openPhoto.withLock({ $0 }) == url else { return nil }
+        let renderer = try engine()
+        let anchor = knownExposureAnchor(url)
+        let started = clippedLightMeasurements.withLock { measurements in
+            guard measurements[url] == nil else { return false }
+            measurements[url] = Task { [weak self] in
+                let light = try? await Self.measureClippedLight(url, whiteBalance: whiteBalance, anchor: anchor, renderer: renderer)
+                self?.keep(light, for: url)
+            }
+            return true
+        }
+        if started { clippedLightMeasurementCount += 1 }
+        return nil
     }
+
+    /// Holds a finished measurement while its photo is still open.
+    private nonisolated func keep(_ light: ClippedLight?, for url: URL) {
+        guard openPhoto.withLock({ $0 }) == url else { return }
+        clippedLights.withLock { $0[url] = .some(light) }
+    }
+
+    /// The clipped light of `url` developed at full size, off this actor so renders don't queue behind it.
+    @concurrent private nonisolated static func measureClippedLight(
+        _ url: URL, whiteBalance: CameraWhiteBalance?, anchor: Double?, renderer: Renderer
+    ) async throws -> ClippedLight? {
+        let full = try renderer.developer.develop(contents(of: url), whiteBalance: whiteBalance, exposureAnchorStops: anchor)
+        return try renderer.measureClippedLight(of: full)
+    }
+
+    /// The measurement of `url`'s clipped light, while one is in flight or a render made during it hasn't been
+    /// replaced: a view that showed such a render waits for it and renders once more (MOV-148). Nil otherwise.
+    public nonisolated func clippedLightMeasurement(for url: URL) -> Task<Void, Never>? {
+        clippedLightMeasurements.withLock { $0[url] }
+    }
+
+    /// The prefix of every preview cache key of `url`.
+    private static func previewKey(_ url: URL) -> String { url.absoluteString + "@" }
 
     private func markUsed(_ key: String) {
         lruKeys.removeAll { $0 == key }
@@ -150,15 +164,11 @@ public actor RenderService {
         if let cached = cachedThumbnail(url, adjustments, maxDimension: maxDimension) { return cached }
         try Task.checkCancellation()
         let renderer = try engine()
-        // Only the open photo takes its clipped light from a full-size develop; library thumbnails use their own, so
-        // they underestimate the halos of lamps a few pixels wide.
-        let fullSizeClippedLight =
-            adjustments.usesClippedHighlightEstimate && openPhoto.withLock { $0 } == url
-        let preview = try negative(
-            url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance, fullSizeClippedLight: fullSizeClippedLight)
-        let image = try renderer.cgImage(renderer.render(preview.negative, adjustments))
-        // A render with reused clipped light is replaced once the edit settles, so it isn't kept as this edit's.
-        if preview.clippedLight != .reused { thumbnails.keep(image, url, adjustments, maxDimension: maxDimension) }
+        let whiteBalance = adjustments.developWhiteBalance
+        let clippedLight = adjustments.usesClippedHighlightEstimate ? try measuredClippedLight(url, whiteBalance: whiteBalance) : nil
+        let preview = try negative(url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight)
+        let image = try renderer.cgImage(renderer.render(preview, adjustments))
+        thumbnails.keep(image, url, adjustments, maxDimension: maxDimension, measuredClippedLight: clippedLight != nil)
         latestRenders.keep(image, url, maxDimension: maxDimension)
         return image
     }
@@ -172,7 +182,8 @@ public actor RenderService {
     /// A thumbnail already rendered with exactly this edit, if it's still cached. Safe to
     /// call from the main actor: it encodes the edit key and looks the image up.
     public nonisolated func cachedThumbnail(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) -> CGImage? {
-        thumbnails.image(url, adjustments, maxDimension: maxDimension)
+        let measured = adjustments.usesClippedHighlightEstimate && clippedLights.withLock { $0[url] ?? nil } != nil
+        return thumbnails.image(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
     }
 
     /// The original photo as the camera or app delivered it, without the film process: the
@@ -313,6 +324,8 @@ public actor RenderService {
     /// opened again meanwhile. The returned task finishes once it is.
     @discardableResult public nonisolated func close(_ url: URL) -> Task<Void, Never> {
         openPhoto.withLock { if $0 == url { $0 = nil } }
+        clippedLights.withLock { $0[url] = nil }
+        clippedLightMeasurements.withLock { $0[url] = nil }
         return Task { await releaseClosedDecoder() }
     }
 
@@ -331,13 +344,18 @@ public actor RenderService {
     public func forget(_ url: URL) {
         exposureAnchors.withLock { $0[url] = nil }
         if openDecoder?.url == url { openDecoder = nil }
-        let prefix = url.absoluteString + "@"
+        let prefix = Self.previewKey(url)
+        clippedLights.withLock { $0[url] = nil }
         for key in previews.keys where key.hasPrefix(prefix) { previews[key] = nil }
         lruKeys.removeAll { $0.hasPrefix(prefix) }
         thumbnails.removeAll()
         latestRenders.remove(url)
     }
 
+    /// Whether the photo's measured clipped light is held; for tests.
+    nonisolated func hasMeasuredClippedLight(_ url: URL) -> Bool { clippedLights.withLock { $0[url] ?? nil } != nil }
+    /// Clipped-light measurements started; for tests.
+    private(set) var clippedLightMeasurementCount = 0
     /// Cache keys, least recently used first; for tests.
     var cachedPreviewKeys: [String] { lruKeys }
     /// Previews developed so far, cache misses; for tests.

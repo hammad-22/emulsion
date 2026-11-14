@@ -7,8 +7,6 @@ import SwiftUI
 struct ComparablePhoto: View {
     let url: URL
     let adjustments: Adjustments
-    /// `EditSession.previewRevision`: the same edit rendered again.
-    let revision: Int
     let isComparing: Bool
     @Binding var isHolding: Bool
 
@@ -19,7 +17,7 @@ struct ComparablePhoto: View {
     private var showsOriginal: Bool { isComparing || isPressed }
 
     var body: some View {
-        RenderedPhoto(url: url, adjustments: adjustments, showsOriginal: showsOriginal, revision: revision)
+        RenderedPhoto(url: url, adjustments: adjustments, showsOriginal: showsOriginal)
             .accessibilityLabel(showsOriginal ? "Original photo" : "Edited photo")
             .accessibilityAddTraits(.isImage)
             .gesture(hold)

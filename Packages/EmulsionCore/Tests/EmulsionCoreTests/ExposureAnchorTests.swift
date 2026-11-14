@@ -257,7 +257,7 @@ struct ExposureAnchorDevelopTests {
         let developed = try Self.develop(.linearRGB, baselineStops: Self.fortyEightBaselineStops, profile: Self.fortyEight)
         let anchor = developed.negative.exposureAnchorStops
         #expect(anchor != 0)
-        #expect(try renderer.resized(developed.negative, longestEdge: 64).exposureAnchorStops == anchor)
+        #expect(renderer.resized(developed.negative, longestEdge: 64).exposureAnchorStops == anchor)
         #expect(try renderer.materialize(developed.negative).exposureAnchorStops == anchor)
     }
 }

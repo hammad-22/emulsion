@@ -378,13 +378,11 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 // Light re-exposing the emulsion from behind after reflecting at the back of the base; linear in
 // exposure. The film kernels add the glow to the layer exposure (exposeLayers).
 
-// Estimated energy of clipped highlights (Halation.highlightEnergySource; ARTISTIC): the source light p
-// becomes p + (2^stops − 1)·s·c. c is the clipped light, p·w with w = smoothstep(start, clip, brightest
-// channel), taken at the input's full resolution and resized with the image, so its energy doesn't depend on
-// the preview size; energy = (2^stops − 1, start, clip, 0). s keeps the boost for sources on dark
-// surroundings: 1 − smoothstep(highlightEnergySurround, surround), surround the scene's brightness relative
-// to the clip (highlightSurroundSource) blurred wide. A heuristic: lamps sit on dark surroundings, clipped
-// clouds in bright sky.
+// Estimated energy of clipped highlights (Halation.highlightEnergySource): the source light p becomes
+// p + (2^stops − 1)·s·c. c is the clipped light, p·w with w = smoothstep(start, clip, brightest channel),
+// taken at the input's full resolution and resized with the image; energy = (2^stops − 1, start, clip, 0).
+// s = 1 − smoothstep(highlightEnergySurround, surround), surround the scene's brightness relative to the clip
+// (highlightSurroundSource) blurred wide. ARTISTIC, see docs/ENGINE.md "Night film".
 constant float2 highlightEnergySurround=float2(0.08,0.3);
 // The boosted source's largest layer exposure: 2^14, a quarter of half float's largest value (65504), so the
 // blurs (Core Image's working format is half float) and the profile's positive weights (sum 2.0) stay finite.

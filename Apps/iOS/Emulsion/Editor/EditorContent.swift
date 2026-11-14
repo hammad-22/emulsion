@@ -64,9 +64,7 @@ struct EditorContent: View {
     }
 
     private var photo: some View {
-        ComparablePhoto(
-            url: session.url, adjustments: session.adjustments, revision: session.previewRevision, isComparing: isComparing,
-            isHolding: $isHolding)
+        ComparablePhoto(url: session.url, adjustments: session.adjustments, isComparing: isComparing, isHolding: $isHolding)
     }
 
     private func compactLayout(height: CGFloat, showsAdjustments: Bool) -> some View {

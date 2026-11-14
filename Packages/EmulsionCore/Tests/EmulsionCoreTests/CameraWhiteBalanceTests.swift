@@ -97,7 +97,7 @@ struct CameraWhiteBalanceTests {
     @Test func resizingAndMaterializingKeepTheAsShotWhiteBalance() throws {
         let negative = try Self.developer.develop(Self.tungstenScene(.linearRGB, taggedLight: Self.tungsten))
         let asShot = try #require(negative.asShotWhiteBalance)
-        #expect(try Self.renderer.resized(negative, longestEdge: 64).asShotWhiteBalance == asShot)
+        #expect(Self.renderer.resized(negative, longestEdge: 64).asShotWhiteBalance == asShot)
         #expect(try Self.renderer.materialize(negative).asShotWhiteBalance == asShot)
     }
 

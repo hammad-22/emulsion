@@ -109,3 +109,12 @@ enum TestRAW {
         return (gray.max() ?? 0) - (gray.min() ?? 0)
     }
 }
+
+extension Adjustments {
+    /// The night look's clipped-highlight estimate on (MOV-148): unbacked halation at 1 and 4 stops, nothing else.
+    static var clippedHighlightEstimate: Adjustments {
+        var adjustments = Adjustments.neutral
+        (adjustments.halation, adjustments.backing, adjustments.highlightEnergyStops) = (1, .unbacked, 4)
+        return adjustments
+    }
+}

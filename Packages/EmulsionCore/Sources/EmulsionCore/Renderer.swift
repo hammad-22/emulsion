@@ -42,14 +42,24 @@ public final class Renderer: @unchecked Sendable {
     public func render(_ negative: Negative, _ adjustments: Adjustments) throws -> CIImage {
         let a = adjustments.clamped()
         let extent = negative.image.extent
+        let scene = exposedScene(negative, a)
+        // The clipped-highlight estimate reads the negative's clipped highlights (a preview's, from full size), else
+        // the scene's own.
+        var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
+        if a.usesClippedHighlightEstimate, let clipLevel = negative.clipLevel,
+            let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
+        {
+            let highlights =
+                try negative.clippedHighlights
+                ?? ClippedHighlights(
+                    light: kernels.clippedLight(of: scene, clipLevel: clipLevel),
+                    surround: kernels.surroundBrightness(of: scene, clipLevel: clipLevel))
+            estimate = (energy, highlights)
+        }
         // Halation and grain act inside the film kernels, on layer exposure and negative density
         // (see `Halation`, `Grain`); with both off the film kernels run without them.
         let glow =
-            a.halation > 0
-            ? try kernels.halationGlow(
-                of: exposedScene(negative, a), model: a.model, saturation: a.printSaturation,
-                energy: Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: negative.clipLevel),
-                clippedLight: negative.clippedLight) : nil
+            a.halation > 0 ? try kernels.halationGlow(of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate) : nil
         let noise = a.grain > 0 ? try kernels.grainNoise(extent, seed: a.seed) : nil
         var image = try filmPrint(negative, glow: glow, noise: noise, a)
         if a.scanToning > 0 {
@@ -65,7 +75,8 @@ public final class Renderer: @unchecked Sendable {
     /// anything that adds exposure here (a light leak, MOV-150) gets halation and grain with it. Today the developed
     /// light itself; the exposure control and the rating act inside the kernels (`filmPrint`). For display-referred
     /// negatives the film kernels also read this as the photo's own estimate (`filmSystemRelative`), so added light
-    /// must keep that reading in mind.
+    /// must keep that reading in mind. Light added here isn't in a preview's attached clipped highlights
+    /// (`Negative.clippedHighlights`, taken from the developed light), so MOV-150 must add it there too.
     func exposedScene(_ negative: Negative, _ a: Adjustments) -> CIImage {
         negative.image
     }
@@ -101,10 +112,57 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// Develop once: render the (lazy) negative into a half-float buffer so interactive edits
-    /// only re-run the look, never the RAW demosaic. Extended-range values are preserved. Its clipped light stays lazy
-    /// (most edits never read it); `attachingClippedLight` materializes one.
+    /// only re-run the look, never the RAW demosaic. Extended-range values are preserved. With a clip level its
+    /// clipped highlights are taken from the buffer, never the develop, and only when a render uses the
+    /// clipped-highlight estimate.
     public func materialize(_ negative: Negative) throws -> Negative {
-        try negative.with(image: materialized(negative.image), clippedLight: negative.clippedLight)
+        let image = try materialized(negative.image)
+        guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return negative.with(image: image, clippedHighlights: nil) }
+        let own = ClippedHighlights(
+            light: try kernels.clippedLight(of: image, clipLevel: clipLevel),
+            surround: try kernels.surroundBrightness(of: image, clipLevel: clipLevel))
+        return negative.with(image: image, clippedHighlights: own)
+    }
+
+    /// The preview of a photo: `developed` (a develop of it, any size) fitted within `longestEdge` (Lanczos) and
+    /// materialized. With `clippedLight` (`measureClippedLight` of a full-size develop, for the photo being edited)
+    /// its clipped highlights are that light resized to it, which keeps the light's energy, so the clipped-highlight
+    /// estimate matches the full-size render's, and the surround's tiny blur, both rendered once per preview size
+    /// (`ClippedLight`; other white balances reuse them, an approximation). Without, they are
+    /// the preview's own (`materialize`): a lamp its pixels average below the clip loses its estimate.
+    public func preview(_ developed: Negative, longestEdge: CGFloat, clippedLight: ClippedLight? = nil) throws -> Negative {
+        let preview = try materialize(resized(developed, longestEdge: longestEdge))
+        guard let clippedLight, let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
+        let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
+            ClippedHighlights(
+                light: try materialized(fitting(clippedLight.image, to: extent)),
+                surround: try kernels.surroundBrightness(of: preview.image, clipLevel: clipLevel, keep: materialized))
+        }
+        return preview.with(image: preview.image, clippedHighlights: highlights)
+    }
+
+    /// The clipped light of `full`, a full-size develop, kept at most `ClippedLight.longEdge` long (energy kept), for
+    /// the previews of the photo being edited (`preview`). Nil without a clip level.
+    public func measureClippedLight(of full: Negative) throws -> ClippedLight? {
+        guard let clipLevel = full.clipLevel, clipLevel > 0 else { return nil }
+        let light = try kernels.clippedLight(of: full.image, clipLevel: clipLevel)
+        let scale = min(1, ClippedLight.longEdge / max(full.size.width, full.size.height))
+        let kept = full.image.extent.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        return ClippedLight(image: try materialized(fitting(light, to: kept)))
+    }
+
+    /// `negative`'s image fitted within `longestEdge` (Lanczos).
+    func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
+        let scale = min(1, longestEdge / max(negative.size.width, negative.size.height))
+        guard scale < 1 else { return negative }
+        let e = CGRect(x: 0, y: 0, width: floor(negative.size.width * scale), height: floor(negative.size.height * scale))
+        return negative.with(image: negative.image.lanczosScaled(by: scale).cropped(to: e), clippedHighlights: nil)
+    }
+
+    /// Clipped light resized (Lanczos, which keeps its energy) to fill `extent`, from the origin.
+    private func fitting(_ light: CIImage, to extent: CGRect) -> CIImage {
+        let scale = max(extent.width, extent.height) / max(light.extent.width, light.extent.height)
+        return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent)
     }
 
     /// `image` rendered into a half-float buffer of its size.
@@ -117,43 +175,10 @@ public final class Renderer: @unchecked Sendable {
         else { throw EmulsionError.renderFailed }
         defer { context.clearCaches() }
         context.render(image, to: buffer, bounds: image.extent, colorSpace: Self.workingSpace)
-        return CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace])
-    }
-
-    /// `negative` fitted within `longestEdge` (Lanczos). With a clip level, its clipped light, taken at `negative`'s
-    /// size, is resized the same way, so the clipped-highlight estimate doesn't depend on the size (area resampling
-    /// keeps the clipped light's energy where the resized image no longer reaches the clip).
-    public func resized(_ negative: Negative, longestEdge: CGFloat) throws -> Negative {
-        let scale = min(1, longestEdge / max(negative.size.width, negative.size.height))
-        guard scale < 1 else { return negative }
-        let e = CGRect(x: 0, y: 0, width: floor(negative.size.width * scale), height: floor(negative.size.height * scale))
-        return negative.with(
-            image: negative.image.lanczosScaled(by: scale).cropped(to: e),
-            clippedLight: try clippedLight(of: negative).map { $0.lanczosScaled(by: scale).cropped(to: e) })
-    }
-
-    /// `preview`, a smaller develop of the same photo, white balance and anchor as `full` (a RAW draft decode, which
-    /// averages small lamps away before any clip test), with `full`'s clipped light resized to it and materialized.
-    /// The clipped-highlight estimate then matches the full-size render's. Unchanged without a clip level.
-    public func attachingClippedLight(of full: Negative, to preview: Negative) throws -> Negative {
-        guard let clipped = try clippedLight(of: full) else { return preview }
-        let scale = max(preview.size.width, preview.size.height) / max(full.size.width, full.size.height)
-        let fitted = (scale < 1 ? clipped.lanczosScaled(by: scale) : clipped).cropped(to: preview.image.extent)
-        return preview.with(image: preview.image, clippedLight: try materialized(fitted))
-    }
-
-    /// `preview` with the clipped light `previous` carries (`attachingClippedLight`), for a develop of the same photo
-    /// at the same size and another white balance: what an interactive white balance drag shows until it settles,
-    /// since white balance changes the clipped light only slightly. Nil when `previous` carries none or differs in size.
-    public func reusingClippedLight(of previous: Negative, for preview: Negative) -> Negative? {
-        guard let clipped = previous.clippedLight, previous.size == preview.size, preview.clipLevel != nil else { return nil }
-        return preview.with(image: preview.image, clippedLight: clipped)
-    }
-
-    /// The clipped light at `negative`'s size: its own, or taken from its image; nil without a clip level.
-    private func clippedLight(of negative: Negative) throws -> CIImage? {
-        guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return nil }
-        return try negative.clippedLight ?? kernels.clippedLight(of: negative.image, energy: Halation.clippedRange(clipLevel: clipLevel))
+        let rendered = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace])
+        // Back at the image's own origin: the surround's reduced blur starts one pixel outside its extent.
+        guard image.extent.origin != .zero else { return rendered }
+        return rendered.transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY))
     }
 
     public func cgImage(_ image: CIImage) throws -> CGImage {

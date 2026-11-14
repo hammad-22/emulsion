@@ -36,7 +36,7 @@ final class PerformanceProbe: XCTestCase {
     }
 
     private func time(_ r: Renderer, _ neg: Negative, _ kind: String, full a: Adjustments, _ w: Int, _ h: Int) throws {
-        var tungsten800 = CuratedLooks.recipes.first { $0.adjustments.stock == .tungsten }?.adjustments ?? a
+        var tungsten800 = CuratedLooks.tungsten800
         tungsten800.seed = a.seed
         for (label, adj) in [("look only", Adjustments.neutral), ("full", a), ("tungsten 800", tungsten800)] {
             let times = try Self.milliseconds(runs: 5) {

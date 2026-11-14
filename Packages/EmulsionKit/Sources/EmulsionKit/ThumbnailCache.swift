@@ -22,13 +22,13 @@ final class ThumbnailCache: @unchecked Sendable {
         images.totalCostLimit = 64 << 20  // bytes; about 60 thumbnails at 512 px
     }
 
-    func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) -> CGImage? {
-        guard let key = key(url, adjustments, maxDimension: maxDimension) else { return nil }
+    func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool = false) -> CGImage? {
+        guard let key = key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measuredClippedLight) else { return nil }
         return purgesUnderMemoryPressure ? images.object(forKey: key) : lock.withLock { unpurged[key] }
     }
 
-    func keep(_ image: CGImage, _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) {
-        guard let key = key(url, adjustments, maxDimension: maxDimension) else { return }
+    func keep(_ image: CGImage, _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool = false) {
+        guard let key = key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measuredClippedLight) else { return }
         if purgesUnderMemoryPressure {
             images.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         } else {
@@ -43,11 +43,14 @@ final class ThumbnailCache: @unchecked Sendable {
 
     /// Nil for sizes too large to be thumbnails. The edit is part of the key as encoded
     /// JSON, so a field added to `Adjustments` can never serve a stale thumbnail.
-    private func key(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) -> NSString? {
+    private func key(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool) -> NSString? {
         guard maxDimension <= Self.maxDimension else { return nil }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let edit = try? encoder.encode(adjustments) else { return nil }
-        return "\(url.absoluteString)@\(Int(maxDimension.rounded(.up)))#\(String(decoding: edit, as: UTF8.self))" as NSString
+        // Whether the render used the photo's measured clipped light (`RenderService`, MOV-148): the same edit renders
+        // differently with it.
+        let clippedLight = measuredClippedLight ? "#measured-clipped-light" : ""
+        return "\(url.absoluteString)@\(Int(maxDimension.rounded(.up)))#\(String(decoding: edit, as: UTF8.self))\(clippedLight)" as NSString
     }
 }

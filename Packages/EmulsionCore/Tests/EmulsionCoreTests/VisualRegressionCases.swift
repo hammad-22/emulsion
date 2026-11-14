@@ -76,9 +76,7 @@ extension RegressionCase {
     }()
 
     /// The curated "Tungsten 800" look (MOV-148) with a fixed seed.
-    static let tungsten800 = adjust(
-        CuratedLooks.recipes.first { $0.adjustments.stock == .tungsten }?.adjustments ?? Adjustments()
-    ) { $0.seed = 7 }
+    static let tungsten800 = adjust(CuratedLooks.tungsten800) { $0.seed = 7 }
 
     /// A lamp clipped as a night RAW file clips it: a point at the clip level (2.0, about the brightest pixels of the
     /// iPhone night DNGs the look was tuned on) on a dark background.

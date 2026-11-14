@@ -411,58 +411,47 @@ extension RenderServiceTests {
 // MARK: Clipped-highlight estimate (MOV-148)
 
 extension RenderServiceTests {
-    /// With the clipped-highlight estimate on, the open photo's preview takes its clipped light from one full-size
-    /// develop (its file read once more), kept with the preview, so slider moves don't develop it again. Without the
-    /// estimate, or for a photo that isn't open (library thumbnails), there is no full-size develop.
-    @Test func theOpenPhotoTakesItsClippedLightFromOneFullSizeDevelop() async throws {
+    /// The open photo's clipped light is measured once, off the service's actor, when a render first uses the
+    /// estimate: that render uses the preview's own and points at the measurement, every later one (white balance
+    /// steps included) uses the measured one without measuring again. Closing the photo drops it.
+    @Test func theOpenPhotoMeasuresItsClippedLightOnce() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
         let service = library.renderService
-        var estimate = Adjustments.neutral
-        (estimate.halation, estimate.backing, estimate.highlightEnergyStops) = (1, .unbacked, 4)
-
-        _ = try await service.image(url, estimate, maxDimension: 512)
-        #expect(await service.fileReadCount == 1, "not open: the preview's own clipped light")
-
         service.open(url)
-        _ = try await service.image(url, .neutral, maxDimension: 1024)
-        let opened = await service.fileReadCount
-        _ = try await service.image(url, estimate, maxDimension: 1024)
-        #expect(await service.fileReadCount == opened + 1, "one full-size develop for the clipped light")
-        for warmth in [0.1, 0.2, 0.3] {
-            var step = estimate
-            step.warmth = warmth
+
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        let measurement = try #require(service.clippedLightMeasurement(for: url), "the first render waits for it")
+        await measurement.value
+        #expect(service.hasMeasuredClippedLight(url))
+        var step = Adjustments.clippedHighlightEstimate
+        for kelvin in [3000.0, 3400, 9000] {
+            step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
             _ = try await service.image(url, step, maxDimension: 1024)
         }
-        #expect(await service.fileReadCount == opened + 1, "kept with the preview")
+        #expect(service.clippedLightMeasurement(for: url) == nil, "measured once, and no render waits any more")
+        #expect(await service.clippedLightMeasurementCount == 1)
+
+        await service.close(url).value
+        #expect(!service.hasMeasuredClippedLight(url))
     }
 
-    /// A white balance drag with the estimate on reuses the preview's full-size clipped light at every step, so it
-    /// reads the file no more than a drag without it; settling replaces it with a full-size develop's at the last white
-    /// balance, once, and the next render of that edit is a new one, not the reused render kept as a thumbnail.
-    @Test func aWhiteBalanceDragReusesTheClippedLightUntilItSettles() async throws {
+    /// A photo that isn't open renders with its own clipped light, measuring nothing; once the open photo's is held,
+    /// a thumbnail of the same edit and size is a different cache entry, so neither serves the other's render.
+    @Test func thumbnailsKeyOnTheClippedLightTheyUsed() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
         let service = library.renderService
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 512)
+        #expect(service.clippedLightMeasurement(for: url) == nil && !service.hasMeasuredClippedLight(url))
+        #expect(service.cachedThumbnail(url, .clippedHighlightEstimate, maxDimension: 512) != nil)
+
         service.open(url)
-        var estimate = Adjustments.neutral
-        (estimate.halation, estimate.backing, estimate.highlightEnergyStops) = (1, .unbacked, 4)
-
-        _ = try await service.image(url, estimate, maxDimension: 512)
-        let started = await service.fileReadCount
-        var step = estimate
-        for kelvin in [3000.0, 3400, 4200, 9000] {
-            step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
-            _ = try await service.image(url, step, maxDimension: 512)
-        }
-        #expect(await service.fileReadCount == started, "no full-size develop during the drag")
-        #expect(service.cachedThumbnail(url, step, maxDimension: 512) == nil, "a reused render isn't kept as the edit's")
-
-        #expect(try await service.settleClippedLight(url))
-        #expect(await service.fileReadCount == started + 1, "one full-size develop at the last white balance")
-        #expect(try await service.settleClippedLight(url) == false, "already fresh")
-        _ = try await service.image(url, step, maxDimension: 512)
-        #expect(service.cachedThumbnail(url, step, maxDimension: 512) != nil)
-        #expect(await service.fileReadCount == started + 1)
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        await service.clippedLightMeasurement(for: url)?.value
+        #expect(service.cachedThumbnail(url, .clippedHighlightEstimate, maxDimension: 512) == nil, "rendered with its own")
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 512)
+        #expect(service.cachedThumbnail(url, .clippedHighlightEstimate, maxDimension: 512) != nil)
+        #expect(service.cachedThumbnail(url, .neutral, maxDimension: 512) == nil)
     }
 }

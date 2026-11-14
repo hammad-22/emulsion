@@ -29,14 +29,16 @@ struct SliderDragProbe {
         let clock = ContinuousClock()
         let open = try await clock.measure { _ = try await service.image(url, .init(), maxDimension: Self.previewPixels) }
 
-        /// Median updates per second over `rounds` drags of `steps` renders each.
-        func updatesPerSecond(_ edit: (Double) -> Adjustments) async throws -> Double {
+        /// Median updates per second over `rounds` drags of `steps` renders each, `change` setting each step's value
+        /// (0…1) on `base`.
+        func drag(_ base: Adjustments, _ change: (inout Adjustments, Double) -> Void) async throws -> Double {
             var rates: [Double] = []
             for round in 0..<Self.rounds {
                 let duration = try await clock.measure {
                     for step in 1...Self.steps {
                         // A different value every round, so no step is a cached develop.
-                        let adjustments = edit((Double(round) + Double(step) / Double(Self.steps)) / Double(Self.rounds))
+                        var adjustments = base
+                        change(&adjustments, (Double(round) + Double(step) / Double(Self.steps)) / Double(Self.rounds))
                         _ = try await service.image(url, adjustments, maxDimension: Self.previewPixels)
                     }
                 }
@@ -44,46 +46,32 @@ struct SliderDragProbe {
             }
             return rates.sorted()[Self.rounds / 2]
         }
-        let printerLights = try await updatesPerSecond { amount in
-            var adjustments = Adjustments()
-            adjustments.warmth = amount
-            return adjustments
+        func warmth(_ a: inout Adjustments, _ amount: Double) { a.warmth = amount }
+        func whiteBalance(_ a: inout Adjustments, _ amount: Double) {
+            a.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
         }
-        let whiteBalance = try await updatesPerSecond { amount in
-            var adjustments = Adjustments()
-            adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
-            return adjustments
-        }
-        // The night look's clipped-highlight estimate takes the preview's clipped light from a full-size develop (MOV-148).
-        var night = Adjustments()
-        (night.halation, night.backing, night.highlightEnergyStops) = (1, .unbacked, 4)
-        let estimateOn = try await clock.measure { _ = try await service.image(url, night, maxDimension: Self.previewPixels) }
-        let nightWarmth = try await updatesPerSecond { amount in
-            var adjustments = night
-            adjustments.warmth = amount
-            return adjustments
-        }
-        let nightWhiteBalance = try await updatesPerSecond { amount in
-            var adjustments = night
-            adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
-            return adjustments
-        }
-        // The same halation without the estimate: what a drag with it should match (it reuses the clipped light).
-        let halationWhiteBalance = try await updatesPerSecond { amount in
-            var adjustments = night
-            adjustments.highlightEnergyStops = 0
-            adjustments.whiteBalance = CameraWhiteBalance(temperature: 3000 + 6000 * amount, tint: 0)
-            return adjustments
-        }
+        let printerLights = try await drag(Adjustments(), warmth)
+        let whiteBalanceDrag = try await drag(Adjustments(), whiteBalance)
+        // The clipped-highlight estimate (MOV-148): the first render starts the full-size measurement, the drags use it.
+        let estimate = Adjustments.clippedHighlightEstimate
+        let estimateOn = try await clock.measure { _ = try await service.image(url, estimate, maxDimension: Self.previewPixels) }
+        await service.clippedLightMeasurement(for: url)?.value
+        let estimateWarmth = try await drag(estimate, warmth)
+        let estimateWhiteBalance = try await drag(estimate, whiteBalance)
+        // The same halation without the estimate: what a drag with it should match.
+        var halation = estimate
+        halation.highlightEnergyStops = 0
+        let halationWhiteBalance = try await drag(halation, whiteBalance)
         print(
             String(
                 format:
                     "12 MP %@, %d px preview: open %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%d file reads)",
-                "\(mosaic)", Int(Self.previewPixels), open / .milliseconds(1), printerLights, whiteBalance, await service.fileReadCount))
+                "\(mosaic)", Int(Self.previewPixels), open / .milliseconds(1), printerLights, whiteBalanceDrag, await service.fileReadCount)
+        )
         print(
             String(
                 format:
                     "  clipped-highlight estimate on: first render %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%.0f without the estimate)",
-                estimateOn / .milliseconds(1), nightWarmth, nightWhiteBalance, halationWhiteBalance))
+                estimateOn / .milliseconds(1), estimateWarmth, estimateWhiteBalance, halationWhiteBalance))
     }
 }

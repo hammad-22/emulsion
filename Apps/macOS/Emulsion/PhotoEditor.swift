@@ -22,13 +22,11 @@ struct PhotoEditor: View {
     var body: some View {
         @Bindable var session = session
         HSplitView {
-            RenderedPhoto(
-                url: session.url, adjustments: session.adjustments, showsOriginal: showsOriginal, revision: session.previewRevision
-            )
-            .accessibilityLabel(showsOriginal ? "Original photo" : "Edited photo")
-            .accessibilityAddTraits(.isImage)
-            .padding()
-            .frame(minWidth: minimumPhotoSize, minHeight: minimumPhotoSize)
+            RenderedPhoto(url: session.url, adjustments: session.adjustments, showsOriginal: showsOriginal)
+                .accessibilityLabel(showsOriginal ? "Original photo" : "Edited photo")
+                .accessibilityAddTraits(.isImage)
+                .padding()
+                .frame(minWidth: minimumPhotoSize, minHeight: minimumPhotoSize)
             ScrollView {
                 AdjustmentPanel(
                     adjustments: $session.adjustments, group: $group, selection: $selection,

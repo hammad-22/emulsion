@@ -28,24 +28,6 @@ struct EditSessionTests {
         #expect(library.store.photo(photo.id)?.adjustments.warmth == 0.5)
     }
 
-    /// When a white balance drag with the clipped-highlight estimate rests, the session refreshes the clipped light the
-    /// drag reused and raises its preview revision, so the editor renders the same edit again (MOV-148).
-    @Test func aSettledWhiteBalanceDragRendersAgain() async throws {
-        let library = TestLibrary()
-        let photo = try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng")
-        let session = EditSession(photo: photo, store: library.store)
-        defer { session.close() }
-        (session.adjustments.halation, session.adjustments.backing, session.adjustments.highlightEnergyStops) = (1, .unbacked, 4)
-        _ = try await library.renderService.image(session.url, session.adjustments, maxDimension: 1024)
-        await session.pendingSave?.value
-        #expect(session.previewRevision == 0, "nothing reused yet")
-
-        session.adjustments.whiteBalance = CameraWhiteBalance(temperature: 3400, tint: 0)
-        _ = try await library.renderService.image(session.url, session.adjustments, maxDimension: 1024)
-        await session.pendingSave?.value
-        #expect(session.previewRevision == 1)
-    }
-
     @Test func resetKeepsTheGrainPattern() async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")

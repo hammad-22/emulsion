@@ -63,9 +63,11 @@ enum Halation {
     /// Surround brightness (the Gaussian mean of `relativeBrightness` over the surround) over which the boost fades out:
     /// below the first, a source on a dark surround (a lamp at night) gets the full boost; above the second, one in a
     /// bright surround (a clipped cloud in a daylight sky, a lit wall) gets none. ARTISTIC: lamps sit on dark
-    /// surroundings and clipped clouds in bright sky, which the share of clipped pixels could not tell apart (patchy
-    /// clipping in clouds gives a low share; MOV-148).
+    /// surroundings, clipped clouds in bright sky.
     static let highlightEnergySurround = 0.08...0.3
+    /// The surround brightness only needs to be coarse: its blur runs at most this many halvings down, kept at least
+    /// `exactBlurPixels` wide (Core Image's blur from there). At 4032 px: 5 halvings, a 126 × 95 image.
+    static let surroundMaxHalvings = 6
 
     /// The boosted source's largest layer exposure: 2^14, a quarter of half float's largest value (65504), so the
     /// glow's blurs (Core Image's working format is half float) and the profile's positive weights (sum 2.0) stay
@@ -74,21 +76,16 @@ enum Halation {
 
     /// The clipped light c = scene · w (working space), w = smoothstep(`highlightEnergyStartShare`·clip, clip,
     /// brightest channel) (kernel `highlightClippedLight`). Taken at the input's full resolution and resized with the
-    /// image (`Renderer.resized`, `Renderer.attachingClippedLight`): area resampling keeps its energy, so a lamp
-    /// smaller than a preview pixel keeps its boost.
+    /// image (`Renderer.preview`): area resampling keeps its energy, so a lamp smaller than a preview pixel keeps its
+    /// boost.
     static func clippedLight(_ scene: SIMD3<Double>, energy: SIMD4<Double>) -> SIMD3<Double> {
         scene * FilmModel.smoothstep(energy.y, energy.z, scene.max())
     }
 
     /// Estimated energy of clipped highlights, for the halation source only (`Adjustments.highlightEnergyStops`):
-    /// scene light `scene` (working space) plus (2^stops − 1) times its `clippedLight`, so light at the clip feeds the
-    /// glow up to 2^stops times stronger, from 1× at `highlightEnergyStartShare`·clip, but only where its `surround` is
-    /// dark (`highlightEnergySurround`); `energy` is `highlightEnergy`. ARTISTIC, a heuristic: sensor clipping destroys
-    /// the true radiance (night iPhone DNGs clip about 3–4 stops over mid-gray; a lamp is roughly 10–17 stops over it,
-    /// an ESTIMATE, not a measurement: its emitting surface at about 10^4–10^5 cd/m² against lit night surfaces at
-    /// about 1–10 cd/m², which a night exposure puts near mid-gray), and clipped sources on dark surroundings are
-    /// assumed to be lamps, far brighter than a clipped cloud or wall in a bright surround. The stops are chosen by
-    /// eye against scans of the night film. Without a clip level (camera log, video) the renderer leaves it out.
+    /// p + (2^stops − 1)·s·c, p the scene light `scene` (working space), c its `clippedLight`, s = 1 −
+    /// smoothstep(`highlightEnergySurround`, `surround`); `energy` is `highlightEnergy`. ARTISTIC, see docs/ENGINE.md
+    /// "Night film".
     static func highlightEnergySource(
         _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, energy: SIMD4<Double>, surround: Double
     ) -> SIMD3<Double> {
@@ -102,10 +99,10 @@ enum Halation {
         min(max(brightest / energy.z, 0), 1)
     }
 
-    /// The kernel `halationSourceClipped`'s `energy`: (2^stops − 1, start, clip, 0). Off (no stops or no clip level),
-    /// the renderer runs `halationSource`, the glow without the estimate.
-    static func highlightEnergy(stops: Double, clipLevel: Double?) -> SIMD4<Double> {
-        guard stops > 0, let clipLevel, clipLevel > 0 else { return SIMD4(0, 1, 2, 0) }
+    /// The kernel `halationSourceClipped`'s `energy`: (2^stops − 1, start, clip, 0); nil when off (no stops or no clip
+    /// level), where the renderer runs `halationSource`, the glow without the estimate.
+    static func highlightEnergy(stops: Double, clipLevel: Double?) -> SIMD4<Double>? {
+        guard stops > 0, let clipLevel, clipLevel > 0 else { return nil }
         return clippedRange(clipLevel: clipLevel) + SIMD4(pow(2, stops) - 1, 0, 0, 0)
     }
 
@@ -171,9 +168,6 @@ enum Halation {
     static func halvings(sigma: Double, minPixels: Double = minBlurPixels, maxHalvings: Int = maxHalvings) -> Int {
         (0...maxHalvings).last { $0 == 0 || sigma / pow(2, Double($0)) >= minPixels } ?? 0
     }
-    /// The surround brightness only needs to be coarse: its blur runs at most this many halvings down, kept at least
-    /// `exactBlurPixels` wide (Core Image's blur from there). At 4032 px: 5 halvings, a 126 × 95 image.
-    static let surroundMaxHalvings = 6
 
     /// The Gaussian, in reduced pixels after `halvings`, whose result has sigma `sigma` in image
     /// pixels: narrowed by the variance the halvings (a box of N px: (N² − 1)/12) and the bilinear
@@ -187,23 +181,22 @@ enum Halation {
 
 extension Kernels {
     /// The halation glow G over `scene`'s extent: rgb = `model`'s layer exposure without the exposure
-    /// control (kernel `halationSource`, at the Color control's `saturation`; with the clipped-highlight estimate
-    /// `energy`, `Halation.highlightEnergy`, kernel `halationSourceClipped`, and `clippedLight`, the full-resolution
-    /// clipped light resized to `scene`, else `scene`'s own) blurred by the profile, sized to the image's long edge. The film kernels
-    /// clamp it at 0 and add it to the layer exposure; it is unclamped here, because one of the profile's weights is
-    /// negative.
+    /// control (kernel `halationSource`, at the Color control's `saturation`; with the clipped-highlight `estimate`,
+    /// its `energy` (`Halation.highlightEnergy`) and `scene`'s clipped highlights, kernel `halationSourceClipped`)
+    /// blurred by the profile, sized to the image's long edge. The film kernels clamp it at 0 and add it to the layer
+    /// exposure; it is unclamped here, because one of the profile's weights is negative.
     func halationGlow(
-        of scene: CIImage, model: FilmModel, saturation: Double, energy: SIMD4<Double> = Halation.highlightEnergy(stops: 0, clipLevel: nil),
-        clippedLight: CIImage? = nil
+        of scene: CIImage, model: FilmModel, saturation: Double,
+        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil
     ) throws -> CIImage {
         let extent = scene.extent
         let pixelsPerBase = Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
         let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
         let source: CIImage
-        if energy.x > 0 {
-            let clipped = try clippedLight ?? self.clippedLight(of: scene, energy: energy)
-            let surround = try surroundBrightness(of: scene, energy: energy, sigma: Halation.highlightEnergySurroundSigma * pixelsPerBase)
-            source = try run(halationSourceClipped, extent, [scene, clipped, surround] + exposure + [CIVector(energy)])
+        if let estimate {
+            source = try run(
+                halationSourceClipped, extent,
+                [scene, estimate.highlights.light, estimate.highlights.surround] + exposure + [CIVector(estimate.energy)])
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
@@ -230,21 +223,25 @@ extension Kernels {
     /// intermediate: Core Image would otherwise move a later downscale (the glow's halvings, a preview's resize) in
     /// front of the kernel, which then tests averaged pixels against the clip and drops small lamps (measured: a lamp
     /// of radius 3 px at 4032 px lost 45% of its added glow).
-    func clippedLight(of scene: CIImage, energy: SIMD4<Double>) throws -> CIImage {
-        try run(highlightClippedLight, scene.extent, [scene, CIVector(energy)]).insertingIntermediate(cache: false)
+    func clippedLight(of scene: CIImage, clipLevel: Double) throws -> CIImage {
+        try run(highlightClippedLight, scene.extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
+            .insertingIntermediate(cache: false)
     }
 
-    /// The surround brightness around each pixel of `scene`: its brightness relative to the clip level (kernel
-    /// `highlightSurroundSource`, `energy`) blurred by a Gaussian of `sigma` image pixels, taken at reduced scale
-    /// (`Halation.surroundMaxHalvings`) and returned bilinearly to full size.
-    private func surroundBrightness(of scene: CIImage, energy: SIMD4<Double>, sigma: Double) throws -> CIImage {
+    /// The surround brightness around each pixel of `scene`: its brightness relative to `clipLevel` (kernel
+    /// `highlightSurroundSource`) blurred by a Gaussian of `Halation.highlightEnergySurroundSigma`, taken at reduced
+    /// scale (`Halation.surroundMaxHalvings`), passed through `keep` there (a renderer renders the tiny blur into a
+    /// buffer once), and returned bilinearly to `scene`'s size.
+    func surroundBrightness(of scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage = { $0 }) throws -> CIImage {
         let extent = scene.extent
-        let brightness = try run(highlightSurroundSource, extent, [scene, CIVector(energy)])
+        let sigma = Halation.highlightEnergySurroundSigma * Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
+        let brightness = try run(highlightSurroundSource, extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
         let level = Halation.halvings(sigma: sigma, minPixels: Halation.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
         let pyramid = try mirroredPyramid(brightness, levels: [level])
         let n = pow(2, CGFloat(level))
-        return try gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level))
-            .transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
+        let reduced = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n)).insetBy(dx: -1, dy: -1).integral
+        let blurred = try keep(gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level)).cropped(to: reduced))
+        return blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
     }
 
     /// `image` blurred by a Gaussian of `sigma` pixels: below `Halation.exactBlurPixels` with the exact

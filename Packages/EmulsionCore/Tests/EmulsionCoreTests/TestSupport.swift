@@ -49,3 +49,14 @@ class EmulsionTestCase: XCTestCase {
         #expect(CGImageDestinationFinalize(destination))
     }
 }
+
+extension CuratedLooks {
+    /// The curated "Tungsten 800" look's adjustments (MOV-148): the curated recipe on the tungsten stock. Stops the
+    /// test run if there is none, rather than testing another look by mistake.
+    static var tungsten800: Adjustments {
+        guard let look = recipes.first(where: { $0.adjustments.stock == .tungsten }) else {
+            fatalError("the curated looks have no Tungsten 800 (no recipe on the tungsten stock)")
+        }
+        return look.adjustments
+    }
+}

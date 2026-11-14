@@ -6,8 +6,8 @@ import Testing
 /// Full-resolution renders of named look variants for tuning a look (MOV-148): every DNG in
 /// `EMULSION_LOOK_REVIEW_FILES` (colon-separated paths) is developed at full size, at each variant's develop white
 /// balance, and written as a Display P3 JPEG (quality 0.95), `<file>.<variant>.jpg`, into `EMULSION_LOOK_REVIEW_DIR`.
-/// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) develops a preview instead, as the editor does: a draft
-/// develop at that size with the clipped light of a full-size develop (`Renderer.attachingClippedLight`). Full size by
+/// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) renders a preview instead, as the editor does: a draft
+/// develop at that size, made a preview with the clipped light of a full-size develop (`Renderer.preview`). Full size by
 /// default.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
 /// licence, so their renders stay local).
@@ -27,10 +27,6 @@ struct LookReviewRenders {
         environment["EMULSION_LOOK_REVIEW_MAX_DIMENSION"].flatMap(Double.init).map { CGFloat($0) }
     }
 
-    static var tungsten800: Adjustments {
-        CuratedLooks.recipes.first { $0.adjustments.stock == .tungsten }?.adjustments ?? Adjustments()
-    }
-
     /// The variants, each with grain seed 7 so files differ only by the look.
     static var variants: [(name: String, adjustments: Adjustments)] {
         func seeded(_ a: Adjustments, _ change: (inout Adjustments) -> Void = { _ in }) -> Adjustments {
@@ -41,13 +37,13 @@ struct LookReviewRenders {
         }
         return [
             ("default-look", seeded(Adjustments())),
-            ("tungsten800", seeded(tungsten800)),
-            ("tungsten800-halation-soft", seeded(tungsten800) { $0.highlightEnergyStops = 3 }),
-            ("tungsten800-halation-strong", seeded(tungsten800) { $0.highlightEnergyStops = 5 }),
+            ("tungsten800", seeded(CuratedLooks.tungsten800)),
+            ("tungsten800-halation-soft", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 3 }),
+            ("tungsten800-halation-strong", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 5 }),
         ]
     }
 
-    @Test func writesFullResolutionVariants() throws {
+    @Test func writesVariants() throws {
         let output = try #require(Self.environment["EMULSION_LOOK_REVIEW_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) })
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         try #require(!Self.files.isEmpty, "set EMULSION_LOOK_REVIEW_FILES to colon-separated DNG paths")
@@ -62,9 +58,10 @@ struct LookReviewRenders {
                 var negative: Negative?
                 while agreed == nil && renders.count < Self.maximumRenders {
                     var developed = try renderer.developer.develop(data, maxDimension: Self.maxDimension, whiteBalance: balance)
-                    if Self.maxDimension != nil {
-                        developed = try renderer.attachingClippedLight(
-                            of: renderer.developer.develop(data, whiteBalance: balance), to: renderer.materialize(developed))
+                    if let maxDimension = Self.maxDimension {
+                        let full = try renderer.developer.develop(data, whiteBalance: balance)
+                        developed = try renderer.preview(
+                            developed, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: full))
                     }
                     let jpeg = try renderer.export(renderer.render(developed, variant.adjustments), format: .jpeg, quality: 0.95)
                     agreed = renders.first { $0 == jpeg }

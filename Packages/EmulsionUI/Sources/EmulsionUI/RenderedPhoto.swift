@@ -9,13 +9,13 @@ import SwiftUI
 /// a fold doesn't flash); failing those, a filled frame (a thumbnail) waits as a quiet placeholder and a fitted one
 /// shows progress.
 /// Re-renders when the edit or size changes, keeping the last image so slider drags don't flash
-/// and showing each render that finishes during a drag (`RenderOrder`).
+/// and showing each render that finishes during a drag (`RenderOrder`), and once more when a render was made while
+/// the photo's clipped light was being measured (`RenderService.clippedLightMeasurement(for:)`).
 public struct RenderedPhoto: View {
     private let url: URL
     private let adjustments: Adjustments
     private let contentMode: ContentMode
     private let showsOriginal: Bool
-    private let revision: Int
 
     @Environment(\.renderService) private var renderService
     @Environment(\.displayScale) private var displayScale
@@ -23,19 +23,16 @@ public struct RenderedPhoto: View {
     @State private var failed = false
     @State private var order = RenderOrder()
 
-    /// `revision` renders the same edit again when it changes (`EditSession.previewRevision`).
-    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, revision: Int = 0) {
+    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false) {
         self.url = url
         self.adjustments = adjustments
         self.contentMode = contentMode
         self.showsOriginal = showsOriginal
-        self.revision = revision
     }
 
     public var body: some View {
         GeometryReader { proxy in
-            let request = Request(
-                url: url, adjustments: adjustments, showsOriginal: showsOriginal, pixels: pixels(for: proxy.size), revision: revision)
+            let request = Request(url: url, adjustments: adjustments, showsOriginal: showsOriginal, pixels: pixels(for: proxy.size))
             content(request)
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .task(id: request) { await render(request) }
@@ -96,6 +93,14 @@ public struct RenderedPhoto: View {
             guard order.shouldShow(ticket) else { return }
             image = rendered
             failed = false
+            // Rendered while the photo's full-size clipped light was still being measured (MOV-148): once it is,
+            // render the same edit again with it.
+            guard !request.showsOriginal, let measurement = renderService.clippedLightMeasurement(for: request.url) else { return }
+            await measurement.value
+            try Task.checkCancellation()
+            let refined = try await renderService.image(request.url, request.adjustments, maxDimension: request.pixels)
+            guard order.shouldShow(ticket) else { return }
+            image = refined
         } catch is CancellationError {
         } catch {
             failed = image == nil
@@ -107,6 +112,5 @@ public struct RenderedPhoto: View {
         let adjustments: Adjustments
         let showsOriginal: Bool
         let pixels: CGFloat
-        let revision: Int
     }
 }
