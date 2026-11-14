@@ -184,13 +184,11 @@ struct HalationTests {
         let lamp = SceneFixtures.disc(size: size, radius: radius, light: SIMD3(repeating: Float(clip)), background: 0)
         let energy = Halation.highlightEnergy(stops: stops, clipLevel: clip)
         let image = try EmulsionTestCase.kernels.halationGlow(of: lamp, model: FilmLook.stock, saturation: 1.5, energy: energy)
-        // Rendered as the renderer renders: half-float working format, float output.
-        let halfFloat = CIContext(options: [.workingColorSpace: Fixtures.linearSRGB, .workingFormat: CIFormat.RGBAh])
-        var values = [Float](repeating: 0, count: size * size * 4)
-        halfFloat.render(
-            image, toBitmap: &values, rowBytes: size * 16, bounds: image.extent, format: .RGBAf, colorSpace: Fixtures.linearSRGB)
+        // Rendered by the renderer's own context, in its half-float working format, into a half-float buffer.
+        let rendered = try EmulsionTestCase.sharedRenderer.materialize(Negative(image: image, contract: .sceneReferred))
+        let values = Fixtures.linear(rendered.image).flatMap { [$0.x, $0.y, $0.z] }
         #expect(values.allSatisfy { $0.isFinite })
-        let peak = Double(values.max() ?? 0)
+        let peak = values.max() ?? 0
         #expect(peak > 0.5 * Halation.maxSourceExposure && peak <= 2.01 * Halation.maxSourceExposure, "peak \(peak)")
         let negative = Negative(image: lamp, contract: .sceneReferred, clipLevel: clip)
         var a = Self.adjustments(1, .unbacked)
