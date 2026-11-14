@@ -454,22 +454,21 @@ extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
 }
 
 // ---- Scan toning (see ScanToning.swift; constants must match). ARTISTIC throughout: the look of a typical
-// lab scan of night film (cool shadows, warm highlights, lifted blacks), chosen by eye, not measured. ----
-constant float scanBlackLift=0.01;
-constant float3 scanShadowTint=float3(-0.020,0.006,0.012);
-constant float3 scanHighlightTint=float3(0.015,0.004,-0.020);
-constant float2 scanShadowLightness=float2(0.0,0.35);
-constant float2 scanHighlightLightness=float2(0.45,0.9);
-// Display-linear P3 c → toned at `amount` (0…1): black lifted toward scanBlackLift (white stays), then the
-// shadow and highlight tints weighted by cube-root lightness. The tint is scaled down (one factor for
-// all channels, so its direction is kept) where it would take a channel below 0.
+// lab scan of night film (cool shadows, warm highlights, black kept black), chosen by eye, not measured. ----
+constant float3 scanShadowGain=float3(0.88,1.03,1.10);
+constant float3 scanHighlightGain=float3(1.08,0.99,0.86);
+constant float2 scanShadowLightness=float2(0.0,0.5);
+constant float2 scanHighlightLightness=float2(0.5,0.95);
+constant float scanBlackPoint=0.0015;
+// Display-linear P3 c → toned at `amount` (0…1): channel gains (P3 luminance ≈ 1) weighted by cube-root
+// lightness, then the scanner's black point (amount·scanBlackPoint → 0, 1 stays 1), clamped at 0.
 float3 scanToned(float3 c, float amount) {
     float L=pow(max(lumaP3(c),0.0),1.0/3.0);
-    float3 lifted=c+amount*scanBlackLift*(1.0-c);
-    float3 t=amount*(scanShadowTint*(1.0-smoothstep(scanShadowLightness.x,scanShadowLightness.y,L))
-                     +scanHighlightTint*smoothstep(scanHighlightLightness.x,scanHighlightLightness.y,L));
-    float3 room=select(float3(1.0),max(lifted,0.0)/max(-t,1e-9),t<0.0);
-    return lifted+min(1.0,min(room.x,min(room.y,room.z)))*t;
+    float ws=1.0-smoothstep(scanShadowLightness.x,scanShadowLightness.y,L);
+    float wh=smoothstep(scanHighlightLightness.x,scanHighlightLightness.y,L);
+    float3 toned=c*(1.0+amount*((scanShadowGain-1.0)*ws+(scanHighlightGain-1.0)*wh));
+    float bp=amount*scanBlackPoint;
+    return max((toned-bp)/(1.0-bp),0.0);
 }
 // Displayed print (working space, premultiplied) → the same, scan-toned in display-linear P3.
 extern "C" float4 scanToning(coreimage::sample_t s, float amount) {

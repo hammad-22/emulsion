@@ -323,7 +323,7 @@ Stage-by-stage:
 | Film colour balance | a tungsten stock's `colorBalanceKelvin` 3200 becomes the RAW develop's white balance when the user sets none (`Adjustments.developWhiteBalance`) | **Approximated** | A von Kries-style adaptation in Apple's camera space, not the negative's spectral sensitivities under the scene's light (G-4). Non-RAW inputs keep their baked balance. |
 | Rating (500 rated 800) | `ratingStops`: the negative gets 2^rating the light; printer lights move by ΔP_c = D_c(rating·log10 2) − D_c(0) so mid-gray prints the same (`FilmModel.ratingPrinterLights`) | **Modeled** (mechanism) | Underexposure into the fitted toe, printed to a normal mid-gray: lighter, flatter shadows and more grain follow from the curves. Push-processing contrast changes are not modelled: no source (G-13). |
 | Clipped-highlight energy | halation source × (1 + (2^stops − 1)·smoothstep(0.6·clip, clip, max rgb)), clip = the input's clip level (`Halation.highlightEnergyGain`) | **Artistic** | Sensor clipping destroys the radiance a lamp has on film (≥10 stops over mid-gray against 3–4 in night phone RAW); the stops are chosen by eye against scans. Affects the glow only. |
-| Scan toning | lifted black, cool shadows, warm highlights on the display-linear print (`ScanToning`, kernel `scanToning`) | **Artistic** | The look of a typical lab scan of night film; no scanner is modelled. |
+| Scan toning | multiplicative cool shadows and warm highlights (gains of luminance ≈ 1, black stays black) and a scanner black point on the display-linear print (`ScanToning`, kernel `scanToning`) | **Artistic** | The look of a typical lab scan of night film, by eye against the owner's scans; no scanner is modelled. |
 
 ---
 
