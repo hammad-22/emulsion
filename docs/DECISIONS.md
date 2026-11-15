@@ -1,5 +1,14 @@
 # Decisions
 
+## 15 November 2026: AGPL-3.0-only, one repository (owner)
+
+- **Licence:** the whole repository (engine, app logic, UI, apps, tools) moves from Apache-2.0 to **AGPL-3.0-only**. Why: the owner doesn't want a closed commercial product built on this work; AGPL requires anyone who distributes Emulsion or a modified version to publish their source under the same licence, while the owner, who holds all the copyright, keeps every option (App Store, closed Pro features, commercial licences).
+- **Earlier versions:** everything published before this date stays available under Apache-2.0.
+- **One repository.** The engine stays a package in this repo; split it out only when something other than the two apps needs it.
+- **Third-party code:** no copyleft code or data may enter (GPL, AGPL, LGPL, CC BY-SA), so the owner keeps sole rights. Outside contributions need a contributor licence agreement first (not set up yet).
+- **Open for counsel (MOV-94):** the App Store position and a trademark for the name and icon.
+- **Commits:** no tool-attribution lines in commit messages or PR descriptions.
+
 ## 14 November 2026: film grain amount 1, size ×1.75, color 30% (owner, MOV-30)
 
 Judged on 2400 px whole-photo renders at grain 1.0: the measured, fine, full-color grain was too plain ("fine feels like it's whatever"), size ×2 at 30% color too much ("medium feels a little too much"), and strongly colored grain looks bad. From ×1.25, ×1.5 and ×1.75 the owner picked ×1.75 ("slightly bigger"). Defaults: grain amount 1 (the datasheet granularity), size ×1.75 and color 30% (`FilmLook.grainAmount`, `grainSize`, `grainColor`; size and color are artistic). Size s gives the granularity of a frame s times narrower (Selwyn) at apertures wider than a clump; the clump width is artistic. Color keeps the grain's P3-luminance part and scales the rest.
@@ -33,7 +42,7 @@ The working prototype is not the final visual design. The iOS app should be beau
 | --- | --- |
 | First customer | **iPhone photographers.** Professional colorists come second, via a **desktop Mac Pro app** on the same engine. |
 | Price | **Free** (iPhone and Mac). |
-| Engine | **Open source**. Apache-2.0 proposed (permissive, with a patent grant), so no GPL code may enter the engine. Publishing the public repo needs a separate go-ahead (MOV-94). |
+| Engine | **Open source**. Apache-2.0 at first; **AGPL-3.0-only since 15 November 2026** (see that entry). |
 | Target devices | **The best current iPhones: iPhone 17 Pro / Pro Max and iPhone Duo.** All performance budgets are set on these; older devices are out of scope for targets. |
 | Look names | **Descriptive names only.** No Kodak or Fujifilm names in the app, the store listing or the marketing (MOV-92). |
 | Real film test shoot | **Funded** (MOV-89): 250D/500T, ECN-2, scan, optionally a 2383 print. It's the ground truth for every stock model. |
