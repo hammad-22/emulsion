@@ -10,7 +10,7 @@ struct SamplePrints: View {
         ZStack {
             ForEach(prints, id: \.element) { index, url in
                 let position = Double(index) - middle
-                RenderedPhoto(url: url, adjustments: Adjustments(), contentMode: .fill)
+                RenderedPhoto(url: url, adjustments: .sample(named: url.lastPathComponent), contentMode: .fill)
                     .frame(width: Layout.printSize.width, height: Layout.printSize.height)
                     .clipShape(.rect(cornerRadius: 10))
                     .shadow(color: .black.opacity(0.25), radius: 12, y: 6)

@@ -148,6 +148,24 @@ struct DigicamTests {
         #expect(abs(Self.mean(three) - Self.mean(clean)) < 0.5, "zero-mean within half a code")
     }
 
+    /// Photo seeds run to 2^23; the float hash must still tell neighbouring large seeds apart (it lost the fraction of
+    /// seed·k before `digicamSeedOffset`). Correlation of the noise: measured below 0.05.
+    @Test(arguments: [(4_000_000.0, 4_000_001.0), (8_388_606.0, 8_388_607.0), (12_288.0, 16_384.0)])
+    func largeSeedsGiveIndependentNoise(seeds: (Double, Double)) throws {
+        let scene = SceneFixtures.flat(0.09, width: 1200, height: 900)
+        func noise(_ seed: Double) throws -> [Double] {
+            let grainy = Self.codes(try Self.render(scene, Self.adjust { ($0.grain, $0.seed) = (1, seed) }))
+            let clean = Self.codes(try Self.render(scene, Self.adjust { ($0.grain, $0.seed) = (0, seed) }))
+            return zip(Self.centre(grainy, width: 1200, height: 900, size: 200), Self.centre(clean, width: 1200, height: 900, size: 200))
+                .map { DigicamModel.luma($0) - DigicamModel.luma($1) }
+        }
+        let (a, b) = (try noise(seeds.0), try noise(seeds.1))
+        let (ma, mb) = (Self.mean(a), Self.mean(b))
+        let covariance = zip(a, b).map { ($0 - ma) * ($1 - mb) }.reduce(0, +)
+        let r = covariance / (EmulsionTestCase.sd(a) * EmulsionTestCase.sd(b) * Double(a.count))
+        #expect(abs(r) < 0.05, "seeds \(seeds): r \(r)")
+    }
+
     /// Measured 5.02 codes (owner direction, MOV-149); period JPEGs read about 2.
     static let defaultNoiseCodes = 5.0
     static let noiseTolerance = 0.5
