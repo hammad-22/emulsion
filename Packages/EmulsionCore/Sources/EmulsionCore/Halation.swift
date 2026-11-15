@@ -83,14 +83,14 @@ enum Halation {
     }
 
     /// Estimated energy of clipped highlights, for the halation source only (`Adjustments.highlightEnergyStops`):
-    /// p + (2^stops − 1)·s·c, p the scene light `scene` (working space), c its `clippedLight`, s = 1 −
-    /// smoothstep(`highlightEnergySurround`, `surround`); `energy` is `highlightEnergy`. ARTISTIC, see docs/ENGINE.md
-    /// "Night film".
+    /// p + (2^stops − 1)·s·c, p the scene light `scene` (working space), c its `clippedLight` clamped at 0 (resampling
+    /// rings below 0 next to a lamp), s = 1 − smoothstep(`highlightEnergySurround`, `surround`); `energy` is
+    /// `highlightEnergy`. ARTISTIC, see docs/ENGINE.md "Night film".
     static func highlightEnergySource(
         _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, energy: SIMD4<Double>, surround: Double
     ) -> SIMD3<Double> {
         let bright = FilmModel.smoothstep(highlightEnergySurround.lowerBound, highlightEnergySurround.upperBound, surround)
-        return scene + energy.x * (1 - bright) * clippedLight
+        return scene + energy.x * (1 - bright) * simd_max(clippedLight, .zero)
     }
 
     /// Brightness relative to the clip level, clamped to 0…1 (kernel `highlightSurroundSource`): what the renderer

@@ -242,6 +242,34 @@ struct HalationTests {
         if radius == 3 { #expect(ownClippedLight < 0.1 * atFullSize, "preview's own clipped light \(ownClippedLight)") }
     }
 
+    /// Resampling the clipped light to a preview rings below 0 next to a lamp; the boost reads it clamped at 0, so a
+    /// lamp on a mid-gray field leaves no source value below the field's own light next to it (code review, MOV-148).
+    @Test func resampledClippedLightNeverDarkensTheSource() throws {
+        let (width, height, clip, stops) = (4032, 3024, 2.0, 4.0)
+        let renderer = EmulsionTestCase.sharedRenderer
+        let scene = Fixtures.image(width: width, height: height, space: Fixtures.linearSRGB) { x, y in
+            hypot(Double(x - width / 2), Double(y - height / 2)) < 6 ? SIMD3(repeating: Float(clip)) : SIMD3(repeating: 0.18)
+        }
+        let full = Negative(image: scene, contract: .sceneReferred, clipLevel: clip)
+        let preview = try renderer.preview(full, longestEdge: 1200, clippedLight: renderer.measureClippedLight(of: full))
+        let highlights = try #require(preview.clippedHighlights)
+        let window = CGRect(x: 600 - 24, y: 450 - 24, width: 48, height: 48)
+        func crop(_ image: CIImage) -> [SIMD3<Double>] {
+            Fixtures.linear(image.cropped(to: window).transformed(by: CGAffineTransform(translationX: -window.minX, y: -window.minY)))
+        }
+        #expect((crop(highlights.light).map { $0.min() }.min() ?? 0) < 0, "the resampled light rings below 0")
+        let kernels = EmulsionTestCase.kernels
+        let exposure = CIVector.rows(of: FilmLook.stock.sensitivity) + [1.0]
+        let energy = try #require(Halation.highlightEnergy(stops: stops, clipLevel: clip))
+        let boosted = crop(
+            try kernels.run(
+                kernels.halationSourceClipped, preview.image.extent,
+                [preview.image, highlights.light, highlights.surround] + exposure + [CIVector(energy)]))
+        let plain = crop(try kernels.run(kernels.halationSource, preview.image.extent, [preview.image] + exposure))
+        let worst = zip(boosted, plain).map { ($0 - $1).min() }.min() ?? 0
+        #expect(worst > -1e-4, "boosted source below the plain one by \(-worst)")
+    }
+
     /// The glow of `scene` with the estimate at `stops` (clip level `clip`) and without it.
     private static func glowWithAndWithoutEstimate(
         _ scene: CIImage, stops: Double, clip: Double

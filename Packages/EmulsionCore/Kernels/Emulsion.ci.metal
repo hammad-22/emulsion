@@ -409,12 +409,12 @@ extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
 // halationSource with clipped highlights' estimated energy (`energy`, above): `clippedLight` (rgb) is
-// highlightClippedLight at this size, `surround` (r) the blurred highlightSurroundSource. Capped at
-// halationMaxSourceExposure.
+// highlightClippedLight at this size (clamped at 0: resampling it rings below 0 next to a lamp), `surround` (r) the
+// blurred highlightSurroundSource. Capped at halationMaxSourceExposure.
 extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
                                         float4 m0, float4 m1, float4 m2, float saturation, float4 energy) {
     float dark=1.0-smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r);
-    float3 p=toP3(sample.rgb/max(sample.a,1e-6)+energy.x*dark*clippedLight.rgb);
+    float3 p=toP3(sample.rgb/max(sample.a,1e-6)+energy.x*dark*max(clippedLight.rgb,0.0));
     return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }
 // Warp: destination coordinate → the source coordinate reflected at the edges of `extent` (x, y,
