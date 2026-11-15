@@ -30,8 +30,8 @@ struct ReviewRenders {
     }
     static var includesLocalSamples: Bool { environment["EMULSION_REVIEW_INCLUDE_LOCAL"] == "1" }
 
-    /// Seeds the app can give a photo (EmulsionKit's `Adjustments.grainSeedCount`).
-    static let seedCount: UInt32 = 1024
+    /// Seeds the app can give a photo (EmulsionKit's `Adjustments.grainSeedCount`, 2^23).
+    static let seedCount: UInt32 = 1 << 23
 
     /// A grain seed per file, as the app gives each photo its own: the same file gets the same seed in both renders of a
     /// pair, so a pair differs only by the engine, while different files show different grain (FNV-1a of the file name with its extension, as LookReviewRenders).
