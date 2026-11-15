@@ -48,12 +48,10 @@ public struct FilmModel: Sendable, Equatable {
     /// Unwanted absorptions of the print dyes (density cross-contamination), rows sum to 1.
     public let printDyes: simd_double3x3
 
-    /// Highlight chroma retention (the one non-physical step). Per-layer shoulders flatten
-    /// bright saturated light (neon, stage lights) far faster than its brightness warrants;
-    /// above +1.5 stops on the brightest channel the result blends toward a ratio-preserving
-    /// rendering through the same neutral response. Below +1.5 stops the result is unchanged.
-    /// Artistic, not physical: bright neutrals lose part of their printer-light timing, and very
-    /// bright saturated colors keep a tint instead of reaching white (MOV-99).
+    /// Highlight chroma retention (the one non-physical step). Per-layer shoulders flatten bright saturated light (neon,
+    /// stage lights) far faster than its brightness warrants, so between `retentionOnsetStops` and `retentionFadeStops`
+    /// the result blends toward a ratio-preserving rendering through the same neutral response. Artistic; see
+    /// docs/ENGINE.md, "Retention fade", for what it costs and what stays wrong (MOV-99).
     public let highlightChromaRetention: Double
 
     /// Scene mid-gray (18%) is timed to this display-linear value on every channel.
@@ -157,11 +155,22 @@ public struct FilmModel: Sendable, Equatable {
         let s = light + inverseSensitivity * simd_max(halated - exposure, .zero)
         let perLayer = system(logExposure: Self.logExposure(halated), lights: lights, grain: grain)
         let m = max(s.max(), 1e-7)
-        let w = highlightChromaRetention * Self.smoothstep(1.5, 4.0, log2(m / 0.18))
+        let w = highlightChromaRetention * Self.retentionWeight(stops: log2(m / 0.18))
         guard w > 0 else { return perLayer }
         let neutral = system(logExposure: layerLogExposure(SIMD3(repeating: m)), lights: lights, grain: grain)
         let ratioPreserving = s * (neutral.y / m)
         return perLayer + (ratioPreserving - perLayer) * w
+    }
+
+    /// Retention rises over this band of the brightest channel's stops over mid-gray; artistic (docs/ENGINE.md).
+    static let retentionOnsetStops = 1.5...4.0
+    /// And fades out over this band, so light far past diffuse white prints through the layers to white; artistic (MOV-99).
+    static let retentionFadeStops = 6.0...9.0
+
+    /// Highlight chroma retention's share at `stops` over mid-gray, before the stock's amount (kernel `retentionWeight`).
+    static func retentionWeight(stops: Double) -> Double {
+        smoothstep(retentionOnsetStops.lowerBound, retentionOnsetStops.upperBound, stops)
+            * (1 - smoothstep(retentionFadeStops.lowerBound, retentionFadeStops.upperBound, stops))
     }
 
     /// Display P3 luminance weights (the Color control saturates about this luminance).

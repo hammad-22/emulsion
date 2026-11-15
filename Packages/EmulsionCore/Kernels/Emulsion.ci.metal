@@ -164,6 +164,14 @@ float3 filmRender(float3 logE, FilmArgs f, float3 grain) {
     return exp10(-(dPrint-paper));
 }
 
+// Highlight chroma retention rises over retentionOnsetStops and fades over retentionFadeStops (brightest channel's
+// stops over mid-gray; FilmModel.retentionWeight); artistic, see docs/ENGINE.md.
+constant float2 retentionOnsetStops=float2(1.5,4.0);
+constant float2 retentionFadeStops=float2(6.0,9.0);
+float retentionWeight(float stops) {
+    return smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops)*(1.0-smoothstep(retentionFadeStops.x,retentionFadeStops.y,stops));
+}
+
 // q (the light the layers see) and logE (their log exposure, see exposeLayers) → displayed print
 // (display-linear P3) before the gamut fit: filmRender plus highlight chroma retention (misc.w),
 // which blends bright saturated light toward a ratio-preserving rendering through the same neutral
@@ -171,7 +179,7 @@ float3 filmRender(float3 logE, FilmArgs f, float3 grain) {
 float3 filmPrint(float3 q, float3 logE, FilmArgs f, float3 grain) {
     float3 o=filmRender(logE,f,grain);
     float m=max(max(q.x,q.y),max(q.z,1e-7));
-    float w=f.misc.w*smoothstep(1.5,4.0,log2(m/0.18));
+    float w=f.misc.w*retentionWeight(log2(m/0.18));
     if(w>0.0) {
         float g=filmRender(logExposure(layerExposure(float3(m),f)),f,grain).y;
         o=mix(o,q*(g/m),w);
