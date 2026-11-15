@@ -8,7 +8,9 @@ import Testing
 /// balance, and written as a Display P3 JPEG (quality 0.95), `<file>.<variant>.jpg`, into `EMULSION_LOOK_REVIEW_DIR`.
 /// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) renders a preview instead, as the editor does: a draft
 /// develop at that size, made a preview with the clipped light of a full-size develop (`Renderer.preview`). Full size by
-/// default.
+/// default. `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated name prefixes) renders only the variants it names, and
+/// `EMULSION_LOOK_REVIEW_BUFFERED=1` renders every variant from a develop rendered into a buffer first (`materialize`),
+/// never from the lazy RAW decode.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
 /// licence, so their renders stay local).
 ///
@@ -28,6 +30,19 @@ struct LookReviewRenders {
         environment["EMULSION_LOOK_REVIEW_MAX_DIMENSION"].flatMap(Double.init).map { CGFloat($0) }
     }
 
+    static var isBuffered: Bool { environment["EMULSION_LOOK_REVIEW_BUFFERED"] == "1" }
+
+    /// The variants `EMULSION_LOOK_REVIEW_VARIANTS` names (all when unset).
+    static var selectedVariants: [(name: String, adjustments: Adjustments)] {
+        guard let names = environment["EMULSION_LOOK_REVIEW_VARIANTS"]?.split(separator: ",") else { return variants }
+        return variants.filter { variant in names.contains { variant.name.hasPrefix($0) } }
+    }
+
+    /// Light leak variants (MOV-150): seeds 1–3 are edge glows, 4 fog from one end, 9 bands across the film.
+    static let lightLeakAmounts = [0.3, 0.6, 1.0]
+    static let lightLeakSeeds = [1, 2, 3]
+    static let lightLeakShapeSeeds = [4, 9]
+
     /// The variants, each with grain seed 7 so files differ only by the look.
     static var variants: [(name: String, adjustments: Adjustments)] {
         func seeded(_ a: Adjustments, _ change: (inout Adjustments) -> Void = { _ in }) -> Adjustments {
@@ -43,7 +58,19 @@ struct LookReviewRenders {
             ("tungsten800-halation-A-subtle", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 5 }),
             ("tungsten800-halation-B-medium", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 6 }),
             ("tungsten800-halation-C-stronger", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 7 }),
+            ("tungsten800-no-leak", seeded(CuratedLooks.tungsten800)),
         ]
+            + lightLeakAmounts.flatMap { amount in
+                lightLeakSeeds.map { leak in
+                    (
+                        "tungsten800-leak-\(amount)-s\(leak)",
+                        seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) }
+                    )
+                }
+            }
+            + lightLeakShapeSeeds.map { leak in
+                ("tungsten800-leak-0.6-s\(leak)", seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, leak) })
+            }
     }
 
     @Test func writesVariants() throws {
@@ -54,7 +81,7 @@ struct LookReviewRenders {
         for url in Self.files {
             let data = try Data(contentsOf: url)
             let name = url.deletingPathExtension().lastPathComponent
-            for variant in Self.variants {
+            for variant in Self.selectedVariants {
                 let balance = variant.adjustments.developWhiteBalance
                 var renders: [Data] = []
                 var agreed: Data?
@@ -66,7 +93,8 @@ struct LookReviewRenders {
                         developed = try renderer.preview(
                             developed, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: full))
                     }
-                    let jpeg = try renderer.export(renderer.render(developed, variant.adjustments), format: .jpeg, quality: 0.95)
+                    let source = Self.isBuffered ? try renderer.materialize(developed) : developed
+                    let jpeg = try renderer.export(renderer.render(source, variant.adjustments), format: .jpeg, quality: 0.95)
                     agreed = renders.first { $0 == jpeg }
                     renders.append(jpeg)
                     negative = developed
