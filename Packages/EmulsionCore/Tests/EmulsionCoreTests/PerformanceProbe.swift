@@ -38,7 +38,12 @@ final class PerformanceProbe: XCTestCase {
     private func time(_ r: Renderer, _ neg: Negative, _ kind: String, full a: Adjustments, _ w: Int, _ h: Int) throws {
         var tungsten800 = CuratedLooks.tungsten800
         tungsten800.seed = a.seed
-        for (label, adj) in [("look only", Adjustments.neutral), ("full", a), ("tungsten 800", tungsten800)] {
+        var withoutEstimate = tungsten800
+        withoutEstimate.highlightEnergyStops = 0
+        for (label, adj) in [
+            ("look only", Adjustments.neutral), ("full", a), ("tungsten 800", tungsten800),
+            ("tungsten 800 without the clipped-highlight estimate", withoutEstimate),
+        ] {
             let times = try Self.milliseconds(runs: 5) {
                 // Viewfinder frames go through the viewfinder's own render, as in the app.
                 let cg = neg.contract == .previewEstimate ? try r.viewfinderImage(neg, adj) : try r.cgImage(try r.render(neg, adj))
