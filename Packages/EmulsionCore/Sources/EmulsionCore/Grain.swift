@@ -91,3 +91,14 @@ extension Kernels {
         return try run(grainClumpNoise, extent, [seed, sigma])
     }
 }
+
+extension Kernels {
+    /// The looks' grain on the printed picture (kernel `printGrain`, main's grain before MOV-30), cells sized to the long edge.
+    func printGrain(_ image: CIImage, amount: Double, seed: Double) throws -> CIImage {
+        let extent = image.extent
+        let cell = FilmLook.printGrainCell * max(extent.width, extent.height)
+        // Sub-pixel cells: the amplitude falls to what averaging the cells into a pixel would give.
+        let correction = min(1, cell)
+        return try run(printGrain, extent, [image, CIVector(x: amount, y: max(cell, 1), z: seed, w: correction)])
+    }
+}

@@ -178,7 +178,7 @@ struct DisplayReferredTests {
         let negative = try developed(Fixtures.row(colors, space: DisplayFixtures.displayP3), materialized: false)
         var a = Adjustments.neutral
         (a.halation, a.backing, a.grain, a.seed, a.exposure, a.color) = (1, .unbacked, 1, 4, 0.4, 0.5)
-        let gpu = EmulsionTestCase.codes(try renderer.render(negative, a))
+        let gpu = EmulsionTestCase.codes(try GrainMeasurement.densityGrainRender(negative, a, renderer: renderer))
         let extent = negative.image.extent
         let glows = Fixtures.linear(
             try EmulsionTestCase.kernels.halationGlow(of: negative.image, model: FilmLook.stock, saturation: a.printSaturation))

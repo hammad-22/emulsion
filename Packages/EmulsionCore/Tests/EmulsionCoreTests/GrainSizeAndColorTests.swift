@@ -112,7 +112,7 @@ struct GrainSizeAndColorTests {
         func displayed(size: Double, color: Double) throws -> [SIMD3<Double>] {
             var a = Adjustments.neutral
             (a.grain, a.grainSize, a.grainColor, a.seed) = (1, size, color, 3)
-            let image = try EmulsionTestCase.render(GrainMeasurement.flat(stops: 0, width: 1600, height: 1200), a)
+            let image = try GrainMeasurement.densityGrainRender(GrainMeasurement.flat(stops: 0, width: 1600, height: 1200), a)
             return GrainMeasurement.linearCrop(image, size: 512)
         }
         func correlations(_ linear: [SIMD3<Double>]) -> (Double, Double) {

@@ -171,7 +171,8 @@ struct GrainTests {
         for stops in [-4.0, -2, 0, 2, 4] {
             let sd = GrainMeasurement.channelSD(
                 GrainMeasurement.linearCrop(
-                    try EmulsionTestCase.render(GrainMeasurement.flat(stops: stops, width: w, height: h), Self.adjustments(grain: 1)),
+                    try GrainMeasurement.densityGrainRender(
+                        GrainMeasurement.flat(stops: stops, width: w, height: h), Self.adjustments(grain: 1)),
                     size: 512))
             let predicted = GrainMeasurement.predictedDisplaySD(stops: stops, amount: 1, longEdge: Double(w))
             print(
@@ -216,7 +217,8 @@ struct GrainTests {
             #expect(abs(measured.z / measured[c] / expected - 1) < 0.02)
         }
         let display = GrainMeasurement.linearCrop(
-            try EmulsionTestCase.render(GrainMeasurement.flat(stops: 0, width: 1600, height: 1200), Self.adjustments(grain: 1)), size: 512
+            try GrainMeasurement.densityGrainRender(GrainMeasurement.flat(stops: 0, width: 1600, height: 1200), Self.adjustments(grain: 1)),
+            size: 512
         ).map(GrainMeasurement.codes)
         let (rg, gb) = (
             GrainMeasurement.correlation(Self.channel(display, 0), Self.channel(display, 1)),
@@ -238,11 +240,15 @@ struct GrainTests {
         let picture = DisplayFixtures.proofChart()
         for (image, contract) in [(scene, InputContract.sceneReferred), (picture, .displayReferred)] {
             let source = contract == .displayReferred ? try renderer.developer.sceneFromDisplay(image).image : image
-            let clean = EmulsionTestCase.codes(try EmulsionTestCase.render(source, Self.adjustments(grain: 0, seed: 3), contract: contract))
+            let clean = EmulsionTestCase.codes(
+                try GrainMeasurement.densityGrainRender(source, Self.adjustments(grain: 0, seed: 3), contract: contract))
             #expect(
-                EmulsionTestCase.codes(try EmulsionTestCase.render(source, Self.adjustments(grain: 0, seed: 77), contract: contract))
+                EmulsionTestCase.codes(
+                    try GrainMeasurement.densityGrainRender(source, Self.adjustments(grain: 0, seed: 77), contract: contract))
                     == clean)
-            #expect(EmulsionTestCase.codes(try EmulsionTestCase.render(source, Self.adjustments(grain: 1), contract: contract)) != clean)
+            #expect(
+                EmulsionTestCase.codes(try GrainMeasurement.densityGrainRender(source, Self.adjustments(grain: 1), contract: contract))
+                    != clean)
         }
     }
 
@@ -253,7 +259,7 @@ struct GrainTests {
         let scene = GrainMeasurement.flat(stops: stops, width: 1600, height: 1200)
         func meanLuma(_ grain: Double) throws -> Double {
             GrainMeasurement.mean(
-                GrainMeasurement.linearCrop(try EmulsionTestCase.render(scene, Self.adjustments(grain: grain)), size: 512).map {
+                GrainMeasurement.linearCrop(try GrainMeasurement.densityGrainRender(scene, Self.adjustments(grain: grain)), size: 512).map {
                     EmulsionTestCase.luma(GrainMeasurement.codes($0))
                 })
         }

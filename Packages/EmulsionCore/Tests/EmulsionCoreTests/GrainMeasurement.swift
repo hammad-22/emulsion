@@ -219,6 +219,26 @@ enum GrainMeasurement {
             })
     }
 
+    /// `scene` printed with grain v2 (density grain inside the film kernels), which no look uses since 15 Nov 2026
+    /// (docs/DECISIONS.md); the looks' grain is `Kernels.printGrain`. Local tone is not applied.
+    static func densityGrainRender(
+        _ scene: CIImage, _ a: Adjustments, contract: InputContract = .sceneReferred, renderer: Renderer = EmulsionTestCase.sharedRenderer
+    ) throws -> CIImage {
+        try densityGrainRender(Negative(image: scene, contract: contract), a, renderer: renderer)
+    }
+
+    static func densityGrainRender(_ negative: Negative, _ a: Adjustments, renderer: Renderer = EmulsionTestCase.sharedRenderer) throws
+        -> CIImage
+    {
+        let c = a.clamped()
+        let extent = negative.image.extent
+        let glow =
+            c.halation > 0
+            ? try renderer.kernels.halationGlow(of: negative.image, model: renderer.model, saturation: c.printSaturation) : nil
+        let noise = c.grain > 0 ? try renderer.kernels.grainNoise(extent, seed: c.seed, size: c.grainSize) : nil
+        return try renderer.filmPrint(negative, glow: glow, noise: noise, c).cropped(to: extent)
+    }
+
     /// The measured grain model: white noise at the pixel (size 1) with the layers' full color.
     static func measuredModel(grain: Double, seed: Double) -> Adjustments {
         var a = Adjustments.neutral
@@ -254,11 +274,11 @@ enum GrainMeasurement {
         var a = Adjustments.neutral
         (a.grain, a.seed) = (grain, seed)
         let negative = Negative(image: flat(stops: 0, width: w, height: h), contract: .sceneReferred)
-        let export = try renderer.render(negative, a)
+        let export = try densityGrainRender(negative, a, renderer: renderer)
         let exportSD = lumaSD(linearCrop(export, x: margin, y: margin, size: crop))
         return try edges.map { edge in
             let scale = Double(w) / Double(edge)
-            let preview = try renderer.render(renderer.resized(negative, longestEdge: CGFloat(edge)), a)
+            let preview = try densityGrainRender(renderer.resized(negative, longestEdge: CGFloat(edge)), a, renderer: renderer)
             let start = Double(margin) * scale
             let sourceOrigin = Int(start.rounded(.down))
             let sourceSide = Int((Double(crop) * scale).rounded(.up)) + 2

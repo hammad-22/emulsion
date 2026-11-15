@@ -1,5 +1,14 @@
 # Decisions
 
+## 15 November 2026: the looks' grain is the old engine's grain again (owner, MOV-162)
+
+After grain v2 (datasheet density grain, MOV-30) and a grain fitted to the owner's scans (MOV-162, v3), the owner judged
+whole-photo renders and prefers main's original grain: "at least it looks like proper grain, but not too much". Every
+film look uses it again (`Kernels.printGrain`, pixel-identical to main for the same seed), at the old amounts: default
+0.35, curated looks 0.25 / 0.15 / 0.45, film grain 0…1. Night looks may go 10–20% stronger (owner's pick pending).
+Grain v2 stays in the code, used by no look, while research candidates built on the old grain are judged; recipes don't
+store its size and color. This replaces the 14 November grain defaults below.
+
 ## 14 November 2026: film grain amount 1, size ×1.75, color 30% (owner, MOV-30)
 
 Judged on 2400 px whole-photo renders at grain 1.0: the measured, fine, full-color grain was too plain ("fine feels like it's whatever"), size ×2 at 30% color too much ("medium feels a little too much"), and strongly colored grain looks bad. From ×1.25, ×1.5 and ×1.75 the owner picked ×1.75 ("slightly bigger"). Defaults: grain amount 1 (the datasheet granularity), size ×1.75 and color 30% (`FilmLook.grainAmount`, `grainSize`, `grainColor`; size and color are artistic). Size s gives the granularity of a frame s times narrower (Selwyn) at apertures wider than a clump; the clump width is artistic. Color keeps the grain's P3-luminance part and scales the rest.

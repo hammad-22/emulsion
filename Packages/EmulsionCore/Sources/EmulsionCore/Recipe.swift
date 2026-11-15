@@ -3,7 +3,7 @@ import Foundation
 /// An artistic adjustment snapshot for one of the built-in render processes. A photo owns its grain
 /// seed and its RAW white balance, which describes the light it was shot under.
 public struct Recipe: Codable, Equatable, Identifiable, Sendable {
-    /// The format written. Format 2 added the required `backing` (MOV-32), `grainSize` and `grainColor` (MOV-30).
+    /// The format written. Format 2 added the required `backing` (MOV-32).
     public static let formatVersion = 2
     /// Formats read: format 1 (no backing) prints with rem-jet.
     static let readableFormatVersions: ClosedRange<Int> = 1...formatVersion
@@ -76,8 +76,8 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         for field in Self.numericFields where version >= field.since {
             adjustments[keyPath: field.path] = try settings.decode(Double.self, forKey: field.key)
         }
-        // Format 1 has no backing or grain size and color (such keys there are unknown and ignored,
-        // as format 1 readers ignore them): it prints with their defaults; format 2 requires them.
+        // Format 1 has no backing (a `backing` key there is unknown and ignored, as format 1 readers ignore it)
+        // and prints with rem-jet; format 2 requires it (docs/RECIPES.md).
         adjustments.backing = version == 1 ? .remJet : try settings.decode(AntihalationBacking.self, forKey: .backing)
         try self.init(
             id: container.decode(UUID.self, forKey: .id), name: container.decode(String.self, forKey: .name),
@@ -98,7 +98,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
 
     /// The keys of the `adjustments` object: the numeric adjustments and the backing.
     private enum Field: String, CodingKey {
-        case exposure, warmth, tint, color, highlights, shadows, grain, halation, grainSize, grainColor, backing
+        case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
     }
 
     /// The numeric adjustments and the format that added each; older formats read the default.
@@ -106,7 +106,6 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         [
             (.exposure, \.exposure, 1), (.warmth, \.warmth, 1), (.tint, \.tint, 1), (.color, \.color, 1),
             (.highlights, \.highlights, 1), (.shadows, \.shadows, 1), (.grain, \.grain, 1), (.halation, \.halation, 1),
-            (.grainSize, \.grainSize, 2), (.grainColor, \.grainColor, 2),
         ]
     }
 }

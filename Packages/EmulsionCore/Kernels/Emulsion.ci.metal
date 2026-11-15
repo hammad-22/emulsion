@@ -427,6 +427,43 @@ extern "C" float4 grainClumpNoise(float seed, float sigma, coreimage::destinatio
     return float4(sum/(total*total),1.0);
 }
 
+// ---- Print grain (the looks' grain, MOV-162) ----
+// fract((seed + shift)·k) for whole-number seeds below 2^23 without losing the fraction in float: seed = 4096·hi + lo,
+// the hi part uses fract(4096·k). Below 4096 it equals the original fract((seed + shift)·k), so grain is main's exactly.
+float3 grainSeedOffset(float seed, float shift) {
+    float hi=floor(seed/4096.0), lo=seed-hi*4096.0+shift;
+    return fract(fract(hi*float3(.4672177152,.9789207552,.0658319360))+fract(lo*float3(.6180339887,.7548776662,.5698402910)));
+}
+float grainHash(float2 p, float seed, float shift) {
+    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+grainSeedOffset(seed,shift));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z)*2.0-1.0;
+}
+float grainValueNoise(float2 p, float seed, float shift) {
+    float2 i=floor(p), f=fract(p);
+    float2 u=f*f*(3.0-2.0*f);
+    float a=grainHash(i,seed,shift), b=grainHash(i+float2(1,0),seed,shift), c=grainHash(i+float2(0,1),seed,shift),
+          d=grainHash(i+float2(1,1),seed,shift);
+    return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+}
+// Grain on the printed picture (working space, premultiplied → same): value noise on cube-root lightness, strongest in
+// the midtones, with a faint colour wobble. `params` = (amount, cell size in pixels, seed, amplitude correction for
+// sub-pixel cells, so a small preview and the full-size export carry matching grain). Artistic (Grain.swift).
+extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
+    float a=sample.a;
+    float3 rgb=sample.rgb/max(a,1e-6);
+    float Y=max(lumaSRGB(rgb),0.0);
+    float L=pow(Y,1.0/3.0);
+    float2 p=dest.coord()/max(params.y,1e-3);
+    float n=(grainValueNoise(p,params.z,0.0)+.5*grainValueNoise(p*2.03+17.0,params.z,1.7))*1.9;
+    float envelope=smoothstep(.03,.30,L)*(1.0-smoothstep(.72,1.0,L));
+    float Ln=max(L+params.x*.045*params.w*n*envelope,0.0);
+    float ratio=Y>1e-7 ? pow(Ln/max(L,1e-4),3.0) : 1.0;
+    float3 chroma=float3(grainValueNoise(p+41.0,params.z,0.0),grainValueNoise(p+83.0,params.z,0.0),grainValueNoise(p+127.0,params.z,0.0));
+    rgb=rgb*ratio*(1.0+params.x*.012*params.w*chroma*envelope);
+    return float4(rgb*a,a);
+}
+
 // ---- Local tone (Highlights / Shadows), carried over from the GradingCore study ----
 extern "C" float4 lightnessGuide(coreimage::sample_t s) {
     float3 rgb=s.rgb/max(s.a,1e-6);

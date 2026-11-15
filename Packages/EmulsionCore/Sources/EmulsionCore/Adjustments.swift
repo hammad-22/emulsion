@@ -18,10 +18,10 @@ public struct Adjustments: Codable, Equatable, Sendable {
     /// Local tone (−1 … 1). Positive highlights recover, positive shadows lift.
     public var highlights: Double = 0
     public var shadows: Double = 0
-    /// Grain amount (see `grainRange(for:)`; 1 is the datasheet granularity) and halation (0 … 1).
+    /// Texture (0 … 1): grain (the printed grain, `Kernels.printGrain`) and halation.
     public var grain: Double = FilmLook.grainAmount
     public var halation: Double = 0.35
-    /// Grain clump size (1…3, a frame that many times narrower) and its color part (0 mono … 1 measured).
+    /// Grain v2's clump size and color part (MOV-30); no look uses grain v2 since 15 Nov 2026, and recipes don't store them.
     public var grainSize: Double = FilmLook.grainSize
     public var grainColor: Double = FilmLook.grainColor
     /// What stops halation at the back of the negative.
@@ -34,14 +34,6 @@ public struct Adjustments: Codable, Equatable, Sendable {
     public var whiteBalance: CameraWhiteBalance?
 
     public init() {}
-
-    /// The Grain control's range: film grain to `FilmLook.maximumGrainAmount`, the digicam process's noise to 1.
-    public static func grainRange(for process: RenderProcess) -> ClosedRange<Double> {
-        switch process {
-        case .film: 0...FilmLook.maximumGrainAmount
-        case .digicam: 0...DigicamLook.maximumNoise
-        }
-    }
 
     /// The default edit in `process`, where Reset returns a control: the digicam process has its own Noise and Processing.
     public static func defaults(for process: RenderProcess) -> Adjustments {
@@ -61,7 +53,7 @@ public struct Adjustments: Codable, Equatable, Sendable {
         var a = self
         a.exposure = min(3, max(-3, exposure))
         for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] { a[keyPath: k] = min(1, max(-1, a[keyPath: k])) }
-        a.grain = min(Self.grainRange(for: process).upperBound, max(0, grain))
+        a.grain = min(1, max(0, grain))
         a.halation = min(1, max(0, halation))
         a.grainSize = min(3, max(1, grainSize))
         a.grainColor = min(1, max(0, grainColor))

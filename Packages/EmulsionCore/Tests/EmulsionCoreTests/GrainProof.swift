@@ -30,7 +30,7 @@ struct GrainProof {
 
         for stops in [-3.0, 0, 3] {
             for grain in [1.0, 0.35] {
-                let image = try EmulsionTestCase.render(
+                let image = try GrainMeasurement.densityGrainRender(
                     GrainMeasurement.flat(stops: stops, width: w, height: h), Self.adjustments(grain: grain))
                 let name = String(format: "patch-%+.0fstops-grain%.2f-4032-crop256.png", stops, grain)
                 try EmulsionTestCase.writePNG(image.cropped(to: square), to: directory.appending(path: name))
@@ -40,15 +40,16 @@ struct GrainProof {
             var look = Adjustments()
             look.seed = 7
             try EmulsionTestCase.writePNG(
-                try EmulsionTestCase.render(try scene.image(), look), to: directory.appending(path: "\(scene.rawValue)-default-look.png"))
+                try GrainMeasurement.densityGrainRender(try scene.image(), look),
+                to: directory.appending(path: "\(scene.rawValue)-default-look.png"))
         }
 
         // Display σ (P3 codes ×255, before quantization) on a 1024² crop of the 4032×3024 render.
         var rows = ["stops,mean_luma,sd_luma,sd_R,sd_G,sd_B,mean_luma_no_grain"]
         for stops in stride(from: -6.0, through: 6, by: 1) {
             let scene = GrainMeasurement.flat(stops: stops, width: w, height: h)
-            let grainy = GrainMeasurement.linearCrop(try EmulsionTestCase.render(scene, Self.adjustments(grain: 1)), size: side)
-            let clean = GrainMeasurement.linearCrop(try EmulsionTestCase.render(scene, Self.adjustments(grain: 0)), size: 8)
+            let grainy = GrainMeasurement.linearCrop(try GrainMeasurement.densityGrainRender(scene, Self.adjustments(grain: 1)), size: side)
+            let clean = GrainMeasurement.linearCrop(try GrainMeasurement.densityGrainRender(scene, Self.adjustments(grain: 0)), size: 8)
             let sd = GrainMeasurement.channelSD(grainy)
             let luma = grainy.map { EmulsionTestCase.luma(GrainMeasurement.codes($0)) }
             rows.append(
@@ -61,7 +62,8 @@ struct GrainProof {
 
         // Radially averaged power spectrum of mid-gray display luma (codes²), 64-px tiles over 1024².
         let mid = GrainMeasurement.linearCrop(
-            try EmulsionTestCase.render(GrainMeasurement.flat(stops: 0, width: w, height: h), Self.adjustments(grain: 1)), size: side)
+            try GrainMeasurement.densityGrainRender(GrainMeasurement.flat(stops: 0, width: w, height: h), Self.adjustments(grain: 1)),
+            size: side)
         let spectrum = GrainMeasurement.radialPowerSpectrum(
             mid.map { EmulsionTestCase.luma(GrainMeasurement.codes($0)) }, width: side, height: side)
         try Self.write(
@@ -104,7 +106,8 @@ struct GrainProof {
             let predicted = GrainMeasurement.predictedDisplaySD(stops: stops, amount: 1, longEdge: Double(w))
             let rendered = GrainMeasurement.channelSD(
                 GrainMeasurement.linearCrop(
-                    try EmulsionTestCase.render(GrainMeasurement.flat(stops: stops, width: w, height: h), Self.adjustments(grain: 1)),
+                    try GrainMeasurement.densityGrainRender(
+                        GrainMeasurement.flat(stops: stops, width: w, height: h), Self.adjustments(grain: 1)),
                     size: 512))
             let numbers = [table, pixel, measured, predicted, rendered].flatMap { [$0.x, $0.y, $0.z] }
             rows.append(

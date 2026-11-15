@@ -62,11 +62,11 @@ public final class Renderer: @unchecked Sendable {
         // Halation and grain act inside the film kernels, on layer exposure and negative density
         // (see `Halation`, `Grain`); with both off the film kernels run without them.
         let glow = a.halation > 0 ? try kernels.halationGlow(of: scene, model: model, saturation: a.printSaturation) : nil
-        let noise = a.grain > 0 ? try kernels.grainNoise(extent, seed: a.seed, size: a.grainSize) : nil
-        var image = try filmPrint(negative, glow: glow, noise: noise, a)
+        var image = try filmPrint(negative, glow: glow, noise: nil, a)
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
+        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed) }
         return image.cropped(to: extent)
     }
 
