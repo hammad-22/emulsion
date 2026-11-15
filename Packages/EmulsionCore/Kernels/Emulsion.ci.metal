@@ -164,13 +164,10 @@ float3 filmRender(float3 logE, FilmArgs f, float3 grain) {
     return exp10(-(dPrint-paper));
 }
 
-// Highlight chroma retention rises over retentionOnsetStops and fades over retentionFadeStops (brightest channel's
-// stops over mid-gray; FilmModel.retentionWeight); artistic, see docs/ENGINE.md.
+// Highlight chroma retention rises over retentionOnsetStops; over retentionWhiteStops its target turns to the neutral
+// print's white and its weight to 1 (brightest channel's stops over mid-gray; FilmModel.retentionWeight); artistic.
 constant float2 retentionOnsetStops=float2(1.5,4.0);
-constant float2 retentionFadeStops=float2(6.0,9.0);
-float retentionWeight(float stops) {
-    return smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops)*(1.0-smoothstep(retentionFadeStops.x,retentionFadeStops.y,stops));
-}
+constant float2 retentionWhiteStops=float2(6.0,9.0);
 
 // q (the light the layers see) and logE (their log exposure, see exposeLayers) → displayed print
 // (display-linear P3) before the gamut fit: filmRender plus highlight chroma retention (misc.w),
@@ -179,10 +176,14 @@ float retentionWeight(float stops) {
 float3 filmPrint(float3 q, float3 logE, FilmArgs f, float3 grain) {
     float3 o=filmRender(logE,f,grain);
     float m=max(max(q.x,q.y),max(q.z,1e-7));
-    float w=f.misc.w*retentionWeight(log2(m/0.18));
+    float stops=log2(m/0.18);
+    float white=smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,stops);
+    float onset=f.misc.w*smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops);
+    float w=onset+(1.0-onset)*white;
     if(w>0.0) {
         float g=filmRender(logExposure(layerExposure(float3(m),f)),f,grain).y;
-        o=mix(o,q*(g/m),w);
+        float3 ratio=q*(g/m);
+        o=mix(o,ratio+(float3(g)-ratio)*white,w);
     }
     return o;
 }

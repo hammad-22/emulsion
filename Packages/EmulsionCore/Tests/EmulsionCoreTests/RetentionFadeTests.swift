@@ -6,21 +6,22 @@ import simd
 
 @testable import EmulsionCore
 
-/// Highlight chroma retention fades out far past diffuse white (MOV-99), so light that bright prints through the
-/// layers' own response; nothing below the fade changes.
+/// Past diffuse white, highlight chroma retention turns its target to the neutral print's white and its weight to 1
+/// (MOV-99), so very bright light reaches white and never darkens as it brightens; nothing up to +6 stops changes.
 struct RetentionFadeTests {
-    @Test func weightIsUnchangedUpToTheFadeAndZeroPastIt() {
-        for stops in stride(from: -4.0, through: FilmModel.retentionFadeStops.lowerBound, by: 0.01) {
-            #expect(FilmModel.retentionWeight(stops: stops) == FilmModel.smoothstep(1.5, 4.0, stops), "\(stops) stops")
+    static let amount = FilmLook.tungstenStock.highlightChromaRetention
+
+    @Test func nothingChangesUpToTheWhiteBand() {
+        for stops in stride(from: -4.0, through: FilmModel.retentionWhiteStops.lowerBound, by: 0.01) {
+            #expect(FilmModel.retentionWhiteShare(stops: stops) == 0)
+            #expect(FilmModel.retentionWeight(amount: Self.amount, stops: stops) == Self.amount * FilmModel.smoothstep(1.5, 4.0, stops))
         }
-        for stops in stride(from: FilmModel.retentionFadeStops.upperBound, through: 14, by: 0.25) {
-            #expect(FilmModel.retentionWeight(stops: stops) == 0)
+        for stops in stride(from: FilmModel.retentionWhiteStops.upperBound, through: 14, by: 0.25) {
+            #expect(FilmModel.retentionWhiteShare(stops: stops) == 1 && FilmModel.retentionWeight(amount: Self.amount, stops: stops) == 1)
         }
-        let mid = (FilmModel.retentionFadeStops.lowerBound + FilmModel.retentionFadeStops.upperBound) / 2
-        #expect(abs(FilmModel.retentionWeight(stops: mid) - 0.5) < 1e-12)
     }
 
-    /// Tinted light from +4 to +12 stops, across the fade: the kernel follows the mirror (as `FilmModelTests`, 0.6 codes).
+    /// Tinted light from +4 to +12 stops, across the white band: the kernel follows the mirror (as `FilmModelTests`, 0.6 codes).
     @Test func kernelMatchesItsMirrorThroughTheFade() throws {
         let tints: [SIMD3<Float>] = [[1.0, 0.8, 0.7], [0.7, 1.0, 0.8], [0.75, 0.8, 1.0], [1.0, 0.85, 0.6]]
         let colors = stride(from: 4.0, through: 12.0, by: 0.5).flatMap { stops in tints.map { $0 * Float(0.18 * pow(2, stops)) } }
@@ -53,29 +54,27 @@ struct RetentionFadeTests {
         return RegressionImage(rendering: try EmulsionTestCase.render(Fixtures.row(row, space: SceneFixtures.linearP3), look)).encoded
     }
 
+    /// Brighter light never prints darker (per 1/85-stop step), and no step bands.
+    static let largestLightnessDropPerStep = 0.05
+
     @Test(arguments: saturated.map(\.name))
-    func saturatedRampsHaveNoBands(_ name: String) throws {
+    func saturatedRampsRiseMonotonicallyWithoutBands(_ name: String) throws {
         let light = try #require(Self.saturated.first { $0.name == name }).light
+        let lab = try Self.ramp(light).map(ColorDifference.lab(fromDisplayP3:))
         let samples = try Self.ramp(light)
         #expect(Banding.bands(in: samples).isEmpty, "\(name): \(Banding.bands(in: samples))")
-        let top = ColorDifference.lab(fromDisplayP3: samples[samples.count - 1])
-        print(String(format: "%@ ramp at +12 stops: L* %.1f a* %+.1f b* %+.1f C* %.1f", name, top.x, top.y, top.z, hypot(top.y, top.z)))
+        let worst = zip(lab, lab.dropFirst()).map { $1.x - $0.x }.min() ?? 0
+        #expect(worst > -Self.largestLightnessDropPerStep, "\(name): lightness falls by \(worst) in one step")
     }
 
-    /// Light that exposes every layer reaches near-white at the top instead of being held at its own hue (measured on
-    /// an M4 Max: L* 99.2, C* 8.7 at +12 stops; L* 88.0, C* 32.4 before MOV-99).
-    @Test func orangeReachesNearWhiteAtTheTop() throws {
-        let top = ColorDifference.lab(fromDisplayP3: try Self.ramp([1, 0.45, 0.1]).last ?? .zero)
-        #expect(top.x > 95 && hypot(top.y, top.z) < 15, "orange at +12 stops: \(top)")
-    }
-
-    /// Without a spectral-overlap floor (deferred to MOV-23) pure P3 light never exposes the other layers, so it stays
-    /// saturated however bright (measured at +12 stops: red C* 107, green 119, blue 112).
-    @Test(arguments: ["red", "green", "blue"])
-    func purePrimariesStayTintedWithoutTheFloor(_ name: String) throws {
+    /// Every ramp, pure primaries included, ends at the print's white at +12 stops (measured: L* 99.2, C* 8.5,
+    /// Tungsten 800's scan toning warming it).
+    @Test(arguments: saturated.map(\.name))
+    func saturatedLightEndsNearWhite(_ name: String) throws {
         let light = try #require(Self.saturated.first { $0.name == name }).light
         let top = ColorDifference.lab(fromDisplayP3: try Self.ramp(light).last ?? .zero)
-        #expect(hypot(top.y, top.z) > 80, "\(name) at +12 stops: \(top)")
+        print(String(format: "%@ ramp at +12 stops: L* %.1f a* %+.1f b* %+.1f C* %.1f", name, top.x, top.y, top.z, hypot(top.y, top.z)))
+        #expect(top.x > 95 && hypot(top.y, top.z) < 10, "\(name) at +12 stops: \(top)")
     }
 }
 
