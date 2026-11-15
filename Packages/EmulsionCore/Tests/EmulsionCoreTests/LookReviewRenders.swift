@@ -43,33 +43,42 @@ struct LookReviewRenders {
     static let lightLeakSeeds = [1, 2, 3]
     static let lightLeakShapeSeeds = [4, 9]
 
-    /// The variants, each with grain seed 7 so files differ only by the look.
+    /// Grain seeds are whole numbers below this, as the app's photos get (exact in the grain kernel's floats).
+    static let grainSeedCount: UInt32 = 1024
+
+    /// A grain seed per file (FNV-1a of its name), so each photo gets its own grain, as in the app, and every variant
+    /// of one file the same grain.
+    static func grainSeed(forFileNamed name: String) -> Double {
+        let hash = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        return Double(hash % grainSeedCount)
+    }
+
+    /// The variants; each file renders them with its own grain seed (`grainSeed(forFileNamed:)`).
     static var variants: [(name: String, adjustments: Adjustments)] {
-        func seeded(_ a: Adjustments, _ change: (inout Adjustments) -> Void = { _ in }) -> Adjustments {
+        func edited(_ a: Adjustments, _ change: (inout Adjustments) -> Void = { _ in }) -> Adjustments {
             var a = a
-            a.seed = 7
             change(&a)
             return a
         }
         return [
-            ("default-look", seeded(Adjustments())),
-            ("tungsten800", seeded(CuratedLooks.tungsten800)),
-            ("tungsten800-no-halo", seeded(CuratedLooks.tungsten800) { $0.halation = 0 }),
-            ("tungsten800-halation-A-subtle", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 5 }),
-            ("tungsten800-halation-B-medium", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 6 }),
-            ("tungsten800-halation-C-stronger", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 7 }),
-            ("tungsten800-no-leak", seeded(CuratedLooks.tungsten800)),
+            ("default-look", edited(Adjustments())),
+            ("tungsten800", edited(CuratedLooks.tungsten800)),
+            ("tungsten800-no-halo", edited(CuratedLooks.tungsten800) { $0.halation = 0 }),
+            ("tungsten800-halation-A-subtle", edited(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 5 }),
+            ("tungsten800-halation-B-medium", edited(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 6 }),
+            ("tungsten800-halation-C-stronger", edited(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 7 }),
+            ("tungsten800-no-leak", edited(CuratedLooks.tungsten800)),
         ]
             + lightLeakAmounts.flatMap { amount in
                 lightLeakSeeds.map { leak in
                     (
                         "tungsten800-leak-\(amount)-s\(leak)",
-                        seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) }
+                        edited(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) }
                     )
                 }
             }
             + lightLeakShapeSeeds.map { leak in
-                ("tungsten800-leak-0.6-s\(leak)", seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, leak) })
+                ("tungsten800-leak-0.6-s\(leak)", edited(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, leak) })
             }
     }
 
@@ -81,7 +90,9 @@ struct LookReviewRenders {
         for url in Self.files {
             let data = try Data(contentsOf: url)
             let name = url.deletingPathExtension().lastPathComponent
-            for variant in Self.selectedVariants {
+            let grainSeed = Self.grainSeed(forFileNamed: url.lastPathComponent)
+            for var variant in Self.selectedVariants {
+                variant.adjustments.seed = grainSeed
                 let balance = variant.adjustments.developWhiteBalance
                 var renders: [Data] = []
                 var agreed: Data?
