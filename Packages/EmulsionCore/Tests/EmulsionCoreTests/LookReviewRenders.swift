@@ -77,8 +77,13 @@ struct LookReviewRenders {
                     )
                 }
             }
-            + lightLeakShapeSeeds.map { leak in
-                ("tungsten800-leak-0.6-s\(leak)", edited(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, leak) })
+            + [0.6, 1.0].flatMap { amount in
+                lightLeakShapeSeeds.map { leak in
+                    (
+                        "tungsten800-leak-\(amount)-s\(leak)",
+                        edited(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) }
+                    )
+                }
             }
     }
 
