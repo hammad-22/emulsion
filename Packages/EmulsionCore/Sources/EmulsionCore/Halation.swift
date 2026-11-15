@@ -21,6 +21,9 @@ enum Halation {
     /// emulsion (Fresnel plus total internal reflection), derived in `Tools/halation-kernel`
     /// (`geometry.returned_fraction`).
     static let baseReturnFraction = 0.584
+    /// Share of exposing light that scatters into the base at halation 1; calibrated: the owner's film shows no
+    /// ordinary-light halation at edges (docs/FILM-THEORY.md §6.1).
+    static let maxScatterShare = 0.1
     /// Green layer's share of red's halation unless the stock sets one; artistic (docs/FILM-THEORY.md §6.1).
     static let defaultGreenShare = 0.1
 
@@ -40,11 +43,10 @@ enum Halation {
         baseThicknessMicrometres / FilmLook.micrometresPerPixel(longEdge: longEdge)
     }
 
-    /// k per layer (red, green, blue): returned light per unit of the exposing light. The amount
-    /// (0…1) reads as the share of the exposing light that scatters into the base (a modelling
-    /// assumption). Blue is 0: the yellow filter layer stops blue light above the green and red layers.
+    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to the scatter
+    /// share 0…`maxScatterShare`; blue is 0, the yellow filter layer stops blue above the green and red layers.
     static func layerReturn(amount: Double, backing: AntihalationBacking, greenShare: Double) -> SIMD3<Double> {
-        let red = amount * baseReturnFraction * backing.returnFraction
+        let red = amount * maxScatterShare * baseReturnFraction * backing.returnFraction
         return SIMD3(red, red * greenShare, 0)
     }
 

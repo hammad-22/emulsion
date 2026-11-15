@@ -54,8 +54,8 @@ public enum CuratedLooks {
             $0.stock = .tungsten
             $0.ratingStops = -2.0 / 3.0
             $0.backing = .unbacked
-            $0.halation = 1
-            $0.highlightEnergyStops = 2
+            $0.halation = 0.5
+            $0.highlightEnergyStops = 5.25
             $0.scanToning = 1
         },
     ].compactMap { $0 }

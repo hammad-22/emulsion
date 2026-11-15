@@ -39,10 +39,10 @@ struct LookReviewRenders {
         return [
             ("default-look", seeded(Adjustments())),
             ("tungsten800", seeded(CuratedLooks.tungsten800)),
-            ("tungsten800-halation-A-subtle", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 1 }),
-            ("tungsten800-halation-B-medium", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 2 }),
-            ("tungsten800-halation-C-stronger", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 3 }),
             ("tungsten800-no-halo", seeded(CuratedLooks.tungsten800) { $0.halation = 0 }),
+            ("tungsten800-halation-A-subtle", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 5 }),
+            ("tungsten800-halation-B-medium", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 6 }),
+            ("tungsten800-halation-C-stronger", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 7 }),
         ]
     }
 

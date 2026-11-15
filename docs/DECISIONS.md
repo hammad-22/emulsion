@@ -1,5 +1,9 @@
 # Decisions
 
+## 15 November 2026: Tungsten 800 halation (owner, final)
+
+Tungsten 800 halation (owner, final): lamp energy 5.25 stops, i.e. slightly less than the 5.5 between A=5 and B=6; scatter share 0.05; spread 0.4 (MOV-148). The halation amount now means the share of exposing light that scatters into the base, 0…0.1 (`Halation.maxScatterShare`): the owner rejected a red veil over the whole photo, and their film shows no ordinary-light halation at edges. This makes every look's halation much subtler, deliberately; Night Glow (0.65, unbacked, no lamp estimate) is now far weaker and is flagged for the owner, not retuned.
+
 ## 14 November 2026: the night tungsten look is named Tungsten 800 (owner)
 
 The night tungsten look is named Tungsten 800 (MOV-148). Counsel review of the name is still open (MOV-92).
