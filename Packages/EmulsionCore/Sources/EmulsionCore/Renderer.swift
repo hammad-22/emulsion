@@ -61,11 +61,7 @@ public final class Renderer: @unchecked Sendable {
         if a.usesClippedHighlightEstimate, let clipLevel = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         {
-            let highlights =
-                try negative.clippedHighlights
-                ?? ClippedHighlights(
-                    light: kernels.clippedLight(of: scene, clipLevel: clipLevel),
-                    surround: kernels.surroundBrightness(of: scene, clipLevel: clipLevel))
+            let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: scene, clipLevel: clipLevel)
             estimate = (energy, highlights)
         }
         // Halation and grain act inside the film kernels, on layer exposure and negative density
@@ -123,10 +119,7 @@ public final class Renderer: @unchecked Sendable {
     public func materialize(_ negative: Negative) throws -> Negative {
         let image = try materialized(negative.image)
         guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return negative.with(image: image, clippedHighlights: nil) }
-        let own = ClippedHighlights(
-            light: try kernels.clippedLight(of: image, clipLevel: clipLevel),
-            surround: try kernels.surroundBrightness(of: image, clipLevel: clipLevel))
-        return negative.with(image: image, clippedHighlights: own)
+        return negative.with(image: image, clippedHighlights: try kernels.clippedHighlights(of: image, clipLevel: clipLevel))
     }
 
     /// `developed` fitted within `longestEdge` and materialized, with `clippedLight` attached if given (ENGINE.md).
@@ -139,9 +132,8 @@ public final class Renderer: @unchecked Sendable {
     public func attaching(_ clippedLight: ClippedLight, to preview: Negative) throws -> Negative {
         guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
         let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
-            ClippedHighlights(
-                light: try materialized(fitting(clippedLight.image, to: extent)),
-                surround: try kernels.surroundBrightness(of: preview.image, clipLevel: clipLevel, keep: materialized))
+            try kernels.clippedHighlights(
+                of: preview.image, clipLevel: clipLevel, light: fitting(clippedLight.image, to: extent), keep: materialized)
         }
         return preview.with(image: preview.image, clippedHighlights: highlights)
     }

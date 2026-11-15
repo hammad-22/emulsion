@@ -1,5 +1,13 @@
 # Decisions
 
+## 14 November 2026: the night tungsten look is named Tungsten 800 (owner)
+
+The night tungsten look is named Tungsten 800 (MOV-148). Counsel review of the name is still open (MOV-92).
+
+## 14 November 2026: subtler halation for Tungsten 800 (owner)
+
+The owner found the halation "too overpowered" and asked for it to be more subtle while keeping its colour, which the parent session took as a yes to the bright-scene gate. Tungsten 800's clipped-highlight estimate drops from 4 to 2 stops, the tungsten stock's halos narrow to 0.4 of the derived widths (calibrated to the owner's 800T scans, FILM-THEORY §6.1), and the estimate is gated off in bright frames (docs/ENGINE.md, "Night film").
+
 ## 14 November 2026: the digicam process reuses Grain and Halation (MOV-149)
 
 The digicam process (Digicam 2004) stores its sensor noise in `Adjustments.grain` (shown as "Noise") and its in-camera processing in `Adjustments.halation` (shown as "Processing"), so recipe files keep format version 1; only the engine model (`emulsion-digicam-v1`) tells the processes apart. Renaming these fields later needs a recipe format bump. The look is owner-directed to be stronger and more washed out than the period measurements in places; `DigicamLook` and `docs/ENGINE.md` say where.

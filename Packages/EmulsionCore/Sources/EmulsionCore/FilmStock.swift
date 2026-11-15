@@ -170,11 +170,16 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var middleGrayOut: Double
         /// Green layer's share of red's halation (artistic); nil, or absent in the file, means the default.
         public var halationGreenShare: Double?
+        /// Factor on the halation profile's widths (artistic); nil, or absent in the file, means 1.
+        public var halationSpread: Double?
 
-        public init(highlightChromaRetention: Double, middleGrayOut: Double, halationGreenShare: Double? = nil) {
+        public init(
+            highlightChromaRetention: Double, middleGrayOut: Double, halationGreenShare: Double? = nil, halationSpread: Double? = nil
+        ) {
             self.highlightChromaRetention = highlightChromaRetention
             self.middleGrayOut = middleGrayOut
             self.halationGreenShare = halationGreenShare
+            self.halationSpread = halationSpread
         }
     }
 

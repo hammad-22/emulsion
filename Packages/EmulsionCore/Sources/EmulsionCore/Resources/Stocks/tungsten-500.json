@@ -119,7 +119,8 @@
       "Hand-tuned, from \"Emulsion Default\": sensitivity, the print's minimum density, density range, shape and dyes, and the rendering choices.",
       "fitResiduals: measured − fitted Status M density and dye amount per layer over the traced samples, and the printing-density matrix's residuals; they exclude the digitizing error.",
       "Shipped as the bundled tungsten stock: the committed 500T fit with a brand-free name and source (MOV-92, MOV-148). colorBalanceKelvin 3200 is the datasheet chart's exposure light (3200 K tungsten, first note); the engine applies it as the RAW develop's white balance, an approximation (docs/ENGINE.md, \"Film colour balance\").",
-      "rendering.halationGreenShare 0.03 is artistic, not fitted: chosen by eye against the owner's night scans for the Tungsten 800 look (MOV-148): at 0.1 its unbacked halos boosted by the clipped-highlight estimate read yellow-orange, at 0.03 red around a near-white core (rim about (190, 90, 45) display RGB). The other stocks use the engine's default, 0.1."
+      "rendering.halationGreenShare 0.03 is artistic, not fitted: chosen by eye against the owner's night scans for the Tungsten 800 look (MOV-148): at 0.1 its unbacked halos boosted by the clipped-highlight estimate read yellow-orange, at 0.03 red around a near-white core (rim about (190, 90, 45) display RGB). The other stocks use the engine's default, 0.1.",
+      "rendering.halationSpread 0.4 is artistic, not fitted: halo widths matched to the owner's 800T film scans (MOV-148); see docs/FILM-THEORY.md section 6.1."
     ],
     "source" : "Negative fitted to a published camera-negative datasheet (tungsten-balanced 500-speed, \"500T\", ECN-2). The datasheet, revision and checksums are recorded with the fit in the engine repository: Packages/EmulsionCore/Sources/EmulsionFit/Resources/StockData/, file negative-fit.stock.json of the stock whose sourceSHA256 matches.",
     "sourceSHA256" : "f0b637d7a6b080a2d15ecac63716db503a78de3a0662824d32ab3e8856d79f53",
@@ -127,6 +128,7 @@
   },
   "rendering" : {
     "halationGreenShare" : 0.03,
+    "halationSpread" : 0.4,
     "highlightChromaRetention" : 0.6,
     "middleGrayOut" : 0.17
   }

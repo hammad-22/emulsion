@@ -54,7 +54,7 @@ public enum CuratedLooks {
             $0.ratingStops = -2.0 / 3.0
             $0.backing = .unbacked
             $0.halation = 1
-            $0.highlightEnergyStops = 4
+            $0.highlightEnergyStops = 2
             $0.grain = 1
             $0.scanToning = 1
         },

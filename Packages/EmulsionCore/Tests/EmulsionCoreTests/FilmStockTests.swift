@@ -144,7 +144,7 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
     case zeroPrintRange, zeroPrintShape, negativeMinimumDensity, middleGrayOutOfRange, retentionOutOfRange
     case sensitivityRowNotOne, dyeRowNotOne, calibrationCannotConverge
     case balanceBelowTheDecoderRange, balanceAboveTheDecoderRange, balanceNotANumber
-    case greenShareBelowZero, greenShareAboveOne, greenShareNotANumber
+    case greenShareBelowZero, greenShareAboveOne, greenShareNotANumber, spreadZero, spreadNotANumber
 
     var testDescription: String { "\(self)" }
 
@@ -189,6 +189,8 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
         case .greenShareBelowZero: s.rendering.halationGreenShare = -0.01
         case .greenShareAboveOne: s.rendering.halationGreenShare = 1.01
         case .greenShareNotANumber: s.rendering.halationGreenShare = .nan
+        case .spreadZero: s.rendering.halationSpread = 0
+        case .spreadNotANumber: s.rendering.halationSpread = .nan
         }
         return s
     }
@@ -216,6 +218,7 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
         case .calibrationCannotConverge: "printer lights"
         case .balanceBelowTheDecoderRange, .balanceAboveTheDecoderRange, .balanceNotANumber: "color balance"
         case .greenShareBelowZero, .greenShareAboveOne, .greenShareNotANumber: "green share"
+        case .spreadZero, .spreadNotANumber: "spread"
         }
     }
 }

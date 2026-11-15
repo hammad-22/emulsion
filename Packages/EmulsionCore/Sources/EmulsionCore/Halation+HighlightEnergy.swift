@@ -9,6 +9,8 @@ extension Halation {
     static let highlightEnergySurroundSigma = 10.0
     /// Surround brightness over which the boost fades from full to none; artistic.
     static let highlightEnergySurround = 0.08...0.3
+    /// Frame mean of `relativeBrightness` over which the boost fades out (bright scenes); artistic, see ENGINE.md.
+    static let highlightEnergyFrameKey = 0.09...0.15
     /// Most halvings before the surround's blur, which only needs to be coarse.
     static let surroundMaxHalvings = 6
     /// Largest boosted layer exposure: 2^14 keeps the half-float glow finite (kernel `halationSourceClipped`).
@@ -19,12 +21,13 @@ extension Halation {
         scene * FilmModel.smoothstep(energy.y, energy.z, scene.max())
     }
 
-    /// Boosted source p + (2^stops − 1)·s·max(c, 0), s from the `surround` (kernel `halationSourceClipped`).
+    /// Boosted source p + (2^stops − 1)·s·g·max(c, 0), s from `surround`, g from `frameKey` (`halationSourceClipped`).
     static func highlightEnergySource(
-        _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, energy: SIMD4<Double>, surround: Double
+        _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, energy: SIMD4<Double>, surround: Double, frameKey: Double
     ) -> SIMD3<Double> {
         let bright = FilmModel.smoothstep(highlightEnergySurround.lowerBound, highlightEnergySurround.upperBound, surround)
-        return scene + energy.x * (1 - bright) * simd_max(clippedLight, .zero)
+        let brightScene = FilmModel.smoothstep(highlightEnergyFrameKey.lowerBound, highlightEnergyFrameKey.upperBound, frameKey)
+        return scene + energy.x * (1 - bright) * (1 - brightScene) * simd_max(clippedLight, .zero)
     }
 
     /// Brightness relative to the clip level, clamped to 0…1 (kernel `highlightSurroundSource`).

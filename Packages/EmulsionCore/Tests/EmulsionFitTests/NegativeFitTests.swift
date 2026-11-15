@@ -329,8 +329,8 @@ struct NegativeFitTests {
         #expect(bundled.print == committed.print)
         // Its one addition to the fit's rendering choices: the artistic halation green share (MOV-148).
         var rendering = bundled.rendering
-        #expect(rendering.halationGreenShare == 0.03)
-        rendering.halationGreenShare = nil
+        #expect(rendering.halationGreenShare == 0.03 && rendering.halationSpread == 0.4)
+        (rendering.halationGreenShare, rendering.halationSpread) = (nil, nil)
         #expect(rendering == committed.rendering)
         #expect(bundled.provenance.sourceSHA256 == committed.provenance.sourceSHA256)
         #expect(bundled.provenance.sourceStock == nil)

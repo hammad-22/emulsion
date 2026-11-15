@@ -15,11 +15,12 @@ extension Kernels {
         if let estimate {
             source = try run(
                 halationSourceClipped, extent,
-                [scene, estimate.highlights.light, estimate.highlights.surround] + exposure + [CIVector(estimate.energy)])
+                [scene, estimate.highlights.light, estimate.highlights.surround, estimate.highlights.frameKey] + exposure
+                    + [CIVector(estimate.energy)])
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
-        let sigmas = (0..<3).map { Halation.sigmasInBaseThicknesses[$0] * pixelsPerBase }
+        let sigmas = (0..<3).map { Halation.sigmasInBaseThicknesses[$0] * model.halationSpread * pixelsPerBase }
         let levels = Halation.levels(sigmas: sigmas)
         let pyramid = try mirroredPyramid(source, levels: levels)
         let blurs = try zip(sigmas, levels).map { sigma, level in
@@ -44,8 +45,19 @@ extension Kernels {
             .insertingIntermediate(cache: false)
     }
 
-    /// The surround brightness of `scene`, blurred at reduced scale; `keep` may render that tiny blur into a buffer.
-    func surroundBrightness(of scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage = { $0 }) throws -> CIImage {
+    /// The clipped highlights of `scene`: `light` if given, else its own; `keep` may render the tiny parts into buffers.
+    func clippedHighlights(
+        of scene: CIImage, clipLevel: Double, light: CIImage? = nil, keep: (CIImage) throws -> CIImage = { $0 }
+    ) throws -> ClippedHighlights {
+        let (surround, frameKey) = try surroundBrightness(of: scene, clipLevel: clipLevel, keep: keep)
+        return ClippedHighlights(
+            light: try keep(light ?? clippedLight(of: scene, clipLevel: clipLevel)), surround: surround, frameKey: frameKey)
+    }
+
+    /// The surround brightness of `scene`, blurred at reduced scale, and the frame's mean of it (an area average there).
+    private func surroundBrightness(
+        of scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage
+    ) throws -> (surround: CIImage, frameKey: CIImage) {
         let extent = scene.extent
         let sigma = Halation.highlightEnergySurroundSigma * Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
         let brightness = try run(highlightSurroundSource, extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
@@ -54,7 +66,9 @@ extension Kernels {
         let n = pow(2, CGFloat(level))
         let reduced = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n)).insetBy(dx: -1, dy: -1).integral
         let blurred = try keep(gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level)).cropped(to: reduced))
-        return blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
+        let frame = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n))
+        let mean = try keep(blurred.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: frame)]))
+        return (blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent), mean.clampedToExtent())
     }
 
     /// `image` blurred by a Gaussian of `sigma` pixels: below `Halation.exactBlurPixels` with the exact

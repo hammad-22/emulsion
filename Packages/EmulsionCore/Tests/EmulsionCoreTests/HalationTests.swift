@@ -108,6 +108,30 @@ struct HalationTests {
         #expect(EmulsionTestCase.codes(withGlow.cropped(to: scene.extent)) == clean)
     }
 
+    // MARK: Spread (MOV-148)
+
+    /// The tungsten stock's glow (`halationSpread` 0.4) puts half its energy within 0.4 of the default's radius.
+    @Test func tungstenHalationSpreadsAtFourTenths() throws {
+        let size = 800
+        let point = SceneFixtures.highlightPoint(size: size, radius: 2, level: 4)
+        func halfEnergyRadius(_ model: FilmModel) throws -> Double {
+            let glow = Fixtures.linear(try EmulsionTestCase.kernels.halationGlow(of: point, model: model, saturation: 1))
+            let background = glow[EmulsionTestCase.pixel(x: 2, y: 2, width: size)].x
+            let rings = glow.indices.map { i -> (radius: Double, value: Double) in
+                (hypot(Double(i % size - size / 2), Double(i / size - size / 2)), glow[i].x - background)
+            }.sorted { $0.radius < $1.radius }
+            let total = rings.reduce(0) { $0 + $1.value }
+            var sum = 0.0
+            for ring in rings {
+                sum += ring.value
+                if sum >= total / 2 { return ring.radius }
+            }
+            return 0
+        }
+        let ratio = try halfEnergyRadius(FilmLook.tungstenStock) / halfEnergyRadius(FilmLook.stock)
+        #expect(abs(ratio - 0.4) < 0.04, "ratio \(ratio)")
+    }
+
     // MARK: Exposure order (MOV-102)
 
     /// Halation is linear in exposure, so doubling the scene light and opening one stop give the
