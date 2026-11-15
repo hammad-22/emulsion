@@ -38,10 +38,10 @@ struct LookReviewRenders {
         return variants.filter { variant in names.contains { variant.name.hasPrefix($0) } }
     }
 
-    /// Light leak variants (MOV-150): seeds 1–3 are edge glows, 4 fog from one end, 9 bands across the film.
-    static let lightLeakAmounts = [0.3, 0.6, 1.0]
-    static let lightLeakSeeds = [1, 2, 3]
-    static let lightLeakShapeSeeds = [4, 9]
+    /// Light leak variants (MOV-150), by cause on a 4:3 frame: 0 front pinhole, 1 and 6 loading fog, 2 base piping,
+    /// 3 gate seal with piping, 5 gate seal, 12 wound roll, 18 loading band, 19 back not closed.
+    static let lightLeakAmounts = [0.6, 1.0]
+    static let lightLeakSeeds = [0, 1, 2, 3, 5, 6, 12, 18, 19]
 
     /// Grain seeds are whole numbers below this, as the app's photos get (exact in the grain kernel's floats).
     static let grainSeedCount: UInt32 = 1024
@@ -71,14 +71,6 @@ struct LookReviewRenders {
         ]
             + lightLeakAmounts.flatMap { amount in
                 lightLeakSeeds.map { leak in
-                    (
-                        "tungsten800-leak-\(amount)-s\(leak)",
-                        edited(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) }
-                    )
-                }
-            }
-            + [0.6, 1.0].flatMap { amount in
-                lightLeakShapeSeeds.map { leak in
                     (
                         "tungsten800-leak-\(amount)-s\(leak)",
                         edited(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) }
