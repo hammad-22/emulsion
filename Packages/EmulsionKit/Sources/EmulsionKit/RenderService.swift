@@ -45,15 +45,9 @@ public actor RenderService {
     private var openDecoder: (url: URL, maxDimension: CGFloat, decoder: RAWDecoder?)?
     private nonisolated let thumbnails: ThumbnailCache
     private nonisolated let latestRenders: LatestRenderCache
-    /// The open photo's clipped light, measured once from a full-size develop (MOV-148), on this actor right after the
-    /// first render of it that uses the clipped-highlight estimate, at that render's white balance, and resized to each
-    /// of its previews: a preview's own pixels (a RAW draft decode) average lamps a few pixels wide below the clip.
-    /// Other white balances use it unchanged, an approximation (white balance changes which light is clipped only
-    /// slightly); export measures its own. Every render of a photo with the estimate uses it while it is held, so the thumbnail cache keys on it.
-    /// Dropped when the photo closes. A nil value: measured, with none to use (no clip level, or the develop failed).
+    /// The open photo's measured clipped light (nil value: measured, none to use); see docs/ENGINE.md, "Night film".
     private nonisolated let clippedLights = Mutex<[URL: ClippedLight?]>([:])
-    /// Each open photo's measurement, queued or finished, until the photo closes: a render made without the measured
-    /// light returns it (`refinableImage`), so its view renders once more when it lands.
+    /// Each open photo's measurement until it closes, returned by renders made without it (`refinableImage`).
     private nonisolated let clippedLightMeasurements = Mutex<[URL: Task<Void, Never>]>([:])
 
     /// Tests pass one renderer to every service so they don't each start a GPU context
@@ -108,8 +102,7 @@ public actor RenderService {
         return fitted
     }
 
-    /// The photo's measured clipped light, for a render that uses the clipped-highlight estimate (MOV-148): the held
-    /// one, else nil; for the open photo it queues the measurement as its own job on this actor, at `whiteBalance`.
+    /// The held measured clipped light, else nil, queuing the open photo's measurement on this actor.
     private func measuredClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) -> ClippedLight? {
         if let held = clippedLights.withLock({ $0[url] }) { return held }
         guard openPhoto.withLock({ $0 }) == url, clippedLightMeasurements.withLock({ $0[url] }) == nil else { return nil }
@@ -154,8 +147,7 @@ public actor RenderService {
         try refinableImage(url, adjustments, maxDimension: maxDimension).image
     }
 
-    /// A rendered preview, and when it was made without the open photo's measured clipped light (MOV-148) the
-    /// measurement: once it finishes, rendering the same edit again uses it. Nil when this render already did.
+    /// A rendered preview and, if it was made without the photo's measured clipped light, the measurement to await.
     public func refinableImage(
         _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
     ) throws -> (image: CGImage, refinement: Task<Void, Never>?) {

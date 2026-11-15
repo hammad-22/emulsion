@@ -31,16 +31,11 @@ public struct Adjustments: Codable, Equatable, Sendable {
     public var whiteBalance: CameraWhiteBalance?
     /// The negative the photo is printed with.
     public var stock: FilmStockChoice = .standard
-    /// Exposure index relative to the stock's box speed, in stops (−2…2; 0 = box speed, −2/3 = a 500-speed stock rated
-    /// 800). The negative gets 2^rating times the light and the printer lights make up the density it lost at mid-gray
-    /// (`FilmModel.ratingPrinterLights`), so mid-gray prints the same while the shadows sink into the toe, where they
-    /// lose less density than mid-gray: they print lighter and flatter, and grain rises with the thinner negative.
-    /// Push or pull processing is not modelled (docs/FILM-THEORY.md G-13).
+    /// Exposure index relative to the stock's box speed, in stops (−2…2); see docs/ENGINE.md, "Night film".
     public var ratingStops: Double = 0
-    /// Estimated energy of clipped highlights for halation only, in stops (0…10; 0 off): light at the input's clip
-    /// level feeds the halation glow 2^stops times stronger (`Halation.highlightEnergySource`). Artistic.
+    /// Clipped-highlight estimate for the halation glow, in stops (0…10; 0 off); artistic.
     public var highlightEnergyStops: Double = 0
-    /// Scan toning (0…1; 0 off): an artistic lab-scan grade of the print (`ScanToning`).
+    /// Scan toning amount (0…1; 0 off); artistic (`ScanToning`).
     public var scanToning: Double = 0
 
     public init() {}
@@ -73,8 +68,7 @@ public struct Adjustments: Codable, Equatable, Sendable {
         return a
     }
 
-    /// Whether these adjustments, clamped, use the clipped-highlight estimate (`highlightEnergyStops`): it feeds the
-    /// film process's halation glow only. The input also needs a clip level (`Negative.clipLevel`).
+    /// Whether the clamped edit uses the clipped-highlight estimate (film process only; needs a clip level too).
     public var usesClippedHighlightEstimate: Bool {
         let a = clamped()
         return a.process == .film && a.halation > 0 && a.highlightEnergyStops > 0

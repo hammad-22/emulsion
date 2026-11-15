@@ -378,22 +378,16 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 // Light re-exposing the emulsion from behind after reflecting at the back of the base; linear in
 // exposure. The film kernels add the glow to the layer exposure (exposeLayers).
 
-// Estimated energy of clipped highlights (Halation.highlightEnergySource): the source light p becomes
-// p + (2^stops − 1)·s·c. c is the clipped light, p·w with w = smoothstep(start, clip, brightest channel),
-// taken at the input's full resolution and resized with the image; energy = (2^stops − 1, start, clip, 0).
-// s = 1 − smoothstep(highlightEnergySurround, surround), surround the scene's brightness relative to the clip
-// (highlightSurroundSource) blurred wide. ARTISTIC, see docs/ENGINE.md "Night film".
+// Clipped-highlight estimate (Halation+HighlightEnergy.swift); artistic, see docs/ENGINE.md "Night film".
 constant float2 highlightEnergySurround=float2(0.08,0.3);
-// The boosted source's largest layer exposure: 2^14, a quarter of half float's largest value (65504), so the
-// blurs (Core Image's working format is half float) and the profile's positive weights (sum 2.0) stay finite.
+// Largest boosted layer exposure: 2^14 keeps the half-float glow finite.
 constant float halationMaxSourceExposure=16384.0;
-// Scene light (working space, premultiplied) → the clipped light c = rgb·w (working space), opaque.
+// Scene light → clipped light c = rgb·smoothstep(start, clip, brightest channel), opaque.
 extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energy) {
     float3 rgb=sample.rgb/max(sample.a,1e-6);
     return float4(rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z))),1.0);
 }
-// Scene light (working space, premultiplied) → its brightness relative to the clip level, clamp(brightest channel
-// / energy.z, 0, 1) (rgb), opaque; the renderer blurs it into the surround for halationSourceClipped.
+// Scene light → brightness relative to the clip, clamped to 0…1, opaque; blurred into the surround.
 extern "C" float4 highlightSurroundSource(coreimage::sample_t sample, float4 energy) {
     float3 rgb=sample.rgb/max(sample.a,1e-6);
     float u=clamp(max(rgb.x,max(rgb.y,rgb.z))/energy.z,0.0,1.0);
@@ -408,9 +402,7 @@ float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturat
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
-// halationSource with clipped highlights' estimated energy (`energy`, above): `clippedLight` (rgb) is
-// highlightClippedLight at this size (clamped at 0: resampling it rings below 0 next to a lamp), `surround` (r) the
-// blurred highlightSurroundSource. Capped at halationMaxSourceExposure.
+// halationSource boosted by p + (2^stops − 1)·s·max(c, 0) (resampled c rings below 0), capped.
 extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
                                         float4 m0, float4 m1, float4 m2, float saturation, float4 energy) {
     float dark=1.0-smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r);
@@ -477,15 +469,13 @@ extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
     return float4(n*sqrt(3.0/4.0),1.0);
 }
 
-// ---- Scan toning (see ScanToning.swift; constants must match). ARTISTIC throughout: the look of a typical
-// lab scan of night film (cool shadows, warm highlights, black kept black), chosen by eye, not measured. ----
+// Scan toning (ScanToning.swift; names match); artistic, see docs/ENGINE.md.
 constant float3 scanShadowGain=float3(0.88,1.03,1.10);
 constant float3 scanHighlightGain=float3(1.08,0.99,0.86);
 constant float2 scanShadowLightness=float2(0.0,0.5);
 constant float2 scanHighlightLightness=float2(0.5,0.95);
 constant float scanBlackPoint=0.0015;
-// Display-linear P3 c → toned at `amount` (0…1): channel gains (P3 luminance ≈ 1) weighted by cube-root
-// lightness, then the scanner's black point (amount·scanBlackPoint → 0, 1 stays 1), clamped at 0.
+// Display-linear P3 c → gains by cube-root lightness, then the scanner's black point, clamped at 0.
 float3 scanToned(float3 c, float amount) {
     float L=pow(max(lumaP3(c),0.0),1.0/3.0);
     float ws=1.0-smoothstep(scanShadowLightness.x,scanShadowLightness.y,L);

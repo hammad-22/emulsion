@@ -45,9 +45,7 @@ public enum CuratedLooks {
             $0.grain = DigicamLook.defaultNoise
             $0.halation = DigicamLook.defaultProcessing
         },
-        // Every amount here is an artistic choice pending owner approval (MOV-148). A 500-speed tungsten negative rated
-        // 800, unbacked: red halation around lights, and with the clipped-highlight estimate lamps carry enough energy
-        // for a visible ring.
+        // Artistic, pending owner approval (MOV-148); see docs/ENGINE.md, "Night film".
         make(
             "00000000-0000-0000-0000-000000000006", String(localized: "Tungsten 800", bundle: .module),
             String(localized: "Tungsten-balanced night film: red halation, visible grain.", bundle: .module)

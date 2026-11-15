@@ -168,8 +168,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var highlightChromaRetention: Double
         /// Display-linear value scene mid-gray is timed to, on every channel.
         public var middleGrayOut: Double
-        /// The green layer's share of the red layer's halation (artistic), or nil for the engine's default
-        /// (`Halation.defaultGreenShare`). Optional in the file.
+        /// Green layer's share of red's halation (artistic); nil, or absent in the file, means the default.
         public var halationGreenShare: Double?
 
         public init(highlightChromaRetention: Double, middleGrayOut: Double, halationGreenShare: Double? = nil) {

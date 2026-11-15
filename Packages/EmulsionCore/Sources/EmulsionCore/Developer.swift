@@ -24,8 +24,7 @@ public struct Negative: @unchecked Sendable {
     /// the scene estimate of display white. Light at or above it lost its true radiance; the halation estimate of
     /// clipped energy (`Adjustments.highlightEnergyStops`) starts below it.
     let clipLevel: Double?
-    /// The clipped-highlight estimate's inputs at this image's size, when this image is smaller than the input
-    /// (`Renderer.preview`); nil at the input's own size, where the renderer takes them from `image`.
+    /// The clipped-highlight estimate's inputs for a materialized preview; nil means read them from `image`.
     let clippedHighlights: ClippedHighlights?
     public var size: CGSize { image.extent.size }
 
