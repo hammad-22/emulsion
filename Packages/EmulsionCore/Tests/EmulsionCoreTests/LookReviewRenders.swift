@@ -13,7 +13,7 @@ import Testing
 /// licence, so their renders stay local).
 ///
 /// Full-size renders can come back with corrupted tiles (MOV-147): each variant is rendered until two renders are
-/// byte-identical (at most `maximumRenders`), then tile-checked against an independent render from a buffered develop;
+/// byte-identical (at most `maximumRenders`), then tile-checked against an independent render (MOV-147's reference decode);
 /// the test fails, loudly, on either.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["EMULSION_LOOK_REVIEW_DIR"] != nil), .serialized)
 struct LookReviewRenders {
@@ -77,10 +77,15 @@ struct LookReviewRenders {
                     Issue.record("\(file.lastPathComponent): no two of \(renders.count) renders were byte-identical (MOV-147)")
                     continue
                 }
-                // Checked against an independent render: the same settings from a develop rendered into a buffer first,
-                // which takes the lazy RAW decode out of the graph. A repeat can't catch a corruption that repeats.
-                let reference = try renderer.export(
-                    renderer.render(renderer.materialize(developed), variant.adjustments), format: .jpeg, quality: 0.95)
+                // Checked against an independent render: the contrast-0 decode rendered alone (MOV-147's reference), made a
+                // preview the same way when one is asked for. A repeat can't catch a corruption that repeats.
+                var independent = try FullSizeRenderTests.referenceNegative(
+                    data, anchor: developed.exposureAnchorStops, whiteBalance: balance)
+                if let maxDimension = Self.maxDimension {
+                    independent = try renderer.preview(
+                        independent, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: independent))
+                }
+                let reference = try renderer.export(renderer.render(independent, variant.adjustments), format: .jpeg, quality: 0.95)
                 let worst = try #require(
                     TileComparison.decoded(agreed).flatMap { image in
                         TileComparison.decoded(reference).flatMap { TileComparison.worstTile(image, against: $0) }

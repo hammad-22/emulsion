@@ -18,9 +18,9 @@ public final class Renderer: @unchecked Sendable {
     let kernels: Kernels
     let digicamKernels: DigicamKernels
     public let developer: Developer
-    /// For every render but viewfinder frames, and the developer's: any of these graphs may hold a
-    /// RAW decode, and a full-size one comes back with corrupted tiles from a context that doesn't
-    /// cache intermediates (MOV-147, docs/ENGINE.md). Each render clears the caches after itself.
+    /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
+    /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
+    /// docs/ENGINE.md). Each render clears the caches after itself.
     private let context: CIContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
     /// caching context's per-frame cache write and clear (+0.8 ms per 1600 px frame, Mac).
@@ -114,10 +114,12 @@ public final class Renderer: @unchecked Sendable {
             [scene, glow ?? black, noise ?? black] + film + ends + texture)
     }
 
-    /// Renders the negative into a half-float buffer once, so edits never re-run the develop; its clipped
-    /// highlights read that buffer lazily.
+    /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is
+    /// one, MOV-147); its clipped highlights read that buffer lazily.
     public func materialize(_ negative: Negative) throws -> Negative {
-        let image = try materialized(negative.image)
+        let buffered = negative.image.pixelBuffer.map { CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_64RGBAHalf } ?? false
+        if buffered, negative.clippedHighlights != nil { return negative }
+        let image = buffered ? negative.image : try materialized(negative.image)
         guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return negative.with(image: image, clippedHighlights: nil) }
         return negative.with(image: image, clippedHighlights: try kernels.clippedHighlights(of: image, clipLevel: clipLevel))
     }
@@ -147,12 +149,9 @@ public final class Renderer: @unchecked Sendable {
         return ClippedLight(image: try materialized(fitting(light, to: kept)))
     }
 
-    /// `negative`'s image fitted within `longestEdge` (Lanczos).
-    func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
-        let scale = min(1, longestEdge / max(negative.size.width, negative.size.height))
-        guard scale < 1 else { return negative }
-        let e = CGRect(x: 0, y: 0, width: floor(negative.size.width * scale), height: floor(negative.size.height * scale))
-        return negative.with(image: negative.image.lanczosScaled(by: scale).cropped(to: e), clippedHighlights: nil)
+    /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
+    public func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
+        negative.resized(longestEdge: longestEdge)
     }
 
     /// Clipped light resized to fill `extent` by Lanczos, which keeps its energy.
@@ -161,17 +160,9 @@ public final class Renderer: @unchecked Sendable {
         return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent)
     }
 
-    /// `image` rendered into a half-float buffer of its size.
+    /// `image` rendered into a half-float buffer of its size, at its own origin.
     private func materialized(_ image: CIImage) throws -> CIImage {
-        var buffer: CVPixelBuffer?
-        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary
-        guard
-            CVPixelBufferCreate(nil, Int(image.extent.width), Int(image.extent.height), kCVPixelFormatType_64RGBAHalf, attributes, &buffer)
-                == kCVReturnSuccess, let buffer
-        else { throw EmulsionError.renderFailed }
-        defer { context.clearCaches() }
-        context.render(image, to: buffer, bounds: image.extent, colorSpace: Self.workingSpace)
-        let rendered = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace])
+        let rendered = try context.renderedToBuffer(image, colorSpace: Self.workingSpace)
         // Back at the image's own origin: the surround's reduced blur starts one pixel outside its extent.
         guard image.extent.origin != .zero else { return rendered }
         return rendered.transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY))

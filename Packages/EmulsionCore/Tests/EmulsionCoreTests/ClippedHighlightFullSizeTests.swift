@@ -17,9 +17,12 @@ struct ClippedHighlightFullSizeTests {
             for stops in [1.0, 2, 3] {
                 var a = CuratedLooks.tungsten800
                 a.highlightEnergyStops = stops
-                let develop = { try renderer.developer.develop(data, whiteBalance: a.developWhiteBalance) }
-                let reference = try renderer.export(renderer.render(renderer.materialize(develop()), a), format: .jpeg)
-                let export = try renderer.export(renderer.render(develop(), a), format: .jpeg)
+                let developed = try renderer.developer.develop(data, whiteBalance: a.developWhiteBalance)
+                // Independent: the contrast-0 decode rendered alone (MOV-147's reference), not the develop's buffer.
+                let independent = try FullSizeRenderTests.referenceNegative(
+                    data, anchor: developed.exposureAnchorStops, whiteBalance: a.developWhiteBalance)
+                let reference = try renderer.export(renderer.render(independent, a), format: .jpeg)
+                let export = try renderer.export(renderer.render(developed, a), format: .jpeg)
                 let worst = try #require(
                     TileComparison.decoded(export).flatMap { image in
                         TileComparison.decoded(reference).flatMap { TileComparison.worstTile(image, against: $0) }
