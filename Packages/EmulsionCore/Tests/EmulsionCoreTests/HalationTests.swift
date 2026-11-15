@@ -270,6 +270,17 @@ struct HalationTests {
         #expect(worst > -1e-4, "boosted source below the plain one by \(-worst)")
     }
 
+    /// A measured clipped light keeps its resized highlights for the last two preview sizes only, so resizing a window
+    /// step by step doesn't keep a preview-sized buffer per step (code review, MOV-148).
+    @Test func measuredClippedLightKeepsTwoPreviewSizes() throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let full = Negative(image: SceneFixtures.highlightPoint(size: 800, level: 2), contract: .sceneReferred, clipLevel: 2)
+        let light = try #require(try renderer.measureClippedLight(of: full))
+        let previews = try [400, 300, 200, 400].map { try renderer.preview(full, longestEdge: CGFloat($0), clippedLight: light) }
+        #expect(light.keptHighlightExtents == [previews[2].image.extent, previews[0].image.extent])
+        #expect(light.keptHighlightExtents.count == ClippedLight.keptExtents)
+    }
+
     /// The glow of `scene` with the estimate at `stops` (clip level `clip`) and without it.
     private static func glowWithAndWithoutEstimate(
         _ scene: CIImage, stops: Double, clip: Double
