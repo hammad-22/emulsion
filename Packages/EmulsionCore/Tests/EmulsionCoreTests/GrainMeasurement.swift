@@ -198,20 +198,45 @@ enum GrainMeasurement {
     }
 
     /// The kernel `grainNoise` at pixel (x, y), computed on the CPU.
-    static func referenceNoise(x: Int32, y: Int32, seed: Float) -> SIMD3<Float> {
-        func pcg4d(_ input: SIMD4<UInt32>) -> SIMD4<UInt32> {
-            var v = input &* 1_664_525 &+ 1_013_904_223
-            func mix() {
-                v.x &+= v.y &* v.w
-                v.y &+= v.z &* v.x
-                v.z &+= v.x &* v.y
-                v.w &+= v.y &* v.z
-            }
-            mix()
-            v ^= v &>> 16
-            mix()
-            return v
+    /// The kernels' integer hash (pcg4d), on the CPU.
+    static func pcg4d(_ input: SIMD4<UInt32>) -> SIMD4<UInt32> {
+        var v = input &* 1_664_525 &+ 1_013_904_223
+        func mix() {
+            v.x &+= v.y &* v.w
+            v.y &+= v.z &* v.x
+            v.z &+= v.x &* v.y
+            v.w &+= v.y &* v.z
         }
+        mix()
+        v ^= v &>> 16
+        mix()
+        return v
+    }
+
+    /// The kernel `latticeGrain` (smooth blotches) at point (x, y), computed on the CPU in double precision.
+    static func referenceLattice(x: Double, y: Double, cell: Double, seed: Float, term: UInt32) -> SIMD3<Double> {
+        func weights(_ t: Double) -> [Double] {
+            let s = 1 - t
+            return [s * s * s, 3 * t * t * t - 6 * t * t + 4, -3 * t * t * t + 3 * t * t + 3 * t + 1, t * t * t].map { $0 / 6 }
+        }
+        let (ux, uy) = (x / cell - 0.5, y / cell - 0.5)
+        let (ix, iy) = (ux.rounded(.down), uy.rounded(.down))
+        let (wx, wy) = (weights(ux - ix), weights(uy - iy))
+        var sum = SIMD3<Double>.zero
+        for j in 0..<4 {
+            for k in 0..<4 {
+                let px = UInt32(bitPattern: Int32(ix) + Int32(k - 1))
+                let py = UInt32(bitPattern: Int32(iy) + Int32(j - 1))
+                let a = pcg4d(SIMD4(px, py, seed.bitPattern, 16 + term))
+                let v = SIMD3<Double>(Double(a.x >> 8), Double(a.y >> 8), Double(a.z >> 8)) / 16_777_216 - 0.5
+                sum += v * 12.0.squareRoot() * (wx[k] * wy[j])
+            }
+        }
+        let norm = wx.map { $0 * $0 }.reduce(0, +) * wy.map { $0 * $0 }.reduce(0, +)
+        return sum / norm.squareRoot()
+    }
+
+    static func referenceNoise(x: Int32, y: Int32, seed: Float) -> SIMD3<Float> {
         return SIMD3(
             (0..<3).map { c in
                 let a = pcg4d(SIMD4(UInt32(bitPattern: x), UInt32(bitPattern: y), seed.bitPattern, UInt32(c))) &>> 10

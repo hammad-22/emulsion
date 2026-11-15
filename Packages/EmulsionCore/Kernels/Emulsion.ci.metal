@@ -409,11 +409,10 @@ float3 whiteGrain(int2 p, float seed) {
 extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
     return float4(whiteGrain(int2(floor(dest.coord())),seed),1.0);
 }
-// Generator: grainNoise blurred into clumps by a Gaussian of `sigma` pixels in one pass (Grain.swift,
-// grain size): taps exp(−i²/2σ²), |i| ≤ ⌈4σ⌉, normalised as in gaussianPass, over re-hashed neighbours,
-// so a full-size render keeps no noise intermediates. Opaque.
-extern "C" float4 grainClumpNoise(float seed, float sigma, coreimage::destination dest) {
-    int2 p=int2(floor(dest.coord()));
+// grainNoise blurred by a Gaussian of `sigma` pixels (taps exp(−i²/2σ²), |i| ≤ ⌈4σ⌉, normalised, as gaussianPass) over
+// re-hashed neighbours; sigma 0 gives the white grain.
+float3 clumpGrain(int2 p, float seed, float sigma) {
+    if(sigma<=0.0) return whiteGrain(p,seed);
     int radius=int(ceil(4.0*sigma));
     float k=-1.0/(2.0*sigma*sigma);
     float total=0.0;
@@ -424,7 +423,39 @@ extern "C" float4 grainClumpNoise(float seed, float sigma, coreimage::destinatio
         for(int dx=-radius;dx<=radius;dx++) row+=exp(float(dx*dx)*k)*whiteGrain(p+int2(dx,dy),seed);
         sum+=exp(float(dy*dy)*k)*row;
     }
-    return float4(sum/(total*total),1.0);
+    return sum/(total*total);
+}
+// Generator: clumpGrain in one pass (grain size without a stock structure), so a full-size render keeps no noise
+// intermediates. Opaque.
+extern "C" float4 grainClumpNoise(float seed, float sigma, coreimage::destination dest) {
+    return float4(clumpGrain(int2(floor(dest.coord())),seed,sigma),1.0);
+}
+// Cubic B-spline weights of the four lattice points around fraction t.
+float4 bsplineWeights(float t) {
+    float t2=t*t, t3=t2*t, s=1.0-t;
+    return float4(s*s*s, 3.0*t3-6.0*t2+4.0, -3.0*t3+3.0*t2+3.0*t+1.0, t3)/6.0;
+}
+// Smooth blotches (GrainStructure cells): cubic B-spline lattice noise with cells of `cell` pixels, independent per
+// layer and `term`, divided by its local spread so it has unit variance at every position.
+float3 latticeGrain(float2 x, float cell, float seed, uint term) {
+    float2 u=x/cell-0.5, i=floor(u), t=u-i;
+    float4 wx=bsplineWeights(t.x), wy=bsplineWeights(t.y);
+    float3 sum=float3(0.0);
+    for(int j=0;j<4;j++) for(int k=0;k<4;k++) {
+        uint4 a=pcg4d(uint4(as_type<uint2>(int2(i)+int2(k-1,j-1)),as_type<uint>(seed),16u+term));
+        // Uniforms on [−√3, √3): unit variance.
+        float3 v=(float3(a.xyz>>8u)*(1.0/16777216.0)-0.5)*sqrt(12.0);
+        sum+=wx[k]*wy[j]*v;
+    }
+    return sum*rsqrt(dot(wx,wx)*dot(wy,wy));
+}
+// Generator (Grain.swift, GrainStructure): gains.x·fine clumps + gains.y·blotches(cells.x) + gains.z·blotches(cells.y),
+// rgb per layer, one pass, no intermediates. Opaque.
+extern "C" float4 grainStructureNoise(float seed, float sigma, float4 cells, float4 gains, coreimage::destination dest) {
+    float2 x=dest.coord();
+    float3 n=gains.x*clumpGrain(int2(floor(x)),seed,sigma)+gains.y*latticeGrain(x,cells.x,seed,0u)
+        +gains.z*latticeGrain(x,cells.y,seed,1u);
+    return float4(n,1.0);
 }
 
 // ---- Local tone (Highlights / Shadows), carried over from the GradingCore study ----
