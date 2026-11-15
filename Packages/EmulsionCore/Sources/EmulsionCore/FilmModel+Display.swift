@@ -81,13 +81,13 @@ extension FilmModel {
     /// the photo is darker than its print (gain < 1) and the edit brightens the channel, (1 − gain)²
     /// of the print's increase is added on top, so a zero channel can still rise (desaturation)
     /// and the response has no slope jump at zero edits. Halation (`glow` at the exposure of
-    /// `edited`, `k`) and `grain` (negative density) enter the edited print only, as in `render`.
+    /// `edited`, `k`) enters the edited print only, as in `render`.
     func renderRelative(
         estimate: SIMD3<Double>, edited: SIMD3<Double>, lights: SIMD3<Double>, saturation: Double, glow: SIMD3<Double> = .zero,
-        layerReturn k: SIMD3<Double> = .zero, grain: SIMD3<Double> = .zero
+        layerReturn k: SIMD3<Double> = .zero
     ) -> SIMD3<Double> {
         let base = render(estimate)
-        let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k, grain: grain)
+        let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k)
         let photo = display(fromSceneEstimate: estimate)
         return SIMD3(
             (0..<3).map { c -> Double in

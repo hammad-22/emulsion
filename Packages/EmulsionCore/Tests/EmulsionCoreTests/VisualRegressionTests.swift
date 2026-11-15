@@ -55,7 +55,10 @@ struct VisualRegressionTests {
             let edited = RegressionImage(rendering: try VisualRegression.renderer.render(negative, adjustments))
             let comparison = try #require(VisualRegression.compare(reference, edited, structure: true))
             let ssim = try #require(comparison.structuralSimilarity)
-            print(String(format: "structure %@ %@: SSIM %.5f, ΔE00 max %.3f", name, edit, ssim, comparison.summary.max))
+            print(
+                String(
+                    format: "structure %@ %@: SSIM %.5f, ΔE00 mean %.3f p95 %.3f max %.3f", name, edit, ssim, comparison.summary.mean,
+                    comparison.summary.p95, comparison.summary.max))
             #expect(VisualRegression.thresholds.accepts(comparison.summary), "\(name) \(edit): ΔE00 alone already fails")
             #expect(!VisualRegression.photoThresholds.accepts(comparison.summary, structuralSimilarity: ssim), "\(name) \(edit) passes")
         }

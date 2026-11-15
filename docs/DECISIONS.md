@@ -1,13 +1,15 @@
 # Decisions
 
-## 15 November 2026: the looks' grain is the old engine's grain again (owner, MOV-162)
+## 15 November 2026: the looks' grain is main's grain with four film-like changes (owner, MOV-162)
 
 After grain v2 (datasheet density grain, MOV-30) and a grain fitted to the owner's scans (MOV-162, v3), the owner judged
-whole-photo renders and prefers main's original grain: "at least it looks like proper grain, but not too much". Every
-film look uses it again (`Kernels.printGrain`, pixel-identical to main for the same seed), at the old amounts: default
-0.35, curated looks 0.25 / 0.15 / 0.45, film grain 0…1. Night looks may go 10–20% stronger (owner's pick pending).
-Grain v2 stays in the code, used by no look, while research candidates built on the old grain are judged; recipes don't
-store its size and color. This replaces the 14 November grain defaults below.
+whole-photo renders and preferred main's original grain ("at least it looks like proper grain, but not too much"), then
+picked option 6 of the research candidates built on it: film tone (strongest in dark mids, fading in highlights),
+softer specks, uneven speck brightness and a hint of color (12%) — "I like this version for the grain". Every film look
+uses it (`Kernels.printGrain`), matched to main's strength: default 0.35, curated 0.25 / 0.15 / 0.405 (Night Glow), film
+grain 0…1. Above 0.45 only the fine octaves grow, so the slider's top stays fine on smooth sky. Grain v2, its datasheet
+tables and tools, and grain size/color are removed; the research is summarised on MOV-162. This replaces the 14 November
+grain defaults below.
 
 ## 14 November 2026: film grain amount 1, size ×1.75, color 30% (owner, MOV-30)
 

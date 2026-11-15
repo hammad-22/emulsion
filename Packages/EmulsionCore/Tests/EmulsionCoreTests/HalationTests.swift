@@ -104,7 +104,7 @@ struct HalationTests {
         }
         let bright = CIImage(color: CIColor(red: 16, green: 8, blue: 4)).cropped(to: scene.extent)
         let black = CIImage(color: .black).cropped(to: scene.extent)
-        let withGlow = try renderer.filmPrint(negative, glow: bright, noise: black, a)
+        let withGlow = try renderer.filmPrint(negative, glow: bright, a)
         let worst =
             zip(EmulsionTestCase.codes(withGlow.cropped(to: scene.extent)), clean).map { simd_reduce_max(simd_abs($0 - $1)) }.max() ?? 0
         // The full kernel rounds differently from the plain one: measured ≤ 2.0e-4 codes, below half-float precision.
@@ -203,15 +203,14 @@ struct HalationTests {
         let glow = Fixtures.row(glows, space: SceneFixtures.linear)
         let black = CIImage(color: .black).cropped(to: scene.extent)
         let printed = try EmulsionTestCase.sharedRenderer.filmPrint(
-            Negative(image: scene, contract: .sceneReferred), glow: glow, noise: black, a)
+            Negative(image: scene, contract: .sceneReferred), glow: glow, a)
         let gpu = EmulsionTestCase.codes(printed)
         let k = Halation.layerReturn(amount: a.halation, backing: a.backing)
         let gain = pow(2, a.exposure)
         var worst = 0.0
         for i in colors.indices {
             let reference = FilmLook.stock.render(
-                SIMD3<Double>(colors[i]) * gain, saturation: a.printSaturation, glow: SIMD3<Double>(glows[i]) * gain, layerReturn: k,
-                grain: .zero)
+                SIMD3<Double>(colors[i]) * gain, saturation: a.printSaturation, glow: SIMD3<Double>(glows[i]) * gain, layerReturn: k)
             let codes = SIMD3((0..<3).map { Fixtures.encode(min(1, max(0, reference[$0]))) * 255 })
             worst = max(worst, simd_reduce_max(simd_abs(gpu[i] - codes)))
         }

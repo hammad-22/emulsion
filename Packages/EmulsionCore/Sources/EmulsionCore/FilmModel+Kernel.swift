@@ -4,9 +4,8 @@ import simd
 extension FilmModel {
     /// Kernel arguments for `filmSystem`, with user printer lights (log10), exposure (stops) and
     /// saturation folded in (the ABI is documented above `filmRender` in Emulsion.ci.metal). The
-    /// film kernels take the scene, glow and noise samplers before these and, after them,
-    /// `relativeArguments` (`filmSystemRelative` only), `Halation.kernelArguments(for: self, …)` and
-    /// `Grain.kernelArguments`.
+    /// film kernels take the scene and glow samplers before these and, after them,
+    /// `relativeArguments` (`filmSystemRelative` only) and `Halation.kernelArguments(for: self, …)`.
     func kernelArguments(lights: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1) -> [CIVector] {
         let total = printerLights + lights
         return CIVector.rows(of: sensitivity) + [

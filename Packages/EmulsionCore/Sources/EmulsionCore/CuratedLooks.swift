@@ -35,7 +35,7 @@ public enum CuratedLooks {
             $0.highlights = 0.25
             $0.halation = 0.65
             $0.backing = .unbacked
-            $0.grain = 0.45
+            $0.grain = 0.405
         },
         make(
             "00000000-0000-0000-0000-000000000005", String(localized: "Digicam 2004", bundle: .module),

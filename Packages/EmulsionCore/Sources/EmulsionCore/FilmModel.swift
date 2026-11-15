@@ -97,28 +97,26 @@ public struct FilmModel: Sendable, Equatable {
     /// Scene-linear Display P3 → display-linear Display P3 (before gamut mapping).
     /// `lights` adds user printer lights (log10) to the calibrated ones.
     public func render(_ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1) -> SIMD3<Double> {
-        render(scene, lights: lights, saturation: saturation, grain: .zero)
+        render(scene, lights: lights, saturation: saturation, glow: .zero, layerReturn: .zero)
     }
 
-    /// `render` with halation and grain, as the film kernels apply them. `glow` is the halation glow
-    /// at the exposure of `scene` (the kernels' G·2^EV) and `k` the light returned per layer: each
-    /// layer is exposed to `Halation.exposureWithHalation`, and highlight chroma retention sees the
-    /// light with that change. `grain` is density added to the negative layers (the neutral response
-    /// of highlight chroma retention gets it too).
+    /// `render` with halation, as the film kernels apply it. `glow` is the halation glow at the exposure of `scene`
+    /// (the kernels' G·2^EV) and `k` the light returned per layer: each layer is exposed to
+    /// `Halation.exposureWithHalation`, and highlight chroma retention sees the light with that change.
     func render(
-        _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double> = .zero,
-        layerReturn k: SIMD3<Double> = .zero, grain: SIMD3<Double>
+        _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double>,
+        layerReturn k: SIMD3<Double>
     ) -> SIMD3<Double> {
         let light = Self.saturated(scene, saturation)
         let exposure = simd_max(sensitivity * light, .zero)
         let halated = Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero), layerReturn: k)
         // The light the layers see, with the halation's change of exposure (for chroma retention).
         let s = light + sensitivity.inverse * simd_max(halated - exposure, .zero)
-        let perLayer = system(logExposure: Self.logExposure(halated), lights: lights, grain: grain)
+        let perLayer = system(logExposure: Self.logExposure(halated), lights: lights)
         let m = max(s.max(), 1e-7)
         let w = highlightChromaRetention * Self.smoothstep(1.5, 4.0, log2(m / 0.18))
         guard w > 0 else { return perLayer }
-        let neutral = system(logExposure: layerLogExposure(SIMD3(repeating: m)), lights: lights, grain: grain)
+        let neutral = system(logExposure: layerLogExposure(SIMD3(repeating: m)), lights: lights)
         let ratioPreserving = s * (neutral.y / m)
         return perLayer + (ratioPreserving - perLayer) * w
     }
@@ -137,7 +135,7 @@ public struct FilmModel: Sendable, Equatable {
         return SIMD3((0..<3).map { log10(clamped[$0] / 0.18) })
     }
 
-    /// The layers' log10 exposure relative to mid-gray for scene light `scene` (what grain is indexed by).
+    /// The layers' log10 exposure relative to mid-gray for scene light `scene`.
     func layerLogExposure(_ scene: SIMD3<Double>) -> SIMD3<Double> { Self.logExposure(sensitivity * scene) }
 
     static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
@@ -145,10 +143,9 @@ public struct FilmModel: Sendable, Equatable {
         return t * t * (3 - 2 * t)
     }
 
-    /// The photochemical chain from the layers' log exposure; `grain` is density added to the
-    /// negative layers.
-    func system(logExposure: SIMD3<Double>, lights: SIMD3<Double>, grain: SIMD3<Double> = .zero) -> SIMD3<Double> {
-        let dNeg = negativeDensity(logExposure) + grain
+    /// The photochemical chain from the layers' log exposure.
+    func system(logExposure: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
+        let dNeg = negativeDensity(logExposure)
         // More negative density → less light reaches the print.
         let logP = printerLights + lights - dNeg
         let dPrint = printDyes * printDensity(logP)

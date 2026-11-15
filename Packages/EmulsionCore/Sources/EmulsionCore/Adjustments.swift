@@ -21,9 +21,6 @@ public struct Adjustments: Codable, Equatable, Sendable {
     /// Texture (0 … 1): grain (the printed grain, `Kernels.printGrain`) and halation.
     public var grain: Double = FilmLook.grainAmount
     public var halation: Double = 0.35
-    /// Grain v2's clump size and color part (MOV-30); no look uses grain v2 since 15 Nov 2026, and recipes don't store them.
-    public var grainSize: Double = FilmLook.grainSize
-    public var grainColor: Double = FilmLook.grainColor
     /// What stops halation at the back of the negative.
     public var backing: AntihalationBacking = .remJet
     public var process: RenderProcess = .film
@@ -55,8 +52,6 @@ public struct Adjustments: Codable, Equatable, Sendable {
         for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] { a[keyPath: k] = min(1, max(-1, a[keyPath: k])) }
         a.grain = min(1, max(0, grain))
         a.halation = min(1, max(0, halation))
-        a.grainSize = min(3, max(1, grainSize))
-        a.grainColor = min(1, max(0, grainColor))
         a.whiteBalance = whiteBalance?.clamped()
         return a
     }
@@ -80,8 +75,6 @@ extension Adjustments {
         try decode(.shadows, into: &shadows)
         try decode(.grain, into: &grain)
         try decode(.halation, into: &halation)
-        try decode(.grainSize, into: &grainSize)
-        try decode(.grainColor, into: &grainColor)
         try decode(.backing, into: &backing)
         try decode(.seed, into: &seed)
         try decode(.whiteBalance, into: &whiteBalance)

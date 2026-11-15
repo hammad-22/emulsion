@@ -61,8 +61,7 @@ struct RecipeTests {
             #expect(throws: EmulsionError.invalidRecipe) { try Recipe(name: "Bad", adjustments: settings) }
         }
         let outOfRange: [(WritableKeyPath<Adjustments, Double>, RenderProcess, Double)] = [
-            (\.grain, .film, 2.01), (\.grain, .digicam, 1.01), (\.grainSize, .film, 0.99), (\.grainSize, .film, 3.01),
-            (\.grainColor, .film, -0.01), (\.grainColor, .film, 1.01),
+            (\.grain, .film, 1.01), (\.grain, .digicam, 1.01),
         ]
         for (path, process, value) in outOfRange {
             var settings = Adjustments()
@@ -121,16 +120,6 @@ struct RecipeTests {
         let withoutBacking = formatOne.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
         #expect(withoutBacking != formatOne)
         #expect(try Recipe.decode(Data(withoutBacking.utf8)).adjustments.backing == .remJet)
-    }
-
-    /// Recipes don't store grain v2's size and color (no look uses grain v2, docs/DECISIONS.md, 15 Nov 2026).
-    @Test func recipesLeaveOutGrainSizeAndColor() throws {
-        var coarse = Adjustments()
-        (coarse.grainSize, coarse.grainColor) = (2.5, 1)
-        let json = String(decoding: try Recipe(name: "Coarse", adjustments: coarse).encoded(), as: UTF8.self)
-        #expect(!json.contains("grainSize") && !json.contains("grainColor"))
-        let decoded = try Recipe.decode(Data(json.utf8)).adjustments
-        #expect((decoded.grainSize, decoded.grainColor) == (FilmLook.grainSize, FilmLook.grainColor))
     }
 
     /// MOV-92: no film brand or stock names in the product.

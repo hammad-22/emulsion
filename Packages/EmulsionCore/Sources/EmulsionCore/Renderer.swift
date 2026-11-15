@@ -62,7 +62,7 @@ public final class Renderer: @unchecked Sendable {
         // Halation and grain act inside the film kernels, on layer exposure and negative density
         // (see `Halation`, `Grain`); with both off the film kernels run without them.
         let glow = a.halation > 0 ? try kernels.halationGlow(of: scene, model: model, saturation: a.printSaturation) : nil
-        var image = try filmPrint(negative, glow: glow, noise: nil, a)
+        var image = try filmPrint(negative, glow: glow, a)
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
@@ -71,27 +71,22 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a`, with the halation `glow`
-    /// (`Kernels.halationGlow`) and grain `noise` (`Kernels.grainNoise`) over its extent; a missing
-    /// one adds exactly nothing (a black sampler, and k = 0 or σ·0). With neither, the variants
-    /// without samplers and texture arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run.
-    func filmPrint(_ negative: Negative, glow: CIImage?, noise: CIImage?, _ a: Adjustments) throws -> CIImage {
+    /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and
+    /// halation arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run.
+    func filmPrint(_ negative: Negative, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
         let extent = negative.image.extent
         let film = model.kernelArguments(lights: a.printerLights, exposure: a.exposure, saturation: a.printSaturation)
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
         // output gamut fit (chroma above 85% of the P3 boundary is compressed).
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
-        guard glow != nil || noise != nil else {
+        guard let glow else {
             return try kernels.run(
                 relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [negative.image] + film + ends)
         }
-        let black = CIImage(color: .black).cropped(to: extent)
-        let texture =
-            Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing)
-            + Grain.kernelArguments(amount: a.grain, size: a.grainSize, color: a.grainColor, longEdge: max(extent.width, extent.height))
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [negative.image, glow ?? black, noise ?? black] + film + ends + texture)
+            [negative.image, glow] + film + ends + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing))
     }
 
     /// Develop once: render the (lazy) negative into a half-float buffer so interactive edits

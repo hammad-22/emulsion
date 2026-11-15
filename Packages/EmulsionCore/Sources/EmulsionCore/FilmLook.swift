@@ -18,8 +18,8 @@ public enum FilmLook {
     static let frameWidthMillimetres = 24.89
     /// Pixel side on the film in µm: the image's long edge spans the assumed frame width.
     static func micrometresPerPixel(longEdge: Double) -> Double { frameWidthMillimetres * 1000 / longEdge }
-    /// Default grain amount (the old engine's, owner 15 Nov 2026), and grain v2's size and color (unused by any look).
-    static let grainAmount = 0.35, grainSize = 1.75, grainColor = 0.3
+    /// Default grain amount (main's, owner 15 Nov 2026): the in-app camera's grain, adjustable in the editor.
+    static let grainAmount = 0.35
     /// Print grain cell size as a fraction of the long edge (≈1.7 px at 4032; artistic, main's grain).
     static let printGrainCell = 1.0 / 2400
     /// Printer points per unit of the Warmth/Tint controls (log10 print exposure).
