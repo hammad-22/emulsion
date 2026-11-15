@@ -1,6 +1,6 @@
 import Foundation
 
-/// Descriptive artistic choices using the current model, not measured matches to named film stocks.
+/// Descriptive artistic choices using the built-in processes, not measured matches to named film stocks or cameras.
 public enum CuratedLooks {
     // Amounts are artistic defaults chosen to express each description, not fitted stock data.
     public static let recipes: [Recipe] = [
@@ -37,11 +37,19 @@ public enum CuratedLooks {
             $0.backing = .unbacked
             $0.grain = 0.45
         },
+        make(
+            "00000000-0000-0000-0000-000000000005", String(localized: "Digicam 2004", bundle: .module),
+            String(localized: "Washed-out tones, blown highlights, color casts and crunchy in-camera processing.", bundle: .module)
+        ) {
+            $0.process = .digicam
+            $0.grain = DigicamLook.defaultNoise
+            $0.halation = DigicamLook.defaultProcessing
+        },
         // Every amount here is an artistic choice pending owner approval (MOV-148). A 500-speed tungsten negative rated
         // 800, unbacked: red halation around lights, and with the clipped-highlight estimate lamps carry enough energy
         // for a visible ring.
         make(
-            "00000000-0000-0000-0000-000000000005", String(localized: "Tungsten 800", bundle: .module),
+            "00000000-0000-0000-0000-000000000006", String(localized: "Tungsten 800", bundle: .module),
             String(localized: "Tungsten-balanced night film: red halation, visible grain.", bundle: .module)
         ) {
             $0.stock = .tungsten

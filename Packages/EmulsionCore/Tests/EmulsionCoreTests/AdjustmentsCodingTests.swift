@@ -46,7 +46,7 @@ struct AdjustmentsCodingTests {
 
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 15, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 16, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -70,6 +70,7 @@ extension Adjustments {
         a.ratingStops = -0.5
         a.highlightEnergyStops = 4
         a.scanToning = 0.9
+        a.process = .digicam
         return a
     }
 }

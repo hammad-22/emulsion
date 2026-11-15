@@ -1,6 +1,12 @@
 import Foundation
 
 /// The complete, deliberately small edit model, persisted per photo in the library index.
+///
+/// The controls are shared by both processes. In the digicam process exposure is set before the
+/// sensor clip, Warmth and Tint shift the camera's white balance (channel gains, not printer
+/// lights), Color is saturation, Grain is sensor noise and Halation is the in-camera processing
+/// (purple fringing, corner softness, vignette, sharpening halos and, in exports, JPEG
+/// compression; 0 is clean).
 public struct Adjustments: Codable, Equatable, Sendable {
     /// Scene exposure in stops (−3…3).
     public var exposure: Double = 0
@@ -17,6 +23,7 @@ public struct Adjustments: Codable, Equatable, Sendable {
     public var halation: Double = 0.35
     /// What stops halation at the back of the negative.
     public var backing: AntihalationBacking = .remJet
+    public var process: RenderProcess = .film
     /// Grain pattern seed, fixed per photo so re-renders and exports match.
     public var seed: Double = 0
     /// RAW white balance, applied when the photo is developed (nil: as shot); the printer lights
@@ -67,10 +74,10 @@ public struct Adjustments: Codable, Equatable, Sendable {
     }
 
     /// Whether these adjustments, clamped, use the clipped-highlight estimate (`highlightEnergyStops`): it feeds the
-    /// halation glow only. The input also needs a clip level (`Negative.clipLevel`).
+    /// film process's halation glow only. The input also needs a clip level (`Negative.clipLevel`).
     public var usesClippedHighlightEstimate: Bool {
         let a = clamped()
-        return a.halation > 0 && a.highlightEnergyStops > 0
+        return a.process == .film && a.halation > 0 && a.highlightEnergyStops > 0
     }
 }
 
@@ -101,6 +108,9 @@ extension Adjustments {
         try decode(.ratingStops, into: &ratingStops)
         try decode(.highlightEnergyStops, into: &highlightEnergyStops)
         try decode(.scanToning, into: &scanToning)
+        // A process this version doesn't know (saved by a newer app) renders as film rather than
+        // making the whole library index unreadable.
+        process = (try? saved.decodeIfPresent(RenderProcess.self, forKey: .process)) ?? .film
     }
 }
 
