@@ -286,7 +286,7 @@ struct DigicamTests {
         #expect(look.applying(to: photo).seed == 41)
     }
 
-    /// A film recipe saved before the processes existed (format 1) reads as film.
+    /// A format-1 film recipe reads as exactly these settings and re-encodes to format 3 without loss.
     @Test func preProcessFilmRecipesReadAsFilm() throws {
         let saved = """
             {
@@ -308,9 +308,19 @@ struct DigicamTests {
             }
             """
         let recipe = try Recipe.decode(Data(saved.utf8))
-        #expect(recipe.adjustments.process == .film)
-        // Written again in the current format (3, MOV-148), which reads back the same recipe.
-        #expect(try Recipe.decode(recipe.encoded()) == recipe)
+        var expected = Adjustments()
+        (expected.exposure, expected.warmth, expected.tint) = (1.2, 0.4, -0.2)
+        (expected.grain, expected.halation, expected.color, expected.highlights, expected.shadows) = (0.35, 0.35, 0, 0, 0)
+        (expected.process, expected.backing, expected.stock) = (.film, .remJet, .standard)
+        (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
+        #expect(recipe.adjustments == expected)
+        #expect(recipe.id == UUID(uuidString: "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11") && recipe.name == "Evening")
+        let rewritten = try recipe.encoded()
+        let object = try #require(try JSONSerialization.jsonObject(with: rewritten) as? [String: Any])
+        #expect(object["formatVersion"] as? Int == Recipe.formatVersion && Recipe.formatVersion == 3)
+        let reread = try Recipe.decode(rewritten)
+        #expect(reread == recipe && reread.adjustments == expected)
+        #expect(try Recipe.decode(reread.encoded()) == reread)
         #expect(throws: EmulsionError.recipeModelUnsupported) {
             try Recipe.decode(Data(saved.replacingOccurrences(of: "emulsion-default-v1", with: "emulsion-future-v1").utf8))
         }

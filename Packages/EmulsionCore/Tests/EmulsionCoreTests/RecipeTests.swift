@@ -122,6 +122,44 @@ struct RecipeTests {
         #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(unknown.utf8)) }
     }
 
+    /// A format-2 recipe reads as exactly these settings and re-encodes to format 3 without loss.
+    @Test func formatTwoReadsExactlyAndRewritesLosslessly() throws {
+        let saved = """
+            {
+              "adjustments" : {
+                "backing" : "undercoat",
+                "color" : 0.2,
+                "exposure" : -0.5,
+                "grain" : 0.4,
+                "halation" : 0.6,
+                "highlights" : 0.1,
+                "shadows" : -0.3,
+                "tint" : 0.05,
+                "warmth" : -0.25
+              },
+              "engineModel" : "emulsion-default-v1",
+              "formatVersion" : 2,
+              "id" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+              "name" : "Dusk",
+              "summary" : "Cool and soft."
+            }
+            """
+        let recipe = try Recipe.decode(Data(saved.utf8))
+        var expected = Adjustments()
+        (expected.exposure, expected.warmth, expected.tint, expected.color) = (-0.5, -0.25, 0.05, 0.2)
+        (expected.highlights, expected.shadows, expected.grain, expected.halation) = (0.1, -0.3, 0.4, 0.6)
+        (expected.backing, expected.process, expected.stock) = (.undercoat, .film, .standard)
+        (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
+        #expect(recipe.adjustments == expected)
+        #expect(recipe.name == "Dusk" && recipe.summary == "Cool and soft.")
+        let rewritten = try recipe.encoded()
+        let object = try #require(try JSONSerialization.jsonObject(with: rewritten) as? [String: Any])
+        #expect(object["formatVersion"] as? Int == 3)
+        let reread = try Recipe.decode(rewritten)
+        #expect(reread == recipe && reread.adjustments == expected)
+        #expect(try Recipe.decode(reread.encoded()) == reread)
+    }
+
     /// Formats 1 and 2 have none of the format-3 settings; their keys there are unknown and ignored, so an older
     /// file prints as every older reader prints it.
     @Test func formatTwoIgnoresTheNightSettings() throws {
