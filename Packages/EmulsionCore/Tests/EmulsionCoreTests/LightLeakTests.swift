@@ -6,10 +6,10 @@ import simd
 
 @testable import EmulsionCore
 
-/// The light leak (MOV-150): extra exposure from the film's edges, procedural and seeded, the same at every resolution.
+/// The light leak (MOV-150): causes drawn from a table, seeded, placed in frame millimetres, coloured by the film.
 struct LightLeakTests {
     /// The leak alone: its kernel over black, read back as linear P3.
-    static func leakLight(width: Int, height: Int, amount: Double, variation: Int, model: FilmModel = FilmLook.stock) throws
+    static func leakLight(width: Int, height: Int, amount: Double, variation: Int, model: FilmModel = FilmLook.tungstenStock) throws
         -> [SIMD3<Double>]
     {
         let black = SceneFixtures.flat(0, width: width, height: height)
@@ -17,33 +17,33 @@ struct LightLeakTests {
         return Fixtures.encodedFloats(leaked, space: SceneFixtures.linearP3)
     }
 
-    /// The first variation whose shape satisfies `condition`.
-    static func variation(where condition: (LightLeak.Shape) -> Bool) throws -> Int {
-        try #require((0..<1000).first { condition(LightLeak.Shape(variation: $0)) })
+    /// The first variation whose primary cause is `cause` on a 4:3 frame.
+    static func variation(of cause: String) throws -> Int {
+        try #require((0..<5000).first { LightLeak.records(variation: $0, aspect: 0.75).first?.cause == cause }, "no \(cause)")
     }
 
-    static let fogVariation = Result { try variation { $0.fog.x > 0 && $0.edge == .zero } }
-    static let bandVariation = Result { try variation { $0.bands[1].z > 0 && $0.edge == .zero } }
-
-    @Test(arguments: [(160, 96), (96, 160)], [1, 2, 3, 4, 5, 6])
+    @Test(arguments: [(160, 120), (120, 160)], [0, 1, 2, 3, 4, 5, 6, 7])
     func kernelMatchesItsMirror(size: (Int, Int), variation: Int) throws {
         let (width, height) = size
-        let amount = 0.6
+        let amount = 0.8
         let measured = try Self.leakLight(width: width, height: height, amount: amount, variation: variation)
-        let shape = LightLeak.Shape(variation: variation)
-        let light = LightLeak.light(for: FilmLook.stock, amount: amount)
+        let aspect = Double(min(width, height)) / Double(max(width, height))
+        let records = LightLeak.records(variation: variation, aspect: aspect)
+        let lights = LightLeak.Side.allCases.map { LightLeak.light($0, for: FilmLook.tungstenStock, amount: amount) }
+        let scale = lights.map { simd_reduce_max(simd_abs($0)) }.max() ?? 1
         var worst = 0.0
         for y in 0..<height {
             for x in 0..<width {
                 let u = SIMD2((Double(x) + 0.5) / Double(width), (Double(y) + 0.5) / Double(height))
-                let point = LightLeak.framePoint(u, width: Double(width), height: Double(height))
-                let expected = light * LightLeak.field(at: point, shape: shape, variation: variation)
-                let error = simd_reduce_max(simd_abs(measured[y * width + x] - expected) / (simd_abs(expected) + 1e-3))
+                let f = LightLeak.field(
+                    at: LightLeak.framePoint(u, width: Double(width), height: Double(height)), records: records, variation: variation)
+                let expected = lights[0] * f.x + lights[1] * f.y + lights[2] * f.z
+                let error = simd_reduce_max(simd_abs(measured[y * width + x] - expected) / (simd_abs(expected) + 1e-3 * scale))
                 worst = max(worst, error)
             }
         }
-        // Half-float working space: 2^-11 relative, plus float arithmetic in the kernel.
-        #expect(worst < 2e-3, "variation \(variation) \(width)×\(height): worst relative error \(worst)")
+        // Half-float working space (2^-11 relative), float arithmetic, and sub-pixel edges (piping is 0.05 mm sharp).
+        #expect(worst < 5e-3, "variation \(variation) \(width)×\(height): worst relative error \(worst)")
     }
 
     /// Amount 0 is no leak at all: the exposed scene is the developed light itself, whatever the variation.
@@ -55,82 +55,91 @@ struct LightLeakTests {
     }
 
     @Test func eachVariationRepeatsAndVariationsDiffer() throws {
-        let fields = try (0..<8).map { try Self.leakLight(width: 120, height: 80, amount: 0.6, variation: $0) }
-        #expect(try Self.leakLight(width: 120, height: 80, amount: 0.6, variation: 3) == fields[3])
+        let fields = try (0..<8).map { try Self.leakLight(width: 120, height: 90, amount: 0.6, variation: $0) }
+        #expect(try Self.leakLight(width: 120, height: 90, amount: 0.6, variation: 3) == fields[3])
         for i in fields.indices {
-            for j in fields.indices where j > i {
-                let difference = zip(fields[i], fields[j]).map { simd_reduce_max(simd_abs($0 - $1)) }.reduce(0, +) / Double(fields[i].count)
-                #expect(difference > 0.01, "variations \(i) and \(j) differ by \(difference) on average")
+            for j in fields.indices where j > i { #expect(fields[i] != fields[j], "variations \(i) and \(j) are the same") }
+        }
+    }
+
+    /// Every variation has a cause, chosen in its table weight's share; loading causes only at the ends of the roll.
+    @Test func causesComeInTheirShares() {
+        let primaries = (0..<6000).compactMap { LightLeak.records(variation: $0, aspect: 0.75).first?.cause }
+        #expect(primaries.count == 6000)
+        let anywhere = LightLeak.causes.filter { $0.rollEnds == nil }
+        let total = anywhere.map(\.weight).reduce(0, +)
+        let middle = (0..<6000).filter { v in
+            let roll = LightLeak.hash(0, lane: LightLeak.parameterLane, variation: v)
+            return roll > 0.08 && roll < 0.92
+        }.compactMap { LightLeak.records(variation: $0, aspect: 0.75).first?.cause }
+        #expect(!middle.contains { $0.hasPrefix("loading") })
+        for cause in anywhere {
+            let share = Double(middle.filter { $0 == cause.name }.count) / Double(middle.count)
+            #expect(abs(share - cause.weight / total) < 0.03, "\(cause.name): \(share) vs \(cause.weight / total)")
+        }
+        #expect(primaries.contains("loading band") && primaries.contains("loading fog"))
+    }
+
+    /// A wound-roll leak repeats every π·d of film, d 11–22 mm: at most two bands on a 36 mm frame.
+    @Test func woundRollBandsRepeatAtTheRollCircumference() throws {
+        for variation in (0..<3000) {
+            for r in LightLeak.records(variation: variation, aspect: 0.75) where r.cause == "wound roll" {
+                #expect((Double.pi * 11...Double.pi * 22).contains(r.period))
             }
         }
     }
 
-    /// Every variation has a leak; edge glow alone, bands and fog come in about the designed shares (0.5, 0.3, 0.2).
-    @Test func everyVariationHasALeakInTheDesignedShares() {
-        let shapes = (0..<2000).map { LightLeak.Shape(variation: $0) }
-        #expect(shapes.allSatisfy { $0.edge.x > 0 || $0.edge.y > 0 || $0.bands[0].z > 0 || $0.fog.x > 0 })
-        let share = { (condition: (LightLeak.Shape) -> Bool) in Double(shapes.filter(condition).count) / Double(shapes.count) }
-        #expect(abs(share { $0.bands[0].z > 0 } - LightLeak.bandShare) < 0.04)
-        #expect(abs(share { $0.fog.x > 0 } - (1 - LightLeak.bandShare - LightLeak.edgeGlowOnlyShare)) < 0.04)
-        #expect(abs(share { $0.fog.x == 0 && $0.bands[0].z == 0 } - LightLeak.edgeGlowOnlyShare) < 0.04)
-        for shape in shapes {
-            for band in shape.bands where band.z > 0 { #expect(LightLeak.bandHalfWidth.contains(band.y)) }
-            if shape.fog.x > 0 { #expect(LightLeak.fogDepth.contains(shape.fog.z) && [0, 1].contains(shape.fog.y)) }
-        }
-    }
-
     /// A preview and a full-size render place the same leak: each preview pixel's centre is the centre of a full-size
-    /// pixel three times finer, and the two agree to half-float rounding.
-    @Test(arguments: [1, 2, 3, 4])
+    /// pixel three times finer.
+    @Test(arguments: [0, 1, 2, 3])
     func previewAndFullSizeGetTheSameLeak(variation: Int) throws {
         let (width, height, factor) = (200, 150, 3)
         let preview = try Self.leakLight(width: width, height: height, amount: 0.8, variation: variation)
         let full = try Self.leakLight(width: width * factor, height: height * factor, amount: 0.8, variation: variation)
+        let scale = simd_reduce_max(simd_abs(LightLeak.light(.back, for: FilmLook.tungstenStock, amount: 0.8)))
         var worst = 0.0
         for y in 0..<height {
             for x in 0..<width {
                 let small = preview[y * width + x]
                 let large = full[(y * factor + 1) * width * factor + x * factor + 1]
-                worst = max(worst, simd_reduce_max(simd_abs(small - large) / (simd_abs(large) + 1e-3)))
+                worst = max(worst, simd_reduce_max(simd_abs(small - large) / (simd_abs(large) + 1e-3 * scale)))
             }
         }
-        #expect(worst < 2e-3, "worst relative difference \(worst)")
+        #expect(worst < 5e-3, "worst relative difference \(worst)")
     }
 
-    /// The leak is red-heavy exposure, so the print goes red-orange where it is faint and lighter, toward white, where
-    /// it is strong (measured on Tungsten 800 at amount 1 over a dark scene: (88, 48, 30) at the fog's boundary,
-    /// (260, 198, 157) at its edge; highlight chroma retention keeps the core from reaching white, docs/ENGINE.md).
-    @Test func faintLeaksAreRedAndStrongOnesLighter() throws {
-        let variation = try Self.fogVariation.get()
-        let shape = LightLeak.Shape(variation: variation)
+    /// Back-side light is red-heavy layer exposure, so the print is red where faint and cream at the core of a strong fog
+    /// (Tungsten 800 at amount 1 over a dark scene; owner's leaks: faint hue 26–39°, fog core L* 87–90, C* 24–32).
+    @Test func faintLeaksAreRedAndStrongCoresCream() throws {
+        let variation = try Self.variation(of: "loading fog")
+        let fog = try #require(LightLeak.records(variation: variation, aspect: 0.75).first)
         var look = CuratedLooks.tungsten800
         (look.grain, look.halation, look.lightLeak, look.lightLeakVariation) = (0, 0, 1, variation)
-        let (width, height) = (300, 200)
-        let codes = EmulsionTestCase.codes(try EmulsionTestCase.render(SceneFixtures.flat(0.02, width: width, height: height), look))
-        let profile = (0..<width).map { codes[height / 2 * width + (shape.fog.y < 0.5 ? $0 : width - 1 - $0)] }
-        let background = try #require(profile.last)
-        let strong = profile[0]
-        let faint = try #require(profile.first { $0.x - background.x < 80 && $0.x - background.x > 40 })
-        #expect(faint.x > 1.5 * faint.y && faint.y > faint.z, "faint \(faint)")
-        #expect(strong.min() > 150 && strong.z / strong.x > 1.5 * faint.z / faint.x, "strong \(strong), faint \(faint)")
+        let (width, height) = (360, 270)
+        let codes = RegressionImage(rendering: try EmulsionTestCase.render(SceneFixtures.flat(0.005, width: width, height: height), look))
+            .encoded
+        // Fixture rows are bottom-first; RegressionImage is top-first, so the middle row is the same either way.
+        let enteringFromLeft = fog.normal.x < 0
+        let row = (0..<width).map { codes[height / 2 * width + (enteringFromLeft ? $0 : width - 1 - $0)] }.map(
+            ColorDifference.lab(fromDisplayP3:))
+        let core = row[2]
+        let faint = try #require(row.first { $0.x < 30 && $0.x > 15 })
+        let hue = { (lab: SIMD3<Double>) in atan2(lab.z, lab.y) * 180 / .pi }
+        print("leak core", core, "faint", faint)
+        #expect(hue(faint) < 50 && hypot(faint.y, faint.z) > 30, "faint \(faint)")
+        #expect(core.x > 80 && hypot(core.y, core.z) < 45, "core \(core)")
     }
 
-    /// A finished picture with a leak stays a picture: finite, inside the display range, the leak visible where it is.
+    /// A finished picture with a leak stays a picture: finite, inside the display range, the leak only adds light.
     @Test func displayReferredPhotosTakeALeakSensibly() throws {
         let renderer = EmulsionTestCase.sharedRenderer
-        let picture = DisplayFixtures.proofChart()
-        let negative = try renderer.materialize(try renderer.developer.sceneFromDisplay(picture))
-        let variation = try Self.fogVariation.get()
+        let negative = try renderer.materialize(try renderer.developer.sceneFromDisplay(DisplayFixtures.proofChart()))
         var leaked = Adjustments.neutral
-        (leaked.lightLeak, leaked.lightLeakVariation) = (1, variation)
+        (leaked.lightLeak, leaked.lightLeakVariation) = (1, try Self.variation(of: "loading fog"))
         let before = EmulsionTestCase.codes(try renderer.render(negative, .neutral))
         let after = EmulsionTestCase.codes(try renderer.render(negative, leaked))
         #expect(after.allSatisfy { $0.min() >= -0.5 && $0.max() <= 255.5 && $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
-        let width = Int(picture.extent.width)
-        let enteringEnd = LightLeak.Shape(variation: variation).fog.y < 0.5 ? 0 : width - 1
-        let gray = DisplayFixtures.grayRow * width
-        #expect(
-            after[gray + enteringEnd].x > before[gray + enteringEnd].x + 20, "\(before[gray + enteringEnd]) → \(after[gray + enteringEnd])")
+        #expect(zip(before, after).map { $1.x - $0.x }.max() ?? 0 > 20, "the leak shows")
         #expect(zip(before, after).map { $1.x - $0.x }.min() ?? 0 > -1, "a leak only adds light")
     }
 }

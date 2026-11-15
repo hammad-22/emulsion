@@ -79,9 +79,10 @@ extension RegressionCase {
 
     /// The curated "Tungsten 800" look (MOV-148) with a fixed seed.
     static let tungsten800 = adjust(CuratedLooks.tungsten800) { $0.seed = 7 }
-    /// Tungsten 800 with a light leak (MOV-150): variation 9 is three bands across the film, 4 fog from one end.
-    static let tungsten800Bands = adjust(tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, 9) }
-    static let tungsten800Fog = adjust(tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, 4) }
+    /// Tungsten 800 with a light leak (MOV-150): on a 4:3 frame variation 18 is a loading band with a piping rim,
+    /// 1 a loading fog from one end.
+    static let tungsten800Bands = adjust(tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, 18) }
+    static let tungsten800Fog = adjust(tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, 1) }
 
     /// A lamp clipped as a night RAW file clips it: a point at the clip level (2.0, about the brightest pixels of the
     /// iPhone night DNGs the look was tuned on) on a dark background.
