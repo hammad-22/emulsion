@@ -61,7 +61,7 @@ extension Kernels {
         let extent = scene.extent
         let sigma = Halation.highlightEnergySurroundSigma * Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
         let brightness = try run(highlightSurroundSource, extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
-        let level = Halation.halvings(sigma: sigma, minPixels: Halation.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
+        let level = Halation.halvings(sigma: sigma, minPixels: Kernels.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
         let pyramid = try mirroredPyramid(brightness, levels: [level])
         let n = pow(2, CGFloat(level))
         let reduced = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n)).insetBy(dx: -1, dy: -1).integral
@@ -69,22 +69,6 @@ extension Kernels {
         let frame = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n))
         let mean = try keep(blurred.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: frame)]))
         return (blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent), mean.clampedToExtent())
-    }
-
-    /// `image` blurred by a Gaussian of `sigma` pixels: below `Halation.exactBlurPixels` with the exact
-    /// separable kernel `gaussianPass`, above with Core Image's.
-    private func gaussianBlur(_ image: CIImage, sigma: Double) throws -> CIImage {
-        guard sigma < Halation.exactBlurPixels else { return image.applyingGaussianBlur(sigma: sigma) }
-        let radius = (4 * sigma).rounded(.up)
-        func pass(_ input: CIImage, _ step: CIVector) throws -> CIImage {
-            guard
-                let output = gaussianPass.apply(
-                    extent: input.extent, roiCallback: { _, rect in rect.insetBy(dx: -radius * step.x, dy: -radius * step.y) },
-                    arguments: [input, step, sigma])
-            else { throw EmulsionError.renderFailed }
-            return output
-        }
-        return try pass(pass(image, CIVector(x: 1, y: 0)), CIVector(x: 0, y: 1))
     }
 
     /// `image` reflected at its edges, repeating without end, and its halvings: element i is halved

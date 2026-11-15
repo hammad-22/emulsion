@@ -80,13 +80,14 @@ float3 fitP3(float3 rgb) {
 // filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone.
 // Halation and grain (filmSystem, filmSystemRelative): the scene sampler is followed by `glow`
 // (halationMix: rgb = the glow G per layer R, G, B, before the exposure control) and `noise`
-// (grainNoise: rgb = unit-variance noise per layer). After the film arguments (for
+// (grainNoise, unit-variance noise per layer; grainClumpNoise for grain size > 1). After the film arguments (for
 // filmSystemRelative, after ends and baseLights) come k = returned light per layer (red, green,
 // blue) and i0..i2 = rows of the inverse sensitivity (both packed by Halation.swift), then
 // g0..g7 = one grain table knot each (packed by Grain.swift): (σ red, σ green, σ blue, log10
 // exposure vs mid-gray), σ = density standard deviation per pixel (datasheet σ at 48 µm × amount
-// × Selwyn scale), knots ascending. filmSystemPlain and filmSystemRelativePlain (halation and
-// grain off) take the same arguments without glow, noise, k, i0..i2 and g0..g7.
+// × size × Selwyn scale), knots ascending, then grainColor (the grain's color part, 0…1).
+// filmSystemPlain and filmSystemRelativePlain (halation and grain off) take the same arguments
+// without glow, noise, k, i0..i2, g0..g7 and grainColor.
 struct FilmArgs {
     float3 m0,m1,m2;
     float4 toe,toeR,sh,shR;
@@ -146,6 +147,8 @@ float3 densitySigma(float3 logE, GrainTable t) {
     for(int i=0;i<7;i++) s+=(t.g[i+1].xyz-t.g[i].xyz)*clamp((logE-t.g[i].w)/(t.g[i+1].w-t.g[i].w),0.0,1.0);
     return s;
 }
+// Grain density per layer (Grain.density): σ·noise with its color part scaled by `color` (artistic).
+float3 grainDensity(float3 logE, GrainTable t, float3 noise, float color) { return saturated(densitySigma(logE,t)*noise,color); }
 
 // Layer log exposure → displayed print (display-linear P3); grain = printing density added to the
 // negative layers (R, G, B) before printing.
@@ -183,13 +186,13 @@ extern "C" float4 filmSystem(coreimage::sample_t sample, coreimage::sample_t glo
                              float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                              float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                              float4 k, float4 i0, float4 i1, float4 i2,
-                             float4 g0, float4 g1, float4 g2, float4 g3, float4 g4, float4 g5, float4 g6, float4 g7) {
+                             float4 g0, float4 g1, float4 g2, float4 g3, float4 g4, float4 g5, float4 g6, float4 g7, float grainColor) {
     float a=sample.a;
     float3 p=toP3(sample.rgb/max(a,1e-6));
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     GrainTable t={{g0,g1,g2,g3,g4,g5,g6,g7}};
     LayerExposure x=exposeLayers(p,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    float3 o=filmPrint(x.q,x.logE,f,densitySigma(x.logE,t)*noise.rgb);
+    float3 o=filmPrint(x.q,x.logE,f,grainDensity(x.logE,t,noise.rgb,grainColor));
     return float4(fitP3(fromP3(o))*a,a);
 }
 // filmSystem with halation and grain off: no glow or noise sampler, no k, i0..i2 or grain table,
@@ -295,13 +298,13 @@ extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::samp
                                      float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                      float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                      float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2,
-                                     float4 g0, float4 g1, float4 g2, float4 g3, float4 g4, float4 g5, float4 g6, float4 g7) {
+                                     float4 g0, float4 g1, float4 g2, float4 g3, float4 g4, float4 g5, float4 g6, float4 g7, float grainColor) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     GrainTable t={{g0,g1,g2,g3,g4,g5,g6,g7}};
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    float3 e=filmPrint(x.q,x.logE,f,densitySigma(x.logE,t)*noise.rgb);
+    float3 e=filmPrint(x.q,x.logE,f,grainDensity(x.logE,t,noise.rgb,grainColor));
     return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
 }
 // filmSystemRelative with halation and grain off (as filmSystemPlain).
@@ -460,8 +463,8 @@ constant float grainUniformStep=1.0/4194304.0; // 2^-22
 // Generator: rgb = three independent, zero-mean, unit-variance values per integer pixel (red,
 // green and blue layer), deterministic for `seed` (its bits enter the hash); opaque. White: no
 // correlation between pixels. Every step is exact in float up to the last multiply.
-extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
-    uint2 pixel=as_type<uint2>(int2(floor(dest.coord())));
+float3 whiteGrain(int2 p, float seed) {
+    uint2 pixel=as_type<uint2>(p);
     float3 n;
     for(uint c=0;c<3;c++) {
         uint4 a=pcg4d(uint4(pixel,as_type<uint>(seed),c))>>grainUniformShift;
@@ -469,7 +472,27 @@ extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
         n[c]=float(2u*(a.x+a.y+a.z+a.w)+4u)*grainUniformStep-4.0;
     }
     // A uniform on [−1, 1) has variance 1/3.
-    return float4(n*sqrt(3.0/4.0),1.0);
+    return n*sqrt(3.0/4.0);
+}
+extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
+    return float4(whiteGrain(int2(floor(dest.coord())),seed),1.0);
+}
+// Generator: grainNoise blurred into clumps by a Gaussian of `sigma` pixels in one pass (Grain.swift,
+// grain size): taps exp(−i²/2σ²), |i| ≤ ⌈4σ⌉, normalised as in gaussianPass, over re-hashed neighbours,
+// so a full-size render keeps no noise intermediates. Opaque.
+extern "C" float4 grainClumpNoise(float seed, float sigma, coreimage::destination dest) {
+    int2 p=int2(floor(dest.coord()));
+    int radius=int(ceil(4.0*sigma));
+    float k=-1.0/(2.0*sigma*sigma);
+    float total=0.0;
+    for(int i=-radius;i<=radius;i++) total+=exp(float(i*i)*k);
+    float3 sum=float3(0.0);
+    for(int dy=-radius;dy<=radius;dy++) {
+        float3 row=float3(0.0);
+        for(int dx=-radius;dx<=radius;dx++) row+=exp(float(dx*dx)*k)*whiteGrain(p+int2(dx,dy),seed);
+        sum+=exp(float(dy*dy)*k)*row;
+    }
+    return float4(sum/(total*total),1.0);
 }
 
 // Scan toning (ScanToning.swift; names match); artistic, see docs/ENGINE.md.

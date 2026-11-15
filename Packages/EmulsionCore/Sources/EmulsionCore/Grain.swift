@@ -20,6 +20,12 @@ enum Grain {
     static let sigmaD48Blue = [0.01169, 0.012, 0.01617, 0.01612, 0.01185, 0.0142, 0.01261, 0.0084]
     /// The datasheet's microdensitometer aperture: "a 48-micrometre aperture" (circular).
     static let datasheetApertureDiameterMicrometres = 48.0
+    /// Long edge of the 48 MP frames the clump size was look-reviewed on (iPhone ProRAW, 8064 × 6048).
+    static let clumpReferenceLongEdge = 8064.0
+    /// Clump σ per unit of size, film µm: s² pixels of correlation area at the reference frame (artistic).
+    static let clumpSigmaMicrometresPerSize = FilmLook.micrometresPerPixel(longEdge: clumpReferenceLongEdge) / (4 * Double.pi).squareRoot()
+    /// Below this clump σ (pixels) a neighbour's tap weight is under exp(−8), so the blur is skipped.
+    static let minimumClumpSigmaPixels = 0.25
 
     /// σ_D at 48 µm per layer (red, green, blue) for each layer's log10 exposure: the kernel's
     /// `densitySigma` before the per-pixel scale, a sum over the seven segments.
@@ -40,23 +46,32 @@ enum Grain {
         (Double.pi).squareRoot() * datasheetApertureDiameterMicrometres / 2 / p
     }
 
-    /// Density standard deviation per pixel and layer (kernel `densitySigma`). `amount` 1 is the
-    /// datasheet's granularity on the assumed frame; lower values are an artistic reduction
-    /// (equivalently a wider frame).
-    static func densitySigma(logExposure: SIMD3<Double>, amount: Double, longEdge: Double) -> SIMD3<Double> {
-        sigmaD48(logExposure: logExposure) * scale(amount: amount, longEdge: longEdge)
+    /// Density σ per pixel and layer before the clump blur (kernel `densitySigma`); see docs/FILM-THEORY.md §6.2.
+    static func densitySigma(logExposure: SIMD3<Double>, amount: Double, size: Double, longEdge: Double) -> SIMD3<Double> {
+        sigmaD48(logExposure: logExposure) * scale(amount: amount, size: size, longEdge: longEdge)
     }
 
-    /// The kernels' g0…g7: (σ red, σ green, σ blue, knot) per knot, σ per pixel.
-    static func kernelArguments(amount: Double, longEdge: Double) -> [CIVector] {
-        let s = scale(amount: amount, longEdge: longEdge)
-        return zip(knotValues, logExposureKnots).map { sigma, knot in
-            CIVector(sigma * s, w: knot)
-        }
+    /// Density added to the negative layers for `noise` (kernel `grainDensity`).
+    static func density(
+        logExposure: SIMD3<Double>, noise: SIMD3<Double>, amount: Double, size: Double, color: Double, longEdge: Double
+    ) -> SIMD3<Double> {
+        FilmModel.saturated(densitySigma(logExposure: logExposure, amount: amount, size: size, longEdge: longEdge) * noise, color)
     }
 
-    private static func scale(amount: Double, longEdge: Double) -> Double {
-        amount * selwynScale(pixelPitchMicrometres: FilmLook.micrometresPerPixel(longEdge: longEdge))
+    /// The clump blur's σ in pixels for `size` on an image with this long edge.
+    static func clumpSigmaPixels(size: Double, longEdge: Double) -> Double {
+        size * clumpSigmaMicrometresPerSize / FilmLook.micrometresPerPixel(longEdge: longEdge)
+    }
+
+    /// The kernels' g0…g7, (σ red, σ green, σ blue, knot) per knot with σ per pixel, then grainColor.
+    static func kernelArguments(amount: Double, size: Double, color: Double, longEdge: Double) -> [Any] {
+        let s = scale(amount: amount, size: size, longEdge: longEdge)
+        let knots = zip(knotValues, logExposureKnots).map { sigma, knot in CIVector(sigma * s, w: knot) }
+        return knots + [color]
+    }
+
+    private static func scale(amount: Double, size: Double, longEdge: Double) -> Double {
+        amount * size * selwynScale(pixelPitchMicrometres: FilmLook.micrometresPerPixel(longEdge: longEdge))
     }
 
     private static let knotValues = (0..<logExposureKnots.count).map { SIMD3(sigmaD48Red[$0], sigmaD48Green[$0], sigmaD48Blue[$0]) }
@@ -67,5 +82,12 @@ extension Kernels {
     /// layer, white, deterministic for `seed` (kernel `grainNoise`).
     func grainNoise(_ extent: CGRect, seed: Double) throws -> CIImage {
         try run(grainNoise, extent, [seed])
+    }
+
+    /// `grainNoise` blurred into clumps for grain `size` (`Grain.clumpSigmaPixels`) in one pass (kernel `grainClumpNoise`).
+    func grainNoise(_ extent: CGRect, seed: Double, size: Double) throws -> CIImage {
+        let sigma = Grain.clumpSigmaPixels(size: size, longEdge: max(extent.width, extent.height))
+        guard sigma >= Grain.minimumClumpSigmaPixels else { return try grainNoise(extent, seed: seed) }
+        return try run(grainClumpNoise, extent, [seed, sigma])
     }
 }

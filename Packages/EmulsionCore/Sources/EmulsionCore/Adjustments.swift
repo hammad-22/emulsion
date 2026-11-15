@@ -18,9 +18,12 @@ public struct Adjustments: Codable, Equatable, Sendable {
     /// Local tone (−1 … 1). Positive highlights recover, positive shadows lift.
     public var highlights: Double = 0
     public var shadows: Double = 0
-    /// Texture (0 … 1).
-    public var grain: Double = 0.35
+    /// Grain amount (see `grainRange(for:)`; 1 is the datasheet granularity) and halation (0 … 1).
+    public var grain: Double = FilmLook.grainAmount
     public var halation: Double = 0.35
+    /// Grain clump size (1…3, a frame that many times narrower) and its color part (0 mono … 1 measured).
+    public var grainSize: Double = FilmLook.grainSize
+    public var grainColor: Double = FilmLook.grainColor
     /// What stops halation at the back of the negative.
     public var backing: AntihalationBacking = .remJet
     public var process: RenderProcess = .film
@@ -46,6 +49,24 @@ public struct Adjustments: Codable, Equatable, Sendable {
     public static let amountRange = 0.0...1.0
     static let ratingRange = -2.0...2.0
     static let highlightEnergyRange = 0.0...10.0
+    /// Grain clump size: 1 is the measured grain, 3 a frame that many times narrower.
+    public static let grainSizeRange = 1.0...3.0
+
+    /// The Grain control's range: film grain to `FilmLook.maximumGrainAmount`, the digicam process's noise to 1.
+    public static func grainRange(for process: RenderProcess) -> ClosedRange<Double> {
+        switch process {
+        case .film: 0...FilmLook.maximumGrainAmount
+        case .digicam: 0...DigicamLook.maximumNoise
+        }
+    }
+
+    /// The default edit in `process`, where Reset returns a control: the digicam process has its own Noise and Processing.
+    public static func defaults(for process: RenderProcess) -> Adjustments {
+        var a = Adjustments()
+        a.process = process
+        if process == .digicam { (a.grain, a.halation) = (DigicamLook.defaultNoise, DigicamLook.defaultProcessing) }
+        return a
+    }
     public static let neutral: Adjustments = {
         var a = Adjustments()
         a.grain = 0
@@ -59,8 +80,10 @@ public struct Adjustments: Codable, Equatable, Sendable {
         for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] {
             a[keyPath: k] = a[keyPath: k].clamped(to: Self.balanceRange)
         }
-        a.grain = grain.clamped(to: Self.amountRange)
+        a.grain = grain.clamped(to: Self.grainRange(for: process))
         a.halation = halation.clamped(to: Self.amountRange)
+        a.grainSize = grainSize.clamped(to: Self.grainSizeRange)
+        a.grainColor = grainColor.clamped(to: Self.amountRange)
         a.whiteBalance = whiteBalance?.clamped()
         a.ratingStops = ratingStops.clamped(to: Self.ratingRange)
         a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
@@ -93,6 +116,8 @@ extension Adjustments {
         try decode(.shadows, into: &shadows)
         try decode(.grain, into: &grain)
         try decode(.halation, into: &halation)
+        try decode(.grainSize, into: &grainSize)
+        try decode(.grainColor, into: &grainColor)
         try decode(.backing, into: &backing)
         try decode(.seed, into: &seed)
         try decode(.whiteBalance, into: &whiteBalance)

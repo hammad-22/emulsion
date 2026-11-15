@@ -15,9 +15,7 @@ struct GrainProof {
     private static let (width, height, side) = (4032, 3024, 1024)
 
     private static func adjustments(grain: Double, seed: Double = 3) -> Adjustments {
-        var a = Adjustments.neutral
-        (a.grain, a.seed) = (grain, seed)
-        return a
+        GrainMeasurement.measuredModel(grain: grain, seed: seed)
     }
 
     private static func write(_ rows: [String], _ url: URL) throws {
@@ -99,7 +97,7 @@ struct GrainProof {
         for stops in stride(from: -6.0, through: 6, by: 1) {
             let logE = SIMD3(repeating: stops * log10(2.0))
             let table = Grain.sigmaD48(logExposure: logE)
-            let pixel = Grain.densitySigma(logExposure: logE, amount: 1, longEdge: Double(w))
+            let pixel = Grain.densitySigma(logExposure: logE, amount: 1, size: 1, longEdge: Double(w))
             let measured = pixel * noiseSD
             let key = String(format: "%.0f", stops)
             let traced = trace.map { $0[key].map { String(format: "%.5f", $0) } ?? "" }

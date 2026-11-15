@@ -159,11 +159,11 @@ enum GrainMeasurement {
 
     /// Display σ per channel (codes) that the Swift mirror predicts for a flat neutral patch `stops`
     /// from mid-gray: Monte Carlo over negative density offsets N(0, σ²) per layer, σ from `Grain`,
-    /// through `FilmModel.render`, clamped to 0…1 (the kernel's gamut fit clamps lightness).
+    /// through `FilmModel.render`, clamped to 0…1 (the kernel's gamut fit clamps lightness). Size 1, full color.
     static func predictedDisplaySD(stops: Double, amount: Double, longEdge: Double, samples: Int = 200_000) -> SIMD3<Double> {
         let model = FilmLook.stock
         let scene = SIMD3(repeating: 0.18 * pow(2, stops))
-        let sigma = Grain.densitySigma(logExposure: model.layerLogExposure(scene), amount: amount, longEdge: longEdge)
+        let sigma = Grain.densitySigma(logExposure: model.layerLogExposure(scene), amount: amount, size: 1, longEdge: longEdge)
         var random = GaussianSequence(seed: 0x5EED_0030)
         let prints = (0..<samples).map { _ in
             simd_clamp(model.render(scene, grain: sigma * SIMD3(random.next(), random.next(), random.next())), .zero, .one)
@@ -195,6 +195,35 @@ enum GrainMeasurement {
             spare = r * sin(angle)
             return r * cos(angle)
         }
+    }
+
+    /// The kernel `grainNoise` at pixel (x, y), computed on the CPU.
+    static func referenceNoise(x: Int32, y: Int32, seed: Float) -> SIMD3<Float> {
+        func pcg4d(_ input: SIMD4<UInt32>) -> SIMD4<UInt32> {
+            var v = input &* 1_664_525 &+ 1_013_904_223
+            func mix() {
+                v.x &+= v.y &* v.w
+                v.y &+= v.z &* v.x
+                v.z &+= v.x &* v.y
+                v.w &+= v.y &* v.z
+            }
+            mix()
+            v ^= v &>> 16
+            mix()
+            return v
+        }
+        return SIMD3(
+            (0..<3).map { c in
+                let a = pcg4d(SIMD4(UInt32(bitPattern: x), UInt32(bitPattern: y), seed.bitPattern, UInt32(c))) &>> 10
+                return (Float(2 * (a.x + a.y + a.z + a.w) + 4) / 4_194_304 - 4) * (3 / Float(4)).squareRoot()
+            })
+    }
+
+    /// The measured grain model: white noise at the pixel (size 1) with the layers' full color.
+    static func measuredModel(grain: Double, seed: Double) -> Adjustments {
+        var a = Adjustments.neutral
+        (a.grain, a.grainSize, a.grainColor, a.seed) = (grain, 1, 1, seed)
+        return a
     }
 
     /// Display-luma σ of a preview against the full-size render reduced to the preview's size.

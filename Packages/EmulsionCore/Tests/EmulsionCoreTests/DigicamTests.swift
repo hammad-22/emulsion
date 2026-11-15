@@ -286,7 +286,7 @@ struct DigicamTests {
         #expect(look.applying(to: photo).seed == 41)
     }
 
-    /// A format-1 film recipe reads as exactly these settings and re-encodes to format 3 without loss.
+    /// A format-1 film recipe reads as exactly these settings and re-encodes to the current format without loss.
     @Test func preProcessFilmRecipesReadAsFilm() throws {
         let saved = """
             {
@@ -313,6 +313,7 @@ struct DigicamTests {
         (expected.grain, expected.halation, expected.color, expected.highlights, expected.shadows) = (0.35, 0.35, 0, 0, 0)
         (expected.process, expected.backing, expected.stock) = (.film, .remJet, .standard)
         (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
+        (expected.grainSize, expected.grainColor) = (FilmLook.grainSize, FilmLook.grainColor)
         #expect(recipe.adjustments == expected)
         #expect(recipe.id == UUID(uuidString: "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11") && recipe.name == "Evening")
         let rewritten = try recipe.encoded()
