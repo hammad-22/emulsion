@@ -30,7 +30,7 @@ public struct AdjustmentPanel: View {
     public var body: some View {
         // Built once per update: this body runs on every ruler step.
         let group = group
-        let controls = group.controls(whiteBalanceAsShot: whiteBalanceAsShot)
+        let controls = group.controls(whiteBalanceAsShot: whiteBalanceAsShot, process: adjustments.process)
         let selectedControl = controls.first { $0.id == selectedControls[group] } ?? controls[0]
         VStack(spacing: FilmLabLayout.compact) {
             header(group, selectedControl)
@@ -56,6 +56,9 @@ public struct AdjustmentPanel: View {
             .accessibilityLabel("Adjustment group")
             .accessibilityValue(group.title)
             Spacer()
+            if selectedControl.shuffleAccessibilityLabel != nil {
+                ShuffleButton(control: selectedControl, adjustments: $adjustments).labelStyle(.iconOnly)
+            }
             Button {
                 adjustments[keyPath: selectedControl.keyPath] = selectedControl.neutral(in: adjustments)
             } label: {

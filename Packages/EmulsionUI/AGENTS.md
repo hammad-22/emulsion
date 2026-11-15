@@ -15,5 +15,6 @@ Shared SwiftUI components for the iOS and Mac apps: the rendered photo, adjustme
 - **`RenderOrder`:** each slider change starts a render that supersedes the last; dropping superseded results would freeze the photo until the finger stops, so a finished render shows unless a newer one already has.
 - **`AdjustmentInspector`:** the ruler touched last is the one `AdjustmentPanel` shows when the canvas narrows; Reset Edits changes several controls and keeps the selection.
 - **`PhotoImportButton`:** a plain button presents the picker so button and label styles apply; `fillsWidth` stretches the label for stacked buttons of equal width.
+- **`ShuffleButton` (MOV-150):** a control with a Shuffle (the light leak) shows it beside Reset in `AdjustmentPanel` (icon only) and under its ruler in `AdjustmentInspector`; disabled while the control rests, since a new variation of no leak changes nothing.
 - **`SelectionBadge`:** a ring, filled with a checkmark once selected; plain symbols with a shadow to stay visible on bright photos, not glass, which belongs to controls.
 - **`ComponentGallery`:** opened by `--component-gallery` on iOS; it stands in an as-shot white balance (5200 K, +8) to show the White Balance group, and sizes the inspector to show its own scrolling.
