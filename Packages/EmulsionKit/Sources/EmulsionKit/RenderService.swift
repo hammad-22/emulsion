@@ -21,9 +21,15 @@ public actor RenderService {
     /// photo develops again from its kept decoder (`openDecoder`); any other reads its file again.
     /// `measured` records that the preview carries the photo's measured clipped light (`clippedLights`).
     private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, measured: Bool)] = [:]
-    /// Least recently used first; the oldest preview is dropped past `maxCachedPreviews`.
+    /// Least recently used first; the oldest previews are dropped past `previewCacheBytes` or
+    /// `maxCachedPreviews`, so library scrolling keeps a dozen thumbnail develops, not 128 MB of them.
     private var lruKeys: [String] = []
     private let maxCachedPreviews = 12
+    /// Three editor develops at the cap (2560 × 1920 half-float RGBA is 39 MB) plus the library's thumbnails.
+    static let previewCacheBytes = 128 << 20
+    /// Editor previews are developed no larger than this: above a phone screen's long edge
+    /// (2622 px on iPhone 17 Pro) a larger window only scales it up. 10 × `previewSizeStep`.
+    static let maxPreviewDimension: CGFloat = 2560
     /// Preview sizes are rounded up to this step, so resizes (iPhone Duo fold/unfold, Mac
     /// windows) reuse a cached develop instead of decoding the RAW again for every size.
     private let previewSizeStep: CGFloat = 256
@@ -76,7 +82,7 @@ public actor RenderService {
     private func negative(
         _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight?
     ) throws -> Negative {
-        let maxDimension = (requested / previewSizeStep).rounded(.up) * previewSizeStep
+        let maxDimension = (min(requested, Self.maxPreviewDimension) / previewSizeStep).rounded(.up) * previewSizeStep
         let key = Self.previewKey(url) + "\(Int(maxDimension))"
         let renderer = try engine()
         if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
@@ -97,7 +103,9 @@ public actor RenderService {
         previewBuildCount += 1
         previews[key] = (fitted, whiteBalance, clippedLight != nil)
         markUsed(key)
-        if lruKeys.count > maxCachedPreviews { previews[lruKeys.removeFirst()] = nil }
+        while lruKeys.count > maxCachedPreviews || (lruKeys.count > 1 && cachedPreviewBytes > Self.previewCacheBytes) {
+            previews[lruKeys.removeFirst()] = nil
+        }
         return fitted
     }
 
@@ -135,35 +143,66 @@ public actor RenderService {
     /// The prefix of every preview cache key of `url`.
     private static func previewKey(_ url: URL) -> String { url.absoluteString + "@" }
 
+    /// Bytes held by the cached develops: half-float RGBA, 8 bytes a pixel.
+    var cachedPreviewBytes: Int {
+        previews.values.reduce(0) { $0 + Int($1.negative.size.width * $1.negative.size.height) * 8 }
+    }
+
     private func markUsed(_ key: String) {
         lruKeys.removeAll { $0 == key }
         lruKeys.append(key)
     }
 
-    /// A rendered preview. Throws `CancellationError` if the caller moved on while it waited
-    /// its turn, so slider drags don't queue up stale renders.
-    public func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) throws -> CGImage {
-        try refinableImage(url, adjustments, maxDimension: maxDimension).image
+    /// A rendered preview, no larger than `maxPreviewDimension`. A thumbnail kept in memory or
+    /// on disk returns without waiting for this actor. Throws `CancellationError` if the caller
+    /// moved on while it waited its turn or its develop ran, so slider drags don't queue up stale renders.
+    @concurrent public nonisolated func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) async throws -> CGImage {
+        try await refinableImage(url, adjustments, maxDimension: maxDimension).image
     }
 
     /// A rendered preview and, if it was made without the photo's measured clipped light, the measurement to await.
-    public func refinableImage(
+    @concurrent public nonisolated func refinableImage(
         _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
-    ) throws -> (image: CGImage, refinement: Task<Void, Never>?) {
+    ) async throws -> (image: CGImage, refinement: Task<Void, Never>?) {
         let estimate = adjustments.usesClippedHighlightEstimate
-        let measured = estimate && clippedLights.withLock { $0[url] ?? nil } != nil
-        if let cached = thumbnails.image(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured) {
+        let measured = estimate && hasMeasuredClippedLight(url)
+        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
+        if let thumbnail, let cached = thumbnails.image(thumbnail) ?? thumbnails.storedImage(thumbnail) {
             return (cached, estimate && !measured ? clippedLightMeasurement(for: url) : nil)
+        }
+        let render = try await render(url, adjustments, maxDimension: maxDimension)
+        if let key = render.thumbnail, render.isNew { thumbnails.store(render.image, key) }
+        return (render.image, render.refinement)
+    }
+
+    /// The priority to ask for a render of this size at: thumbnails below the editor, so the
+    /// actor takes a slider step ahead of queued thumbnails. See NOTES.md, "RenderService".
+    public nonisolated static func priority(forMaxDimension maxDimension: CGFloat) -> TaskPriority {
+        maxDimension <= ThumbnailCache.maxDimension ? .utility : .userInitiated
+    }
+
+    /// The render, whether it is new rather than a thumbnail another request kept meanwhile, its thumbnail key
+    /// and the clipped-light measurement to await when it was made without one.
+    private func render(
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
+    ) throws -> (image: CGImage, isNew: Bool, thumbnail: ThumbnailCache.Key?, refinement: Task<Void, Never>?) {
+        let estimate = adjustments.usesClippedHighlightEstimate
+        let held = estimate && hasMeasuredClippedLight(url)
+        let heldKey = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: held)
+        if let heldKey, let cached = thumbnails.image(heldKey) {
+            return (cached, false, heldKey, estimate && !held ? clippedLightMeasurement(for: url) : nil)
         }
         try Task.checkCancellation()
         let renderer = try engine()
         let whiteBalance = adjustments.developWhiteBalance
         let clippedLight = estimate ? measuredClippedLight(url, whiteBalance: whiteBalance) : nil
         let preview = try negative(url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight)
+        try Task.checkCancellation()
         let image = try renderer.cgImage(renderer.render(preview, adjustments))
-        thumbnails.keep(image, url, adjustments, maxDimension: maxDimension, measuredClippedLight: clippedLight != nil)
+        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: clippedLight != nil)
+        if let thumbnail { thumbnails.keep(image, thumbnail) }
         latestRenders.keep(image, url, maxDimension: maxDimension)
-        return (image, estimate && clippedLight == nil ? clippedLightMeasurement(for: url) : nil)
+        return (image, true, thumbnail, estimate && clippedLight == nil ? clippedLightMeasurement(for: url) : nil)
     }
 
     /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in
@@ -172,11 +211,11 @@ public actor RenderService {
         latestRenders.image(url)
     }
 
-    /// A thumbnail already rendered with exactly this edit, if it's still cached. Safe to
-    /// call from the main actor: it encodes the edit key and looks the image up.
+    /// A thumbnail already rendered with exactly this edit, if it's still in memory. Safe to
+    /// call from the main actor: it hashes the edit and looks the image up, never reading a file.
     public nonisolated func cachedThumbnail(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) -> CGImage? {
-        let measured = adjustments.usesClippedHighlightEstimate && clippedLights.withLock { $0[url] ?? nil } != nil
-        return thumbnails.image(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
+        let measured = adjustments.usesClippedHighlightEstimate && hasMeasuredClippedLight(url)
+        return ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured).flatMap(thumbnails.image)
     }
 
     /// The original photo as the camera or app delivered it, without the film process: the
@@ -188,7 +227,7 @@ public actor RenderService {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(maxDimension.rounded(.up)),
+            kCGImageSourceThumbnailMaxPixelSize: Int(min(maxDimension, Self.maxPreviewDimension).rounded(.up)),
         ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
@@ -242,13 +281,16 @@ public actor RenderService {
         return fitted.cropped(to: CGRect(origin: .zero, size: size))
     }
 
-    /// Full-resolution develop and encode, look baked in.
+    /// Full-resolution develop and encode, look baked in. Runs on this actor, so its full-size RAW
+    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService".
     public func export(_ url: URL, _ adjustments: Adjustments, format: Renderer.ExportFormat) throws -> Data {
+        try Task.checkCancellation()
         let renderer = try engine()
         // The full-size decode isn't held beside the editor's own: the next preview develop
         // makes that decoder again.
         if openDecoder?.url == url { openDecoder = nil }
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
+        try Task.checkCancellation()
         return try renderer.export(renderer.render(full, adjustments, intent: .export), format: format)
     }
 
@@ -282,13 +324,13 @@ public actor RenderService {
 
     /// The anchor known for the file as it is now (restored or measured), or nil to measure it.
     private func knownExposureAnchor(_ url: URL) -> Double? {
-        let source = StoredExposureAnchor.Source(url)
+        let source = FileIdentity(url)
         return exposureAnchors.withLock { $0[url] }.flatMap { $0.source == source ? $0.stops : nil }
     }
 
     /// Remembers a measured anchor and reports it for the photo store to save (MOV-141).
     private func remember(_ stops: Double, for url: URL) {
-        guard let source = StoredExposureAnchor.Source(url) else { return }
+        guard let source = FileIdentity(url) else { return }
         exposureAnchorMeasurements += 1
         let anchor = StoredExposureAnchor(stops: stops, source: source)
         exposureAnchors.withLock { $0[url] = anchor }
@@ -350,7 +392,7 @@ public actor RenderService {
         clippedLights.withLock { $0[url] = nil }
         for key in previews.keys where key.hasPrefix(prefix) { previews[key] = nil }
         lruKeys.removeAll { $0.hasPrefix(prefix) }
-        thumbnails.removeAll()
+        thumbnails.remove(url)
         latestRenders.remove(url)
     }
 
