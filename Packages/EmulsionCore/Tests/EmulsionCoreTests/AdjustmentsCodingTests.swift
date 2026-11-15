@@ -34,6 +34,7 @@ struct AdjustmentsCodingTests {
     @Test func editsWithoutTheNightSettingsPrintAsBefore() throws {
         let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
         #expect(saved.stock == .standard && saved.ratingStops == 0 && saved.highlightEnergyStops == 0 && saved.scanToning == 0)
+        #expect(saved.lightLeak == 0 && saved.lightLeakVariation == 0)
     }
 
     /// An edit saved by a later version with a stock this one doesn't know prints with the standard stock and keeps
@@ -46,7 +47,7 @@ struct AdjustmentsCodingTests {
 
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 18, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 20, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -72,7 +73,30 @@ extension Adjustments {
         a.ratingStops = -0.5
         a.highlightEnergyStops = 4
         a.scanToning = 0.9
+        a.lightLeak = 0.4
+        a.lightLeakVariation = 77
         a.process = .digicam
         return a
+    }
+}
+
+/// Shuffle (MOV-150) always picks another variation inside the range.
+struct LightLeakShuffleTests {
+    @Test func shufflePicksAnotherVariationInRange() {
+        var generator = SystemRandomNumberGenerator()
+        var a = Adjustments()
+        for _ in 0..<100 {
+            let before = a.lightLeakVariation
+            a.shuffleLightLeak(using: &generator)
+            #expect(a.lightLeakVariation != before && Adjustments.lightLeakVariationRange.contains(a.lightLeakVariation))
+        }
+    }
+
+    @Test func variationsOutsideTheRangeAreClamped() {
+        var a = Adjustments()
+        a.lightLeakVariation = -5
+        #expect(a.clamped().lightLeakVariation == 0)
+        a.lightLeakVariation = Int.max
+        #expect(a.clamped().lightLeakVariation == Adjustments.lightLeakVariationRange.upperBound)
     }
 }

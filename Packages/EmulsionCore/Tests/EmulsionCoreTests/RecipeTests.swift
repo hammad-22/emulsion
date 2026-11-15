@@ -98,7 +98,7 @@ struct RecipeTests {
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["formatVersion"] as? Int == Recipe.formatVersion)
         let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 15 && settings["backing"] as? String == "none")
+        #expect(settings.count == 17 && settings["backing"] as? String == "none")
         #expect(try Recipe.decode(data).adjustments.backing == .unbacked)
         let json = String(decoding: data, as: UTF8.self)
         let withoutBacking = json.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
@@ -108,17 +108,18 @@ struct RecipeTests {
         #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(unknown.utf8)) }
     }
 
-    /// Format 3 (MOV-148) writes and requires the stock, the rating, the clipped-highlight estimate and scan toning;
-    /// an unknown stock is rejected.
+    /// Format 3 (MOV-148, MOV-150) writes and requires the stock, the rating, the clipped-highlight estimate, scan toning
+    /// and the light leak; an unknown stock is rejected.
     @Test func formatThreeRequiresTheNightSettings() throws {
         let data = try Recipe(name: "Night", adjustments: Self.night).encoded()
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["formatVersion"] as? Int == 3)
         let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 15 && settings["stock"] as? String == "tungsten")
+        #expect(settings.count == 17 && settings["stock"] as? String == "tungsten")
+        #expect(settings["lightLeak"] as? Double == 0.6 && settings["lightLeakVariation"] as? Int == 4_242)
         #expect(try Recipe.decode(data).adjustments == Self.night)
         let json = String(decoding: data, as: UTF8.self)
-        for key in ["stock", "ratingStops", "highlightEnergyStops", "scanToning"] {
+        for key in ["stock", "ratingStops", "highlightEnergyStops", "scanToning", "lightLeak", "lightLeakVariation"] {
             var trimmed = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
             var adjustments = try #require(trimmed["adjustments"] as? [String: Any])
             adjustments[key] = nil
@@ -163,6 +164,7 @@ struct RecipeTests {
         (expected.backing, expected.process, expected.stock) = (.undercoat, .film, .standard)
         (expected.grainSize, expected.grainColor) = (2.25, 0.5)
         (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
+        (expected.lightLeak, expected.lightLeakVariation) = (0, 0)
         #expect(recipe.adjustments == expected)
         #expect(recipe.name == "Dusk" && recipe.summary == "Cool and soft.")
         let rewritten = try recipe.encoded()
@@ -181,6 +183,7 @@ struct RecipeTests {
         #expect(formatTwo != json)
         let read = try Recipe.decode(Data(formatTwo.utf8)).adjustments
         #expect(read.stock == .standard && read.ratingStops == 0 && read.highlightEnergyStops == 0 && read.scanToning == 0)
+        #expect(read.lightLeak == 0 && read.lightLeakVariation == 0)
         #expect(read.backing == .unbacked && read.halation == Self.night.halation)
     }
 
@@ -192,12 +195,25 @@ struct RecipeTests {
         a.halation = 1
         a.highlightEnergyStops = 6
         a.scanToning = 0.5
+        a.lightLeak = 0.6
+        a.lightLeakVariation = 4_242
         return a
+    }
+
+    /// The light leak's variation is a whole number in its range; anything else is rejected, not rounded or clamped.
+    @Test func rejectsALightLeakVariationThatIsNotAWholeNumberInRange() throws {
+        let json = String(decoding: try Recipe(name: "Night", adjustments: Self.night).encoded(), as: UTF8.self)
+        for invalid in ["4242.5", "-1", "16777216", "\"4242\""] {
+            let changed = json.replacingOccurrences(of: "\"lightLeakVariation\" : 4242", with: "\"lightLeakVariation\" : \(invalid)")
+            #expect(changed != json)
+            #expect(throws: EmulsionError.invalidRecipe, "\(invalid)") { try Recipe.decode(Data(changed.utf8)) }
+        }
     }
 
     @Test func rejectsNightSettingsOutsideTheirRanges() {
         let invalid: [(WritableKeyPath<Adjustments, Double>, [Double])] = [
             (\.ratingStops, [-2.01, 2.01, .nan]), (\.highlightEnergyStops, [-0.01, 10.01, .infinity]), (\.scanToning, [-0.01, 1.01]),
+            (\.lightLeak, [-0.01, 1.01, .nan]),
         ]
         for (path, values) in invalid {
             for value in values {

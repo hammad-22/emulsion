@@ -516,6 +516,61 @@ extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
     return float4(fromP3(scanToned(toP3(s.rgb/max(a,1e-6)),amount))*a,a);
 }
 
+// ---- Light leak (LightLeak.swift; names match); artistic, see docs/ENGINE.md, "Light leak" ----
+constant uint lightLeakHashKey=0x4C65616Bu;
+constant float lightLeakEdgeNoiseCells=4.0;
+constant float lightLeakEdgeVariationFloor=0.25;
+constant float lightLeakBandWobble=0.3;
+constant float lightLeakBandNoiseCells=3.0;
+constant float lightLeakBandCentreFloor=0.5;
+constant float lightLeakFogGradientStops=2.0;
+constant float lightLeakFogEdgeStopWidth=0.012;
+constant float lightLeakFogRaggedness=0.25;
+constant float lightLeakFogNoiseCells=5.0;
+// Lanes, as LightLeak.Lane.
+constant uint lightLeakNearEdge=0u, lightLeakFarEdge=1u, lightLeakBand0=2u, lightLeakFog=5u, lightLeakFogDetail=6u;
+// Uniform 0…1 of lattice point i in a lane, for the variation (pcg4d, integer exact).
+float lightLeakHash(int i, uint lane, uint variation) {
+    return float(pcg4d(uint4(as_type<uint>(i),variation,lane,lightLeakHashKey)).x)*(1.0/4294967296.0);
+}
+// Value noise: smoothstep between hashed lattice values.
+float lightLeakNoise(float x, uint lane, uint variation) {
+    float i=floor(x), t=x-i;
+    return mix(lightLeakHash(int(i),lane,variation),lightLeakHash(int(i)+1,lane,variation),t*t*(3.0-2.0*t));
+}
+// The leak's share of the peak at frame point p = (t along the long axis, s across), each 0…1. edge = (near core, far
+// core, falloff in short sides); bands = (centre, half width, core) in long sides; fog = (core, end 0/1, depth).
+float lightLeakField(float2 p, float4 edge, float4 band0, float4 band1, float4 band2, float4 fog, uint variation) {
+    float t=p.x, s=p.y, f=0.0;
+    if(edge.x>0.0) f+=edge.x*exp(-s/edge.z)*mix(lightLeakEdgeVariationFloor,1.0,lightLeakNoise(t*lightLeakEdgeNoiseCells,lightLeakNearEdge,variation));
+    if(edge.y>0.0) f+=edge.y*exp(-(1.0-s)/edge.z)*mix(lightLeakEdgeVariationFloor,1.0,lightLeakNoise(t*lightLeakEdgeNoiseCells,lightLeakFarEdge,variation));
+    float4 bands[3]={band0,band1,band2};
+    for(uint j=0;j<3;j++) {
+        float4 b=bands[j];
+        if(b.z<=0.0) continue;
+        float wobble=(lightLeakNoise(s*lightLeakBandNoiseCells,lightLeakBand0+j,variation)-0.5)*2.0*lightLeakBandWobble*b.y;
+        float x=abs(t-b.x-wobble)/b.y;
+        f+=b.z*exp2(-x*x*x*x)*mix(lightLeakBandCentreFloor,1.0,(2.0*s-1.0)*(2.0*s-1.0));
+    }
+    if(fog.x>0.0) {
+        float x=fog.y<0.5 ? t : 1.0-t;
+        float ragged=lightLeakNoise(s*lightLeakFogNoiseCells,lightLeakFog,variation)*(2.0/3.0)
+                    +lightLeakNoise(s*lightLeakFogNoiseCells*3.0,lightLeakFogDetail,variation)/3.0;
+        float boundary=fog.z*(1.0+lightLeakFogRaggedness*2.0*(ragged-0.5));
+        f+=fog.x*exp2(-lightLeakFogGradientStops*min(x,boundary)/boundary-max(x-boundary,0.0)/lightLeakFogEdgeStopWidth);
+    }
+    return f;
+}
+// Scene light (working space, premultiplied) → the same plus the leak's light (light.rgb: linear P3 at field 1;
+// light.w: the variation), placed by the frame (x, y, width, height) so every resolution gets the same leak.
+extern "C" float4 lightLeak(coreimage::sample_t sample, float4 frame, float4 light, float4 edge, float4 band0, float4 band1,
+                            float4 band2, float4 fog, coreimage::destination dest) {
+    float2 u=(dest.coord()-frame.xy)/frame.zw;
+    float2 p=frame.z>=frame.w ? u : u.yx;
+    float f=lightLeakField(p,edge,band0,band1,band2,fog,uint(light.w));
+    return float4(sample.rgb+fromP3(light.rgb*f)*sample.a,sample.a);
+}
+
 // ---- Local tone (Highlights / Shadows), carried over from the GradingCore study ----
 extern "C" float4 lightnessGuide(coreimage::sample_t s) {
     float3 rgb=s.rgb/max(s.a,1e-6);

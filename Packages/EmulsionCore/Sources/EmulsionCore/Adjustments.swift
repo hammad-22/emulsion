@@ -40,6 +40,9 @@ public struct Adjustments: Codable, Equatable, Sendable {
     public var highlightEnergyStops: Double = 0
     /// Scan toning amount (0…1; 0 off); artistic (`ScanToning`).
     public var scanToning: Double = 0
+    /// Light leak amount (0…1; 0 off) and which leak (`lightLeakVariationRange`); artistic (`LightLeak`).
+    public var lightLeak: Double = 0
+    public var lightLeakVariation = 0
 
     public init() {}
 
@@ -51,6 +54,8 @@ public struct Adjustments: Codable, Equatable, Sendable {
     static let highlightEnergyRange = 0.0...10.0
     /// Grain clump size: 1 is the measured grain, 3 a frame that many times narrower.
     public static let grainSizeRange = 1.0...3.0
+    /// The light leak's variations: whole numbers the kernel holds exactly.
+    public static let lightLeakVariationRange = 0...(LightLeak.variationCount - 1)
 
     /// The Grain control's range: film grain to `FilmLook.maximumGrainAmount`, the digicam process's noise to 1.
     public static func grainRange(for process: RenderProcess) -> ClosedRange<Double> {
@@ -88,6 +93,9 @@ public struct Adjustments: Codable, Equatable, Sendable {
         a.ratingStops = ratingStops.clamped(to: Self.ratingRange)
         a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
         a.scanToning = scanToning.clamped(to: Self.amountRange)
+        a.lightLeak = lightLeak.clamped(to: Self.amountRange)
+        a.lightLeakVariation = min(
+            max(lightLeakVariation, Self.lightLeakVariationRange.lowerBound), Self.lightLeakVariationRange.upperBound)
         return a
     }
 
@@ -95,6 +103,18 @@ public struct Adjustments: Codable, Equatable, Sendable {
     public var usesClippedHighlightEstimate: Bool {
         let a = clamped()
         return a.process == .film && a.halation > 0 && a.highlightEnergyStops > 0
+    }
+
+    /// A different light leak variation, picked at random (the editor's Shuffle).
+    public mutating func shuffleLightLeak<Generator: RandomNumberGenerator>(using generator: inout Generator) {
+        var next = lightLeakVariation
+        while next == lightLeakVariation { next = Int.random(in: Self.lightLeakVariationRange, using: &generator) }
+        lightLeakVariation = next
+    }
+
+    public mutating func shuffleLightLeak() {
+        var generator = SystemRandomNumberGenerator()
+        shuffleLightLeak(using: &generator)
     }
 }
 
@@ -127,6 +147,8 @@ extension Adjustments {
         try decode(.ratingStops, into: &ratingStops)
         try decode(.highlightEnergyStops, into: &highlightEnergyStops)
         try decode(.scanToning, into: &scanToning)
+        try decode(.lightLeak, into: &lightLeak)
+        try decode(.lightLeakVariation, into: &lightLeakVariation)
         // A process this version doesn't know (saved by a newer app) renders as film rather than
         // making the whole library index unreadable.
         process = (try? saved.decodeIfPresent(RenderProcess.self, forKey: .process)) ?? .film
