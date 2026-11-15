@@ -132,7 +132,13 @@ public final class Renderer: @unchecked Sendable {
     /// the preview's own (`materialize`): a lamp its pixels average below the clip loses its estimate.
     public func preview(_ developed: Negative, longestEdge: CGFloat, clippedLight: ClippedLight? = nil) throws -> Negative {
         let preview = try materialize(resized(developed, longestEdge: longestEdge))
-        guard let clippedLight, let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
+        return try clippedLight.map { try attaching($0, to: preview) } ?? preview
+    }
+
+    /// `preview` (made by `preview`) with `clippedLight` resized to it and the surround's tiny blur, without rendering
+    /// its image again: for a cached preview when the photo's measurement arrives.
+    public func attaching(_ clippedLight: ClippedLight, to preview: Negative) throws -> Negative {
+        guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
         let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
             ClippedHighlights(
                 light: try materialized(fitting(clippedLight.image, to: extent)),

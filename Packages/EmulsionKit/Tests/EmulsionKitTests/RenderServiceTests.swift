@@ -432,9 +432,8 @@ extension RenderServiceTests {
         var step = Adjustments.clippedHighlightEstimate
         for kelvin in [3000.0, 3400, 9000] {
             step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
-            _ = try await service.image(url, step, maxDimension: 1024)
+            #expect(try await service.refinableImage(url, step, maxDimension: 1024).refinement == nil, "used the measured light")
         }
-        #expect(service.clippedLightMeasurement(for: url) == nil, "measured once, and no render waits any more")
         #expect(await service.clippedLightMeasurementCount == 1)
 
         await service.close(url).value
@@ -458,5 +457,61 @@ extension RenderServiceTests {
         _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 512)
         #expect(service.cachedThumbnail(url, .clippedHighlightEstimate, maxDimension: 512) != nil)
         #expect(service.cachedThumbnail(url, .neutral, maxDimension: 512) == nil)
+    }
+
+    /// Two views of the open photo (the editor and the Mac sidebar's thumbnail) render before the measurement lands:
+    /// each render returns it, so whichever view renders again first, the other still refines (code review, MOV-148).
+    @Test func everyViewOfTheOpenPhotoRefinesOnce() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        service.open(url)
+        let editor = try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024)
+        let sidebar = try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 512)
+        let editorRefinement = try #require(editor.refinement)
+        // The sidebar may already have the measured light (the measurement queued after the editor's render); either
+        // way its refined render comes first and must not consume the editor's.
+        await sidebar.refinement?.value
+        #expect(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 512).refinement == nil)
+        await editorRefinement.value
+        #expect(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024).refinement == nil)
+    }
+
+    /// Closing the photo right after its first render with the estimate cancels the queued measurement: no full-size
+    /// develop runs for a photo the editor already left (code review, MOV-148).
+    @Test func closingCancelsTheMeasurement() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        service.open(url)
+        let refinement = try #require(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024).refinement)
+        let reads = await service.fileReadCount
+        await service.close(url).value
+        await refinement.value
+        #expect(await service.fileReadCount == reads, "no full-size develop")
+        #expect(!service.hasMeasuredClippedLight(url))
+    }
+
+    /// When the measurement lands on a cached preview, the measured light is attached without building the preview
+    /// again (code review, MOV-148); closing the photo drops the previews that carry it, which the thumbnail cache
+    /// no longer keys as measured.
+    @Test func theMeasurementAttachesToTheCachedPreviewAndLeavesWithThePhoto() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        service.open(url)
+        let first = try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024)
+        let built = await service.previewBuildCount
+        await first.refinement?.value
+        var warmer = Adjustments.clippedHighlightEstimate
+        warmer.warmth = 0.2
+        _ = try await service.image(url, warmer, maxDimension: 1024)
+        #expect(await service.previewBuildCount == built, "attached to the cached preview")
+        #expect(await service.cachedPreviewKeys.count == 1)
+
+        await service.close(url).value
+        #expect(await service.cachedPreviewKeys.isEmpty, "the preview with the measured light is gone")
+        _ = try await service.image(url, warmer, maxDimension: 1024)
+        #expect(await service.previewBuildCount == built + 1)
     }
 }

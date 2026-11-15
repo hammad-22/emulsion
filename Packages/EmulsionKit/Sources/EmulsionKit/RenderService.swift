@@ -52,8 +52,8 @@ public actor RenderService {
     /// slightly); export measures its own. Every render of a photo with the estimate uses it while it is held, so the thumbnail cache keys on it.
     /// Dropped when the photo closes. A nil value: measured, with none to use (no clip level, or the develop failed).
     private nonisolated let clippedLights = Mutex<[URL: ClippedLight?]>([:])
-    /// The measurement in flight, and the photos rendered with their own clipped light while it ran: those renders
-    /// wait for it (`clippedLightMeasurement(for:)`) and render once more.
+    /// Each open photo's measurement, queued or finished, until the photo closes: a render made without the measured
+    /// light returns it (`refinableImage`), so its view renders once more when it lands.
     private nonisolated let clippedLightMeasurements = Mutex<[URL: Task<Void, Never>]>([:])
 
     /// Tests pass one renderer to every service so they don't each start a GPU context
@@ -88,8 +88,8 @@ public actor RenderService {
         if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
             markUsed(key)
             guard let clippedLight, !cached.measured else { return cached.negative }
-            // The measurement arrived after this preview was made: attach it once.
-            let attached = try renderer.preview(cached.negative, longestEdge: maxDimension, clippedLight: clippedLight)
+            // The measurement arrived after this preview was made: attach it, without rendering the image again.
+            let attached = try renderer.attaching(clippedLight, to: cached.negative)
             previews[key] = (attached, cached.whiteBalance, true)
             return attached
         }
@@ -101,6 +101,7 @@ public actor RenderService {
         // once into a half-float buffer, so slider moves don't redo the RAW develop or the
         // JPEG inversion, and the RAW decode never reaches the interactive context (MOV-147).
         let fitted = try renderer.preview(developed, longestEdge: maxDimension, clippedLight: clippedLight)
+        previewBuildCount += 1
         previews[key] = (fitted, whiteBalance, clippedLight != nil)
         markUsed(key)
         if lruKeys.count > maxCachedPreviews { previews[lruKeys.removeFirst()] = nil }
@@ -110,11 +111,7 @@ public actor RenderService {
     /// The photo's measured clipped light, for a render that uses the clipped-highlight estimate (MOV-148): the held
     /// one, else nil; for the open photo it queues the measurement as its own job on this actor, at `whiteBalance`.
     private func measuredClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) -> ClippedLight? {
-        if let held = clippedLights.withLock({ $0[url] }) {
-            // Measured: renders no longer wait for the measurement.
-            clippedLightMeasurements.withLock { $0[url] = nil }
-            return held
-        }
+        if let held = clippedLights.withLock({ $0[url] }) { return held }
         guard openPhoto.withLock({ $0 }) == url, clippedLightMeasurements.withLock({ $0[url] }) == nil else { return nil }
         // Its own job on this actor, after the render that asked for it has been delivered: the renderer's caching
         // context is only ever used from here (MOV-147). The next render waits for it.
@@ -127,16 +124,19 @@ public actor RenderService {
     /// Measures `url`'s clipped light from a full-size develop and holds it while the photo is open (a nil value when
     /// it has none, or the develop failed).
     private func measureClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) {
+        // Closing the photo cancels it: no full-size develop for a photo the editor already left.
+        guard !Task.isCancelled else { return }
         let start = ContinuousClock.now
-        let light = try? engine().measureClippedLight(of: develop(url, maxDimension: nil, whiteBalance: whiteBalance))
+        let full = try? develop(url, maxDimension: nil, whiteBalance: whiteBalance)
+        guard !Task.isCancelled else { return }
+        let light = try? full.flatMap { try engine().measureClippedLight(of: $0) }
         lastClippedLightMeasurement = ContinuousClock.now - start
         guard openPhoto.withLock({ $0 }) == url else { return }
         clippedLights.withLock { $0[url] = .some(light) }
     }
 
-    /// The measurement of `url`'s clipped light, while one is in flight or a render made during it hasn't been
-    /// replaced: a view that showed such a render waits for it and renders once more (MOV-148). Nil otherwise.
-    public nonisolated func clippedLightMeasurement(for url: URL) -> Task<Void, Never>? {
+    /// The measurement of `url`'s clipped light, queued or finished, while the photo is open; for tests.
+    nonisolated func clippedLightMeasurement(for url: URL) -> Task<Void, Never>? {
         clippedLightMeasurements.withLock { $0[url] }
     }
 
@@ -151,16 +151,28 @@ public actor RenderService {
     /// A rendered preview. Throws `CancellationError` if the caller moved on while it waited
     /// its turn, so slider drags don't queue up stale renders.
     public func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) throws -> CGImage {
-        if let cached = cachedThumbnail(url, adjustments, maxDimension: maxDimension) { return cached }
+        try refinableImage(url, adjustments, maxDimension: maxDimension).image
+    }
+
+    /// A rendered preview, and when it was made without the open photo's measured clipped light (MOV-148) the
+    /// measurement: once it finishes, rendering the same edit again uses it. Nil when this render already did.
+    public func refinableImage(
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
+    ) throws -> (image: CGImage, refinement: Task<Void, Never>?) {
+        let estimate = adjustments.usesClippedHighlightEstimate
+        let measured = estimate && clippedLights.withLock { $0[url] ?? nil } != nil
+        if let cached = thumbnails.image(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured) {
+            return (cached, estimate && !measured ? clippedLightMeasurement(for: url) : nil)
+        }
         try Task.checkCancellation()
         let renderer = try engine()
         let whiteBalance = adjustments.developWhiteBalance
-        let clippedLight = adjustments.usesClippedHighlightEstimate ? measuredClippedLight(url, whiteBalance: whiteBalance) : nil
+        let clippedLight = estimate ? measuredClippedLight(url, whiteBalance: whiteBalance) : nil
         let preview = try negative(url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight)
         let image = try renderer.cgImage(renderer.render(preview, adjustments))
         thumbnails.keep(image, url, adjustments, maxDimension: maxDimension, measuredClippedLight: clippedLight != nil)
         latestRenders.keep(image, url, maxDimension: maxDimension)
-        return image
+        return (image, estimate && clippedLight == nil ? clippedLightMeasurement(for: url) : nil)
     }
 
     /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in
@@ -315,12 +327,21 @@ public actor RenderService {
     @discardableResult public nonisolated func close(_ url: URL) -> Task<Void, Never> {
         openPhoto.withLock { if $0 == url { $0 = nil } }
         clippedLights.withLock { $0[url] = nil }
-        clippedLightMeasurements.withLock { $0[url] = nil }
-        return Task { await releaseClosedDecoder() }
+        clippedLightMeasurements.withLock { measurements in
+            measurements[url]?.cancel()
+            measurements[url] = nil
+        }
+        return Task { await release(url) }
     }
 
-    private func releaseClosedDecoder() {
+    /// Releases a closed photo's decoder, and its previews that carry the measured clipped light it no longer holds.
+    private func release(_ url: URL) {
         if openDecoder?.url != openPhoto.withLock({ $0 }) { openDecoder = nil }
+        guard openPhoto.withLock({ $0 }) != url else { return }
+        for (key, entry) in previews where entry.measured && key.hasPrefix(Self.previewKey(url)) {
+            previews[key] = nil
+            lruKeys.removeAll { $0 == key }
+        }
     }
 
     /// The white balance a RAW photo was shot at, read from the file without developing it; nil
@@ -344,6 +365,8 @@ public actor RenderService {
 
     /// Whether the photo's measured clipped light is held; for tests.
     nonisolated func hasMeasuredClippedLight(_ url: URL) -> Bool { clippedLights.withLock { $0[url] ?? nil } != nil }
+    /// Previews built (develop, resize, materialize), not cache hits; for tests.
+    private(set) var previewBuildCount = 0
     /// Clipped-light measurements started; for tests.
     private(set) var clippedLightMeasurementCount = 0
     /// How long the last clipped-light measurement took; for the slider probe.
