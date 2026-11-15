@@ -29,15 +29,14 @@ struct LightLeakTests {
         let measured = try Self.leakLight(width: width, height: height, amount: amount, variation: variation)
         let aspect = Double(min(width, height)) / Double(max(width, height))
         let records = LightLeak.records(variation: variation, aspect: aspect)
-        let lights = LightLeak.Side.allCases.map { LightLeak.light($0, for: FilmLook.tungstenStock, amount: amount) }
-        let scale = lights.map { simd_reduce_max(simd_abs($0)) }.max() ?? 1
+        let scale = simd_reduce_max(simd_abs(LightLeak.light(SIMD3(1, 0, 0), for: FilmLook.tungstenStock, amount: amount)))
         var worst = 0.0
         for y in 0..<height {
             for x in 0..<width {
                 let u = SIMD2((Double(x) + 0.5) / Double(width), (Double(y) + 0.5) / Double(height))
                 let f = LightLeak.field(
                     at: LightLeak.framePoint(u, width: Double(width), height: Double(height)), records: records, variation: variation)
-                let expected = lights[0] * f.x + lights[1] * f.y + lights[2] * f.z
+                let expected = LightLeak.light(f, for: FilmLook.tungstenStock, amount: amount)
                 let error = simd_reduce_max(simd_abs(measured[y * width + x] - expected) / (simd_abs(expected) + 1e-3 * scale))
                 worst = max(worst, error)
             }
@@ -96,7 +95,7 @@ struct LightLeakTests {
         let (width, height, factor) = (200, 150, 3)
         let preview = try Self.leakLight(width: width, height: height, amount: 0.8, variation: variation)
         let full = try Self.leakLight(width: width * factor, height: height * factor, amount: 0.8, variation: variation)
-        let scale = simd_reduce_max(simd_abs(LightLeak.light(.back, for: FilmLook.tungstenStock, amount: 0.8)))
+        let scale = simd_reduce_max(simd_abs(LightLeak.light(SIMD3(1, 0, 0), for: FilmLook.tungstenStock, amount: 0.8)))
         var worst = 0.0
         for y in 0..<height {
             for x in 0..<width {
@@ -108,8 +107,9 @@ struct LightLeakTests {
         #expect(worst < 5e-3, "worst relative difference \(worst)")
     }
 
-    /// Back-side light is red-heavy layer exposure, so the print is red where faint and cream at the core of a strong fog
-    /// (Tungsten 800 at amount 1 over a dark scene; owner's leaks: faint hue 26–39°, fog core L* 87–90, C* 24–32).
+    /// Faint back-side light exposes the red layer only, so the print is deep red where a leak fades; strong cores
+    /// reach yellow-cream (Tungsten 800 at amount 1 over a dark scene; owner's leaks: faint hue 26–39°, fog core
+    /// L* 87–90, C* 24–32, h 84–88°).
     @Test func faintLeaksAreRedAndStrongCoresCream() throws {
         let variation = try Self.variation(of: "loading fog")
         let fog = try #require(LightLeak.records(variation: variation, aspect: 0.75).first)
@@ -126,8 +126,8 @@ struct LightLeakTests {
         let faint = try #require(row.first { $0.x < 30 && $0.x > 15 })
         let hue = { (lab: SIMD3<Double>) in atan2(lab.z, lab.y) * 180 / .pi }
         print("leak core", core, "faint", faint)
-        #expect(hue(faint) < 50 && hypot(faint.y, faint.z) > 30, "faint \(faint)")
-        #expect(core.x > 80 && hypot(core.y, core.z) < 45, "core \(core)")
+        #expect(hue(faint) < 42 && faint.y > 25, "faint \(faint)")
+        #expect(core.x > 85 && hypot(core.y, core.z) < 45 && hue(core) > 70, "core \(core)")
     }
 
     /// A finished picture with a leak stays a picture: finite, inside the display range, the leak only adds light.

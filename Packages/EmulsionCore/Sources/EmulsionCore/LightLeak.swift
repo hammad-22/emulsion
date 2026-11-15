@@ -7,14 +7,20 @@ import simd
 enum LightLeak {
     /// The frame's long side: the owner's 135 frames, where the leaks were measured.
     static let frameLongMillimetres = 36.0
-    /// Core layer exposure at amount 1, stops over mid-gray; calibrated: a cream core (L* 88) through the retention band.
+    /// Peak layer exposure: 0.18·(2^(peakStops·amount^amountCurve) − 1); calibrated so amount 1 reaches the owner's
+    /// cream cores and 0.6 saturates only small cores (docs/ENGINE.md).
     static let peakStops = 8.5
-    /// Back-side light's layer exposure (red, green, blue); calibrated to the owner's leaks (docs/ENGINE.md).
-    static let backLayerShares = SIMD3<Double>(1, 0.17, 0.003)
-    /// Front-side light (through the lens side): near neutral; artistic.
-    static let frontLayerShares = SIMD3<Double>(1, 0.9, 0.75)
-    /// Light piped along the base to the frame edge, filtered on the way: deeper red; artistic (owner's lines h 26–39°).
-    static let pipedLayerShares = SIMD3<Double>(1, 0.05, 0.001)
+    static let amountCurve = 1.6
+    /// Layer shares (red, green, blue) of each side's light, faint and strong; between them they follow the leak's own
+    /// log exposure over `shareOnsetStops`. Artistic, calibrated: faint leaks expose red only (h 35°), strong ones
+    /// reach yellow-cream (docs/ENGINE.md, "Light leak").
+    static let shares: [Side: (faint: SIMD3<Double>, strong: SIMD3<Double>)] = [
+        .back: (SIMD3(1, 0.04, 0.001), SIMD3(1, 0.45, 0.05)),
+        .front: (SIMD3(1, 0.9, 0.75), SIMD3(1, 0.9, 0.75)),
+        .piped: (SIMD3(1, 0.02, 0.001), SIMD3(1, 0.05, 0.001)),
+    ]
+    /// Stops over mid-gray of a side's own exposure over which its shares go from faint to strong.
+    static let shareOnsetStops = 1.0...4.0
     /// Variations are whole numbers below this, exact in the kernel's floats (2^24).
     static let variationCount = 1 << 24
     /// At most this many records per leak (the kernel's fixed loop).
@@ -24,8 +30,18 @@ enum LightLeak {
     static let penumbraPerVisibleMillimetre = 5.0
     /// The smallest penumbra the kernel takes, mm (a smoothstep needs two distinct edges).
     static let minimumPenumbraMillimetres = 0.01
-    /// Ragged boundaries: value-noise cells per mm along the boundary, two octaves; artistic.
-    static let raggedCellsPerMillimetre = 0.12
+    /// Ragged boundaries: 2D value-noise octaves at these wavelengths (mm), sampled along and across the boundary, and
+    /// their weights; isotropic, so no streaks. Calibrated to the owner's fog (docs/ENGINE.md, "Light leak").
+    static let raggedWavelengths: [Double] = [6, 3, 1.5, 0.75]
+    static let raggedWeights: [Double] = [0.5, 0.8, 0.6, 0.35]
+    /// The boundary's large-scale swell: 1D value noise along it at these wavelengths (mm) and weights, times the
+    /// record's ragged amplitude and `raggedSwellShare`; gentle slopes, so no streaks.
+    static let raggedSwellWavelengths: [Double] = [15, 7]
+    static let raggedSwellWeights: [Double] = [1, 0.5]
+    static let raggedSwellShare = 0.7
+    /// The 2D displacement fades away from the boundary over this many mm (Gaussian), so the fog's body has no islands; it
+    /// moves only the hard edge, not the brightness fall, so the body stays smooth.
+    static let raggedReachMillimetres = 5.0
     /// Mild variation along a seam: value-noise cells per mm; artistic.
     static let seamCellsPerMillimetre = 0.12
 
@@ -36,7 +52,7 @@ enum LightLeak {
         case piped = 2
     }
 
-    /// Where a cause's light comes from.
+    /// Where a cause's light comes from: an edge of the frame, or a band (or spot) across the film.
     enum Entry { case longEdge, end, acrossFilm }
 
     /// One cause of a leak: geometry and strength as ranges the variation draws from; artistic unless noted.
@@ -49,14 +65,17 @@ enum LightLeak {
         let entry: Entry
         /// The hard edge's visible 10–90% width, mm (measured on the owner's leaks: 0.8–2.3 mm).
         let penumbra: ClosedRange<Double>
-        /// Depth of the lit region from the entering edge, mm (a band's width for `acrossFilm`).
+        /// Depth of the lit region from the entering edge, mm, or a band's width.
         let depth: ClosedRange<Double>
-        /// Fall from the source toward the boundary, stops over the whole depth.
+        /// A band's far edge penumbra as a share of its width (its soft tail); 0: no far edge.
+        var tailShare = 0.0
+        /// Fall over the whole depth, stops: from the source edge (edge causes) or from the hard edge (bands).
         var fallStops: ClosedRange<Double> = 0...0
         var strength: ClosedRange<Double>
-        /// Window along the entering edge (half width, mm) and how it widens per mm inward; nil: the whole edge.
+        /// Window along the boundary (half width, mm) and how it widens per mm from the source; nil: the whole edge.
         var alongHalfWidth: ClosedRange<Double>? = nil
         var fan: ClosedRange<Double> = 0...0
+        /// Ragged boundary amplitude, mm: about 0.26 mm of boundary SD per unit (the owner's fog: ±3.3 mm).
         var ragged: ClosedRange<Double> = 0...0
         /// Repeat along the film from a wound roll's circumference, π·d for a roll diameter d in mm; nil: none.
         var rollDiameter: ClosedRange<Double>? = nil
@@ -65,57 +84,60 @@ enum LightLeak {
         var rollDepthStops = 0.0
     }
 
-    /// The causes, artistic geometry except the measured penumbras, band widths and fog raggedness (docs/ENGINE.md).
+    /// The causes, artistic geometry except the measured penumbras, band widths and fog roughness (docs/ENGINE.md).
     static let causes: [Cause] = [
         Cause(
-            name: "gate seal", weight: 0.25, side: .back, entry: .longEdge, penumbra: 0.8...2.3, depth: 3...7, fallStops: 6...9,
-            strength: 0.25...0.7, alongHalfWidth: 2...6, fan: 0.2...0.6, seamVariation: 0.3),
+            name: "gate seal", weight: 0.25, side: .back, entry: .longEdge, penumbra: 0.8...2.3, depth: 2...4, fallStops: 6...9,
+            strength: 0.3...0.8, alongHalfWidth: 2...6, fan: 0.2...0.6, seamVariation: 0.3),
         Cause(
-            name: "back not closed", weight: 0.12, side: .back, entry: .longEdge, penumbra: 2...4, depth: 20...36, fallStops: 3...5,
-            strength: 0.2...0.5, seamVariation: 0.3),
+            name: "back not closed", weight: 0.12, side: .back, entry: .longEdge, penumbra: 2...4, depth: 5...9, fallStops: 7...9,
+            strength: 0.3...0.6, seamVariation: 0.3),
         Cause(
-            name: "wound roll", weight: 0.25, side: .back, entry: .acrossFilm, penumbra: 0.8...2.3, depth: 3...8, strength: 0.15...0.5,
-            rollDiameter: 11...22, rollDepthStops: 3),
+            name: "wound roll", weight: 0.25, side: .back, entry: .acrossFilm, penumbra: 0.8...2.3, depth: 4...9, tailShare: 0.5,
+            fallStops: 2...4, strength: 0.12...0.35, rollDiameter: 11...22, rollDepthStops: 3),
         Cause(
-            name: "loading band", weight: 1.2, rollEnds: 0.08, side: .back, entry: .acrossFilm, penumbra: 1.3...2.3, depth: 8...12.5,
-            strength: 0.12...0.4),
+            name: "loading band", weight: 1.2, rollEnds: 0.08, side: .back, entry: .acrossFilm, penumbra: 1.3...2.3, depth: 12...16,
+            tailShare: 0.5, fallStops: 3...5, strength: 0.15...0.35),
         Cause(
             name: "loading fog", weight: 0.8, rollEnds: 0.08, side: .back, entry: .end, penumbra: 0.9...1.2, depth: 7.2...18,
-            fallStops: 1.5...2.5,
-            strength: 0.9...1.3, ragged: 5...7),
+            fallStops: 2.5...4, strength: 0.9...1.3, ragged: 7...9),
         Cause(
-            name: "base piping", weight: 0.2, side: .piped, entry: .longEdge, penumbra: 0.01...0.02, depth: 0.1...0.3,
-            strength: 0.002...0.01),
+            name: "base piping", weight: 0.2, side: .piped, entry: .longEdge, penumbra: 0.01...0.02, depth: 0.1...0.3, strength: 0.01...0.04
+        ),
         Cause(
-            name: "front pinhole", weight: 0.05, side: .front, entry: .longEdge, penumbra: 4...8, depth: 20...36, fallStops: 2...4,
-            strength: 0.01...0.04),
+            name: "front pinhole", weight: 0.05, side: .front, entry: .acrossFilm, penumbra: 0.3...0.5, depth: 1.5...4, tailShare: 1,
+            strength: 0.02...0.06, alongHalfWidth: 1...2.5),
     ]
     /// A thin piping rim joins other causes this often; artistic.
     static let pipingRimChance = 0.35
     /// The loading cause adds a second band this often (the owner's start-of-roll frame has two); artistic.
     static let secondBandChance = 0.5
 
-    /// One evaluated cause: `rows` are the kernel's four float4s (docs/ENGINE.md, "Light leak").
+    /// One evaluated cause: `rows` are the kernel's five float4s (docs/ENGINE.md, "Light leak").
     struct Record: Equatable {
         /// The cause it was drawn from (not a kernel argument).
         var cause = ""
-        /// Unit normal toward the light (frame mm, along an axis), boundary offset `c` (d = n·p − c, lit where d > 0) and
+        /// Unit normal (frame mm, along an axis), boundary offset `c` (d = n·p − c, lit where d > 0) and the hard edge's
         /// penumbra; the along-boundary coordinate is p·(|n.y|, |n.x|).
         var normal = SIMD2<Double>(0, 1), offset = 0.0, penumbra = minimumPenumbraMillimetres
-        /// Band width (0: none), fall rate (stops per mm toward the boundary), the source's d, strength.
+        /// Band width (0: none), fall (stops per mm away from `source`), the brightest d, strength.
         var width = 0.0, fallPerMillimetre = 0.0, source = 0.0, strength = 0.0
         /// Window along the boundary: centre and half width (0: none) in mm, widening per mm from the source.
         var alongCentre = 0.0, alongHalfWidth = 0.0, fan = 0.0
-        /// Ragged amplitude (mm), repeat period (mm, 0: none), seam variation, side, noise lane.
+        /// Ragged amplitude per octave (mm), repeat period (mm, 0: none), seam variation, side, noise lane.
         var ragged = 0.0, period = 0.0, seamVariation = 0.0, side = Side.back, lane = 0
+        /// The far edge's penumbra (a band's soft tail).
+        var tailPenumbra = 0.0
 
         var rows: [SIMD4<Double>] {
             [
                 SIMD4(normal.x, normal.y, offset, penumbra), SIMD4(width, fallPerMillimetre, source, strength),
                 SIMD4(alongCentre, alongHalfWidth, fan, ragged), SIMD4(period, seamVariation, side.rawValue, Double(lane)),
+                SIMD4(tailPenumbra, 0, 0, 0),
             ]
         }
     }
+    static let rowsPerRecord = 5
 
     /// The records of `variation` for a frame of `aspect` (short side over long side).
     static func records(variation: Int, aspect: Double) -> [Record] {
@@ -158,6 +180,7 @@ enum LightLeak {
         r.seamVariation = cause.seamVariation
         r.ragged = pick(cause.ragged)
         let depth = pick(cause.depth)
+        r.fallPerMillimetre = pick(cause.fallStops) / depth
         switch cause.entry {
         case .longEdge, .end:
             // Inward normal m from the entering edge at m·p = e0; the light comes from the edge: n = −m, source d = depth.
@@ -168,45 +191,58 @@ enum LightLeak {
             r.normal = -m
             r.offset = -(e0 + depth)
             r.source = depth
-            r.fallPerMillimetre = pick(cause.fallStops) / depth
             if let half = cause.alongHalfWidth {
                 r.alongHalfWidth = pick(half)
                 r.alongCentre = pick(0.15...0.85) * (alongFilm ? frame.y : frame.x)
                 r.fan = pick(cause.fan)
             }
         case .acrossFilm:
-            // A band across the film from x = offset, `depth` wide; a wound roll repeats it every π·d.
+            // A band (or a spot, with a window) across the film from x = offset, brightest at its hard edge and fading
+            // across its width; a wound roll repeats it every π·d. One band starts inside the frame.
             r.normal = SIMD2(1, 0)
             r.width = depth
+            r.tailPenumbra = max(cause.tailShare * depth, r.penumbra)
             r.period = cause.rollDiameter.map { Double.pi * pick($0) } ?? 0
-            // One band starts inside the frame; a wound roll's repeats follow every period.
             r.offset = pick(0...1) * (frame.x - depth)
-            r.source = depth
+            r.source = 0
+            if let half = cause.alongHalfWidth {
+                r.alongHalfWidth = pick(half)
+                r.alongCentre = pick(0.1...0.9) * frame.y
+            }
         }
         return r
     }
 
-    /// The leak's shares of the peak at frame point `p` (mm), per side (back, front, piped) (kernel `lightLeak`).
+    /// The leak's shares of the peak at frame point `p` (mm), per side (back, front, piped) (kernel `lightLeakRecord`).
     static func field(at p: SIMD2<Double>, records: [Record], variation: Int) -> SIMD3<Double> {
         var f = SIMD3<Double>.zero
-        for r in records {
+        for r in records where r.strength > 0 {
             let along = dot(p, SIMD2(abs(r.normal.y), abs(r.normal.x)))
             var d = dot(p, r.normal) - r.offset
+            let undisplaced = d
             if r.ragged > 0 {
-                let lane = UInt32(2 * r.lane)
-                let n =
-                    valueNoise(along * raggedCellsPerMillimetre, lane: lane, variation: variation) * (2.0 / 3)
-                    + valueNoise(along * raggedCellsPerMillimetre * 3, lane: lane + 1, variation: variation) / 3
-                d += r.ragged * 2 * (n - 0.5)
+                for (octave, wavelength) in raggedSwellWavelengths.enumerated() {
+                    let n = valueNoise(along / wavelength, lane: swellLane + UInt32(2 * r.lane + octave), variation: variation)
+                    d += r.ragged * raggedSwellShare * raggedSwellWeights[octave] * 2 * (n - 0.5)
+                }
+                // Then sampled at the swollen (along, across) point: fingers are a level set of isotropic noise.
+                let across = d
+                let reach = exp2(-(across / raggedReachMillimetres) * (across / raggedReachMillimetres))
+                for (octave, wavelength) in raggedWavelengths.enumerated() {
+                    let n = valueNoise(SIMD2(along, across) / wavelength, lane: UInt32(4 * r.lane + octave), variation: variation)
+                    d += r.ragged * reach * raggedWeights[octave] * 2 * (n - 0.5)
+                }
             }
             // Wrapped opposite the band's middle, so both penumbras stay whole.
             if r.period > 0 { d -= r.period * ((d - r.width / 2) / r.period + 0.5).rounded(.down) }
             var e = smoothstep(-r.penumbra / 2, r.penumbra / 2, d)
-            if r.width > 0 { e *= 1 - smoothstep(r.width - r.penumbra / 2, r.width + r.penumbra / 2, d) }
-            e *= exp2(-r.fallPerMillimetre * max(r.source - d, 0))
+            if r.width > 0 { e *= 1 - smoothstep(r.width - r.tailPenumbra / 2, r.width + r.tailPenumbra / 2, d) }
+            let body = r.period > 0 ? d : undisplaced
+            e *= exp2(-r.fallPerMillimetre * abs(r.source - body))
             if r.alongHalfWidth > 0 {
-                let half = r.alongHalfWidth + r.fan * max(r.source - d, 0)
-                e *= 1 - smoothstep(half - r.penumbra, half + r.penumbra, abs(along - r.alongCentre))
+                let half = r.alongHalfWidth + r.fan * max(r.source - body, 0)
+                let soft = max(r.penumbra, r.tailPenumbra) / 2
+                e *= 1 - smoothstep(half - soft, half + soft, abs(along - r.alongCentre))
             }
             if r.seamVariation > 0 {
                 e *= 1 - r.seamVariation * valueNoise(along * seamCellsPerMillimetre, lane: seamLane + UInt32(r.lane), variation: variation)
@@ -216,18 +252,24 @@ enum LightLeak {
         return f
     }
 
-    /// Red-layer exposure of the peak at `amount`: 0.18·(2^(peakStops·amount) − 1), so 0 is no leak.
-    static func peakExposure(amount: Double) -> Double { 0.18 * (pow(2, peakStops * amount) - 1) }
+    /// Red-layer exposure of the peak at `amount`, so 0 is no leak.
+    static func peakExposure(amount: Double) -> Double { 0.18 * (pow(2, peakStops * pow(amount, amountCurve)) - 1) }
 
-    /// Linear P3 light of a side's peak at `amount`, through `model`'s inverse sensitivity so the layers see its shares.
-    static func light(_ side: Side, for model: FilmModel, amount: Double) -> SIMD3<Double> {
-        let shares: SIMD3<Double>
-        switch side {
-        case .back: shares = backLayerShares
-        case .front: shares = frontLayerShares
-        case .piped: shares = pipedLayerShares
+    /// Layer exposure of each side's field `f` at `amount`: red the field's share of the peak, green and blue its
+    /// shares, which follow the side's own log exposure (kernel `leakLayerExposure`).
+    static func layerExposure(_ f: SIMD3<Double>, amount: Double) -> SIMD3<Double> {
+        let peak = peakExposure(amount: amount)
+        return Side.allCases.reduce(SIMD3<Double>.zero) { total, side in
+            let exposure = peak * f[Int(side.rawValue)]
+            guard exposure > 0, let pair = shares[side] else { return total }
+            let t = smoothstep(shareOnsetStops.lowerBound, shareOnsetStops.upperBound, log2(exposure / 0.18))
+            return total + exposure * (pair.faint + (pair.strong - pair.faint) * t)
         }
-        return model.inverseSensitivity * (shares * peakExposure(amount: amount))
+    }
+
+    /// Linear P3 light that exposes the layers by `layerExposure`, through `model`'s inverse sensitivity.
+    static func light(_ f: SIMD3<Double>, for model: FilmModel, amount: Double) -> SIMD3<Double> {
+        model.inverseSensitivity * layerExposure(f, amount: amount)
     }
 
     /// Frame point in mm (long axis first) of normalized image point `u` (0…1 over x and y).
@@ -245,8 +287,25 @@ enum LightLeak {
         return a + (b - a) * smoothstep(0, 1, x - i)
     }
 
-    /// Lanes: ragged boundaries use 2·record and 2·record + 1, seams `seamLane` + record, the draws `parameterLane`.
+    /// 2D value noise at `p`: smoothstep between the four hashed lattice values around it (kernel `lightLeakNoise2`).
+    static func valueNoise(_ p: SIMD2<Double>, lane: UInt32, variation: Int) -> Double {
+        let i = p.rounded(.down)
+        let t = SIMD2(smoothstep(0, 1, p.x - i.x), smoothstep(0, 1, p.y - i.y))
+        func h(_ dx: Int32, _ dy: Int32) -> Double { hash2(Int32(i.x) + dx, Int32(i.y) + dy, lane: lane, variation: variation) }
+        let bottom = h(0, 0) + (h(1, 0) - h(0, 0)) * t.x
+        let top = h(0, 1) + (h(1, 1) - h(0, 1)) * t.x
+        return bottom + (top - bottom) * t.y
+    }
+
+    /// Uniform 0…1 of 2D lattice point (i, j) in `lane` (kernel `lightLeakHash2`).
+    static func hash2(_ i: Int32, _ j: Int32, lane: UInt32, variation: Int) -> Double {
+        Double(pcg4d(SIMD4(UInt32(bitPattern: i), UInt32(bitPattern: j), UInt32(variation), lane &+ hashKey)).x) / 4_294_967_296
+    }
+
+    /// Lanes: ragged octaves use 4·record + octave, swells `swellLane` + 2·record + octave, seams `seamLane` + record,
+    /// the draws `parameterLane`.
     static let seamLane: UInt32 = 16
+    static let swellLane: UInt32 = 20
     static let parameterLane: UInt32 = 31
 
     /// Uniform 0…1 of lattice point `i` in `lane` (kernel `lightLeakHash`).
@@ -274,17 +333,25 @@ enum LightLeak {
 
     private static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double { FilmModel.smoothstep(a, b, x) }
 
-    /// The kernel's arguments after the scene: frame, the back, front and piped lights (piped w: the variation), then
-    /// four rows per record.
+    /// The kernel's arguments after the scene: frame; the inverse sensitivity's rows (row 0 w: the peak exposure, row 1
+    /// w: the variation); faint and strong shares of the back, front and piped sides; the onset stops; five rows per
+    /// record.
     static func kernelArguments(extent: CGRect, model: FilmModel, amount: Double, variation: Int) -> [CIVector] {
         let aspect = min(extent.width, extent.height) / max(extent.width, extent.height)
         let records = records(variation: variation, aspect: aspect)
         let padded = records + Array(repeating: Record(), count: maximumRecords - records.count)
+        let inverse = (0..<3).map {
+            SIMD3(model.inverseSensitivity[0][$0], model.inverseSensitivity[1][$0], model.inverseSensitivity[2][$0])
+        }
+        let shareRows = Side.allCases.flatMap { side -> [CIVector] in
+            let pair = shares[side] ?? (.zero, .zero)
+            return [CIVector(pair.faint, w: 0), CIVector(pair.strong, w: 0)]
+        }
         return [
-            CIVector(cgRect: extent), CIVector(light(.back, for: model, amount: amount), w: 0),
-            CIVector(light(.front, for: model, amount: amount), w: 0),
-            CIVector(light(.piped, for: model, amount: amount), w: Double(variation)),
-        ] + padded.flatMap(\.rows).map { CIVector($0) }
+            CIVector(cgRect: extent), CIVector(inverse[0], w: peakExposure(amount: amount)), CIVector(inverse[1], w: Double(variation)),
+            CIVector(inverse[2], w: 0),
+        ] + shareRows + [CIVector(x: shareOnsetStops.lowerBound, y: shareOnsetStops.upperBound, z: 0, w: 0)]
+            + padded.flatMap(\.rows).map { CIVector($0) }
     }
 }
 
