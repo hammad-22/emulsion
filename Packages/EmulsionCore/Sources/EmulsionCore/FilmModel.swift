@@ -48,9 +48,6 @@ public struct FilmModel: Sendable, Equatable {
     /// Scene mid-gray (18%) is timed to this display-linear value on every channel.
     public let middleGrayOut: Double
 
-    /// The stock's grain structure, if its file has one.
-    public let grainStructure: GrainStructure?
-
     /// Printer lights (log10 print exposure per channel) solved for a neutral mid-gray.
     public private(set) var printerLights = SIMD3<Double>(repeating: 0)
 
@@ -69,7 +66,6 @@ public struct FilmModel: Sendable, Equatable {
         printDyes = stock.print.dyes
         highlightChromaRetention = stock.rendering.highlightChromaRetention
         middleGrayOut = stock.rendering.middleGrayOut
-        grainStructure = stock.grain
         calibrate()
         try validateCalibration()
     }
@@ -217,7 +213,6 @@ extension FilmModel {
             (0...1).contains(rendering.highlightChromaRetention), "highlight chroma retention must be between 0 and 1.")
         try requireRowsSumToOne(negative.sensitivity, "sensitivity")
         try requireRowsSumToOne(print.dyes, "print dye")
-        try require(stock.grain?.isValid ?? true, "grain structure needs 2 cells and shares under 1 in total, 8 ascending tone knots.")
     }
 
     /// Rows summing to 1 is what keeps neutral light neutral through the matrix.

@@ -47,22 +47,15 @@ enum Grain {
     }
 
     /// Density σ per pixel and layer before the clump blur (kernel `densitySigma`); see docs/FILM-THEORY.md §6.2.
-    /// With a structure, σ is read at its tone knots and weighted there, as the kernel's table is.
-    static func densitySigma(
-        logExposure: SIMD3<Double>, amount: Double, size: Double, longEdge: Double, structure: GrainStructure? = nil
-    ) -> SIMD3<Double> {
-        let s = scale(amount: amount, size: size, longEdge: longEdge)
-        guard let structure else { return sigmaD48(logExposure: logExposure) * s }
-        return interpolated(table(structure).map { $0.sigma }, at: logExposure, knots: structure.toneLogExposure) * s
+    static func densitySigma(logExposure: SIMD3<Double>, amount: Double, size: Double, longEdge: Double) -> SIMD3<Double> {
+        sigmaD48(logExposure: logExposure) * scale(amount: amount, size: size, longEdge: longEdge)
     }
 
     /// Density added to the negative layers for `noise` (kernel `grainDensity`).
     static func density(
-        logExposure: SIMD3<Double>, noise: SIMD3<Double>, amount: Double, size: Double, color: Double, longEdge: Double,
-        structure: GrainStructure? = nil
+        logExposure: SIMD3<Double>, noise: SIMD3<Double>, amount: Double, size: Double, color: Double, longEdge: Double
     ) -> SIMD3<Double> {
-        let sigma = densitySigma(logExposure: logExposure, amount: amount, size: size, longEdge: longEdge, structure: structure)
-        return FilmModel.saturated(sigma * noise, color)
+        FilmModel.saturated(densitySigma(logExposure: logExposure, amount: amount, size: size, longEdge: longEdge) * noise, color)
     }
 
     /// The clump blur's σ in pixels for `size` on an image with this long edge.
@@ -71,29 +64,10 @@ enum Grain {
     }
 
     /// The kernels' g0…g7, (σ red, σ green, σ blue, knot) per knot with σ per pixel, then grainColor.
-    static func kernelArguments(
-        amount: Double, size: Double, color: Double, longEdge: Double, structure: GrainStructure? = nil
-    ) -> [Any] {
+    static func kernelArguments(amount: Double, size: Double, color: Double, longEdge: Double) -> [Any] {
         let s = scale(amount: amount, size: size, longEdge: longEdge)
-        let rows = structure.map(table) ?? zip(knotValues, logExposureKnots).map { (sigma: $0, knot: $1) }
-        return rows.map { CIVector($0.sigma * s, w: $0.knot) } + [color]
-    }
-
-    /// The σ table at a structure's tone knots: the datasheet σ there times the tone factor.
-    private static func table(_ structure: GrainStructure) -> [(sigma: SIMD3<Double>, knot: Double)] {
-        zip(structure.toneLogExposure, structure.toneFactor).map { knot, factor in
-            (sigmaD48(logExposure: SIMD3(repeating: knot)) * factor, knot)
-        }
-    }
-
-    /// Piecewise-linear interpolation of per-layer `values` at `knots`, held at the ends (the kernel's `densitySigma`).
-    private static func interpolated(_ values: [SIMD3<Double>], at x: SIMD3<Double>, knots: [Double]) -> SIMD3<Double> {
-        var sigma = values[0]
-        for i in 0..<(knots.count - 1) {
-            let t = (x - knots[i]) / (knots[i + 1] - knots[i])
-            sigma += (values[i + 1] - values[i]) * simd_clamp(t, .zero, .one)
-        }
-        return sigma
+        let knots = zip(knotValues, logExposureKnots).map { sigma, knot in CIVector(sigma * s, w: knot) }
+        return knots + [color]
     }
 
     private static func scale(amount: Double, size: Double, longEdge: Double) -> Double {
@@ -108,24 +82,6 @@ extension Kernels {
     /// layer, white, deterministic for `seed` (kernel `grainNoise`).
     func grainNoise(_ extent: CGRect, seed: Double) throws -> CIImage {
         try run(grainNoise, extent, [seed])
-    }
-
-    /// Grain noise with a stock's structure (kernel `grainStructureNoise`): fine clumps plus smooth blotches, lengths in
-    /// film µm times `size`. Fine grain keeps its variance per pixel (the σ table scales it by Selwyn); the blotches keep
-    /// their amplitude per film area, so their gain follows the pixel pitch against the structure's reference pitch.
-    func grainNoise(_ extent: CGRect, seed: Double, size: Double, structure: GrainStructure?) throws -> CIImage {
-        guard let structure else { return try grainNoise(extent, seed: seed, size: size) }
-        let pitch = FilmLook.micrometresPerPixel(longEdge: max(extent.width, extent.height))
-        let fine = size * structure.fineSigmaMicrometres / pitch
-        let cells = structure.cellMicrometres.map { size * $0 / pitch }
-        let blotchGain = pitch / structure.referencePitchMicrometres
-        let gains = structure.cellShares.map { $0.squareRoot() * blotchGain }
-        return try run(
-            grainStructureNoise, extent,
-            [
-                seed, fine >= Grain.minimumClumpSigmaPixels ? fine : 0, CIVector(x: cells[0], y: cells[1], z: 0, w: 0),
-                CIVector(x: structure.fineShare.squareRoot(), y: gains[0], z: gains[1], w: 0),
-            ])
     }
 
     /// `grainNoise` blurred into clumps for grain `size` (`Grain.clumpSigmaPixels`) in one pass (kernel `grainClumpNoise`).

@@ -18,8 +18,6 @@ public struct FilmStock: Codable, Sendable, Equatable {
     public var negative: Negative
     public var print: Print
     public var rendering: Rendering
-    /// Grain structure (MOV-162); without it grain is the datasheet granularity with a single fine clump.
-    public var grain: GrainStructure?
 
     public init(name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering) {
         self.formatVersion = Self.supportedFormatVersion
@@ -149,7 +147,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
 
     // MARK: Files
 
-    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering, grain }
+    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -164,7 +162,6 @@ public struct FilmStock: Codable, Sendable, Equatable {
         negative = try c.decode(Negative.self, forKey: .negative)
         print = try c.decode(Print.self, forKey: .print)
         rendering = try c.decode(Rendering.self, forKey: .rendering)
-        grain = try c.decodeIfPresent(GrainStructure.self, forKey: .grain)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.
