@@ -20,7 +20,7 @@ extension CIImage {
     /// intermediate: Core Image would otherwise fold successive halvings into one sparse sample and
     /// drop small highlights.
     func halved() -> CIImage {
-        transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)).insertingIntermediate(cache: false)
+        transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)).insertingIntermediate(cache: true)
     }
 
     func lanczosScaled(by scale: CGFloat) -> CIImage {

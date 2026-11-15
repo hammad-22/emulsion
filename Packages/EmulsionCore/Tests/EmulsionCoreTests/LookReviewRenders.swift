@@ -12,8 +12,9 @@ import Testing
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
 /// licence, so their renders stay local).
 ///
-/// Full-size renders can come back with corrupted tiles (MOV-147), so each variant is rendered until two renders are
-/// byte-identical, at most `maximumRenders` times; the test fails when no two agree.
+/// Full-size renders can come back with corrupted tiles (MOV-147): each variant is rendered until two renders are
+/// byte-identical (at most `maximumRenders`), then tile-checked against an independent render from a buffered develop;
+/// the test fails, loudly, on either.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["EMULSION_LOOK_REVIEW_DIR"] != nil), .serialized)
 struct LookReviewRenders {
     private static var environment: [String: String] { ProcessInfo.processInfo.environment }
@@ -41,6 +42,7 @@ struct LookReviewRenders {
             ("tungsten800-halation-A-subtle", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 1 }),
             ("tungsten800-halation-B-medium", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 2 }),
             ("tungsten800-halation-C-stronger", seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 3 }),
+            ("tungsten800-no-halo", seeded(CuratedLooks.tungsten800) { $0.halation = 0 }),
         ]
     }
 
@@ -75,8 +77,26 @@ struct LookReviewRenders {
                     Issue.record("\(file.lastPathComponent): no two of \(renders.count) renders were byte-identical (MOV-147)")
                     continue
                 }
+                // Checked against an independent render: the same settings from a develop rendered into a buffer first,
+                // which takes the lazy RAW decode out of the graph. A repeat can't catch a corruption that repeats.
+                let reference = try renderer.export(
+                    renderer.render(renderer.materialize(developed), variant.adjustments), format: .jpeg, quality: 0.95)
+                let worst = try #require(
+                    TileComparison.decoded(agreed).flatMap { image in
+                        TileComparison.decoded(reference).flatMap { TileComparison.worstTile(image, against: $0) }
+                    })
+                guard worst.codes < TileComparison.corruptionThreshold else {
+                    let codes = String(format: "%.1f", worst.codes)
+                    Issue.record(
+                        "\(file.lastPathComponent): tile at x \(worst.x), y \(worst.y) differs from the independent render by \(codes) codes (MOV-147)"
+                    )
+                    try agreed.write(to: output.appending(path: "\(name).\(variant.name).CORRUPT.jpg"))
+                    continue
+                }
                 try agreed.write(to: file)
-                print("\(file.lastPathComponent): " + Self.report(developed, balance: balance, renders: renders.count))
+                print(
+                    "\(file.lastPathComponent): " + Self.report(developed, balance: balance, renders: renders.count)
+                        + String(format: ", worst tile against the independent render %.2f codes", worst.codes))
             }
         }
     }

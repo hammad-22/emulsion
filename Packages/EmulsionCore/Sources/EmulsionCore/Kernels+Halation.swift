@@ -42,7 +42,7 @@ extension Kernels {
     /// The clipped light of `scene`, as an intermediate so no later downscale runs before its clip test (ENGINE.md).
     func clippedLight(of scene: CIImage, clipLevel: Double) throws -> CIImage {
         try run(highlightClippedLight, scene.extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
-            .insertingIntermediate(cache: false)
+            .insertingIntermediate(cache: true)
     }
 
     /// The clipped highlights of `scene`: `light` if given, else its own; `keep` may render the tiny parts into buffers.
@@ -123,6 +123,6 @@ extension Kernels {
                 image: image.clampedToExtent().samplingNearest(), arguments: [CIVector(cgRect: mirror)])
         else { throw EmulsionError.renderFailed }
         // An intermediate, so a later scale is not folded into the warp's nearest sampling.
-        return mirrored.insertingIntermediate(cache: false)
+        return mirrored.insertingIntermediate(cache: true)
     }
 }
