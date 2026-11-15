@@ -83,8 +83,22 @@ struct PhotoStoreTests {
 
     @Test func grainSeedsAreWholeNumbersInTheKernelsRange() {
         let seeds = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
-        #expect(seeds.allSatisfy { (0...1023).contains($0) && $0.rounded() == $0 })
-        #expect(Set(seeds).count > 1, "photos get different grain")
+        #expect(seeds.allSatisfy { (0..<Double(Adjustments.grainSeedCount)).contains($0) && $0.rounded() == $0 && Double(Float($0)) == $0 })
+        #expect(Set(seeds).count == seeds.count, "500 photos, 500 different grain patterns")
+    }
+
+    /// With 1024 seeds two photos in a 100-photo library shared a grain pattern about 99% of the time; IDs that agree in
+    /// their first two bytes (the old seed) now differ.
+    @Test func photosThatSharedASeedNowDiffer() throws {
+        let a = try #require(UUID(uuidString: "12340000-0000-0000-0000-000000000000"))
+        let b = try #require(UUID(uuidString: "12340200-0000-0000-0000-000000000000"))
+        #expect(Adjustments.defaults(for: a).seed != Adjustments.defaults(for: b).seed)
+    }
+
+    @Test func samplePrintsEachHaveTheirOwnGrain() {
+        let seeds = PhotoStore.sampleURLs.map { Adjustments.sample(named: $0.lastPathComponent).seed }
+        #expect(Set(seeds).count == seeds.count)
+        #expect(seeds.allSatisfy { $0 >= 0 && $0 < Double(Adjustments.grainSeedCount) && $0.rounded() == $0 })
     }
 
     @Test func samplesImportAndRender() async throws {

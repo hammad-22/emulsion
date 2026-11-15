@@ -64,18 +64,18 @@ public final class Renderer: @unchecked Sendable {
             let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: scene, clipLevel: clipLevel)
             estimate = (energy, highlights)
         }
-        // Halation and grain act inside the film kernels, on layer exposure and negative density
-        // (see `Halation`, `Grain`); with both off the film kernels run without them.
+        // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
+        // (`Kernels.printGrain`).
         let glow =
             a.halation > 0 ? try kernels.halationGlow(of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate) : nil
-        let noise = a.grain > 0 ? try kernels.grainNoise(extent, seed: a.seed, size: a.grainSize) : nil
-        var image = try filmPrint(negative, glow: glow, noise: noise, a)
+        var image = try filmPrint(negative, glow: glow, a)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
+        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed) }
         return image.cropped(to: extent)
     }
 
@@ -85,11 +85,10 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
-    /// (`Kernels.halationGlow`) and grain `noise` (`Kernels.grainNoise`) over its extent; a missing
-    /// one adds exactly nothing (a black sampler, and k = 0 or σ·0). With neither, the variants
-    /// without samplers and texture arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run.
-    /// The rating (`Adjustments.ratingStops`) is folded into the exposure and printer-light arguments.
-    func filmPrint(_ negative: Negative, glow: CIImage?, noise: CIImage?, _ a: Adjustments) throws -> CIImage {
+    /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
+    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
+    /// into the exposure and printer-light arguments.
+    func filmPrint(_ negative: Negative, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
         let scene = exposedScene(negative, a)
         let extent = scene.extent
         let model = a.model
@@ -101,17 +100,13 @@ public final class Renderer: @unchecked Sendable {
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
-        guard glow != nil || noise != nil else {
+        guard let glow else {
             return try kernels.run(
                 relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [scene] + film + ends)
         }
-        let black = CIImage(color: .black).cropped(to: extent)
-        let texture =
-            Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing)
-            + Grain.kernelArguments(amount: a.grain, size: a.grainSize, color: a.grainColor, longEdge: max(extent.width, extent.height))
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [scene, glow ?? black, noise ?? black] + film + ends + texture)
+            [scene, glow] + film + ends + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing))
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is

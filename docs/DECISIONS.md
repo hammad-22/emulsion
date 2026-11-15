@@ -4,6 +4,17 @@
 
 Tungsten 800 halation (owner, final): lamp energy 5.25 stops, i.e. slightly less than the 5.5 between A=5 and B=6; scatter share 0.05; spread 0.4 (MOV-148). The halation amount now means the share of exposing light that scatters into the base, 0…0.1 (`Halation.maxScatterShare`): the owner rejected a red veil over the whole photo, and their film shows no ordinary-light halation at edges. This makes every look's halation much subtler, deliberately; Night Glow (0.65, unbacked, no lamp estimate) is now far weaker and is flagged for the owner, not retuned.
 
+## 15 November 2026: the looks' grain is main's grain with four film-like changes (owner, MOV-162)
+
+After grain v2 (datasheet density grain, MOV-30) and a grain fitted to the owner's scans (MOV-162, v3), the owner judged
+whole-photo renders and preferred main's original grain ("at least it looks like proper grain, but not too much"), then
+picked option 6 of the research candidates built on it: film tone (strongest in dark mids, fading in highlights),
+softer specks, uneven speck brightness and a hint of color (12%) — "I like this version for the grain". Every film look
+uses it (`Kernels.printGrain`), matched to main's strength: default 0.35, curated 0.25 / 0.15 / 0.405 (Night Glow), film
+grain 0…1. Above 0.45 only the fine octaves grow, so the slider's top stays fine on smooth sky. Grain v2, its datasheet
+tables and tools, and grain size/color are removed; the research is summarised on MOV-162. This replaces the 14 November
+grain defaults below.
+
 ## 15 November 2026: AGPL-3.0-only, one repository (owner)
 
 - **Licence:** the whole repository (engine, app logic, UI, apps, tools) moves from Apache-2.0 to **AGPL-3.0-only**. Why: the owner doesn't want a closed commercial product built on this work; AGPL requires anyone who distributes Emulsion or a modified version to publish their source under the same licence, while the owner, who holds all the copyright, keeps every option (App Store, closed Pro features, commercial licences).

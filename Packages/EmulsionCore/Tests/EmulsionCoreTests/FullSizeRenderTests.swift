@@ -21,26 +21,36 @@ struct FullSizeRenderTests {
         look.seed = 7
         return look
     }()
+    /// Tungsten 800 (MOV-148): the tungsten stock's 3200 K develop, the clipped-highlight estimate and scan toning.
+    static let tungsten800: Adjustments = {
+        var look = CuratedLooks.tungsten800
+        look.seed = 7
+        return look
+    }()
 
-    @Test func fullSizeRendersMatchAnIndependentDecode() throws {
+    @Test(arguments: [("halation", look), ("tungsten800", tungsten800)])
+    func fullSizeRendersMatchAnIndependentDecode(_ lookName: String, _ look: Adjustments) throws {
         let urls = try RAWDevelopSupport.sampleURLs()
         try #require(!urls.isEmpty, "EMULSION_RAW_SAMPLES lists no .dng files")
         for url in urls {
-            let name = url.lastPathComponent
+            let name = "\(url.lastPathComponent) \(lookName)"
+            let balance = look.developWhiteBalance
             let data = try Data(contentsOf: url)
             let renderer = try Renderer()
             let anchor = try #require(renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
-            let reference = try Self.pixels(renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor), Self.look)))
+            let reference = try Self.pixels(
+                renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor, whiteBalance: balance), look)))
             // Another context decoding the same file first changed which renders corrupted.
             let other = try Renderer()
-            _ = try other.export(other.render(other.developer.develop(data, exposureAnchorStops: anchor), Self.look), format: .jpeg)
+            _ = try other.export(
+                other.render(other.developer.develop(data, whiteBalance: balance, exposureAnchorStops: anchor), look), format: .jpeg)
             var outputs: [String: Set<Data>] = [:]
             for run in 0..<Self.repeats {
-                let developed = try renderer.developer.develop(data, exposureAnchorStops: anchor)
-                outputs["export", default: []].insert(try renderer.export(renderer.render(developed, Self.look), format: .jpeg))
-                let rendered = try Self.pixels(renderer.cgImage(renderer.render(developed, Self.look)))
+                let developed = try renderer.developer.develop(data, whiteBalance: balance, exposureAnchorStops: anchor)
+                outputs["export", default: []].insert(try renderer.export(renderer.render(developed, look), format: .jpeg))
+                let rendered = try Self.pixels(renderer.cgImage(renderer.render(developed, look)))
                 // A later graph that reads the develop with no caching at all: a lazy decode corrupts there.
-                let uncached = try Self.pixels(Self.renderUncached(renderer.render(Self.uncachedRead(developed), Self.look)))
+                let uncached = try Self.pixels(Self.renderUncached(renderer.render(Self.uncachedRead(developed), look)))
                 for (label, pixels) in [("render", rendered), ("uncached read", uncached)] {
                     let bad = Self.badTiles(pixels, reference)
                     #expect(bad.isEmpty, "\(name) \(label) \(run): \(bad.count) tiles off, first \(bad.first.map { "\($0)" } ?? "")")
