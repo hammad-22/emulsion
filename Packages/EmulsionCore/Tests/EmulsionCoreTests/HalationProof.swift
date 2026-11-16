@@ -67,30 +67,20 @@ struct HalationProof {
         }
         try Self.write(ratio, directory.appending(path: "red-vs-blue-display.csv"))
 
-        // Added red-layer exposure around HalationDisc (unbacked, amount 1), ring means, beside the
-        // mixture and the exact derived profile, each convolved with the disc.
+        // Added red-layer exposure around HalationDisc (unbacked, amount 1), ring means, beside the derived profile
+        // (`Halation.kernel`) convolved with the disc.
         let share = HalationTests.share().x
-        let exact = try ColorReferences.halationKernel().irradianceProfile()
-        func exactKernel(_ r: Double) -> Double {
-            guard let upper = exact.rT.firstIndex(where: { $0 >= r }) else { return 0 }
-            guard upper > 0 else { return exact.hT2[0] }
-            let t = (r - exact.rT[upper - 1]) / (exact.rT[upper] - exact.rT[upper - 1])
-            return exact.hT2[upper - 1] + t * (exact.hT2[upper] - exact.hT2[upper - 1])
-        }
         let disc = HalationDisc(size: size)
         let added = try HalationTests.addedExposure(disc.scene, on)
-        let perBase = Halation.pixelsPerBaseThickness(longEdge: Double(size))
+        let mmPerPixel = Halation.millimetresPerPixel(longEdge: Double(size))
         let (light, background) = (disc.discExposure().x, disc.backgroundExposure)
-        var layer = ["radius_px,radius_t,radius_frame,dE_red_measured,dE_red_mixture,dE_red_exact"]
+        var layer = ["radius_px,radius_mm,dE_red_measured,dE_red_derived"]
         for ring in Self.ringMeans(added, size: size).prefix(120) {
             let r = ring.radius
-            let at = SIMD2(Double(size / 2 + r), Double(size / 2))
             let own = Float(r) < disc.radius ? light : background
-            let mixture = share * (background + (light - background) * disc.discShare(at: at) - own)
-            let derived = share * (background + (light - background) * disc.discShare(at: at, kernel: exactKernel) - own)
-            layer.append(
-                String(
-                    format: "%d,%.4f,%.5f,%.6f,%.6f,%.6f", r, Double(r) / perBase, Double(r) / Double(size), ring.mean.x, mixture, derived))
+            let derived =
+                share * (background + (light - background) * disc.discShare(at: SIMD2(Double(size / 2 + r), Double(size / 2))) - own)
+            layer.append(String(format: "%d,%.4f,%.6f,%.6f", r, Double(r) * mmPerPixel, ring.mean.x, derived))
         }
         try Self.write(layer, directory.appending(path: "radial-red-layer-exposure.csv"))
 

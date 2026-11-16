@@ -78,7 +78,7 @@ float3 fitP3(float3 rgb) {
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
 // filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone.
-// Halation (filmSystem, filmSystemRelative): the scene sampler is followed by `glow` (halationMix: rgb = the glow G
+// Halation (filmSystem, filmSystemRelative): the scene sampler is followed by `glow` (halationConvolution: rgb = the glow G
 // per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
 // baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
 // packed by Halation.swift). filmSystemPlain and filmSystemRelativePlain (halation off) take the same arguments
@@ -361,7 +361,6 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 
 // Clipped-highlight estimate (Halation+HighlightEnergy.swift); artistic, see docs/ENGINE.md "Night film".
 constant float2 highlightEnergySurround=float2(0.08,0.3);
-constant float2 highlightEnergyFrameKey=float2(0.09,0.15);
 // Largest boosted layer exposure: 2^14 keeps the half-float glow finite.
 constant float halationMaxSourceExposure=16384.0;
 // Scene light → clipped light c = rgb·smoothstep(start, clip, brightest channel), opaque.
@@ -369,28 +368,28 @@ extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energ
     float3 rgb=sample.rgb/max(sample.a,1e-6);
     return float4(rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z))),1.0);
 }
-// Scene light → brightness relative to the clip, clamped to 0…1, opaque; blurred into the surround.
+// Scene light → its clipped share w = smoothstep(start, clip, brightest channel), opaque; blurred into the surround,
+// the share of clipped light around a pixel (a lamp's is small, a clipped sky's large).
 extern "C" float4 highlightSurroundSource(coreimage::sample_t sample, float4 energy) {
     float3 rgb=sample.rgb/max(sample.a,1e-6);
-    float u=clamp(max(rgb.x,max(rgb.y,rgb.z))/energy.z,0.0,1.0);
-    return float4(u,u,u,1.0);
+    float w=smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z)));
+    return float4(w,w,w,1.0);
 }
 // Scene light (working space, premultiplied) → layer exposure E = max(sensitivity·saturated(p), 0)
 // (rgb = red, green, blue layer), opaque: the film kernels' layer exposure without the exposure
-// control. The renderer blurs it with each of the profile's Gaussians.
+// control. The renderer convolves it with the profile (halationConvolution).
 float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturation) {
     return max(layerExposure(saturated(p,saturation),m0.xyz,m1.xyz,m2.xyz),0.0);
 }
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
-// halationSource boosted by p + (2^stops − 1)·s·g·max(c, 0) (resampled c rings below 0), capped.
+// halationSource boosted by p + gain·max(c, 0), capped: gain = energy.x (a lamp: little clipped light around it) moving
+// to energy.w (an extended clipped area) as the surround's clipped share rises.
 extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
-                                        coreimage::sample_t frameKey, float4 m0, float4 m1, float4 m2, float saturation,
-                                        float4 energy) {
-    float dark=(1.0-smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r))
-               *(1.0-smoothstep(highlightEnergyFrameKey.x,highlightEnergyFrameKey.y,frameKey.r));
-    float3 p=toP3(sample.rgb/max(sample.a,1e-6)+energy.x*dark*max(clippedLight.rgb,0.0));
+                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy) {
+    float gain=mix(energy.x,energy.w,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r));
+    float3 p=toP3(sample.rgb/max(sample.a,1e-6)+gain*max(clippedLight.rgb,0.0));
     return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }
 // Warp: destination coordinate → the source coordinate reflected at the edges of `extent` (x, y,
@@ -417,10 +416,39 @@ extern "C" float4 gaussianPass(coreimage::sampler image, float2 step, float sigm
     }
     return sum/total;
 }
-// The three blurred layer exposures → the glow G = Σ weights_j·blur_j (rgb per layer), opaque.
-// Unclamped: one weight is negative, and the film kernels clamp G at 0.
-extern "C" float4 halationMix(coreimage::sample_t blur0, coreimage::sample_t blur1, coreimage::sample_t blur2, float4 weights) {
-    return float4(weights.x*blur0.rgb+weights.y*blur1.rgb+weights.z*blur2.rgb,1.0);
+// Sampler kernel: one axis (`axis` (1, 0) or (0, 1)) of the tent-weighted resampling of `image` (opaque; its extent
+// `frame`: x, y, width, height) to cells of `factor` pixels counted from the frame's origin: output cell X averages the
+// pixels within `factor` of its centre (X + 0.5)·factor with weights 1 − |distance|/factor, normalized (edges included).
+// Across the axis the output pixel reads the frame's pixel at the same index. Opaque. Halation's working grid.
+extern "C" float4 halationTentAverage(coreimage::sampler image, float4 frame, float factor, float2 axis, coreimage::destination dest) {
+    float2 d=dest.coord();
+    float centre=(floor(dot(d,axis))+0.5)*factor;
+    int first=max(int(floor(centre-factor)),0), last=min(int(ceil(centre+factor)),int(dot(frame.zw,axis))-1);
+    float2 across=(frame.xy+d)*(float2(1.0)-axis);
+    float start=dot(frame.xy,axis);
+    float3 sum=float3(0.0);
+    float total=0.0;
+    for(int x=first;x<=last;x++) {
+        float w=max(1.0-abs(float(x)+0.5-centre)/factor,0.0);
+        sum+=w*image.sample(image.transform(across+axis*(start+float(x)+0.5))).rgb;
+        total+=w;
+    }
+    return float4(sum/max(total,1e-6),1.0);
+}
+// Sampler kernel: the glow G (rgb per layer, opaque), `image` (the layer exposure on the working grid, reflected at its
+// edges) convolved with the (2·radius + 1)² taps in `weights` (r = weight, unit sum; Halation.kernelWeights).
+// Unclamped; the film kernels clamp G at 0.
+extern "C" float4 halationConvolution(coreimage::sampler image, coreimage::sampler weights, float radius, coreimage::destination dest) {
+    int n=int(radius);
+    float2 c=dest.coord();
+    float3 sum=float3(0.0);
+    for(int j=-n;j<=n;j++) {
+        for(int i=-n;i<=n;i++) {
+            float w=weights.sample(weights.transform(float2(float(i+n),float(j+n))+0.5)).r;
+            if(w>0.0) sum+=w*image.sample(image.transform(c+float2(float(i),float(j)))).rgb;
+        }
+    }
+    return float4(sum,1.0);
 }
 
 // ---- Print grain (the looks' grain, MOV-162) ----

@@ -1,52 +1,114 @@
 import CoreImage
 import Foundation
+import Synchronization
 import simd
 
 /// Halation: light that crosses the emulsion, reflects at the back of the base and re-exposes the
 /// emulsion from behind (`docs/FILM-THEORY.md` §6.1). Linear in exposure: no threshold, no limiter.
 /// The film kernels add the glow to each layer's exposure (`exposeLayers`); the kernels
-/// `halationSource`, `halationMix` and `exposureWithHalation` mirror this; names match.
+/// `halationSource`, `halationConvolution` and `exposureWithHalation` mirror this; names match.
 enum Halation {
-    /// The spread of the returned light: a unit-volume sum of 2D Gaussians, sigmas in base
-    /// thicknesses. The 3-Gaussian fit (one negative weight) of the derived single-bounce profile,
-    /// max |Δ encircled energy| 0.0615 (`Tools/halation-kernel`, `recommended`).
-    static let weights = SIMD3<Double>(-0.99816922, 1.7270851, 0.27108408)
-    static let sigmasInBaseThicknesses = SIMD3<Double>(1.3078016, 1.7310926, 6.10456)
-    private static let variances = sigmasInBaseThicknesses * sigmasInBaseThicknesses
+    /// Refractive index of the base: cellulose triacetate, textbook value (not on any film datasheet).
+    static let baseIndex = 1.48
+    /// Base thickness and the forward-peaking exponent m of the light entering the base (it is not Lambertian; the
+    /// profile is R(θ)·cos^(4+m)θ): calibrated together to the owner's film (51 lamps; docs/FILM-THEORY.md §6.1). The
+    /// pair is degenerate (0.140 mm with m = 4.6 fits as well). `Tools/halation-kernel` tabulates the same profile.
+    static let baseThicknessMillimetres = 0.127
+    static let forwardExponent = 3.3
+    /// The kernel stops here, dropping about 6% of the profile's energy (renormalized); engineering choice.
+    static let supportRadiusMillimetres = 0.5
+    /// Film-plane pitch of the grid the glow is convolved on: the source is area-averaged to it and the glow returned
+    /// bilinearly (docs/ENGINE.md, "Halation").
+    static let workingPitchMillimetres = 0.04
+    /// Returned light per unit of exposing light at halation 1 (unbacked); calibrated with the lamp energy so lamps
+    /// and tubes match the owner's film (docs/FILM-THEORY.md §6.1). Small, so lit surfaces get no visible fringe.
+    static let maxReturn = 0.005
+    /// Green layer's share of red's halation unless the stock sets one; matched to the film rim's hue (docs/FILM-THEORY.md
+    /// §6.1).
+    static let defaultGreenShare = 0.5
 
-    /// Film base thickness. Estimated: a typical triacetate camera-film base; the VISION3 sheets
-    /// do not state it.
-    static let baseThicknessMicrometres = 140.0
-    /// Share of diffuse light entering a base of index 1.48 that its back surface returns to the
-    /// emulsion (Fresnel plus total internal reflection), derived in `Tools/halation-kernel`
-    /// (`geometry.returned_fraction`).
-    static let baseReturnFraction = 0.584
-    /// Share of exposing light that scatters into the base at halation 1; calibrated: the owner's film shows no
-    /// ordinary-light halation at edges (docs/FILM-THEORY.md §6.1).
-    static let maxScatterShare = 0.1
-    /// Green layer's share of red's halation unless the stock sets one; artistic (docs/FILM-THEORY.md §6.1).
-    static let defaultGreenShare = 0.1
-
-    /// Kernel value h·t² at `radius` base thicknesses (per unit returned light).
-    static func profile(radiusInBaseThicknesses radius: Double) -> Double {
-        let gaussians = (0..<3).map { exp(-radius * radius / (2 * variances[$0])) / (2 * .pi * variances[$0]) }
-        return simd_dot(weights, SIMD3(gaussians))
+    /// Unpolarized Fresnel reflectance at the back of the base (base → air) for a ray at sin θ; 1 beyond the critical
+    /// angle (total internal reflection).
+    static func backReflectance(sinTheta s: Double) -> Double {
+        let n = baseIndex
+        let transmitted = n * s
+        guard transmitted < 1 else { return 1 }
+        let cosIncident = (1 - s * s).squareRoot()
+        let cosTransmitted = (1 - transmitted * transmitted).squareRoot()
+        let rs = (n * cosIncident - cosTransmitted) / (n * cosIncident + cosTransmitted)
+        let rp = (cosIncident - n * cosTransmitted) / (cosIncident + n * cosTransmitted)
+        return (rs * rs + rp * rp) / 2
     }
 
-    /// Share of the returned light that lands within `radius` base thicknesses.
-    static func encircledEnergy(radiusInBaseThicknesses radius: Double) -> Double {
-        simd_dot(weights, SIMD3((0..<3).map { 1 - exp(-radius * radius / (2 * variances[$0])) }))
+    /// The single-bounce profile R(θ)·cos^(4+m)θ with tan θ = r / 2t, at `radius` mm from the source; unnormalized
+    /// (the kernel weights are).
+    static func profile(radiusMillimetres radius: Double) -> Double {
+        let u = radius / (2 * baseThicknessMillimetres)
+        let cosTheta = 1 / (1 + u * u).squareRoot()
+        return backReflectance(sinTheta: u * cosTheta) * pow(cosTheta, 4 + forwardExponent)
     }
 
-    /// Image pixels per base thickness.
-    static func pixelsPerBaseThickness(longEdge: Double) -> Double {
-        baseThicknessMicrometres / FilmLook.micrometresPerPixel(longEdge: longEdge)
+    /// Where the profile peaks: the critical angle's radius 2t·tan θc = 2t/√(n² − 1).
+    static let peakRadiusMillimetres = 2 * baseThicknessMillimetres / (baseIndex * baseIndex - 1).squareRoot()
+
+    /// The kernel as a density on the film, per mm² of unit volume inside the support, 0 beyond it.
+    static func kernel(radiusMillimetres radius: Double) -> Double {
+        radius <= supportRadiusMillimetres ? profile(radiusMillimetres: radius) / profileVolume : 0
     }
 
-    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to the scatter
-    /// share 0…`maxScatterShare`; blue is 0, the yellow filter layer stops blue above the green and red layers.
+    /// ∫ profile · 2πr dr over the support (midpoint rule, 20 000 steps).
+    private static let profileVolume: Double = {
+        let steps = 20_000
+        let dr = supportRadiusMillimetres / Double(steps)
+        return (0..<steps).reduce(0) { sum, i in
+            let r = (Double(i) + 0.5) * dr
+            return sum + profile(radiusMillimetres: r) * 2 * .pi * r * dr
+        }
+    }()
+
+    /// Film-plane millimetres per image pixel: the image's long edge spans the frame.
+    static func millimetresPerPixel(longEdge: Double) -> Double { FilmLook.frameWidthMillimetres / longEdge }
+
+    /// The convolution's taps on a grid of `pitch` mm: (2·radius + 1)² weights, row by row from the bottom-left, each
+    /// the profile integrated over its cell (8 × 8 samples) inside the support, normalized to sum 1.
+    struct KernelWeights: Sendable, Equatable {
+        let radius: Int
+        let values: [Float]
+    }
+
+    /// Sub-samples per cell side when integrating the profile over a tap's cell.
+    private static let cellSamples = 8
+    private static let weightCache = Mutex<[Double: KernelWeights]>([:])
+
+    static func kernelWeights(pitchMillimetres pitch: Double) -> KernelWeights {
+        if let cached = weightCache.withLock({ $0[pitch] }) { return cached }
+        let radius = Int((supportRadiusMillimetres / pitch + 0.5).rounded(.up))
+        let side = 2 * radius + 1
+        var values = [Double](repeating: 0, count: side * side)
+        for j in -radius...radius {
+            for i in -radius...radius {
+                var sum = 0.0
+                for sy in 0..<cellSamples {
+                    for sx in 0..<cellSamples {
+                        let x = (Double(i) + (Double(sx) + 0.5) / Double(cellSamples) - 0.5) * pitch
+                        let y = (Double(j) + (Double(sy) + 0.5) / Double(cellSamples) - 0.5) * pitch
+                        let r = (x * x + y * y).squareRoot()
+                        if r <= supportRadiusMillimetres { sum += profile(radiusMillimetres: r) }
+                    }
+                }
+                values[(j + radius) * side + i + radius] = sum
+            }
+        }
+        let total = values.reduce(0, +)
+        let weights = KernelWeights(radius: radius, values: values.map { Float($0 / total) })
+        weightCache.withLock { $0[pitch] = weights }
+        return weights
+    }
+
+    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to 0…`maxReturn`;
+    /// blue is 0, the yellow filter layer stops blue above the green and red layers.
     static func layerReturn(amount: Double, backing: AntihalationBacking, greenShare: Double) -> SIMD3<Double> {
-        let red = amount * maxScatterShare * baseReturnFraction * backing.returnFraction
+        let red = amount * maxReturn * backing.returnFraction
         return SIMD3(red, red * greenShare, 0)
     }
 
@@ -61,12 +123,6 @@ enum Halation {
     static func kernelArguments(for model: FilmModel, amount: Double, backing: AntihalationBacking) -> [CIVector] {
         [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)] + model.inverseSensitivityRows
     }
-
-    /// A blur is taken at reduced scale, halving the image while the blur stays at least this many
-    /// reduced pixels wide, at most `maxHalvings` times. Measured: allowing 5 halvings was no faster
-    /// at 4032×3024 (the blurs then sit at different scales, so they are mixed at full size).
-    static let minBlurPixels = 2.0
-    static let maxHalvings = 3
 
     /// The pixels of `extent` (rounded out to whole pixels) that the reflection at its edges (kernel
     /// `mirroredEdges`) reads to fill `rect`: the rect itself inside, its reflection at the edges
@@ -88,19 +144,8 @@ enum Halation {
         return CGRect(x: x.0, y: y.0, width: max(x.1 - x.0, 0), height: max(y.1 - y.0, 0)).integral
     }
 
-    /// Halvings before each of the profile's Gaussians (`sigmas` in image pixels). The first two
-    /// nearly cancel (weights −1.0 and +1.7), so they share the coarser of their levels: blurred at
-    /// one scale, their halving and return errors cancel too (measured at 512 px: 0.26% of the peak
-    /// vs 0.91% at separate levels).
-    static func levels(sigmas: [Double]) -> [Int] {
-        var levels = sigmas.map { halvings(sigma: $0) }
-        let pair = max(levels[0], levels[1])
-        (levels[0], levels[1]) = (pair, pair)
-        return levels
-    }
-
     /// Halvings before a Gaussian of `sigma` image pixels, keeping it at least `minPixels` reduced pixels wide.
-    static func halvings(sigma: Double, minPixels: Double = minBlurPixels, maxHalvings: Int = maxHalvings) -> Int {
+    static func halvings(sigma: Double, minPixels: Double, maxHalvings: Int) -> Int {
         (0...maxHalvings).last { $0 == 0 || sigma / pow(2, Double($0)) >= minPixels } ?? 0
     }
 

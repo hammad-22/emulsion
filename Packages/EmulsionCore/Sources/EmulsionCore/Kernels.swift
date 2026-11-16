@@ -7,10 +7,10 @@ struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
     let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain: CIColorKernel
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
-    let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped, halationMix: CIColorKernel
+    let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
     let printGrain, scanToning, lightnessGuide, localTone: CIColorKernel
     let mirroredEdges: CIWarpKernel
-    let gaussianPass: CIKernel
+    let gaussianPass, halationTentAverage, halationConvolution: CIKernel
 
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
@@ -25,13 +25,14 @@ struct Kernels {
         highlightClippedLight = try load("highlightClippedLight")
         highlightSurroundSource = try load("highlightSurroundSource")
         halationSourceClipped = try load("halationSourceClipped")
-        halationMix = try load("halationMix")
         printGrain = try load("printGrain")
         scanToning = try load("scanToning")
         lightnessGuide = try load("lightnessGuide")
         localTone = try load("localTone")
         mirroredEdges = try CIWarpKernel(functionName: "mirroredEdges", fromMetalLibraryData: data)
         gaussianPass = try CIKernel(functionName: "gaussianPass", fromMetalLibraryData: data)
+        halationTentAverage = try CIKernel(functionName: "halationTentAverage", fromMetalLibraryData: data)
+        halationConvolution = try CIKernel(functionName: "halationConvolution", fromMetalLibraryData: data)
     }
 
     /// The metallib holding every process's kernels, for this platform.

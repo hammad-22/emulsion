@@ -130,7 +130,7 @@ public final class Renderer: @unchecked Sendable {
         guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
         let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
             try kernels.clippedHighlights(
-                of: preview.image, clipLevel: clipLevel, light: fitting(clippedLight.image, to: extent), keep: materialized)
+                of: preview.image, clipLevel: clipLevel, light: try fitting(clippedLight.image, to: extent), keep: materialized)
         }
         return preview.with(image: preview.image, clippedHighlights: highlights)
     }
@@ -141,7 +141,7 @@ public final class Renderer: @unchecked Sendable {
         let light = try kernels.clippedLight(of: full.image, clipLevel: clipLevel)
         let scale = min(1, ClippedLight.longEdge / max(full.size.width, full.size.height))
         let kept = full.image.extent.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
-        return ClippedLight(image: try materialized(fitting(light, to: kept)))
+        return ClippedLight(image: try materialized(try fitting(light, to: kept)))
     }
 
     /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
@@ -149,10 +149,13 @@ public final class Renderer: @unchecked Sendable {
         negative.resized(longestEdge: longestEdge)
     }
 
-    /// Clipped light resized to fill `extent` by Lanczos, which keeps its energy.
-    private func fitting(_ light: CIImage, to extent: CGRect) -> CIImage {
+    /// Clipped light resized to fill `extent`, keeping its energy: smaller by a tent-weighted average (positive weights,
+    /// so a small lamp's light never rings below 0), larger by Lanczos.
+    private func fitting(_ light: CIImage, to extent: CGRect) throws -> CIImage {
         let scale = max(extent.width, extent.height) / max(light.extent.width, light.extent.height)
-        return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent)
+        guard scale < 1 else { return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent) }
+        let fitted = try kernels.tentAveraged(light, factor: Double(1 / scale))
+        return fitted.transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY)).cropped(to: extent)
     }
 
     /// `image` rendered into a half-float buffer of its size, at its own origin.

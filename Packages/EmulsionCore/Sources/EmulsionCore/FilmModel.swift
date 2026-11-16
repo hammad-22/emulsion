@@ -66,8 +66,6 @@ public struct FilmModel: Sendable, Equatable {
     /// The green layer's share of the red layer's halation (`Halation.layerReturn`): the stock's, else
     /// `Halation.defaultGreenShare`.
     let halationGreenShare: Double
-    /// Factor on the halation profile's widths: the stock's, else 1.
-    let halationSpread: Double
 
     /// Printer lights (log10 print exposure per channel) solved for a neutral mid-gray.
     public private(set) var printerLights = SIMD3<Double>(repeating: 0)
@@ -93,7 +91,6 @@ public struct FilmModel: Sendable, Equatable {
         middleGrayOut = stock.rendering.middleGrayOut
         colorBalanceKelvin = stock.colorBalanceKelvin
         halationGreenShare = stock.rendering.halationGreenShare ?? Halation.defaultGreenShare
-        halationSpread = stock.rendering.halationSpread ?? 1
         calibrate()
         try validateCalibration()
     }
@@ -291,9 +288,6 @@ extension FilmModel {
         }
         if let share = stock.rendering.halationGreenShare {
             try require((0...1).contains(share), "the halation green share must be between 0 and 1.")
-        }
-        if let spread = stock.rendering.halationSpread {
-            try require(spread > 0 && spread <= 4, "the halation spread must be above 0 and at most 4.")
         }
     }
 
