@@ -109,9 +109,10 @@ extension LightLeak {
     static let deepFogMillimetres = 9.0
     /// The main cause's strength when three causes meet, for the same reason.
     static let threeCauseMainStrength = 0.7
-    /// An extra cause's highest exposure: 2.5 stops over mid-gray, where the back-side shares are still orange, so an
-    /// extra edge glow stays a red-orange glow at amount 1 instead of going yellow over the main cause. Artistic.
-    static let extraCauseCeilingExposure = 0.18 * pow(2, 2.5)
+    /// An extra cause's highest exposure: 1.5 stops over mid-gray, where the back-side light is still red (green under
+    /// a tenth of red), so an extra edge glow stays a red glow at amount 1 instead of an orange or yellow wash over the
+    /// main cause. Artistic.
+    static let extraCauseCeilingExposure = 0.18 * pow(2, 1.5)
 
     /// One evaluated cause: `rows` are the kernel's six float4s (docs/ENGINE.md, "Light leak").
     struct Record: Equatable {

@@ -304,8 +304,8 @@ struct LightLeakTests {
     }
 
     /// Separate accidents rarely all hit hard: a draw of two or three causes leaves most of the picture, under 30% of
-    /// the frame orange at amount 0.6 (measured 25% for two and 29% for three over 5000 draws; before the extra causes
-    /// were weakened, 41% and 51%). One deep fog alone reaches about 42%, like the owner's fog (14.4 mm of 36).
+    /// the frame orange at amount 0.6 (measured worst 12% for two and 16% for three over 5000
+    /// draws; before the extra causes were weakened, 41% and 51%). One deep fog alone reaches about 42%, like the owner's fog (14.4 mm of 36).
     @Test func combinedCausesLeaveMostOfThePicture() {
         for v in 0..<2500 {
             let records = LightLeak.records(variation: v, aspect: 0.75)
@@ -316,9 +316,9 @@ struct LightLeakTests {
         }
     }
 
-    /// An extra cause stays a red-orange glow at full strength: its exposure is held under 2.5 stops, where the
-    /// back-side shares are still orange (green under 0.3 of red), so a wound-roll frame like variation 16 reads as a
-    /// wound roll with a faint glow, not a yellow edge.
+    /// An extra cause stays a red glow at full strength: its exposure is held under 1.5 stops, where the back-side light
+    /// is still red (green under a tenth of red), so a wound-roll frame like variation 16 reads as a wound roll with a
+    /// faint red glow, not a yellow edge.
     @Test func extraCausesStayOrangeAtFullStrength() {
         let peak = LightLeak.peakExposure(amount: 1)
         for v in Array(0..<1500) + [16] {
@@ -333,7 +333,7 @@ struct LightLeakTests {
                         }
                     }.max() ?? 0
                 let layers = LightLeak.layerExposure(SIMD3(brightest / peak, 0, 0), amount: 1)
-                #expect(layers.y < 0.3 * layers.x, "variation \(v) \(r.cause): green \(layers.y / layers.x) of red")
+                #expect(layers.y < 0.1 * layers.x, "variation \(v) \(r.cause): green \(layers.y / layers.x) of red")
             }
         }
     }

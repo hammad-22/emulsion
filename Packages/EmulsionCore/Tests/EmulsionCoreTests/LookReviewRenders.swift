@@ -88,7 +88,7 @@ struct LookReviewRenders {
         ("base-piping", false, [2, 4, 7, 9, 14, 17, 20, 21, 29, 32, 34, 35]),
         ("front-pinhole", false, [0, 11, 40, 58, 77, 79, 92, 104, 113, 117, 119, 120]),
         ("mixed", false, [357, 346, 2496, 1009, 6, 25, 29, 11, 16, 23, 589, 136]),
-        ("three-cause", false, [1202, 796, 4689, 4514, 3946, 521, 205, 4680, 1553, 3921, 1798, 1247]),
+        ("three-cause", false, [1202, 521, 2432, 1798, 3339, 484, 1115, 4704, 1550, 279, 775, 4689]),
     ]
 
     /// The variants `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated name prefixes) names; all when unset.
