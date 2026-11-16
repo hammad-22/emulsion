@@ -33,11 +33,9 @@ struct LookReviewRenders {
         environment["EMULSION_LOOK_REVIEW_MAX_DIMENSION"].flatMap(Double.init).map { CGFloat($0) }
     }
 
-    /// A look variant; `halationSpread` overrides the stock's glow width (a review option only, never a stock change).
     struct Variant {
         let name: String
         let adjustments: Adjustments
-        var halationSpread: Double?
     }
 
     /// The variants of the chosen set (`EMULSION_LOOK_REVIEW_SET`), each with grain seed `seed`.
@@ -54,20 +52,17 @@ struct LookReviewRenders {
                 Variant(name: "nohalo", adjustments: seeded(glow) { $0.halation = 0 }),
                 // For measuring the grain alone (nohalo minus this); not a review option.
                 Variant(name: "nohalo-nograin", adjustments: seeded(glow) { ($0.halation, $0.grain) = (0, 0) }),
-                Variant(name: "B", adjustments: seeded(glow) { $0.halation = 0.65 }),
-                Variant(name: "C", adjustments: seeded(glow) { ($0.halation, $0.highlightEnergyStops) = (0.65, 5.5) }),
-                Variant(
-                    name: "C2", adjustments: seeded(glow) { ($0.halation, $0.highlightEnergyStops) = (0.5, 4) }, halationSpread: 0.4),
+                Variant(name: "weaker", adjustments: seeded(glow) { $0.highlightEnergyStops -= 1 }),
+                Variant(name: "default", adjustments: seeded(glow)),
+                Variant(name: "stronger", adjustments: seeded(glow) { $0.highlightEnergyStops += 1 }),
             ]
         }
         return [
             Variant(name: "default-look", adjustments: seeded(Adjustments())),
             Variant(name: "tungsten800", adjustments: seeded(CuratedLooks.tungsten800)),
             Variant(name: "tungsten800-no-halo", adjustments: seeded(CuratedLooks.tungsten800) { $0.halation = 0 }),
-            Variant(name: "tungsten800-halation-A-subtle", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 5 }),
-            Variant(name: "tungsten800-halation-B-medium", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 6 }),
-            Variant(
-                name: "tungsten800-halation-C-stronger", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 7 }),
+            Variant(name: "tungsten800-weaker", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops -= 1 }),
+            Variant(name: "tungsten800-stronger", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops += 1 }),
             Variant(name: "tungsten800-no-leak", adjustments: seeded(CuratedLooks.tungsten800)),
         ]
             + lightLeakSeeds.flatMap { cause in
@@ -102,40 +97,6 @@ struct LookReviewRenders {
         return variants.filter { variant in names.contains { variant.name.hasPrefix($0) } }
     }
 
-    /// `renderer.render`, or for a variant with a spread override the film render with the glow blurred at that spread.
-    static func render(_ renderer: Renderer, _ negative: Negative, _ variant: Variant) throws -> CIImage {
-        guard let spread = variant.halationSpread else { return try renderer.render(negative, variant.adjustments) }
-        return try renderFilm(renderer, negative, variant.adjustments, glowModel: spreadModel(variant.adjustments.stock, spread))
-    }
-
-    /// The stock's model with its halation spread replaced.
-    static func spreadModel(_ stock: FilmStockChoice, _ spread: Double) throws -> FilmModel {
-        var file = try FilmStock.bundled(named: stock == .tungsten ? "tungsten-500" : "emulsion-default")
-        file.rendering.halationSpread = spread
-        return try FilmModel(stock: file)
-    }
-
-    /// `Renderer.renderFilm` with the glow made by `glowModel`; `rendersLikeTheRenderer` keeps the two in step.
-    static func renderFilm(_ renderer: Renderer, _ negative: Negative, _ edit: Adjustments, glowModel: FilmModel) throws -> CIImage {
-        let a = edit.clamped()
-        let kernels = renderer.kernels
-        let extent = negative.image.extent
-        let scene = try renderer.exposedScene(negative, a)
-        var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
-        if a.usesClippedHighlightEstimate, let clipLevel = negative.clipLevel,
-            let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
-        {
-            estimate = (energy, try negative.clippedHighlights ?? kernels.clippedHighlights(of: negative.image, clipLevel: clipLevel))
-        }
-        let glow =
-            a.halation > 0 ? try kernels.halationGlow(of: scene, model: glowModel, saturation: a.printSaturation, estimate: estimate) : nil
-        var image = try renderer.filmPrint(negative, exposed: scene, glow: glow, a)
-        if a.scanToning > 0 { image = try kernels.scanToned(image, amount: a.scanToning) }
-        if a.highlights != 0 || a.shadows != 0 { image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights) }
-        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed) }
-        return image.cropped(to: extent)
-    }
-
     @Test func writesVariants() throws {
         let output = try #require(Self.environment["EMULSION_LOOK_REVIEW_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) })
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -156,7 +117,7 @@ struct LookReviewRenders {
                         developed = try renderer.preview(
                             developed, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: full))
                     }
-                    let jpeg = try renderer.export(Self.render(renderer, developed, variant), format: .jpeg, quality: 0.95)
+                    let jpeg = try renderer.export(renderer.render(developed, variant.adjustments), format: .jpeg, quality: 0.95)
                     agreed = renders.first { $0 == jpeg }
                     renders.append(jpeg)
                     negative = developed
@@ -177,7 +138,7 @@ struct LookReviewRenders {
                     independent = try renderer.preview(
                         draft, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: independent))
                 }
-                let reference = try renderer.export(Self.render(renderer, independent, variant), format: .jpeg, quality: 0.95)
+                let reference = try renderer.export(renderer.render(independent, variant.adjustments), format: .jpeg, quality: 0.95)
                 let worst = try #require(
                     TileComparison.decoded(agreed).flatMap { image in
                         TileComparison.decoded(reference).flatMap { TileComparison.worstTile(image, against: $0) }

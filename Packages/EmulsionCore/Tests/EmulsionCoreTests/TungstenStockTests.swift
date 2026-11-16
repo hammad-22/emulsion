@@ -25,12 +25,15 @@ struct TungstenStockTests {
         #expect(a.developWhiteBalance == daylight)
     }
 
-    /// The halation green share is the tungsten stock's own (0.03, Tungsten 800 only); the default stock keeps the
-    /// engine's 0.1, and the kernel's k follows the stock (MOV-148).
-    @Test func halationGreenShareFollowsTheStock() {
-        #expect(FilmLook.stock.halationGreenShare == 0.1)
-        #expect(FilmLook.tungstenStock.halationGreenShare == 0.03)
-        for (model, share) in [(FilmLook.stock, 0.1), (FilmLook.tungstenStock, 0.03)] {
+    /// Both bundled stocks use the engine's halation green share (matched to the film rim's hue); a stock that sets
+    /// one gets its own, and the kernel's k follows it.
+    @Test func halationGreenShareFollowsTheStock() throws {
+        #expect(FilmLook.stock.halationGreenShare == Halation.defaultGreenShare)
+        #expect(FilmLook.tungstenStock.halationGreenShare == Halation.defaultGreenShare)
+        var file = try FilmStock.bundled(named: "tungsten-500")
+        file.rendering.halationGreenShare = 0.2
+        let model = try FilmModel(stock: file)
+        for (model, share) in [(FilmLook.stock, Halation.defaultGreenShare), (model, 0.2)] {
             let k = Halation.kernelArguments(for: model, amount: 1, backing: .unbacked)[0]
             #expect(abs(k.y / k.x - share) < 1e-12)
         }

@@ -2,41 +2,86 @@ import CoreImage
 import Foundation
 
 extension Kernels {
-    /// The halation glow over `scene`: its layer exposure, boosted by the clipped-highlight `estimate`, blurred by the
-    /// profile; unclamped, because one of the profile's weights is negative (docs/FILM-THEORY.md §6.1).
+    /// The halation glow over `scene`: its layer exposure, boosted by the clipped-highlight `estimate`, convolved with
+    /// the profile (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are
+    /// coarser) and returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation").
     func halationGlow(
         of scene: CIImage, model: FilmModel, saturation: Double,
-        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil
+        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil,
+        pitch: Double = Halation.workingPitchMillimetres
     ) throws -> CIImage {
         let extent = scene.extent
-        let pixelsPerBase = Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
         let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
         let source: CIImage
         if let estimate {
             source = try run(
                 halationSourceClipped, extent,
-                [scene, estimate.highlights.light, estimate.highlights.surround, estimate.highlights.frameKey] + exposure
-                    + [CIVector(estimate.energy)])
+                [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
+                    + [CIVector(estimate.energy)] + Halation.evidenceArguments.map(CIVector.init))
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
-        let sigmas = (0..<3).map { Halation.sigmasInBaseThicknesses[$0] * model.halationSpread * pixelsPerBase }
-        let levels = Halation.levels(sigmas: sigmas)
-        let pyramid = try mirroredPyramid(source, levels: levels)
-        let blurs = try zip(sigmas, levels).map { sigma, level in
-            try gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level))
+        let pixelPitch = Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height))
+        let factor = max(1, pitch / pixelPitch)
+        let grid = factor > 1 ? try tentAveraged(source, factor: factor) : source
+        let weights = Halation.kernelWeights(pitchMillimetres: pixelPitch * factor)
+        let glow = try convolved(grid, weights)
+        guard factor > 1 else { return glow }
+        return glow.clampedToExtent()
+            .transformed(
+                by: CGAffineTransform(scaleX: factor, y: factor).concatenating(
+                    CGAffineTransform(translationX: extent.minX, y: extent.minY))
+            ).cropped(to: extent)
+    }
+
+    /// `image` resampled to a grid at the origin with one cell per `factor` × `factor` of its pixels, each cell a
+    /// tent-weighted (bilinear) average around its centre (kernel `halationTentAverage`, x then y): unlike a box it
+    /// keeps a small source's centroid, so its glow doesn't jump with its sub-cell position.
+    func tentAveraged(_ image: CIImage, factor: Double) throws -> CIImage {
+        let e = image.extent
+        let f = CGFloat(factor)
+        let (columns, rows) = ((e.width / f).rounded(.up), (e.height / f).rounded(.up))
+        func pass(_ input: CIImage, frame: CGRect, output: CGRect, alongX: Bool) throws -> CIImage {
+            guard
+                let result = halationTentAverage.apply(
+                    extent: output,
+                    roiCallback: { _, rect in
+                        let source =
+                            alongX
+                            ? CGRect(
+                                x: frame.minX + (rect.minX - 1) * f, y: frame.minY + rect.minY, width: (rect.width + 2) * f,
+                                height: rect.height)
+                            : CGRect(
+                                x: frame.minX + rect.minX, y: frame.minY + (rect.minY - 1) * f, width: rect.width,
+                                height: (rect.height + 2) * f)
+                        return source.insetBy(dx: -1, dy: -1).integral.intersection(frame)
+                    },
+                    arguments: [input, CIVector(cgRect: frame), factor, alongX ? CIVector(x: 1, y: 0) : CIVector(x: 0, y: 1)])
+            else { throw EmulsionError.renderFailed }
+            return result
         }
-        let weights = CIVector(Halation.weights, w: 0)
-        if let level = levels.first, levels.allSatisfy({ $0 == level }) {
-            // One scale: mix the blurs there, then return to full size once.
-            let n = pow(2, CGFloat(level))
-            let reduced = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n)).insetBy(dx: -1, dy: -1).integral
-            return try run(halationMix, reduced, blurs + [weights]).transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
-        }
-        let returned = zip(blurs, levels).map { blur, level in
-            blur.transformed(by: CGAffineTransform(scaleX: pow(2, CGFloat(level)), y: pow(2, CGFloat(level)))).cropped(to: extent)
-        }
-        return try run(halationMix, extent, returned + [weights])
+        let columnsDone = try pass(image, frame: e, output: CGRect(x: 0, y: 0, width: columns, height: e.height), alongX: true)
+        return try pass(columnsDone, frame: columnsDone.extent, output: CGRect(x: 0, y: 0, width: columns, height: rows), alongX: false)
+    }
+
+    /// `grid` convolved with `weights` (kernel `halationConvolution`), reflected at its edges, over its extent.
+    private func convolved(_ grid: CIImage, _ weights: Halation.KernelWeights) throws -> CIImage {
+        let side = 2 * weights.radius + 1
+        let pixels = weights.values.flatMap { (w: Float) -> [Float] in [w, w, w, 1] }
+        let table = pixels.withUnsafeBufferPointer { Data(buffer: $0) }
+        let taps = CIImage(
+            bitmapData: table, bytesPerRow: side * 4 * MemoryLayout<Float>.size, size: CGSize(width: side, height: side),
+            format: .RGBAf, colorSpace: nil
+        ).samplingNearest()
+        let mirrored = try mirroredToInfinity(grid, about: grid.extent)
+        let reach = CGFloat(weights.radius)
+        guard
+            let glow = halationConvolution.apply(
+                extent: grid.extent,
+                roiCallback: { index, rect in index == 0 ? rect.insetBy(dx: -reach, dy: -reach) : taps.extent },
+                arguments: [mirrored, taps, Float(weights.radius)])
+        else { throw EmulsionError.renderFailed }
+        return glow
     }
 
     /// The clipped light of `scene`, as an intermediate so no later downscale runs before its clip test (ENGINE.md).
@@ -49,26 +94,26 @@ extension Kernels {
     func clippedHighlights(
         of scene: CIImage, clipLevel: Double, light: CIImage? = nil, keep: (CIImage) throws -> CIImage = { $0 }
     ) throws -> ClippedHighlights {
-        let (surround, frameKey) = try surroundBrightness(of: scene, clipLevel: clipLevel, keep: keep)
+        let clipped = try keep(light ?? clippedLight(of: scene, clipLevel: clipLevel))
         return ClippedHighlights(
-            light: try keep(light ?? clippedLight(of: scene, clipLevel: clipLevel)), surround: surround, frameKey: frameKey)
+            light: clipped, surround: try surround(of: clipped, scene: scene, clipLevel: clipLevel, keep: keep))
     }
 
-    /// The surround brightness of `scene`, blurred at reduced scale, and the frame's mean of it (an area average there).
-    private func surroundBrightness(
-        of scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage
-    ) throws -> (surround: CIImage, frameKey: CIImage) {
+    /// The surround over `scene`'s extent, blurred at reduced scale: r = the clipped share (from the clipped light, the
+    /// full-size one in a preview), g = how lit the rest is.
+    private func surround(
+        of light: CIImage, scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage
+    ) throws -> CIImage {
         let extent = scene.extent
-        let sigma = Halation.highlightEnergySurroundSigma * Halation.pixelsPerBaseThickness(longEdge: max(extent.width, extent.height))
-        let brightness = try run(highlightSurroundSource, extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
+        let sigma =
+            Halation.highlightEnergySurroundSigmaMillimetres / Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height))
+        let share = try run(highlightSurroundSource, extent, [light, scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
         let level = Halation.halvings(sigma: sigma, minPixels: Kernels.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
-        let pyramid = try mirroredPyramid(brightness, levels: [level])
+        let pyramid = try mirroredPyramid(share, levels: [level])
         let n = pow(2, CGFloat(level))
         let reduced = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n)).insetBy(dx: -1, dy: -1).integral
         let blurred = try keep(gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level)).cropped(to: reduced))
-        let frame = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n))
-        let mean = try keep(blurred.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: frame)]))
-        return (blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent), mean.clampedToExtent())
+        return blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
     }
 
     /// `image` reflected at its edges, repeating without end, and its halvings: element i is halved

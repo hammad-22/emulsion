@@ -1,5 +1,29 @@
 # Decisions
 
+## 16 November 2026: the night looks' lamp energy is the stronger option (owner, MOV-148)
+
+The owner judged night-glow-v3 good and picked its "stronger" option as the default: lamp energy Night Glow 8.8 stops,
+Tungsten 800 9.25 (one stop over the calibrated 7.8 / 8.25). The halation slider still makes it weaker or stronger.
+With it, two fixes to the clipped-highlight estimate's evidence terms (artistic): a lit surround now takes the whole
+boost away (a clipped cloud inside bright sky got a pink blob), and a soft clip costs up to 6 stops over hardness
+0.95–0.7 (a daylight café's tiny warm bulbs got red discs). No per-frame gate.
+
+## 15 November 2026: halation redesigned to match the owner's film (MOV-148; parent approved)
+
+The owner rejected every halo option as "too fuzzy"; measured against 51 lamps of the owner's 800T, our halos were 3–4×
+weaker at the lamp, started from nothing at its edge and spread red over 14–45% of the frame. The redesign: one compact
+kernel, R(θ)·cos^(4+m)θ with t 0.127 mm and m 3.3 calibrated to the film and cut at 0.5 mm, convolved on a fixed 40 µm grid
+on a 36 mm frame (the Gaussian fit, the pyramids, `halationSpread` and the tungsten stock's green share 0.03 are removed;
+the green share is one engine value for every stock); k = amount × 0.005; no per-frame bright-scene gate; the
+clipped-highlight estimate judges the surround by its clipped share and gives extended clipped areas +2 stops instead of
+nothing (artistic). Revised the same day after the lead's review of the renders (amber, hollow rims): the green share is
+0.03 (rims red, hue 46° against the film tubes' 35–48°), a pixel counts as fully clipped at 0.9 of the clip level (what
+night DNGs reach), and the lamp energy is Night Glow 7.8 / Tungsten 800 8.25 stops. Halo strength follows each source's
+clipped area, lowered by two artistic evidence terms (soft clip, lit surround; learned energy is MOV-158), so a handful
+of lanterns and windows get clear rims and pinpoints none (a first try with 4 extra stops for small sources lit about 50
+sources equally on one night frame and was removed). This replaces the scatter share, spread and lamp energy of the entry below. Numbers:
+docs/FILM-THEORY.md §6.1.
+
 ## 15 November 2026: Tungsten 800 halation (owner, final)
 
 Tungsten 800 halation (owner, final): lamp energy 5.25 stops, i.e. slightly less than the 5.5 between A=5 and B=6; scatter share 0.05; spread 0.4 (MOV-148). The halation amount now means the share of exposing light that scatters into the base, 0…0.1 (`Halation.maxScatterShare`): the owner rejected a red veil over the whole photo, and their film shows no ordinary-light halation at edges. This makes every look's halation much subtler, deliberately; Night Glow (0.65, unbacked, no lamp estimate) is now far weaker and is flagged for the owner, not retuned.

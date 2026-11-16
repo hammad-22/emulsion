@@ -320,18 +320,14 @@ struct NegativeFitTests {
     }
 
     /// The shipped tungsten stock (MOV-148) is the committed 500T fit with a brand-free name and provenance and the
-    /// chart's 3200 K balance: the same numbers and tracing digest, plus its halation green share.
+    /// chart's 3200 K balance: the same numbers, rendering choices and tracing digest.
     @Test func bundledTungstenIsTheCommittedFitWithoutBrandNames() throws {
         let file = try FilmStock.bundledFile(named: "tungsten-500")
         let bundled = try FilmStock(data: file)
         let committed = try FilmStock(data: Self.committedStock("kodak-vision3-500t-5219"))
         #expect(bundled.negative == committed.negative)
         #expect(bundled.print == committed.print)
-        // Its one addition to the fit's rendering choices: the artistic halation green share (MOV-148).
-        var rendering = bundled.rendering
-        #expect(rendering.halationGreenShare == 0.03 && rendering.halationSpread == 0.4)
-        (rendering.halationGreenShare, rendering.halationSpread) = (nil, nil)
-        #expect(rendering == committed.rendering)
+        #expect(bundled.rendering == committed.rendering)
         #expect(bundled.provenance.sourceSHA256 == committed.provenance.sourceSHA256)
         #expect(bundled.provenance.sourceStock == nil)
         #expect(bundled.colorBalanceKelvin == 3200)

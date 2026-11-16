@@ -1,10 +1,11 @@
-"""Halation point-spread function from base-reflection geometry, and its sum-of-Gaussians fit (MOV-32).
+"""Halation point-spread function from base-reflection geometry, and the engine's kernel table (MOV-32, MOV-148).
 
 Single-bounce model, no backing: a point in the emulsion scatters light into the base
 (Lambertian, index n, thickness t); the back surface reflects it with unpolarized Fresnel
 reflectance below the critical angle and totally above it; it returns to the emulsion at
 r = 2 t tan(theta). All radii are in units of t. Also tabulates the same profile behind an absorbing
-undercoat of density d (light crosses it twice: x 10^(-2 d / cos theta)). See README.md for the derivation.
+undercoat of density d (light crosses it twice: x 10^(-2 d / cos theta)), and tabulates the engine's kernel,
+R cos^(4 + m) theta in millimetres. See README.md for the derivation.
 
 Offline tool only: nothing here ships. Run with:
 
@@ -14,7 +15,6 @@ Offline tool only: nothing here ships. Run with:
 Deterministic (no random numbers); values in the JSON are rounded to 8 significant digits.
 """
 
-import itertools
 import json
 import pathlib
 
@@ -28,24 +28,18 @@ SIGNIFICANT_DIGITS = 8
 BASE_INDEX = 1.48  # cellulose triacetate, textbook value; not stated on any film datasheet
 BASE_THICKNESS_UM = 140.0  # typical triacetate camera-film base: an estimate, not a datasheet value
 
-FIT_GRID = np.geomspace(0.05, 40.0, 400)  # r/t, where encircled energy is fitted
-KERNEL_CHECK_GRID = np.concatenate([np.linspace(0.0, 10.0, 4001), np.geomspace(10.0, 1000.0, 2001)])  # final check
-PENALTY_GRID = np.concatenate([np.linspace(0.0, 10.0, 501), np.geomspace(10.0, 1000.0, 201)])  # during fitting
-LOG_SIGMA_MIN, LOG_SIGMA_MAX = np.log(1e-3), np.log(1e3)  # keeps sigma finite while searching
+FIT_GRID = np.geomspace(0.05, 40.0, 400)  # r/t, where the encircled energy is checked to be monotone
 PROFILE_SAMPLES = np.round(np.concatenate([np.arange(0.0, 4.0, 0.1), np.arange(4.0, 10.0, 0.5), np.arange(10.0, 41.0, 5.0)]), 6)
 ENCIRCLED_TABLE = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 20.0, 40.0, 100.0]
-# The engine renders this fit (Renderer + Halation.swift). N = 4 fits better (max |dE| 0.038) but relies on two
-# nearly equal blurs (sigma 0.65 t and 0.77 t, weights +0.61 / -1.00) cancelling, which low-resolution blurs cannot
-# reproduce; N = 3 keeps the negative lobe on blurs a factor 1.3 apart.
-ENGINE_FIT = ("one_negative", 3)
-ENGINE_FIT_REASON = (
-    "engine choice: N = 3 with one negative weight, max |dE| <= 0.07; the N = 4 fit relies on two nearly equal "
-    "blurs cancelling (irradiance: sigma 0.65 t and 0.77 t), which low-resolution blurs cannot reproduce"
-)
 GAUSS_NODES = 96
-# Engineering bound, not physics: |negative weight| <= 1 (sum |w| <= 3). Without it the optimizer builds
-# near-cancelling pairs (e.g. +6.9 / -7.3 at sigma 0.71 t / 0.72 t) that approximate Gaussian blurs cannot reproduce.
-MAX_NEGATIVE_WEIGHT = 1.0
+# The engine's kernel (must match Halation.swift; HalationTests checks it): h ~ R(theta) cos^(4 + m) theta. Base
+# thickness t and the forward-peaking exponent m (light entering the base is not Lambertian) are calibrated together
+# to the owner's film (51 lamps; docs/FILM-THEORY.md section 6.1); they are degenerate (0.140 mm / 4.6 fits as well).
+# The cut at 0.5 mm (about 5% of the energy) is an engineering choice; the kernel is renormalized after it.
+ENGINE_BASE_THICKNESS_MM = 0.127
+ENGINE_FORWARD_EXPONENT = 3.3
+ENGINE_SUPPORT_MM = 0.5
+ENGINE_TABLE_STEP_MM = 0.005
 
 # Absorption weighting of the returned light, h(r) ~ R cos^(3+m) theta.
 # m = 1: irradiance on the emulsion plane (= exposure if the layer absorbs all of it). Primary.
@@ -135,213 +129,13 @@ class Profile:
         return out / self.returned
 
 
-def gaussian_encircled(r, sigmas):
-    return 1.0 - np.exp(-(np.asarray(r)[:, None] ** 2) / (2.0 * np.asarray(sigmas)[None, :] ** 2))
-
-
-def gaussian_kernel(r, weights, sigmas):
-    sig = np.asarray(sigmas)[None, :]
-    return (np.asarray(weights)[None, :] * np.exp(-(np.asarray(r)[:, None] ** 2) / (2.0 * sig**2)) / (2.0 * np.pi * sig**2)).sum(axis=1)
-
-
-def constrained_lstsq(a, b):
-    """min |a w - b|^2 subject to sum(w) = 1."""
-    k = a.shape[1]
-    kkt = np.zeros((k + 1, k + 1))
-    kkt[:k, :k] = a.T @ a
-    kkt[:k, k] = kkt[k, :k] = 1.0
-    rhs = np.concatenate([a.T @ b, [1.0]])
-    solution = np.linalg.lstsq(kkt, rhs, rcond=None)[0]
-    return solution[:k]
-
-
-def positive_weights(a, b):
-    """Nonnegative weights summing to 1, by enumerating active sets (N <= 4, so 15 subsets)."""
-    k = a.shape[1]
-    best, best_sse = None, np.inf
-    for size in range(1, k + 1):
-        for subset in itertools.combinations(range(k), size):
-            w_sub = constrained_lstsq(a[:, subset], b)
-            if np.any(w_sub < 0.0):
-                continue
-            w = np.zeros(k)
-            w[list(subset)] = w_sub
-            sse = float(np.sum((a @ w - b) ** 2))
-            if sse < best_sse:
-                best, best_sse = w, sse
-    return best, best_sse
-
-
-def minimize(f, x0):
-    """Nelder-Mead restarted with shrinking steps until it stops improving."""
-    x, value = nelder_mead(f, x0)
-    for step in (0.1, 0.03, 0.1, 0.01, 0.03, 0.003):
-        x_new, value_new = nelder_mead(f, x, step=step)
-        if value_new < value:
-            x, value = x_new, value_new
-    return x, value
-
-
-def nelder_mead(f, x0, step=0.3, iterations=4000, tolerance=1e-14):
-    """Deterministic Nelder-Mead (standard coefficients)."""
-    dim = len(x0)
-    simplex = [np.array(x0, dtype=float)]
-    for i in range(dim):
-        vertex = np.array(x0, dtype=float)
-        vertex[i] += step
-        simplex.append(vertex)
-    values = [f(v) for v in simplex]
-    for _ in range(iterations):
-        order = np.argsort(values, kind="stable")
-        simplex = [simplex[i] for i in order]
-        values = [values[i] for i in order]
-        if abs(values[-1] - values[0]) <= tolerance * (abs(values[0]) + 1e-30):
-            break
-        centroid = np.mean(simplex[:-1], axis=0)
-        reflected = centroid + (centroid - simplex[-1])
-        fr = f(reflected)
-        if fr < values[0]:
-            expanded = centroid + 2.0 * (centroid - simplex[-1])
-            fe = f(expanded)
-            simplex[-1], values[-1] = (expanded, fe) if fe < fr else (reflected, fr)
-        elif fr < values[-2]:
-            simplex[-1], values[-1] = reflected, fr
-        else:
-            contracted = centroid + 0.5 * (simplex[-1] - centroid)
-            fc = f(contracted)
-            if fc < values[-1]:
-                simplex[-1], values[-1] = contracted, fc
-            else:
-                for i in range(1, len(simplex)):
-                    simplex[i] = simplex[0] + 0.5 * (simplex[i] - simplex[0])
-                    values[i] = f(simplex[i])
-    best = int(np.argmin(values))
-    return simplex[best], values[best]
-
-
-def kernel_violation(weights, sigmas, grid=KERNEL_CHECK_GRID):
-    """Sum of squared negative kernel values (h t^2) on a grid, the far-field sign, and the negative-weight bound."""
-    values = gaussian_kernel(grid, weights, sigmas)
-    far_field = weights[int(np.argmax(sigmas))]
-    excess = max(-float(np.min(weights)) - MAX_NEGATIVE_WEIGHT, 0.0)
-    return float(np.sum(np.minimum(values, 0.0) ** 2)) + (far_field < 0.0) * far_field**2 + excess**2
-
-
-def repair_negative_lobe(weights, sigmas):
-    """Shrink the negative weight (rescaling the positive ones to keep the sum at 1) until every constraint holds."""
-    weights = np.array(weights, dtype=float)
-    negative = weights < 0.0
-    if not negative.any() or kernel_violation(weights, sigmas) == 0.0:
-        return weights
-
-    def scaled(shrink):
-        w = weights.copy()
-        w[negative] *= shrink
-        w[~negative] *= (1.0 - w[negative].sum()) / weights[~negative].sum()
-        return w
-
-    low, high = 0.0, 1.0  # scaled(low) is all-positive, so feasible
-    for _ in range(60):
-        mid = 0.5 * (low + high)
-        low, high = (mid, high) if kernel_violation(scaled(mid), sigmas) == 0.0 else (low, mid)
-    return scaled(low)
-
-
-def start_sigmas(count):
-    """Deterministic starting log-sigmas: every combination from a fixed ladder."""
-    ladder = np.log([0.3, 0.7, 1.2, 1.8, 3.0, 6.0, 15.0])
-    return [np.array(c) for c in itertools.combinations(ladder, count)]
-
-
-def fit_positive(profile, count):
-    target = profile.encircled(FIT_GRID)
-
-    def objective(log_sigmas):
-        a = gaussian_encircled(FIT_GRID, np.exp(np.clip(log_sigmas, LOG_SIGMA_MIN, LOG_SIGMA_MAX)))
-        _, sse = positive_weights(a, target)
-        return sse
-
-    best = None
-    for start in start_sigmas(count):
-        x, value = minimize(objective, start)
-        if best is None or value < best[1]:
-            best = (x, value)
-    sigmas = np.exp(np.clip(best[0], LOG_SIGMA_MIN, LOG_SIGMA_MAX))
-    weights, _ = positive_weights(gaussian_encircled(FIT_GRID, sigmas), target)
-    return weights, sigmas
-
-
-def fit_signed(profile, count, positive_fit):
-    """At most one negative weight, kernel >= 0 everywhere. Full-parameter Nelder-Mead with a penalty, then repair."""
-    target = profile.encircled(FIT_GRID)
-
-    def unpack(x):
-        sigmas = np.exp(np.clip(x[:count], LOG_SIGMA_MIN, LOG_SIGMA_MAX))
-        weights = np.append(x[count:], 1.0 - np.sum(x[count:]))
-        return weights, sigmas
-
-    def objective(x):
-        weights, sigmas = unpack(x)
-        sse = float(np.sum((gaussian_encircled(FIT_GRID, sigmas) @ weights - target) ** 2))
-        extra_negatives = max(int(np.sum(weights < 0.0)) - 1, 0)
-        return sse + 1e4 * kernel_violation(weights, sigmas, PENALTY_GRID) + extra_negatives * (1.0 + float(np.sum(np.minimum(weights, 0.0) ** 2)))
-
-    starts = []
-    for log_sigmas in start_sigmas(count):
-        w = constrained_lstsq(gaussian_encircled(FIT_GRID, np.exp(log_sigmas)), target)
-        starts.append(np.concatenate([log_sigmas, w[:-1]]))
-    weights, sigmas = positive_fit
-    starts.append(np.concatenate([np.log(sigmas), weights[:-1]]))
-
-    best = None
-    for start in starts:
-        x, value = minimize(objective, start)
-        if best is None or value < best[1]:
-            best = (x, value)
-    weights, sigmas = unpack(best[0])
-    return repair_negative_lobe(weights, sigmas), sigmas
-
-
 def ring_radius(r_grid, h_values):
     return float(r_grid[int(np.argmax(r_grid * h_values))])
-
-
-def describe_fit(profile, weights, sigmas, kind):
-    order = np.argsort(sigmas)
-    weights, sigmas = np.asarray(weights)[order], np.asarray(sigmas)[order]
-    dense = np.linspace(1e-4, 40.0, 400001)
-    delta = gaussian_encircled(FIT_GRID, sigmas) @ weights - profile.encircled(FIT_GRID)
-    kernel = gaussian_kernel(KERNEL_CHECK_GRID, weights, sigmas)
-    return {
-        "kind": kind,
-        "count": len(sigmas),
-        "weights": weights.tolist(),
-        "sigmas_t": sigmas.tolist(),
-        "sigmas_um_at_140um": (sigmas * BASE_THICKNESS_UM).tolist(),
-        "max_abs_delta_encircled": float(np.max(np.abs(delta))),
-        "rms_delta_encircled": float(np.sqrt(np.mean(delta**2))),
-        "ring_radius_t": ring_radius(dense, gaussian_kernel(dense, weights, sigmas)),
-        "centre_h_t2": float(gaussian_kernel(np.array([0.0]), weights, sigmas)[0]),
-        "min_kernel_h_t2": float(kernel.min()),
-        "sum_abs_weights": float(np.sum(np.abs(weights))),
-    }
-
-
-def recommend(candidates):
-    """The fit the engine renders (ENGINE_FIT); every candidate stays listed for comparison."""
-    chosen = next(c for c in candidates if (c["kind"], c["count"]) == ENGINE_FIT)
-    return chosen, ENGINE_FIT_REASON
 
 
 def analyse(name, m):
     profile = Profile(BASE_INDEX, m)
     check_normalization(profile)
-    candidates = []
-    for count in (2, 3, 4):
-        positive = fit_positive(profile, count)
-        candidates.append(describe_fit(profile, *positive, "positive"))
-        candidates.append(describe_fit(profile, *fit_signed(profile, count, positive), "one_negative"))
-    chosen, reason = recommend(candidates)
     r_c = 2.0 * np.tan(np.arcsin(1.0 / BASE_INDEX))
     return {
         "absorption_model": name,
@@ -355,8 +149,29 @@ def analyse(name, m):
             "encircled": profile.encircled(PROFILE_SAMPLES).tolist(),
         },
         "encircled_table": {f"{r:g}": float(profile.encircled(np.array([r]))[0]) for r in ENCIRCLED_TABLE},
-        "candidates": candidates,
-        "recommended": {**chosen, "reason": reason},
+    }
+
+
+def analyse_engine():
+    """The profile the engine renders: R cos^(4 + m), in millimetres, cut at ENGINE_SUPPORT_MM and renormalized."""
+    t, m = ENGINE_BASE_THICKNESS_MM, ENGINE_FORWARD_EXPONENT
+    profile = Profile(BASE_INDEX, 1.0 + m)
+    check_normalization(profile)
+    support_t = ENGINE_SUPPORT_MM / t
+    kept = float(profile.encircled(np.array([support_t]))[0])
+    r_mm = np.round(np.arange(0.0, ENGINE_SUPPORT_MM + 0.05, ENGINE_TABLE_STEP_MM), 6)
+    h_mm = np.where(r_mm <= ENGINE_SUPPORT_MM, profile.h(r_mm / t) / t**2 / kept, 0.0)
+    dense = np.linspace(0.0, support_t, 200001)
+    return {
+        "description": "Engine kernel (Halation.swift): h ~ R(theta) cos^(4 + m) theta, tan(theta) = r / 2t, t and m calibrated to the owner's film; h in 1/mm^2, unit volume after the cut (0 beyond it).",
+        "base_thickness_mm": t,
+        "forward_exponent": m,
+        "support_radius_mm": ENGINE_SUPPORT_MM,
+        "peak_radius_mm": float(dense[int(np.argmax(profile.h(dense)))] * t),
+        "energy_kept_by_cut": kept,
+        "r_mm": r_mm.tolist(),
+        "h_per_mm2": h_mm.tolist(),
+        "encircled": [float(min(profile.encircled(np.array([r / t]))[0], kept) / kept) for r in r_mm],
     }
 
 
@@ -437,14 +252,7 @@ def print_report(geometry, results):
     for result in results:
         print(f"\n== {result['absorption_model']}: {result['h_formula']}")
         print("encircled energy E(r/t): " + "  ".join(f"{k}:{v:.4f}" for k, v in result["encircled_table"].items()))
-        print(f"{'kind':<13}{'N':>2}  {'weights':<38}{'sigma/t':<34}{'sigma um@140':<34}{'max|dE|':>8}{'ring/t':>8}")
-        for c in result["candidates"]:
-            w = " ".join(f"{x:+.4f}" for x in c["weights"])
-            s = " ".join(f"{x:.4f}" for x in c["sigmas_t"])
-            um = " ".join(f"{x:.1f}" for x in c["sigmas_um_at_140um"])
-            print(f"{c['kind']:<13}{c['count']:>2}  {w:<38}{s:<34}{um:<34}{c['max_abs_delta_encircled']:>8.4f}{c['ring_radius_t']:>8.3f}")
-        rec = result["recommended"]
-        print(f"exact ring radius {result['exact_ring_radius_t']:.3f} t; recommended: {rec['kind']} N={rec['count']} ({rec['reason']})")
+        print(f"exact ring radius {result['exact_ring_radius_t']:.3f} t")
 
 
 def main():
@@ -466,15 +274,17 @@ def main():
     }
     results = [analyse(name, m) for name, m in ABSORPTION_MODELS.items()]
     undercoat = analyse_undercoat()
+    engine = analyse_engine()
     print_report(geometry, results)
+    print(f"\n== engine kernel: t = {engine['base_thickness_mm']} mm, m = {engine['forward_exponent']}: ring {engine['peak_radius_mm']:.4f} mm, cut {engine['support_radius_mm']} mm keeps {engine['energy_kept_by_cut']:.4f}")
     print_undercoat(undercoat)
     document = {
         "description": "Halation PSF of an unbacked base (single bounce), normalized to unit volume; radii in units of base thickness t. Generated by Tools/halation-kernel/halation_kernel.py.",
         "geometry": geometry,
         "primary_model": PRIMARY_MODEL,
         "models": results,
-        "recommended": results[0]["recommended"],
         "undercoat": undercoat,
+        "engine": engine,
     }
     text = json.dumps(rounded(document), indent=2) + "\n"
     for path in (OUTPUT, TEST_REFERENCE):
