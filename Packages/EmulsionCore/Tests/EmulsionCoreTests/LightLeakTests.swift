@@ -79,6 +79,17 @@ struct LightLeakTests {
             #expect(abs(share - cause.weight / total) < 0.03, "\(cause.name): \(share) vs \(cause.weight / total)")
         }
         #expect(primaries.contains("loading band") && primaries.contains("loading fog"))
+        let ends = (0..<6000).filter { v in
+            let roll = LightLeak.hash(0, lane: LightLeak.parameterLane, variation: v)
+            return roll < 0.08 || roll > 0.92
+        }.compactMap { LightLeak.records(variation: $0, aspect: 0.75).first?.cause }
+        let endTotal = LightLeak.causes.map(\.weight).reduce(0, +)
+        for cause in LightLeak.causes {
+            let share = Double(ends.filter { $0 == cause.name }.count) / Double(ends.count)
+            #expect(abs(share - cause.weight / endTotal) < 0.04, "\(cause.name) at the roll ends: \(share)")
+        }
+        let fogShare = Double(primaries.filter { $0 == "loading fog" }.count) / Double(primaries.count)
+        #expect(fogShare < 0.03, "fog is one of the rarer draws: \(fogShare)")
     }
 
     /// A wound-roll leak repeats every π·d of film, d 11–22 mm: at most two bands on a 36 mm frame.
@@ -110,11 +121,11 @@ struct LightLeakTests {
     }
 
     /// Faint back-side light exposes the red layer only, so the print is deep red where a leak fades; strong cores
-    /// reach yellow-cream (Tungsten 800 at amount 1 over a dark scene; owner's leaks: faint hue 26–39°, fog core
-    /// L* 87–90, C* 24–32, h 84–88°).
+    /// reach yellow-cream (Tungsten 800 at amount 1 over a dark scene, a fog over 16 mm deep, near the top of the fog
+    /// ceilings; owner's leaks: faint hue 26–39°, fog core L* 87–90, C* 24–32, h 84–88°).
     @Test func faintLeaksAreRedAndStrongCoresCream() throws {
-        let variation = try Self.variation(of: "loading fog")
-        let fog = try #require(LightLeak.records(variation: variation, aspect: 0.75).first)
+        let variation = try #require((0..<20000).first(where: Self.isDeepWholeFog))
+        let fog = LightLeak.records(variation: variation, aspect: 0.75)[0]
         var look = CuratedLooks.tungsten800
         (look.grain, look.halation, look.lightLeak, look.lightLeakVariation) = (0, 0, 1, variation)
         let (width, height) = (360, 270)
@@ -130,6 +141,11 @@ struct LightLeakTests {
         print("leak core", core, "faint", faint)
         #expect(hue(faint) < 42 && faint.y > 25, "faint \(faint)")
         #expect(core.x > 85 && hypot(core.y, core.z) < 45 && hue(core) > 70, "core \(core)")
+    }
+
+    static func isDeepWholeFog(_ variation: Int) -> Bool {
+        guard let r = LightLeak.records(variation: variation, aspect: 0.75).first else { return false }
+        return r.cause == "loading fog" && r.source > 16 && r.alongHalfWidth == 0
     }
 
     static var fogs: [(variation: Int, record: LightLeak.Record)] {
@@ -159,9 +175,9 @@ struct LightLeakTests {
         }
     }
 
-    /// The boundary is flat and finely jagged, like the owner's DSC_2908, without spikes: a detrended SD of 0.5–1.0 mm
-    /// for the line itself (measured 0.72; the scene and penumbra roughen it as rendered) and a slope under 6
-    /// everywhere (needles had about 37).
+    /// The boundary is flat and finely jagged, like the owner's DSC_2908, without spikes or saw-tooth wedges: a
+    /// detrended SD of 0.3–0.8 mm for the line itself (measured 0.42; shallow fogs are flatter; the scene and penumbra
+    /// roughen it as rendered) and a slope under 3.5 everywhere (measured 2.7; needles had about 37).
     @Test func fogBoundaryWandersWithoutSpikes() {
         let along = Array(stride(from: 0.0, to: 27.0, by: 0.03))
         var sds: [Double] = []
@@ -169,10 +185,99 @@ struct LightLeakTests {
             let offsets = along.map { LightLeak.boundaryDisplacement(along: $0, record: record, variation: variation) }
             sds.append(Self.detrendedSD(along, offsets))
             let steepest = zip(offsets, offsets.dropFirst()).map { abs($1 - $0) / 0.03 }.max() ?? 0
-            #expect(steepest < 6, "variation \(variation): slope \(steepest)")
+            #expect(steepest < 3.5, "variation \(variation): slope \(steepest)")
         }
         let median = sds.sorted()[sds.count / 2]
-        #expect((0.5...1.0).contains(median), "median boundary SD \(median) mm")
+        #expect((0.3...0.8).contains(median), "median boundary SD \(median) mm")
+    }
+
+    /// Fogs differ in kind: shallow ones a few mm in, deep ones, corner-only ones over part of the frame's height; most
+    /// stay see-through (a ceiling of at most 3.5 stops) and only the deepest reach cream (5.5 stops and up).
+    @Test func fogsDifferInKind() {
+        let fogs = (0..<20000).compactMap { v in
+            LightLeak.records(variation: v, aspect: 0.75).first.flatMap { $0.cause == "loading fog" ? $0 : nil }
+        }.prefix(40)
+        let depths = fogs.map(\.source)
+        let ceilings = fogs.map { log2($0.ceilingExposure / 0.18) }
+        #expect(depths.contains { $0 < 5 } && depths.contains { $0 > 14 }, "depths \(depths.sorted())")
+        #expect(fogs.contains { $0.alongHalfWidth > 0 }, "a corner-only fog")
+        #expect(ceilings.filter { $0 <= 3.5 }.count > fogs.count / 2, "most see-through: \(ceilings.sorted())")
+        for fog in fogs where log2(fog.ceilingExposure / 0.18) >= 5.5 { #expect(fog.source > 13, "only deep fogs reach cream") }
+    }
+
+    /// How many causes a draw combines: one 65%, two 24.5%, three 10.5% (`extraCauseChance` 0.35, `thirdCauseChance`
+    /// 0.3; not counting the piping rim, a second loading band or the opposite edge), each a different cause.
+    @Test func causesCombineAtTheirRates() {
+        let counts = (0..<20000).map { v in
+            let records = LightLeak.records(variation: v, aspect: 0.75)
+            let rim = records.count > 1 && records.last?.cause == "base piping" && records[0].cause != "base piping"
+            let causes = (rim ? records.dropLast() : records[...]).map(\.cause)
+            for cause in Set(causes) where causes.filter({ $0 == cause }).count > 1 {
+                #expect(["loading band", "back not closed"].contains(cause), "variation \(v): \(causes)")
+            }
+            return Set(causes).count
+        }
+        for (n, rate) in [(1, 0.65), (2, 0.245), (3, 0.105)] {
+            let share = Double(counts.filter { $0 == n }.count) / Double(counts.count)
+            #expect(abs(share - rate) < 0.015, "\(n) causes: \(share) vs \(rate)")
+        }
+        #expect(!counts.contains { $0 > 3 })
+    }
+
+    /// Back not closed sometimes lets light in by both long edges at once, each record with its own draws.
+    @Test func backNotClosedCanEnterByBothEdges() {
+        let backs = (0..<20000).map { LightLeak.records(variation: $0, aspect: 0.75).filter { $0.cause == "back not closed" } }
+        let both = backs.filter { $0.count == 2 }
+        #expect(both.count > 50)
+        for pair in both {
+            #expect(simd_dot(pair[0].normal, pair[1].normal) < -0.9, "opposite edges")
+            #expect(pair[0].source != pair[1].source && pair[0].strength != pair[1].strength)
+        }
+        #expect(backs.contains { $0.count == 1 && $0[0].normal.y > 0 } && backs.contains { $0.count == 1 && $0[0].normal.y < 0 })
+    }
+
+    /// Combined causes stay see-through together: where records overlap, the sum's exposure stays under the side's
+    /// highest ceiling, at full strength.
+    @Test func combinedCausesStayUnderTheirCeiling() {
+        let peak = LightLeak.peakExposure(amount: 1)
+        var checked = 0
+        for v in 0..<3000 {
+            let records = LightLeak.records(variation: v, aspect: 0.75)
+            let ceilings = records.filter { $0.side == .back }.map(\.ceilingExposure)
+            guard ceilings.count > 1, let top = ceilings.max(), top > 0 else { continue }
+            checked += 1
+            for y in stride(from: 0.5, to: 27.0, by: 1.0) {
+                for x in stride(from: 0.5, to: 36.0, by: 1.0) {
+                    let f = LightLeak.field(at: SIMD2(x, y), records: records, variation: v, peak: peak).x
+                    #expect(peak * f <= top * (1 + 1e-9), "variation \(v) at (\(x), \(y))")
+                }
+            }
+        }
+        #expect(checked > 100)
+    }
+
+    /// Two loading bands never overlap, so together they stay under their see-through ceiling.
+    @Test func loadingBandsLieSideBySide() {
+        let pairs = (0..<20000).map { LightLeak.records(variation: $0, aspect: 0.75).filter { $0.cause == "loading band" } }
+            .filter { $0.count == 2 }
+        #expect(pairs.count > 20)
+        for pair in pairs {
+            let centres = pair.map { $0.offset + $0.width / 2 }
+            #expect(abs(centres[0] - centres[1]) >= (pair[0].width + pair[1].width) / 2, "\(pair)")
+        }
+    }
+
+    /// A pinhole is a round spot, not a rectangle: its field is the same all round its centre.
+    @Test func pinholesAreRound() throws {
+        let variation = try Self.variation(of: "front pinhole")
+        let spot = try #require(LightLeak.records(variation: variation, aspect: 0.75).first)
+        let centre = SIMD2(spot.offset + spot.width / 2, spot.alongCentre)
+        for radius in [0.2, 0.5, 0.8, 1.1].map({ $0 * spot.width / 2 }) {
+            let ring = stride(from: 0.0, to: 2 * Double.pi, by: Double.pi / 8).map { angle in
+                LightLeak.field(at: centre + radius * SIMD2(cos(angle), sin(angle)), records: [spot], variation: variation, peak: 1).y
+            }
+            #expect((ring.max() ?? 0) - (ring.min() ?? 0) < 1e-9, "radius \(radius): \(ring)")
+        }
     }
 
     /// Standard deviation of `y` about its least-squares line over `x`.

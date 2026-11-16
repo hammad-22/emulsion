@@ -35,8 +35,9 @@ enum LightLeak {
     /// wavelengths (mm, times the record's scale) and weights, times the record's amplitude. Each line across the
     /// boundary crosses it once, so the fog is one body with no holes or islands. Flat and finely jagged like the
     /// owner's DSC_2908: weak long octaves, small fine ones; artistic.
+    /// The middle octaves stay weak: strong 1–2.5 mm octaves drew saw-tooth wedges into the edge.
     static let raggedWavelengths: [Double] = [16, 6, 2.5, 1, 0.4]
-    static let raggedWeights: [Double] = [0.3, 0.25, 0.2, 0.12, 0.06]
+    static let raggedWeights: [Double] = [0.35, 0.3, 0.12, 0.08, 0.06]
     /// The hard edge's penumbra varies along the seam at this wavelength, mm; artistic.
     static let hardnessWavelength = 8.0
     /// Mild variation along a seam: value-noise cells per mm; artistic.
@@ -50,40 +51,58 @@ enum LightLeak {
     }
 
     /// The leak's shares of the peak at frame point `p` (mm), per side (back, front, piped), each record's soft-limited
-    /// against its ceiling at the peak exposure `peak` (kernel `lightLeakRecord`).
+    /// against its ceiling at the peak exposure `peak` (kernel `lightLeak`). Records with a ceiling combine as a union
+    /// under their side's highest ceiling C: C·(1 − Π(1 − E_i/C)), so one record is unchanged and overlapping records stay
+    /// under C (see-through for the sum); the rest add.
     static func field(at p: SIMD2<Double>, records: [Record], variation: Int, peak: Double) -> SIMD3<Double> {
-        var f = SIMD3<Double>.zero
+        var ceiling = SIMD3<Double>.zero
+        for r in records where r.strength > 0 { ceiling[Int(r.side.rawValue)] = max(ceiling[Int(r.side.rawValue)], r.ceilingExposure) }
+        var added = SIMD3<Double>.zero
+        var unlit = SIMD3<Double>(repeating: 1)
         for r in records where r.strength > 0 {
-            let along = dot(p, tangent(r.normal))
-            var d = dot(p, r.normal) - r.offset
-            let undisplaced = d
-            if r.ragged > 0 { d += boundaryDisplacement(along: along, record: r, variation: variation) }
-            // Wrapped opposite the band's middle, so both penumbras stay whole.
-            if r.period > 0 { d -= r.period * ((d - r.width / 2) / r.period + 0.5).rounded(.down) }
-            var penumbra = r.penumbra
-            if r.penumbraVariation > 0 {
-                let n = valueNoise(along / hardnessWavelength, lane: hardnessLane + UInt32(r.lane), variation: variation)
-                penumbra *= 1 + r.penumbraVariation * 2 * (n - 0.5)
-            }
-            var e = smoothstep(-penumbra / 2, penumbra / 2, d)
-            if r.width > 0 { e *= 1 - smoothstep(r.width - r.tailPenumbra / 2, r.width + r.tailPenumbra / 2, d) }
-            let body = r.period > 0 ? d : undisplaced
-            e *= exp2(-r.fallPerMillimetre * abs(r.source - body))
-            if r.alongHalfWidth > 0 {
-                let half = r.alongHalfWidth + r.fan * max(r.source - body, 0)
-                e *= 1 - smoothstep(half - r.alongSoftness / 2, half + r.alongSoftness / 2, abs(along - r.alongCentre))
-            }
-            if r.alongFall != 0 {
-                e *= exp2(-abs(r.alongFall) * max(0, (along - r.alongStart) * (r.alongFall > 0 ? 1 : -1)))
-            }
-            if r.seamVariation > 0 {
-                e *= 1 - r.seamVariation * valueNoise(along * seamCellsPerMillimetre, lane: seamLane + UInt32(r.lane), variation: variation)
-            }
-            var v = r.strength * e
-            if r.ceilingExposure > 0 { v /= 1 + peak * v / r.ceilingExposure }
-            f[Int(r.side.rawValue)] += v
+            let v = recordField(at: p, record: r, variation: variation, peak: peak)
+            let side = Int(r.side.rawValue)
+            if r.ceilingExposure > 0, peak > 0 { unlit[side] *= 1 - peak * v / ceiling[side] } else { added[side] += v }
         }
-        return f
+        return added + ceiling * (1 - unlit) / max(peak, .leastNormalMagnitude)
+    }
+
+    /// One record's share of the peak at `p`, soft-limited against its ceiling (kernel `lightLeakRecord`).
+    static func recordField(at p: SIMD2<Double>, record r: Record, variation: Int, peak: Double) -> Double {
+        let along = dot(p, tangent(r.normal))
+        var d = dot(p, r.normal) - r.offset
+        let undisplaced = d
+        if r.ragged > 0 { d += boundaryDisplacement(along: along, record: r, variation: variation) }
+        // Wrapped opposite the band's middle, so both penumbras stay whole.
+        if r.period > 0 { d -= r.period * ((d - r.width / 2) / r.period + 0.5).rounded(.down) }
+        var penumbra = r.penumbra
+        if r.penumbraVariation > 0 {
+            let n = valueNoise(along / hardnessWavelength, lane: hardnessLane + UInt32(r.lane), variation: variation)
+            penumbra *= 1 + r.penumbraVariation * 2 * (n - 0.5)
+        }
+        var e: Double
+        if r.spot {
+            let radius = simd_length(SIMD2(undisplaced - r.width / 2, along - r.alongCentre))
+            e = 1 - smoothstep(r.width / 2 - r.tailPenumbra / 2, r.width / 2 + r.tailPenumbra / 2, radius)
+        } else {
+            e = smoothstep(-penumbra / 2, penumbra / 2, d)
+            if r.width > 0 { e *= 1 - smoothstep(r.width - r.tailPenumbra / 2, r.width + r.tailPenumbra / 2, d) }
+        }
+        let body = r.period > 0 ? d : undisplaced
+        e *= exp2(-r.fallPerMillimetre * abs(r.source - body))
+        if r.alongHalfWidth > 0 {
+            let half = r.alongHalfWidth + r.fan * max(r.source - body, 0)
+            e *= 1 - smoothstep(half - r.alongSoftness / 2, half + r.alongSoftness / 2, abs(along - r.alongCentre))
+        }
+        if r.alongFall != 0 {
+            e *= exp2(-abs(r.alongFall) * max(0, (along - r.alongStart) * (r.alongFall > 0 ? 1 : -1)))
+        }
+        if r.seamVariation > 0 {
+            e *= 1 - r.seamVariation * valueNoise(along * seamCellsPerMillimetre, lane: seamLane + UInt32(r.lane), variation: variation)
+        }
+        var v = r.strength * e
+        if r.ceilingExposure > 0 { v /= 1 + peak * v / r.ceilingExposure }
+        return v
     }
 
     /// How far a ragged record's boundary moves at `along` (mm): a function of `along` only, so a line across the

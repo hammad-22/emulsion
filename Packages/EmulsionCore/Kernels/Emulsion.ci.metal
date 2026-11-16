@@ -525,7 +525,7 @@ uint4 pcg4d(uint4 v) {
 constant uint lightLeakHashKey=0x4C65616Bu;
 constant float frameLongMillimetres=36.0;
 constant float raggedWavelengths[5]={16.0,6.0,2.5,1.0,0.4};
-constant float raggedWeights[5]={0.3,0.25,0.2,0.12,0.06};
+constant float raggedWeights[5]={0.35,0.3,0.12,0.08,0.06};
 constant float hardnessWavelength=8.0;
 constant float seamCellsPerMillimetre=0.12;
 constant uint seamLane=16u;
@@ -557,7 +557,7 @@ float2 lightLeakTangent(float2 n) {
 // ceiling at the peak exposure `peak`. r0 = (normal, offset c, penumbra); r1 = (band width, fall stops per mm away
 // from the source, source d, strength); r2 = (along centre, along half width, fan, ragged amplitude); r3 = (period,
 // seam variation, side, lane); r4 = (tail penumbra, penumbra variation, fall along the seam, its start); r5 =
-// (ceiling exposure, ragged scale, window softness). d = n·p − c is lit where d > 0.
+// (ceiling exposure, ragged scale, window softness, 1 for a round spot). d = n·p − c is lit where d > 0.
 float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, float4 r4, float4 r5, float peak, uint variation) {
     float along=dot(p,lightLeakTangent(r0.xy));
     float d=dot(p,r0.xy)-r0.z;
@@ -567,8 +567,14 @@ float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, floa
     if(r3.x>0.0) d-=r3.x*floor((d-r1.x*0.5)/r3.x+0.5);  // wrapped opposite the band's middle
     float penumbra=r0.w;
     if(r4.y>0.0) penumbra*=1.0+r4.y*2.0*(lightLeakNoise(along/hardnessWavelength,hardnessLane+lane,variation)-0.5);
-    float e=smoothstep(-penumbra*0.5,penumbra*0.5,d);
-    if(r1.x>0.0) e*=1.0-smoothstep(r1.x-r4.x*0.5,r1.x+r4.x*0.5,d);
+    float e;
+    if(r5.w>0.0) {  // a round spot
+        float radius=length(float2(undisplaced-r1.x*0.5,along-r2.x));
+        e=1.0-smoothstep(r1.x*0.5-r4.x*0.5,r1.x*0.5+r4.x*0.5,radius);
+    } else {
+        e=smoothstep(-penumbra*0.5,penumbra*0.5,d);
+        if(r1.x>0.0) e*=1.0-smoothstep(r1.x-r4.x*0.5,r1.x+r4.x*0.5,d);
+    }
     float body=r3.x>0.0 ? d : undisplaced;  // the ragged displacement moves the hard edge only
     e*=exp2(-r1.y*abs(r1.z-body));
     if(r2.y>0.0) {
@@ -608,13 +614,24 @@ extern "C" float4 lightLeak(coreimage::sample_t sample, float4 frame, float4 i0,
     float2 p=float2(t.x*frameLongMillimetres,t.y*frameLongMillimetres*aspect);
     uint variation=uint(i1.w);
     float4 rows[24]={a0,a1,a2,a3,a4,a5,b0,b1,b2,b3,b4,b5,c0,c1,c2,c3,c4,c5,d0,d1,d2,d3,d4,d5};
-    float3 f=float3(0.0);
+    // Records with a ceiling combine as a union under their side's highest ceiling C, C·(1 − Π(1 − E_i/C)), so the sum
+    // stays see-through; the rest add (LightLeak.field).
+    float3 ceiling=float3(0.0);
+    for(uint k=0;k<4;k++) {
+        if(rows[6*k+1].w<=0.0) continue;
+        uint side=min(uint(rows[6*k+3].z+0.5),2u);
+        ceiling[side]=max(ceiling[side],rows[6*k+5].x);
+    }
+    float3 added=float3(0.0), unlit=float3(1.0);
     for(uint k=0;k<4;k++) {
         float4 r1=rows[6*k+1];
         if(r1.w<=0.0) continue;
         float v=lightLeakRecord(p,rows[6*k],r1,rows[6*k+2],rows[6*k+3],rows[6*k+4],rows[6*k+5],i0.w,variation);
-        f[min(uint(rows[6*k+3].z+0.5),2u)]+=v;
+        uint side=min(uint(rows[6*k+3].z+0.5),2u);
+        if(rows[6*k+5].x>0.0 && i0.w>0.0) unlit[side]*=1.0-i0.w*v/ceiling[side];
+        else added[side]+=v;
     }
+    float3 f=added+ceiling*(1.0-unlit)/max(i0.w,1e-30);
     float3 E=leakLayerExposure(f.x,i0.w,backFaint,backStrong,onset)+leakLayerExposure(f.y,i0.w,frontFaint,frontStrong,onset)
             +leakLayerExposure(f.z,i0.w,pipedFaint,pipedStrong,onset);
     float3 light=float3(dot(i0.xyz,E),dot(i1.xyz,E),dot(i2.xyz,E));

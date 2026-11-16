@@ -82,15 +82,16 @@ struct LookReviewRenders {
     }
 
     /// Light leak variants (MOV-150): the first twelve variations of each cause on a 4:3 frame, at amount 0.6, and the
-    /// bands and fog at 1 too.
+    /// bands and fog at 1 too; back not closed four from each long edge and four from both; twelve mixes of causes.
     static let lightLeakSeeds: [(slug: String, strongToo: Bool, seeds: [Int])] = [
         ("gate-seal", false, [3, 5, 8, 10, 13, 15, 22, 24, 25, 26, 30, 31]),
-        ("back-not-closed", false, [19, 23, 28, 39, 47, 73, 80, 88, 99, 107, 108, 110]),
-        ("wound-roll", true, [12, 16, 27, 33, 36, 37, 38, 42, 46, 50, 52, 67]),
-        ("loading-band", true, [18, 74, 96, 103, 106, 109, 144, 146, 151, 191, 205, 206]),
-        ("loading-fog", true, [1, 6, 48, 63, 69, 95, 139, 156, 189, 216, 242, 274]),
+        ("back-not-closed", false, [19, 127, 158, 199, 80, 88, 126, 155, 39, 73, 108, 173]),
+        ("wound-roll", true, [12, 16, 18, 27, 33, 36, 37, 38, 42, 46, 50, 52]),
+        ("loading-band", true, [1, 48, 63, 74, 95, 96, 103, 106, 109, 144, 146, 151]),
+        ("loading-fog", true, [6, 69, 139, 156, 216, 320, 445, 521, 538, 582, 723, 1009]),
         ("base-piping", false, [2, 4, 7, 9, 14, 17, 20, 21, 29, 32, 34, 35]),
         ("front-pinhole", false, [0, 11, 40, 58, 77, 79, 92, 104, 113, 117, 119, 120]),
+        ("mixed", false, [357, 1156, 1009, 6, 25, 29, 11, 16, 23, 2496, 589, 136]),
     ]
 
     /// The variants `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated name prefixes) names; all when unset.

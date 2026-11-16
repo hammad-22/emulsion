@@ -3,8 +3,8 @@ import simd
 /// The leak's causes as data, and how a variation draws records from them: every parameter is continuous, so a
 /// variation indexes a large space of leaks, not a list of presets (docs/ENGINE.md, "Light leak").
 extension LightLeak {
-    /// Where a cause's light comes from: an edge of the frame, or a band (or spot) across the film.
-    enum Entry { case longEdge, end, acrossFilm }
+    /// Where a cause's light comes from: an edge of the frame, a band across the film, or a round spot.
+    enum Entry { case longEdge, end, acrossFilm, spot }
 
     /// One cause of a leak: geometry and strength as ranges the variation draws from; artistic unless noted.
     struct Cause {
@@ -18,8 +18,10 @@ extension LightLeak {
         let penumbra: ClosedRange<Double>
         /// How much that width varies along the seam (share, ±).
         var penumbraVariation: ClosedRange<Double> = 0...0
-        /// Depth of the lit region from the entering edge, mm, or a band's width.
+        /// Depth of the lit region from the entering edge, mm, a band's width or a spot's diameter, drawn as
+        /// lower + span·u^depthSkew for a uniform u (a skew over 1 favours shallow draws).
         let depth: ClosedRange<Double>
+        var depthSkew = 1.0
         /// A band's far edge penumbra as a share of its width (its soft tail); 0: no far edge.
         var tailShare: ClosedRange<Double> = 0...0
         /// Fall over the whole depth, stops: from the source edge (edge causes) or from the hard edge (bands).
@@ -46,44 +48,55 @@ extension LightLeak {
         /// Highest layer exposure the cause reaches, stops over mid-gray (soft limit), so it stays see-through; nil: none.
         /// Bands: 2–3.2, the owner's strongest bands (orange, L* 42–53, the picture visible) on the calibration curve.
         var ceilingStops: ClosedRange<Double>? = nil
+        /// The ceiling follows the depth instead of its own draw: lower + span·share³, share the depth's place in its
+        /// range, so only the deepest reach the top (a fog is see-through orange unless it is deep; artistic).
+        var ceilingFollowsDepth = false
+        /// Chance the light also enters by the opposite edge, with its own draws (a back open on both sides).
+        var bothEdgesChance = 0.0
     }
 
     /// The causes, artistic geometry except the measured penumbras, band widths and fog roughness (docs/ENGINE.md).
     static let causes: [Cause] = [
         Cause(
-            name: "gate seal", weight: 0.25, side: .back, entry: .longEdge, penumbra: 0.8...2.3, penumbraVariation: 0...0.4, depth: 2...4,
-            fallStops: 6...9, strength: 0.3...0.8, angle: -2...2, alongHalfWidth: 2...6, fan: 0.2...0.6, alongFall: 0...0.15,
-            seamVariation: 0.1...0.4, ceilingStops: 3.5...5),
+            name: "gate seal", weight: 0.25, side: .back, entry: .longEdge, penumbra: 0.8...2.3, penumbraVariation: 0...0.6, depth: 2...4,
+            fallStops: 6...9, strength: 0.3...0.8, angle: -4...4, alongHalfWidth: 2...6, fan: 0.2...0.6, alongFall: 0...0.25,
+            seamVariation: 0.1...0.5, ceilingStops: 3.5...5),
         Cause(
-            name: "back not closed", weight: 0.12, side: .back, entry: .longEdge, penumbra: 2...4, penumbraVariation: 0...0.3, depth: 5...9,
-            fallStops: 7...9, strength: 0.3...0.6, angle: -3...3, partialChance: 0.4, alongFall: 0...0.08, seamVariation: 0.1...0.4,
-            ceilingStops: 3.5...5),
+            name: "back not closed", weight: 0.12, side: .back, entry: .longEdge, penumbra: 2...4, penumbraVariation: 0...0.5, depth: 5...9,
+            fallStops: 7...9, strength: 0.3...0.6, angle: -5...5, partialChance: 0.4, alongFall: 0...0.15, seamVariation: 0.1...0.5,
+            ceilingStops: 3.5...5, bothEdgesChance: 0.35),
         Cause(
-            name: "wound roll", weight: 0.25, side: .back, entry: .acrossFilm, penumbra: 0.8...2.3, penumbraVariation: 0...0.4,
+            name: "wound roll", weight: 0.25, side: .back, entry: .acrossFilm, penumbra: 0.8...2.3, penumbraVariation: 0...0.6,
             depth: 4...9,
-            tailShare: 0.3...0.8, fallStops: 2...4, strength: 0.12...0.35, angle: -3...3, partialChance: 0.25, alongFall: 0...0.06,
-            rollDiameter: 11...22, seamVariation: 0...0.3, rollDepthStops: 3, ceilingStops: 2...3.2),
+            tailShare: 0.3...0.8, fallStops: 2...4, strength: 0.12...0.35, angle: -5...5, partialChance: 0.35, alongFall: 0...0.1,
+            rollDiameter: 11...22, seamVariation: 0...0.4, rollDepthStops: 3, ceilingStops: 2...3.2),
         Cause(
             name: "loading band", weight: 1.2, rollEnds: 0.08, side: .back, entry: .acrossFilm, penumbra: 1.3...2.3,
-            penumbraVariation: 0...0.4, depth: 12...16, tailShare: 0.3...0.8, fallStops: 3...5, strength: 0.15...0.35, angle: -3...3,
-            partialChance: 0.2, alongFall: 0...0.05, seamVariation: 0...0.3, ceilingStops: 2...3.2),
+            penumbraVariation: 0...0.6, depth: 12...16, tailShare: 0.3...0.8, fallStops: 3...5, strength: 0.15...0.35, angle: -5...5,
+            partialChance: 0.3, alongFall: 0...0.1, seamVariation: 0...0.4, ceilingStops: 1.8...2.7),
         Cause(
-            name: "loading fog", weight: 0.8, rollEnds: 0.08, side: .back, entry: .end, penumbra: 0.9...1.2, penumbraVariation: 0...0.3,
-            depth: 7.2...18, fallStops: 2.5...4, strength: 0.9...1.3, angle: -4...4, ragged: 4...7, raggedScale: 0.7...1.4),
+            name: "loading fog", weight: 0.25, rollEnds: 0.08, side: .back, entry: .end, penumbra: 0.9...1.2, penumbraVariation: 0...0.4,
+            depth: 2.5...18, depthSkew: 1.5, fallStops: 2.5...4, strength: 0.9...1.3, angle: -6...6, partialChance: 0.3,
+            partialShare: 0.35...0.7, alongFall: 0...0.05, ragged: 3...5, raggedScale: 0.7...1.4, ceilingStops: 2.2...9,
+            ceilingFollowsDepth: true),
         Cause(
             name: "base piping", weight: 0.2, side: .piped, entry: .longEdge, penumbra: 0.01...0.02, depth: 0.1...0.3,
             strength: 0.01...0.04,
-            partialChance: 0.5, alongFall: 0...0.1),
+            partialChance: 0.5, alongFall: 0...0.15),
         Cause(
-            name: "front pinhole", weight: 0.05, side: .front, entry: .acrossFilm, penumbra: 0.3...0.5, depth: 1.5...4, tailShare: 1...1,
-            strength: 0.02...0.06, alongHalfWidth: 1...2.5),
+            name: "front pinhole", weight: 0.05, side: .front, entry: .spot, penumbra: 0.3...0.5, depth: 1.5...4, tailShare: 0.6...1,
+            strength: 0.02...0.06),
     ]
     /// A thin piping rim joins other causes this often; artistic.
     static let pipingRimChance = 0.35
-    /// The loading cause adds a second band this often (the owner's start-of-roll frame has two); artistic.
+    /// The loading cause adds a second band this often, kept only beside the first (the owner's start-of-roll frame has
+    /// two); artistic.
     static let secondBandChance = 0.5
-    /// Another cause joins the first this often; artistic (most leaks have one cause).
-    static let secondCauseChance = 0.12
+    /// Other causes join the first this often (a second, and of those a third this often); each is a different cause
+    /// with its own draws, never piping (the rim covers it). Artistic: a camera can leak in more than one place, and a
+    /// frame at the end of a roll can be both fogged and banded.
+    static let extraCauseChance = 0.35
+    static let thirdCauseChance = 0.3
 
     /// One evaluated cause: `rows` are the kernel's six float4s (docs/ENGINE.md, "Light leak").
     struct Record: Equatable {
@@ -101,15 +114,17 @@ extension LightLeak {
         /// The far edge's penumbra, how much the hard edge's penumbra varies along the seam, and the fall along the
         /// seam (stops per mm, signed: toward +along when positive) from `alongStart`.
         var tailPenumbra = 0.0, penumbraVariation = 0.0, alongFall = 0.0, alongStart = 0.0
-        /// Soft limit on the record's layer exposure (linear, 0: none), the scale of its ragged wavelengths and the
-        /// softness of the window's ends (mm).
-        var ceilingExposure = 0.0, raggedScale = 1.0, alongSoftness = 0.0
+        /// Soft limit on the record's layer exposure (linear, 0: none), the scale of its ragged wavelengths, the
+        /// softness of the window's ends (mm) and whether it is a round spot: diameter `width`, centred `width`/2 in
+        /// from `offset` and at `alongCentre`, its edge `tailPenumbra` soft.
+        var ceilingExposure = 0.0, raggedScale = 1.0, alongSoftness = 0.0, spot = false
 
         var rows: [SIMD4<Double>] {
             [
                 SIMD4(normal.x, normal.y, offset, penumbra), SIMD4(width, fallPerMillimetre, source, strength),
                 SIMD4(alongCentre, alongHalfWidth, fan, ragged), SIMD4(period, seamVariation, side.rawValue, Double(lane)),
-                SIMD4(tailPenumbra, penumbraVariation, alongFall, alongStart), SIMD4(ceilingExposure, raggedScale, alongSoftness, 0),
+                SIMD4(tailPenumbra, penumbraVariation, alongFall, alongStart),
+                SIMD4(ceilingExposure, raggedScale, alongSoftness, spot ? 1 : 0),
             ]
         }
     }
@@ -131,7 +146,7 @@ extension LightLeak {
         func pick(_ range: ClosedRange<Double>) -> Double { range.lowerBound + (range.upperBound - range.lowerBound) * draw() }
         let roll = draw()
         let candidates = causes.filter { cause in cause.rollEnds.map { roll < $0 || roll > 1 - $0 } ?? true }
-        func choose() -> Cause {
+        func choose(from candidates: [Cause]) -> Cause {
             var choice = draw() * candidates.map(\.weight).reduce(0, +)
             return candidates.first {
                 choice -= $0.weight
@@ -142,20 +157,39 @@ extension LightLeak {
         func add(_ cause: Cause, to records: inout [Record]) {
             records.append(record(cause, frame: frame, roll: roll, lane: records.count, pick: pick, draw: draw))
         }
-        let cause = choose()
+        let cause = choose(from: candidates)
         var records: [Record] = []
         add(cause, to: &records)
-        if cause.name == "loading band", draw() < secondBandChance { add(cause, to: &records) }
-        if draw() < secondCauseChance { add(choose(), to: &records) }
+        if cause.name == "loading band", draw() < secondBandChance {
+            // Only beside the first: overlapping bands would add past their see-through ceiling.
+            let second = record(cause, frame: frame, roll: roll, lane: records.count, pick: pick, draw: draw)
+            if !overlap(second, records[0]) { records.append(second) }
+        }
+        if draw() < cause.bothEdgesChance {
+            records.append(record(cause, frame: frame, roll: roll, lane: records.count, pick: pick, draw: draw, opposite: records[0]))
+        }
+        // Different causes only: a second fog would enter from the other end, which one end of a roll cannot do.
+        let extras = draw() < extraCauseChance ? (draw() < thirdCauseChance ? 2 : 1) : 0
+        for _ in 0..<extras {
+            let present = Set(records.map(\.cause))
+            let others = candidates.filter { !present.contains($0.name) && $0.name != "base piping" }
+            add(choose(from: others), to: &records)
+        }
         if cause.name != "base piping", draw() < pipingRimChance, let piping = causes.first(where: { $0.name == "base piping" }) {
             add(piping, to: &records)
         }
         return Array(records.prefix(maximumRecords))
     }
 
-    /// `cause` drawn into a record on a frame `frame` mm (long, short).
+    /// Whether two bands across the film share any of their width.
+    private static func overlap(_ a: Record, _ b: Record) -> Bool {
+        abs((a.offset + a.width / 2) - (b.offset + b.width / 2)) < (a.width + b.width) / 2
+    }
+
+    /// `cause` drawn into a record on a frame `frame` mm (long, short); an edge cause enters opposite `opposite` if given.
     private static func record(
-        _ cause: Cause, frame: SIMD2<Double>, roll: Double, lane: Int, pick: (ClosedRange<Double>) -> Double, draw: () -> Double
+        _ cause: Cause, frame: SIMD2<Double>, roll: Double, lane: Int, pick: (ClosedRange<Double>) -> Double, draw: () -> Double,
+        opposite: Record? = nil
     ) -> Record {
         var r = Record()
         r.cause = cause.name
@@ -165,10 +199,15 @@ extension LightLeak {
         r.side = cause.side
         r.lane = lane
         r.seamVariation = pick(cause.seamVariation)
-        r.ragged = pick(cause.ragged)
+        let ragged = pick(cause.ragged)
         r.raggedScale = pick(cause.raggedScale)
-        r.ceilingExposure = cause.ceilingStops.map { 0.18 * pow(2, pick($0)) } ?? 0
-        let depth = pick(cause.depth)
+        let drawnCeiling = cause.ceilingFollowsDepth ? nil : cause.ceilingStops.map(pick)
+        let depthShare = pow(draw(), cause.depthSkew)
+        let depth = cause.depth.lowerBound + (cause.depth.upperBound - cause.depth.lowerBound) * depthShare
+        let ceilingStops = drawnCeiling ?? cause.ceilingStops.map { $0.lowerBound + ($0.upperBound - $0.lowerBound) * pow(depthShare, 3) }
+        r.ceilingExposure = ceilingStops.map { 0.18 * pow(2, $0) } ?? 0
+        // At most half the depth, so a shallow boundary never reaches the entering edge and the body stays whole.
+        r.ragged = min(ragged, depth / 2)
         r.fallPerMillimetre = pick(cause.fallStops) / depth
         let tilt = pick(cause.angle) * .pi / 180
         func turned(_ v: SIMD2<Double>) -> SIMD2<Double> { SIMD2(v.x * cos(tilt) - v.y * sin(tilt), v.x * sin(tilt) + v.y * cos(tilt)) }
@@ -179,7 +218,8 @@ extension LightLeak {
             // Inward normal m from the entering edge; the light comes from the edge: n = −m turned by the tilt, and the
             // boundary sits `depth` in at the edge's middle, so d = depth at the edge there.
             let alongFilm = cause.entry == .end
-            let far = draw() < 0.5
+            // The far edge's light points toward +x+y (n = −m), so the opposite of a far record is near.
+            let far = opposite.map { $0.normal.x + $0.normal.y < 0 } ?? (draw() < 0.5)
             let m = alongFilm ? SIMD2<Double>(far ? -1 : 1, 0) : SIMD2<Double>(0, far ? -1 : 1)
             let edgeMiddle = alongFilm ? SIMD2(far ? frame.x : 0, centre.y) : SIMD2(centre.x, far ? frame.y : 0)
             r.normal = turned(-m)
@@ -205,6 +245,15 @@ extension LightLeak {
                 r.alongHalfWidth = pick(half)
                 r.alongCentre = dot(tangent(r.normal), SIMD2(centre.x, pick(0.1...0.9) * frame.y))
             }
+        case .spot:
+            // A round spot anywhere on the frame, soft over `tailPenumbra`.
+            r.normal = SIMD2(1, 0)
+            r.width = depth
+            r.tailPenumbra = pick(cause.tailShare) * depth
+            r.offset = pick(0...1) * (frame.x - depth)
+            r.alongCentre = dot(tangent(r.normal), SIMD2(centre.x, pick(0.1...0.9) * frame.y))
+            r.spot = true
+            alongLength = frame.y
         }
         r.alongSoftness = max(r.penumbra, r.tailPenumbra)
         let alongMiddle = dot(tangent(r.normal), centre)
