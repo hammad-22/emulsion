@@ -201,13 +201,11 @@ struct HighlightEnergyTests {
         #expect(abs(ratio / pow(2, stops) - 1) < (field > 0 ? 0.03 : 0.001), "ratio \(ratio)")
     }
 
-    /// The same lamp in front of a lit, unclipped surround (half the clip level) loses `litSurroundStops`: less evidence
-    /// that it is a bare lamp. Its glow over the field's is (2^(stops − lit) · 1 − 0.5) / (1 − 0.5) of the plain one.
-    @Test func lampOnALitSurroundLosesTheLitStops() throws {
-        let stops = 6.0
-        let ratio = try Self.lampBoost(shareOfClip: 1, field: 0.5, stops: stops)
-        let expected = (pow(2, stops - Halation.litSurroundStops) - 0.5) / 0.5
-        #expect(abs(ratio / expected - 1) < 0.03, "ratio \(ratio), expected \(expected)")
+    /// The same lamp in front of a lit, unclipped surround (half the clip level) gets no boost: a clipped patch inside a
+    /// bright area is not a lamp.
+    @Test func lampOnALitSurroundGetsNoBoost() throws {
+        let ratio = try Self.lampBoost(shareOfClip: 1, field: 0.5, stops: 6)
+        #expect(abs(ratio - 1) < 0.01, "ratio \(ratio)")
     }
 
     /// Image pixels per 0.1 mm on the film for an image of `size` px on its long edge.

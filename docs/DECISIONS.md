@@ -1,5 +1,13 @@
 # Decisions
 
+## 16 November 2026: the night looks' lamp energy is the stronger option (owner, MOV-148)
+
+The owner judged night-glow-v3 good and picked its "stronger" option as the default: lamp energy Night Glow 8.8 stops,
+Tungsten 800 9.25 (one stop over the calibrated 7.8 / 8.25). The halation slider still makes it weaker or stronger.
+With it, two fixes to the clipped-highlight estimate's evidence terms (artistic): a lit surround now takes the whole
+boost away (a clipped cloud inside bright sky got a pink blob), and a soft clip costs up to 6 stops over hardness
+0.95–0.7 (a daylight café's tiny warm bulbs got red discs). No per-frame gate.
+
 ## 15 November 2026: halation redesigned to match the owner's film (MOV-148; parent approved)
 
 The owner rejected every halo option as "too fuzzy"; measured against 51 lamps of the owner's 800T, our halos were 3–4×

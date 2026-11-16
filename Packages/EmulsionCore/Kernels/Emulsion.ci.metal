@@ -387,17 +387,18 @@ extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
 // halationSource boosted by p + gain·max(c, 0), capped (Halation.highlightEnergySource). energy = (lamp stops, start,
-// full, extended stops); soft = (stops lost by a soft clip, hardness range); lit = (stops lost on a lit surround, its
-// brightness range). Hardness h = smoothstep(soft.y, soft.z, min(c)/max(c)): 1 when every channel clips. The stops lose
-// soft.x·(1 − h) and lit.x·smoothstep(lit.y, lit.z, surround.g); the gain is a lamp's, 2^stops − 1, moving to an
-// extended area's, 2^min(energy.w, stops) − 1, as the surround's clipped share (surround.r) rises over
-// highlightEnergySurround.
+// full, extended stops); soft = (stops lost by a soft clip, hardness range); lit = (0, the surround brightness range
+// over which the boost goes). Hardness h = smoothstep(soft.y, soft.z, min(c)/max(c)): 1 when every channel clips. The
+// stops lose soft.x·(1 − h); the gain is a lamp's, 2^stops − 1, moving to an extended area's, 2^min(energy.w, stops) − 1,
+// as the surround's clipped share (surround.r) rises over highlightEnergySurround, and fades to none as the surround's
+// unclipped brightness (surround.g) rises over lit.yz: a clipped patch inside a bright area is not a lamp.
 extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
                                         float4 m0, float4 m1, float4 m2, float saturation, float4 energy, float4 soft, float4 lit) {
     float3 c=max(clippedLight.rgb,0.0);
     float hard=smoothstep(soft.y,soft.z,min(c.x,min(c.y,c.z))/max(max(c.x,max(c.y,c.z)),1e-6));
-    float stops=energy.x-soft.x*(1.0-hard)-lit.x*smoothstep(lit.y,lit.z,surround.g);
-    float gain=mix(exp2(stops)-1.0,exp2(min(energy.w,stops))-1.0,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r));
+    float stops=energy.x-soft.x*(1.0-hard);
+    float gain=mix(exp2(stops)-1.0,exp2(min(energy.w,stops))-1.0,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r))
+               *(1.0-smoothstep(lit.y,lit.z,surround.g));
     float3 p=toP3(sample.rgb/max(sample.a,1e-6)+gain*max(clippedLight.rgb,0.0));
     return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }

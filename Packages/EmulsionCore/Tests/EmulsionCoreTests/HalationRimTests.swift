@@ -18,10 +18,10 @@ struct HalationRimTests {
 
     /// (i) Lamps and tubes on dark ground. Film: half-width 0.28–0.31 mm (accepted 0.16–0.37) for any source size,
     /// gone by 0.45–0.55 mm, peak 60–120 codes, red at the core's edge ≥ 60% of the peak. The lamp energy is calibrated
-    /// on real night photos (docs/FILM-THEORY.md §6.1), where most sources must stay faint, so a source's rim follows its
-    /// clipped area: the 0.06 mm lamp is faint (measured 13 codes; held to the width only), the 0.15 mm lamp at 51 and the
-    /// thick sources near the film's top, the 0.5 mm tube over it. Measured: half-width 0.250–0.300 mm, gone
-    /// 0.450–0.475 mm, peak 51–137, edge 57–100%.
+    /// on real night photos (docs/FILM-THEORY.md §6.1; the owner's pick, 16 Nov 2026), where most sources must stay
+    /// faint, so a source's rim follows its clipped area: the 0.06 mm lamp is faint (measured 25 codes; held to the width
+    /// only), the 0.15 mm lamp at 78 and the thick sources over the film's 120 (the red layer saturates). Measured:
+    /// half-width 0.300–0.325 mm, gone 0.475–0.500 mm, peak 78–159, edge 64–100%.
     @Test func lampsAndTubesGetAFilmRim() throws {
         let excess = try HalationRim.redExcess(HalationRim.scene(HalationRim.standardSources), Self.nightGlow)
         let profiles = HalationRim.standardSources.map { ($0.shape, HalationRim.profile(excess, around: $0)) }
@@ -35,13 +35,13 @@ struct HalationRimTests {
             #expect(abs(half / mean - 1) <= 0.15, "\(shape) half-width \(half) mm against the mean \(mean)")
             #expect((profile.gone ?? 1) <= 0.55, "\(shape) gone at \(profile.gone ?? .nan) mm")
             guard shape != .lamp(diameter: 0.06) else { continue }
-            #expect((50...140).contains(profile.peak), "\(shape) peak \(profile.peak) codes")
+            #expect((50...165).contains(profile.peak), "\(shape) peak \(profile.peak) codes")
             #expect(profile.edgeShare >= 0.55, "\(shape) edge \(profile.edgeShare) of the peak")
         }
     }
 
     /// A clipped speck of 2 × 2 px at preview scale (30 µm, a specular glint) gets no visible rim beside a 0.15 mm lamp:
-    /// the ring spreads its little light over the whole ring. Measured: speck 4.2 codes, lamp 51.
+    /// the ring spreads its little light over the whole ring. Measured: speck 8.4 codes, lamp 76.
     @Test func pinpointGetsNoRim() throws {
         let mm = Halation.millimetresPerPixel(longEdge: Double(HalationRim.width))
         let (sx, sy) = (HalationRim.width / 3, HalationRim.height / 2)
@@ -122,6 +122,23 @@ struct HalationRimTests {
         #expect(rimPeak >= 5, "rim \(rimPeak) codes on the dark side")
         #expect(field < 1, "the bright field moved \(field) codes")
         #expect(far < 1, "red \(far) codes beyond the rim")
+    }
+
+    /// A clipped patch (0.5 × 0.3 mm, a cloud's brightest part) inside a bright, unclipped field 4 stops over mid-gray:
+    /// a patch inside a bright area is not a lamp, so it gets no boost and no red. Measured: 0.0 codes.
+    @Test func clippedPatchInBrightFieldGetsNoRed() throws {
+        let clip = 8.0
+        let field = SIMD3<Float>(repeating: Float(0.18 * 16))
+        let (cx, cy) = (Double(Self.width) / 2, Double(Self.height) / 2)
+        let scene = Fixtures.image(width: Self.width, height: Self.height, space: SceneFixtures.linearP3) { x, y in
+            let dx = abs(Double(x) + 0.5 - cx) * Self.mmPerPixel
+            let dy = abs(Double(y) + 0.5 - cy) * Self.mmPerPixel
+            return dx < 0.25 && dy < 0.15 ? SIMD3(repeating: Float(clip)) : field
+        }
+        let change = try Self.redChange(scene, clip: clip)
+        let worst = change.map { $0.x - ($0.y + $0.z) / 2 }.map(abs).max() ?? 0
+        print(String(format: "HALATION clipped patch in a bright field: worst red excess %.2f codes", worst))
+        #expect(worst < 1, "red excess \(worst) codes")
     }
 
     /// (iv) A sunlit interior: a window 3.5 stops over the room, below the clip: no red change. Measured: 0.37 codes.

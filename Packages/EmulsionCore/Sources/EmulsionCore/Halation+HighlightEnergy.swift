@@ -11,15 +11,16 @@ extension Halation {
     static let highlightEnergySurround = 0.08...0.3
     /// Boost of an extended clipped area (sky at the sun), in stops, at most the lamp's; artistic, judged on renders.
     static let highlightEnergyExtendedStops = 2.0
-    /// Evidence that a clipped source is a bare lamp, not a lit panel, a coloured light or a specular glint (ARTISTIC; the
-    /// proper fix is learned clipped-highlight energy, MOV-158). A soft clip (some channels below the clip: warm string
-    /// lights, coloured signs) loses `softClipStops`, fading in as the hardness min(c)/max(c) falls through
-    /// `hardClipRange`; a lit surround (the unclipped brightness around it, relative to the clip, over `litSurround`)
-    /// loses `litSurroundStops`. A source's size needs no term: the ring spreads a small core's light thinly.
-    static let softClipStops = 3.0
-    static let hardClipRange = 0.5...0.9
-    static let litSurroundStops = 3.0
-    static let litSurround = 0.2...0.5
+    /// Evidence that a clipped source is a bare lamp, not a lit panel, a coloured light or a patch of bright sky (ARTISTIC;
+    /// the proper fix is learned clipped-highlight energy, MOV-158). A soft clip (some channels below the clip: warm
+    /// string lights, coloured signs) loses `softClipStops`, fading in as the hardness min(c)/max(c) falls through
+    /// `hardClipRange`: night lanterns measure 0.94–1.0, a daylight café's string bulbs 0.14–0.69. A lit surround (the
+    /// unclipped brightness around it, relative to the clip, over `litSurround`) takes the whole boost away: a clipped
+    /// patch inside bright sky measures 0.24–0.26, night sources at most 0.12. A source's size needs no term: the ring
+    /// spreads a small core's light thinly.
+    static let softClipStops = 6.0
+    static let hardClipRange = 0.7...0.95
+    static let litSurround = 0.12...0.25
     /// Share of the clip level where a pixel counts as fully clipped: night iPhone DNGs saturate at 0.90–1.0 of the
     /// computed clip level (most clipped pixels, three files measured).
     static let highlightEnergyFullShare = 0.9
@@ -33,19 +34,19 @@ extension Halation {
         scene * FilmModel.smoothstep(energy.y, energy.z, scene.max())
     }
 
-    /// Boosted source p + gain·max(c, 0): a lamp's gain, 2^stops − 1, less the soft-clip and lit-surround stops, moving to
-    /// an extended area's where much of the surround is clipped (`halationSourceClipped`). `surround` = (clipped share,
-    /// unclipped brightness).
+    /// Boosted source p + gain·max(c, 0): a lamp's gain, 2^stops − 1, less the soft-clip stops, moving to an extended
+    /// area's where much of the surround is clipped, and none in a lit surround (`halationSourceClipped`). `surround` =
+    /// (clipped share, unclipped brightness).
     static func highlightEnergySource(
         _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, energy: SIMD4<Double>, surround: SIMD2<Double>
     ) -> SIMD3<Double> {
         let c = simd_max(clippedLight, .zero)
         let hard = FilmModel.smoothstep(hardClipRange.lowerBound, hardClipRange.upperBound, c.min() / max(c.max(), 1e-6))
         let lit = FilmModel.smoothstep(litSurround.lowerBound, litSurround.upperBound, surround.y)
-        let stops = energy.x - softClipStops * (1 - hard) - litSurroundStops * lit
+        let stops = energy.x - softClipStops * (1 - hard)
         let extended = FilmModel.smoothstep(highlightEnergySurround.lowerBound, highlightEnergySurround.upperBound, surround.x)
         let lamp = pow(2, stops) - 1
-        return scene + (lamp + (pow(2, min(energy.w, stops)) - 1 - lamp) * extended) * c
+        return scene + (lamp + (pow(2, min(energy.w, stops)) - 1 - lamp) * extended) * (1 - lit) * c
     }
 
     /// The surround's source per pixel (kernel `highlightSurroundSource`): (clipped share w = min(max(c) / full, 1), the
@@ -61,11 +62,11 @@ extension Halation {
         return clippedRange(clipLevel: clipLevel) + SIMD4(stops, 0, 0, min(highlightEnergyExtendedStops, stops))
     }
 
-    /// The kernels' `soft` and `lit`: (stops, range, 0).
+    /// The kernels' `soft` (stops, hardness range, 0) and `lit` (0, brightness range, 0).
     static var evidenceArguments: [SIMD4<Double>] {
         [
             SIMD4(softClipStops, hardClipRange.lowerBound, hardClipRange.upperBound, 0),
-            SIMD4(litSurroundStops, litSurround.lowerBound, litSurround.upperBound, 0),
+            SIMD4(0, litSurround.lowerBound, litSurround.upperBound, 0),
         ]
     }
 

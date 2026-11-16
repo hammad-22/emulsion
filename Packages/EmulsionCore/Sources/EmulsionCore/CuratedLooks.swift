@@ -34,7 +34,7 @@ public enum CuratedLooks {
             $0.shadows = 0.3
             $0.highlights = 0.25
             $0.halation = 0.65
-            $0.highlightEnergyStops = 7.8
+            $0.highlightEnergyStops = 8.8
             $0.backing = .unbacked
             $0.grain = 0.405
         },
@@ -55,7 +55,7 @@ public enum CuratedLooks {
             $0.ratingStops = -2.0 / 3.0
             $0.backing = .unbacked
             $0.halation = 0.5
-            $0.highlightEnergyStops = 8.25
+            $0.highlightEnergyStops = 9.25
             $0.scanToning = 1
         },
     ].compactMap { $0 }
