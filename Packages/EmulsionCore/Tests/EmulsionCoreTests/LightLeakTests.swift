@@ -130,6 +130,67 @@ struct LightLeakTests {
         #expect(core.x > 85 && hypot(core.y, core.z) < 45 && hue(core) > 70, "core \(core)")
     }
 
+    static var fogs: [(variation: Int, record: LightLeak.Record)] {
+        (0..<5000).compactMap { v in
+            LightLeak.records(variation: v, aspect: 0.75).first.flatMap { $0.cause == "loading fog" ? (v, $0) : nil }
+        }.prefix(15).map { $0 }
+    }
+
+    /// The fog is one body from its entry edge with no holes or detached islands: along every line across the
+    /// boundary its brightness never rises moving away from the edge, so each level is an interval from the edge.
+    @Test func fogIsOneBodyWithoutHolesOrIslands() {
+        let frame = SIMD2(LightLeak.frameLongMillimetres, LightLeak.frameLongMillimetres * 0.75)
+        for (variation, record) in Self.fogs {
+            let fromLeft = record.normal.x < 0
+            for y in stride(from: 0.0, through: frame.y, by: 0.1) {
+                var last = Double.infinity
+                for step in 0...720 {
+                    let depth = Double(step) * 0.05
+                    let p = SIMD2(fromLeft ? depth : frame.x - depth, y)
+                    let f = LightLeak.field(at: p, records: [record], variation: variation).x
+                    #expect(f <= last + 1e-12, "variation \(variation): brighter at depth \(depth) mm, y \(y) mm")
+                    if f > last + 1e-12 { return }
+                    last = f
+                }
+            }
+        }
+    }
+
+    /// The boundary wanders without spikes: a detrended SD of 1.4–2.2 mm (measured 1.69; the owner's fog has 3.3, but
+    /// matching it with a height field drew needles, docs/ENGINE.md) and a slope under 6 everywhere (measured at most 4.5; the needles had about 37).
+    @Test func fogBoundaryWandersWithoutSpikes() {
+        let along = Array(stride(from: 0.0, to: 27.0, by: 0.03))
+        var sds: [Double] = []
+        for (variation, record) in Self.fogs {
+            let offsets = along.map { LightLeak.boundaryDisplacement(along: $0, record: record, variation: variation) }
+            sds.append(Self.detrendedSD(along, offsets))
+            let steepest = zip(offsets, offsets.dropFirst()).map { abs($1 - $0) / 0.03 }.max() ?? 0
+            #expect(steepest < 6, "variation \(variation): slope \(steepest)")
+        }
+        let median = sds.sorted()[sds.count / 2]
+        #expect((1.4...2.2).contains(median), "median boundary SD \(median) mm")
+    }
+
+    /// Standard deviation of `y` about its least-squares line over `x`.
+    static func detrendedSD(_ x: [Double], _ y: [Double]) -> Double {
+        let n = Double(x.count)
+        let mx: Double = x.reduce(0, +) / n
+        let my: Double = y.reduce(0, +) / n
+        var sxy = 0.0
+        var sxx = 0.0
+        for (a, b) in zip(x, y) {
+            sxy += (a - mx) * (b - my)
+            sxx += (a - mx) * (a - mx)
+        }
+        let slope = sxy / sxx
+        var sum = 0.0
+        for (a, b) in zip(x, y) {
+            let r = b - my - slope * (a - mx)
+            sum += r * r
+        }
+        return (sum / n).squareRoot()
+    }
+
     /// A finished picture with a leak stays a picture: finite, inside the display range, the leak only adds light.
     @Test func displayReferredPhotosTakeALeakSensibly() throws {
         let renderer = EmulsionTestCase.sharedRenderer

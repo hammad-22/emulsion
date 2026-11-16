@@ -30,18 +30,11 @@ enum LightLeak {
     static let penumbraPerVisibleMillimetre = 5.0
     /// The smallest penumbra the kernel takes, mm (a smoothstep needs two distinct edges).
     static let minimumPenumbraMillimetres = 0.01
-    /// Ragged boundaries: 2D value-noise octaves at these wavelengths (mm), sampled along and across the boundary, and
-    /// their weights; isotropic, so no streaks. Calibrated to the owner's fog (docs/ENGINE.md, "Light leak").
-    static let raggedWavelengths: [Double] = [6, 3, 1.5, 0.75]
-    static let raggedWeights: [Double] = [0.5, 0.8, 0.6, 0.35]
-    /// The boundary's large-scale swell: 1D value noise along it at these wavelengths (mm) and weights, times the
-    /// record's ragged amplitude and `raggedSwellShare`; gentle slopes, so no streaks.
-    static let raggedSwellWavelengths: [Double] = [15, 7]
-    static let raggedSwellWeights: [Double] = [1, 0.5]
-    static let raggedSwellShare = 0.7
-    /// The 2D displacement fades away from the boundary over this many mm (Gaussian), so the fog's body has no islands; it
-    /// moves only the hard edge, not the brightness fall, so the body stays smooth.
-    static let raggedReachMillimetres = 5.0
+    /// Ragged boundaries are a displaced line: the boundary's depth moves by 1D value-noise octaves along it, at these
+    /// wavelengths (mm) and weights, times the record's amplitude. Each line across the boundary crosses it once, so
+    /// the fog is one body with no holes or islands. Each octave's slope stays under about 0.8, so no spikes; artistic.
+    static let raggedWavelengths: [Double] = [16, 6, 2.5, 1, 0.4]
+    static let raggedWeights: [Double] = [0.85, 0.45, 0.2, 0.07, 0.02]
     /// Mild variation along a seam: value-noise cells per mm; artistic.
     static let seamCellsPerMillimetre = 0.12
 
@@ -75,7 +68,7 @@ enum LightLeak {
         /// Window along the boundary (half width, mm) and how it widens per mm from the source; nil: the whole edge.
         var alongHalfWidth: ClosedRange<Double>? = nil
         var fan: ClosedRange<Double> = 0...0
-        /// Ragged boundary amplitude, mm: about 0.26 mm of boundary SD per unit (the owner's fog: ±3.3 mm).
+        /// Ragged boundary amplitude, mm: about 0.45 mm of boundary SD per unit (the owner's fog: ±3.3 mm).
         var ragged: ClosedRange<Double> = 0...0
         /// Repeat along the film from a wound roll's circumference, π·d for a roll diameter d in mm; nil: none.
         var rollDiameter: ClosedRange<Double>? = nil
@@ -100,7 +93,7 @@ enum LightLeak {
             tailShare: 0.5, fallStops: 3...5, strength: 0.15...0.35),
         Cause(
             name: "loading fog", weight: 0.8, rollEnds: 0.08, side: .back, entry: .end, penumbra: 0.9...1.2, depth: 7.2...18,
-            fallStops: 2.5...4, strength: 0.9...1.3, ragged: 7...9),
+            fallStops: 2.5...4, strength: 0.9...1.3, ragged: 7.5...8.5),
         Cause(
             name: "base piping", weight: 0.2, side: .piped, entry: .longEdge, penumbra: 0.01...0.02, depth: 0.1...0.3, strength: 0.01...0.04
         ),
@@ -124,7 +117,7 @@ enum LightLeak {
         var width = 0.0, fallPerMillimetre = 0.0, source = 0.0, strength = 0.0
         /// Window along the boundary: centre and half width (0: none) in mm, widening per mm from the source.
         var alongCentre = 0.0, alongHalfWidth = 0.0, fan = 0.0
-        /// Ragged amplitude per octave (mm), repeat period (mm, 0: none), seam variation, side, noise lane.
+        /// Ragged amplitude (mm), repeat period (mm, 0: none), seam variation, side, noise lane.
         var ragged = 0.0, period = 0.0, seamVariation = 0.0, side = Side.back, lane = 0
         /// The far edge's penumbra (a band's soft tail).
         var tailPenumbra = 0.0
@@ -220,19 +213,7 @@ enum LightLeak {
             let along = dot(p, SIMD2(abs(r.normal.y), abs(r.normal.x)))
             var d = dot(p, r.normal) - r.offset
             let undisplaced = d
-            if r.ragged > 0 {
-                for (octave, wavelength) in raggedSwellWavelengths.enumerated() {
-                    let n = valueNoise(along / wavelength, lane: swellLane + UInt32(2 * r.lane + octave), variation: variation)
-                    d += r.ragged * raggedSwellShare * raggedSwellWeights[octave] * 2 * (n - 0.5)
-                }
-                // Then sampled at the swollen (along, across) point: fingers are a level set of isotropic noise.
-                let across = d
-                let reach = exp2(-(across / raggedReachMillimetres) * (across / raggedReachMillimetres))
-                for (octave, wavelength) in raggedWavelengths.enumerated() {
-                    let n = valueNoise(SIMD2(along, across) / wavelength, lane: UInt32(4 * r.lane + octave), variation: variation)
-                    d += r.ragged * reach * raggedWeights[octave] * 2 * (n - 0.5)
-                }
-            }
+            if r.ragged > 0 { d += boundaryDisplacement(along: along, record: r, variation: variation) }
             // Wrapped opposite the band's middle, so both penumbras stay whole.
             if r.period > 0 { d -= r.period * ((d - r.width / 2) / r.period + 0.5).rounded(.down) }
             var e = smoothstep(-r.penumbra / 2, r.penumbra / 2, d)
@@ -250,6 +231,15 @@ enum LightLeak {
             f[Int(r.side.rawValue)] += r.strength * e
         }
         return f
+    }
+
+    /// How far a ragged record's boundary moves at `along` (mm): a function of `along` only, so a line across the
+    /// boundary crosses it once (kernel `lightLeakBoundary`).
+    static func boundaryDisplacement(along: Double, record r: Record, variation: Int) -> Double {
+        raggedWavelengths.indices.reduce(0) { total, octave in
+            let n = valueNoise(along / raggedWavelengths[octave], lane: boundaryLane + UInt32(8 * r.lane + octave), variation: variation)
+            return total + r.ragged * raggedWeights[octave] * 2 * (n - 0.5)
+        }
     }
 
     /// Red-layer exposure of the peak at `amount`, so 0 is no leak.
@@ -287,25 +277,9 @@ enum LightLeak {
         return a + (b - a) * smoothstep(0, 1, x - i)
     }
 
-    /// 2D value noise at `p`: smoothstep between the four hashed lattice values around it (kernel `lightLeakNoise2`).
-    static func valueNoise(_ p: SIMD2<Double>, lane: UInt32, variation: Int) -> Double {
-        let i = p.rounded(.down)
-        let t = SIMD2(smoothstep(0, 1, p.x - i.x), smoothstep(0, 1, p.y - i.y))
-        func h(_ dx: Int32, _ dy: Int32) -> Double { hash2(Int32(i.x) + dx, Int32(i.y) + dy, lane: lane, variation: variation) }
-        let bottom = h(0, 0) + (h(1, 0) - h(0, 0)) * t.x
-        let top = h(0, 1) + (h(1, 1) - h(0, 1)) * t.x
-        return bottom + (top - bottom) * t.y
-    }
-
-    /// Uniform 0…1 of 2D lattice point (i, j) in `lane` (kernel `lightLeakHash2`).
-    static func hash2(_ i: Int32, _ j: Int32, lane: UInt32, variation: Int) -> Double {
-        Double(pcg4d(SIMD4(UInt32(bitPattern: i), UInt32(bitPattern: j), UInt32(variation), lane &+ hashKey)).x) / 4_294_967_296
-    }
-
-    /// Lanes: ragged octaves use 4·record + octave, swells `swellLane` + 2·record + octave, seams `seamLane` + record,
-    /// the draws `parameterLane`.
+    /// Lanes: seams `seamLane` + record, the draws `parameterLane`, boundary octaves `boundaryLane` + 8·record + octave.
     static let seamLane: UInt32 = 16
-    static let swellLane: UInt32 = 20
+    static let boundaryLane: UInt32 = 32
     static let parameterLane: UInt32 = 31
 
     /// Uniform 0…1 of lattice point `i` in `lane` (kernel `lightLeakHash`).

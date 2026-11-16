@@ -199,12 +199,11 @@ The curated look "Tungsten 800" (`CuratedLooks`) is the tungsten stock (its hala
   - d = n·p − c (frame millimetres, long side 36 mm), lit where d > 0, with a smoothstep penumbra at the hard edge, and a band's far edge softened by its own tail penumbra.
   - Brightness falls 2^(−fall·|source − d|) away from the source: the frame edge for edge causes, the hard edge for bands, so a band is strongest just inside its hard edge and fades across its width (as on the owner's 21121684).
   - Optional extras: a window along the seam that widens with a fan, ragged boundaries, mild along-seam variation, and a repeat period. One hard edge, one soft tail; no repeated texture.
-- **Ragged boundaries** (the loading fog; ARTISTIC, judged against the owner's DSC_2908):
-  - **Swell:** a smooth swell, 1D value noise along the boundary at 15 and 7 mm (`LightLeak.raggedSwellWavelengths`).
-  - **Fingers:** 2D value noise sampled along and across the swollen boundary, four octaves at 6, 3, 1.5 and 0.75 mm (`raggedWavelengths`, `raggedWeights`). It fades over 5 mm away from the boundary (`raggedReachMillimetres`), so fingers and small islands appear only at the edge, with no single direction.
-  - **Smooth body:** the displacement moves the hard edge only; the brightness fall uses the undisplaced distance, so the fog's body stays smooth.
-  - **Why not 1D only:** a 1D height field of the same roughness drew long, parallel spikes. On a direction statistic (the gradient-weighted share of the boundary's edges steeper than 60° from its normal), that version scored 0.74–0.92. Measured on the owner's fog, the same statistic is 0.56, an upper bound because it includes scene edges.
-  - **Gap:** the owner's boundary spreads its variance 18/30/33/16% over 0.2–1/1–3/3–8/8–30 mm with an SD of 3.3 mm. Ours carries more at long wavelengths and less SD; see the review README for the numbers.
+- **Ragged boundaries** (the loading fog; ARTISTIC, judged against the owner's DSC_2908): a displaced line. The boundary's depth moves by 1D value-noise octaves along it at 16, 6, 2.5, 1 and 0.4 mm, weighted 0.85, 0.45, 0.2, 0.07, 0.02 (`LightLeak.raggedWavelengths`, `raggedWeights`, `boundaryDisplacement`).
+  - **Topology:** each line across the boundary crosses it once, so the fog is one body connected to its entry edge, with no holes and no detached islands. The brightness fall uses the undisplaced distance, so the body is smooth. Tested: along every line across 15 fogs, brightness never rises away from the entry edge.
+  - **No spikes:** each octave's slope stays under about 0.8; the steepest anywhere is 4.5. Tested: under 6.
+  - **What was tried and dropped:** a 2D noise threshold made holes and floating islands; a height field matched to the film's spectrum drew long parallel needles (slopes near 37); a penumbra normalized across the line smeared streaks.
+  - **Gap:** the line alone has a detrended SD of 1.7 mm, rendered 2.2–3.4 mm with the scene and penumbra, against the film's 3.3; its variance sits more at long wavelengths than the film's (the film's sub-mm share looks like scan grain).
 - **The causes** (weights; ARTISTIC unless marked measured):
 
   | Cause | Weight | Geometry |
@@ -213,7 +212,7 @@ The curated look "Tungsten 800" (`CuratedLooks`) is the tungsten stock (its hala
   | back not closed | 0.12 | wash from a long edge, falling 7–9 stops over 5–9 mm, so most of the frame stays clean |
   | wound roll | 0.25 | bands across the film, 4–9 mm, fading 2–4 stops from the hard edge, repeating every π·d (d 11–22 mm, ARTISTIC until measured), 3 stops weaker from start to end of roll |
   | loading band | 1.2, only within 8% of either end | bands 12–16 mm across the film, fading 3–5 stops from the hard edge (the owner's 28–41% of the long side, measured) |
-  | loading fog | 0.8, only within 8% of either end | from an end, 7.2–18 mm deep, falling 2.5–4 stops to the ragged boundary (amplitude 7–9) |
+  | loading fog | 0.8, only within 8% of either end | from an end, 7.2–18 mm deep, falling 2.5–4 stops to the ragged boundary (amplitude 7.5–8.5) |
   | base piping | 0.2 | a 0.1–0.3 mm line at a long edge (measured), piped light |
   | front pinhole | 0.05 | a small soft spot (1.5–4 × 2–5 mm), near-neutral front-side light, 2–6% strength |
 
@@ -226,7 +225,7 @@ The curated look "Tungsten 800" (`CuratedLooks`) is the tungsten stock (its hala
 - **Amount:** peak layer exposure 0.18·(2^(8.5·amount^1.6) − 1) (`LightLeak.peakStops`, `amountCurve`). Amount 1 reaches cream cores through the retention white band (MOV-99). At 0.6 the peak is about +3.75 stops: most of a leak stays see-through and only small cores saturate.
 - **Resolution:** frame points are in millimetres over the frame, so previews and exports get the same leak (tested at matching pixel centres).
 - **Display-referred photos:** the relative print reads the leak as part of the photo's estimate. The output stays finite and in range, and the leak only adds light (tested).
-- **Costs:** a loop of at most four records per pixel (the fog adds two 1D and four 2D noise octaves), no blurs and no intermediates. Mac (`PerformanceProbe`, Tungsten 800, leak 0.6; another test run shared the GPU, so the larger sizes are noisy): 1600×1200 4.9 → 7.1 ms, 12 MP 19.5 → 22.3 ms, 48 MP 154 → 282 ms. `SliderDragProbe` (12 MP synthetic DNGs, 1600 px preview) holds 207 updates/s with the leak on, and dragging the leak itself 205–209. On an iPhone it is unmeasured.
+- **Costs:** a loop of at most four records per pixel (the fog adds five 1D noise octaves), no blurs and no intermediates. Mac (`PerformanceProbe`, Tungsten 800, leak 0.6; another test run shared the GPU, so the larger sizes are noisy): 1600×1200 4.9 → 7.1 ms, 12 MP 19.5 → 22.3 ms, 48 MP 154 → 282 ms. `SliderDragProbe` (12 MP synthetic DNGs, 1600 px preview) holds 207 updates/s with the leak on, and dragging the leak itself 205–209. On an iPhone it is unmeasured.
 
 ### Retention fade (MOV-99)
 - **What** (`FilmModel.retentionWhiteStops`, ARTISTIC): over +6 to +9 stops on the brightest channel, retention's ratio-preserving target blends toward the neutral print's white (the neutral response at the same brightness), and its weight rises from the stock's amount to 1. Above +9 stops every colour prints as that white.

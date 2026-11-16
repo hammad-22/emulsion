@@ -39,9 +39,9 @@ struct LookReviewRenders {
     }
 
     /// Light leak variants (MOV-150), by cause on a 4:3 frame: 0 front pinhole, 1 and 6 loading fog, 2 base piping,
-    /// 3 gate seal with piping, 5 gate seal, 12 wound roll, 18 loading band, 19 back not closed.
+    /// 3 gate seal with piping, 5 gate seal, 12 wound roll, 18 loading band, 19 back not closed, 48 loading fog.
     static let lightLeakAmounts = [0.6, 1.0]
-    static let lightLeakSeeds = [0, 1, 2, 3, 5, 6, 12, 18, 19]
+    static let lightLeakSeeds = [0, 1, 2, 3, 5, 6, 12, 18, 19, 48]
 
     /// Grain seeds are whole numbers below this, as the app's photos get (exact in the grain kernel's floats).
     static let grainSeedCount: UInt32 = 1024

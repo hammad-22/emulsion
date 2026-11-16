@@ -528,15 +528,11 @@ extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
 // ---- Light leak (LightLeak.swift; names match); see docs/ENGINE.md, "Light leak" ----
 constant uint lightLeakHashKey=0x4C65616Bu;
 constant float frameLongMillimetres=36.0;
-constant float raggedWavelengths[4]={6.0,3.0,1.5,0.75};
-constant float raggedWeights[4]={0.5,0.8,0.6,0.35};
-constant float raggedReachMillimetres=5.0;
-constant float raggedSwellWavelengths[2]={15.0,7.0};
-constant float raggedSwellWeights[2]={1.0,0.5};
-constant float raggedSwellShare=0.7;
-constant uint swellLane=20u;
+constant float raggedWavelengths[5]={16.0,6.0,2.5,1.0,0.4};
+constant float raggedWeights[5]={0.85,0.45,0.2,0.07,0.02};
 constant float seamCellsPerMillimetre=0.12;
 constant uint seamLane=16u;
+constant uint boundaryLane=32u;
 // Uniform 0…1 of lattice point i in a lane, for the variation (pcg4d, integer exact).
 float lightLeakHash(int i, uint lane, uint variation) {
     return float(pcg4d(uint4(as_type<uint>(i),variation,lane,lightLeakHashKey)).x)*(1.0/4294967296.0);
@@ -546,34 +542,23 @@ float lightLeakNoise(float x, uint lane, uint variation) {
     float i=floor(x);
     return mix(lightLeakHash(int(i),lane,variation),lightLeakHash(int(i)+1,lane,variation),smoothstep(0.0,1.0,x-i));
 }
-// 2D value noise: smoothstep between the four hashed lattice values around p.
-float lightLeakHash2(int i, int j, uint lane, uint variation) {
-    return float(pcg4d(uint4(as_type<uint>(i),as_type<uint>(j),variation,lane+lightLeakHashKey)).x)*(1.0/4294967296.0);
-}
-float lightLeakNoise2(float2 p, uint lane, uint variation) {
-    float2 i=floor(p);
-    float2 t=smoothstep(0.0,1.0,p-i);
-    int ix=int(i.x), iy=int(i.y);
-    float bottom=mix(lightLeakHash2(ix,iy,lane,variation),lightLeakHash2(ix+1,iy,lane,variation),t.x);
-    float top=mix(lightLeakHash2(ix,iy+1,lane,variation),lightLeakHash2(ix+1,iy+1,lane,variation),t.x);
-    return mix(bottom,top,t.y);
+// How far a ragged record's boundary moves at `along` (mm): 1D octaves, a function of along only, so a line across the
+// boundary crosses it once: one fog body, no holes, no islands (LightLeak.boundaryDisplacement).
+float lightLeakBoundary(float along, float ragged, uint lane, uint variation) {
+    float b=0.0;
+    for(uint o=0;o<5;o++) b+=ragged*raggedWeights[o]*2.0*(lightLeakNoise(along/raggedWavelengths[o],boundaryLane+8u*lane+o,variation)-0.5);
+    return b;
 }
 // One cause record (LightLeak.Record.rows) at frame point p (mm): its share of the peak. r0 = (normal, offset c,
 // penumbra); r1 = (band width, fall stops per mm away from the source, source d, strength); r2 = (along centre, along
-// half width, fan, ragged amplitude per octave); r3 = (period, seam variation, side, lane); r4.x = the tail's penumbra.
+// half width, fan, ragged amplitude); r3 = (period, seam variation, side, lane); r4.x = the tail's penumbra.
 // d = n·p − c is lit where d > 0.
 float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, float4 r4, uint variation) {
     float along=dot(p,float2(abs(r0.y),abs(r0.x)));
     float d=dot(p,r0.xy)-r0.z;
     float undisplaced=d;
     uint lane=uint(r3.w+0.5);
-    if(r2.w>0.0) {
-        for(uint o=0;o<2;o++) d+=r2.w*raggedSwellShare*raggedSwellWeights[o]*2.0*(lightLeakNoise(along/raggedSwellWavelengths[o],swellLane+2u*lane+o,variation)-0.5);
-        // Then sampled at the swollen (along, across) point: fingers are a level set of isotropic noise.
-        float2 q=float2(along,d);
-        float reach=exp2(-(q.y/raggedReachMillimetres)*(q.y/raggedReachMillimetres));
-        for(uint o=0;o<4;o++) d+=r2.w*reach*raggedWeights[o]*2.0*(lightLeakNoise2(q/raggedWavelengths[o],4u*lane+o,variation)-0.5);
-    }
+    if(r2.w>0.0) d+=lightLeakBoundary(along,r2.w,lane,variation);
     if(r3.x>0.0) d-=r3.x*floor((d-r1.x*0.5)/r3.x+0.5);  // wrapped opposite the band's middle
     float e=smoothstep(-r0.w*0.5,r0.w*0.5,d);
     if(r1.x>0.0) e*=1.0-smoothstep(r1.x-r4.x*0.5,r1.x+r4.x*0.5,d);
