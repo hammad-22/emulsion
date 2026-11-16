@@ -61,8 +61,7 @@ struct RecipeTests {
             #expect(throws: EmulsionError.invalidRecipe) { try Recipe(name: "Bad", adjustments: settings) }
         }
         let outOfRange: [(WritableKeyPath<Adjustments, Double>, RenderProcess, Double)] = [
-            (\.grain, .film, 2.01), (\.grain, .digicam, 1.01), (\.grainSize, .film, 0.99), (\.grainSize, .film, 3.01),
-            (\.grainColor, .film, -0.01), (\.grainColor, .film, 1.01),
+            (\.grain, .film, 1.01), (\.grain, .digicam, 1.01),
         ]
         for (path, process, value) in outOfRange {
             var settings = Adjustments()
@@ -98,7 +97,7 @@ struct RecipeTests {
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["formatVersion"] as? Int == Recipe.formatVersion)
         let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 17 && settings["backing"] as? String == "none")
+        #expect(settings.count == 15 && settings["backing"] as? String == "none")
         #expect(try Recipe.decode(data).adjustments.backing == .unbacked)
         let json = String(decoding: data, as: UTF8.self)
         let withoutBacking = json.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
@@ -115,7 +114,7 @@ struct RecipeTests {
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["formatVersion"] as? Int == 3)
         let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 17 && settings["stock"] as? String == "tungsten")
+        #expect(settings.count == 15 && settings["stock"] as? String == "tungsten")
         #expect(settings["lightLeak"] as? Double == 0.6 && settings["lightLeakVariation"] as? Int == 4_242)
         #expect(try Recipe.decode(data).adjustments == Self.night)
         let json = String(decoding: data, as: UTF8.self)
@@ -142,8 +141,6 @@ struct RecipeTests {
                 "color" : 0.2,
                 "exposure" : -0.5,
                 "grain" : 0.4,
-                "grainColor" : 0.5,
-                "grainSize" : 2.25,
                 "halation" : 0.6,
                 "highlights" : 0.1,
                 "shadows" : -0.3,
@@ -162,7 +159,6 @@ struct RecipeTests {
         (expected.exposure, expected.warmth, expected.tint, expected.color) = (-0.5, -0.25, 0.05, 0.2)
         (expected.highlights, expected.shadows, expected.grain, expected.halation) = (0.1, -0.3, 0.4, 0.6)
         (expected.backing, expected.process, expected.stock) = (.undercoat, .film, .standard)
-        (expected.grainSize, expected.grainColor) = (2.25, 0.5)
         (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
         (expected.lightLeak, expected.lightLeakVariation) = (0, 0)
         #expect(recipe.adjustments == expected)
@@ -237,22 +233,6 @@ struct RecipeTests {
         let withoutBacking = formatOne.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
         #expect(withoutBacking != formatOne)
         #expect(try Recipe.decode(Data(withoutBacking.utf8)).adjustments.backing == .remJet)
-    }
-
-    @Test func formatOneReadsTheDefaultGrainSizeAndColorAndFormatTwoRequiresThem() throws {
-        var coarse = Adjustments()
-        (coarse.grainSize, coarse.grainColor) = (2.5, 1)
-        let json = String(decoding: try Recipe(name: "Coarse", adjustments: coarse).encoded(), as: UTF8.self)
-        let decoded = try Recipe.decode(Data(json.utf8)).adjustments
-        #expect((decoded.grainSize, decoded.grainColor) == (2.5, 1))
-        let formatOne = try Recipe.decode(
-            Data(json.replacingOccurrences(of: "\"formatVersion\" : \(Recipe.formatVersion)", with: "\"formatVersion\" : 1").utf8))
-        #expect((formatOne.adjustments.grainSize, formatOne.adjustments.grainColor) == (FilmLook.grainSize, FilmLook.grainColor))
-        let withoutSize = json.replacingOccurrences(of: "\"grainSize\" : 2.5,", with: "")
-        #expect(withoutSize != json)
-        #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(withoutSize.utf8)) }
-        let tooCoarse = json.replacingOccurrences(of: "\"grainSize\" : 2.5", with: "\"grainSize\" : 4")
-        #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(tooCoarse.utf8)) }
     }
 
     /// MOV-92: no film brand or stock names in the product.

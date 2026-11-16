@@ -55,8 +55,8 @@ struct GrainStatisticsTests {
 
     // MARK: The engine's grain
 
-    /// Flat patches this wide: grain σ is Selwyn-scaled to the pixel's film area, set by the long edge
-    /// (`Grain.densitySigma`), so this is the grain of a 2400 px render.
+    /// Flat patches this wide, so a grain cell is about 1.7 px as at 4032 px (`FilmLook.grainCell`
+    /// is a fraction of the long edge; sub-pixel grain averages away).
     static let patchWidth = 2400
     static let patchHeight = 128
     static let exposures: [Double] = [-4, -3, -2, -1, 0, 1, 2, 3, 4]

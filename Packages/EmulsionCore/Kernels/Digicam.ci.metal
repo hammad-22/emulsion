@@ -14,24 +14,30 @@ float digicamLuma709(float3 rgb) { return dot(rgb,float3(.2126,.7152,.0722)); }
 float3 digicamEncode(float3 x) { return select(1.055*pow(max(x,0.0),1.0/2.4)-0.055, 12.92*x, x<=0.0031308); }
 float3 digicamDecode(float3 v) { return select(pow((max(v,0.0)+0.055)/1.055,2.4), v/12.92, v<=0.04045); }
 
+// fract((seed + shift)·k) for whole-number seeds below 2^23 (photo seeds) without losing the fraction in float: seed = 4096·hi + lo,
+// the hi part uses fract(4096·k) and the shift joins the small lo part. Below 4096 it is the old fract((seed+shift)·k).
+float3 digicamSeedOffset(float seed, float shift) {
+    float hi=floor(seed/4096.0), lo=seed-hi*4096.0+shift;
+    return fract(fract(hi*float3(.4672177152,.9789207552,.0658319360))+fract(lo*float3(.6180339887,.7548776662,.5698402910)));
+}
 // The seed enters through irrational multiples, so whole-number seeds stay independent.
 float digicamHash(float2 p, float seed) {
-    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+fract(seed*float3(.6180339887,.7548776662,.5698402910)));
+    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+digicamSeedOffset(seed,0.0));
     q+=dot(q,q.yzx+33.33);
     return fract((q.x+q.y)*q.z)*2.0-1.0;
 }
 // Three independent values per lattice point (digicamHash's seeding, its own mixing), in −1…1.
-float3 digicamHash3(float2 p, float seed) {
-    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+fract(seed*float3(.6180339887,.7548776662,.5698402910)));
+float3 digicamHash3(float2 p, float seed, float shift) {
+    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+digicamSeedOffset(seed,shift));
     q+=dot(q,q.yxz+33.33);
     return fract((q.xxy+q.yzz)*q.zyx)*2.0-1.0;
 }
 // Smooth value noise, one lattice for all three channels.
-float3 digicamValueNoise3(float2 p, float seed) {
+float3 digicamValueNoise3(float2 p, float seed, float shift) {
     float2 i=floor(p), f=fract(p);
     float2 u=f*f*(3.0-2.0*f);
-    float3 a=digicamHash3(i,seed), b=digicamHash3(i+float2(1,0),seed), c=digicamHash3(i+float2(0,1),seed),
-           d=digicamHash3(i+float2(1,1),seed);
+    float3 a=digicamHash3(i,seed,shift), b=digicamHash3(i+float2(1,0),seed,shift), c=digicamHash3(i+float2(0,1),seed,shift),
+           d=digicamHash3(i+float2(1,1),seed,shift);
     return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
 }
 
@@ -84,7 +90,7 @@ extern "C" float4 digicamCapture(coreimage::sample_t s, coreimage::sample_t soft
         float sigma=noise.x*clip*(noiseShape.x*sqrt(Y/clip)+noiseShape.y);
         float lumaCell=max(noise.y,1.0), chromaCell=max(noise.z,1.0);
         float n=digicamHash(floor(c/lumaCell),noise.w)*min(noise.y,1.0);
-        float3 chroma=digicamValueNoise3(c/chromaCell,noise.w+3.1)*noiseShape.z*min(noise.z,1.0);
+        float3 chroma=digicamValueNoise3(c/chromaCell,noise.w,3.1)*noiseShape.z*min(noise.z,1.0);
         rgb+=sigma*(n+chroma)*float3(1.0,1.0,noiseShape.w);
     }
     float3 x=max(min(rgb,float3(clip))/clip-tone.w,0.0)/(1.0-tone.w);

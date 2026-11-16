@@ -5,7 +5,7 @@ A free, open-source film lab for iPhone (Mac later): RAW and log footage in, a s
 - Background: `docs/ENGINE.md` (how it works), `docs/DECISIONS.md` (owner decisions), `docs/RESEARCH.md`, `docs/MARKET-RESEARCH.md`.
 - Constant sources: `docs/CONSTANTS.md` (non-film engine constants), `docs/DIGICAM.md` (the digicam process).
 - Film physics for E2 work: `docs/FILM-THEORY.md` (equations, sources, what the engine models vs approximates, gap list) and `docs/STOCK-DATA.md` (datasheet inventory). Read both before changing the film model.
-- Work: Linear team **Emulsion** (key `MOV`). GitHub: `hammad-22/emulsion` (open source, Apache-2.0).
+- Work: Linear team **Emulsion** (key `MOV`). GitHub: `hammad-22/emulsion` (open source, AGPL-3.0-only).
 - This file is the single source of rules for every coding agent (Codex reads it directly; `CLAUDE.md` imports it). Folder-specific rules live in nested `AGENTS.md` files: `Packages/EmulsionCore/Kernels/`, `Packages/EmulsionCore/Tests/`, `Packages/EmulsionKit/`, `Packages/EmulsionUI/`, `Apps/iOS/`, `Apps/macOS/`. Read the nested file before editing in that folder.
 
 ## Stack
@@ -21,7 +21,7 @@ iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolc
 - `Packages/EmulsionUI/`: shared SwiftUI components (rendered photo, sliders, photo import).
 - `Apps/iOS/`: the iOS app (`Emulsion.xcodeproj`, sources in `Emulsion/`, UI walkthrough in `EmulsionUITests/`). Opens on the camera; the library and editor are behind it.
 - `Apps/macOS/`: minimal native Mac shell on the same packages (`Emulsion.xcodeproj`); library, edit and compare.
-- `Tools/`: `build-kernels.sh` rebuilds the metallibs; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references, `halation-kernel/` derives the halation profile and its Gaussian fit, and `grain-reference/` digitizes the datasheet granularity and simulates the Boolean-model grain reference (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
+- `Tools/`: `build-kernels.sh` rebuilds the metallibs; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references and `halation-kernel/` derives the halation profile and its Gaussian fit (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
 
 ## Commands
 Run these yourself to verify every change. A change isn't done until they pass.
@@ -35,9 +35,6 @@ sh Tools/build-kernels.sh                                    # after any .metal 
 .venv/bin/python -I Tools/color-references/generate_delta_e_references.py  # after changing ΔE / chart references
 .venv/bin/python -I Tools/color-references/generate_ssim_references.py      # after changing SSIM references (all three: pip install -r Tools/color-references/requirements.txt)
 .venv/bin/python -I Tools/halation-kernel/halation_kernel.py              # after changing the halation derivation; writes the tool's JSON and Tests/.../References/halation-kernel.json (pip install -r Tools/halation-kernel/requirements.txt)
-# Grain references (see each tool's README; needs the Kodak PDFs / about 2 min), then copy the JSON to Tests/.../References/:
-.venv/bin/python -I Tools/grain-reference/granularity/digitize_granularity.py --pdf-dir <PDFs> --out Tools/grain-reference/granularity
-.venv/bin/python -I Tools/grain-reference/boolean-model/boolean_grain_reference.py --out Tools/grain-reference/boolean-model/grain-boolean-model.json
 (cd Packages/EmulsionCore && EMULSION_PERF=1 swift test --filter PerformanceProbe)  # Mac timings
 (cd Packages/EmulsionCore && EMULSION_UPDATE_GOLDENS=1 swift test --filter VisualRegression)  # accept an intended look change (Tests/AGENTS.md)
 Tools/review-renders.sh [base-ref]                           # full-resolution before/after of the local CC0 samples for look reviews
@@ -75,7 +72,7 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
   - Proof images and recordings go on a `proof/<issue>` branch (e.g. `proof/mov-54`), linked from the PR by a commit-pinned `raw.githubusercontent.com/.../<sha>/...` URL. Never commit them to `main` or a feature branch (MOV-131).
 - **CI test crashes:** inspect the `test-diagnostics-<run>-<attempt>` artifact for the test log and macOS crash reports (MOV-127). Keep the failing exit status; don't mask crashes with retries.
 - **Run the app in the Simulator** for any app change; don't stop at "it compiles". Use the iPhone 17 Pro and iPhone Duo simulators.
-- **PR descriptions** cover what, why, proof, testing and the Linear issue. No tool-attribution footers.
+- **PR descriptions** cover what, why, proof, testing and the Linear issue. No attribution footers in PR descriptions and no `Co-Authored-By` lines in commit messages.
 - **Review before the PR, then open it as a draft:**
   1. On the finished branch, run a simplify pass (`/simplify` in Claude Code) and apply the fixes.
   2. Run the Swift review skill (`.agents/skills/swift-review/SKILL.md`; `/swift-review` in Claude Code).
@@ -111,8 +108,16 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
 - Film/input math changes go into the Metal kernel *and* its Swift mirror, with metallibs rebuilt in the same commit.
 - Every new input declares its `InputContract` (`docs/ENGINE.md`, "Input contracts"); never describe a display-referred source as scene light.
 - Don't call anything "physical", "accurate" or "like stock X" without a measurement or a primary source. Label artistic choices as artistic.
-- No GPL code or data in the engine or apps (Apache-2.0 plan, MOV-94). No film brand names in the product (MOV-92).
+- No third-party copyleft code or data (GPL, AGPL, LGPL, CC BY-SA) in the engine or apps: the project is AGPL-3.0-only and the owner must hold every right (MOV-94). No film brand names in the product (MOV-92).
 - Don't add per-pixel iterative solves to the live preview path without profiling on device.
+- Never set `CIRAWFilter.contrastAmount` to 0, and never let a look or export render read Apple's lazy RAW decode: only `RAWDecoder.negative` renders it (and the exposure anchor's 256 px thumbnails). It corrupts whole tiles (MOV-147, `docs/ENGINE.md`).
+- **Looks are judged against real references, first.** Before building or changing anything that affects how a photo looks (grain, halation, colour, tone, light leaks, a new look):
+  1. Use references that match the look: real scans of that film stock, or real photos from that kind of camera for non-film looks. Never judge one stock against another stock's scans. References are local, look-only and never committed.
+  2. If no matching references exist, say so and label the result "not yet checked against real film". Datasheet values and what was learned from other stocks are a starting point, not proof.
+  3. Measure the target across the whole frame, not only where the effect is strongest.
+  4. Show the gap between the references and the current render before building.
+  5. Judge the result side by side with the references at the same scale, at whole-photo size and at 100%. A datasheet match alone is not acceptance.
+  6. Review renders use a different grain seed per photo, as the app does, and differ only in the thing being compared.
 
 ## Keep this file current
 Update this file, or the matching nested `AGENTS.md`, in the same change when:

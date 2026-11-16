@@ -18,9 +18,9 @@ public final class Renderer: @unchecked Sendable {
     let kernels: Kernels
     let digicamKernels: DigicamKernels
     public let developer: Developer
-    /// For every render but viewfinder frames, and the developer's: any of these graphs may hold a
-    /// RAW decode, and a full-size one comes back with corrupted tiles from a context that doesn't
-    /// cache intermediates (MOV-147, docs/ENGINE.md). Each render clears the caches after itself.
+    /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
+    /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
+    /// docs/ENGINE.md). Each render clears the caches after itself.
     private let context: CIContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
     /// caching context's per-frame cache write and clear (+0.8 ms per 1600 px frame, Mac).
@@ -64,18 +64,18 @@ public final class Renderer: @unchecked Sendable {
             let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: negative.image, clipLevel: clipLevel)
             estimate = (energy, highlights)
         }
-        // Halation and grain act inside the film kernels, on layer exposure and negative density
-        // (see `Halation`, `Grain`); with both off the film kernels run without them.
+        // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
+        // (`Kernels.printGrain`).
         let glow =
             a.halation > 0 ? try kernels.halationGlow(of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate) : nil
-        let noise = a.grain > 0 ? try kernels.grainNoise(extent, seed: a.seed, size: a.grainSize) : nil
-        var image = try filmPrint(negative, exposed: scene, glow: glow, noise: noise, a)
+        var image = try filmPrint(negative, exposed: scene, glow: glow, a)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
+        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed) }
         return image.cropped(to: extent)
     }
 
@@ -87,12 +87,10 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
-    /// (`Kernels.halationGlow`) and grain `noise` (`Kernels.grainNoise`) over its extent; a missing
-    /// one adds exactly nothing (a black sampler, and k = 0 or σ·0). With neither, the variants
-    /// without samplers and texture arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run.
-    /// The rating (`Adjustments.ratingStops`) is folded into the exposure and printer-light arguments. `exposed` is
-    /// `exposedScene(negative, a)` when the caller has it already.
-    func filmPrint(_ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, noise: CIImage?, _ a: Adjustments) throws -> CIImage {
+    /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
+    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
+    /// into the exposure and printer-light arguments. `exposed` is `exposedScene(negative, a)` when the caller has it.
+    func filmPrint(_ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
         let scene = try exposed ?? exposedScene(negative, a)
         let extent = scene.extent
         let model = a.model
@@ -104,23 +102,21 @@ public final class Renderer: @unchecked Sendable {
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
-        guard glow != nil || noise != nil else {
+        guard let glow else {
             return try kernels.run(
                 relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [scene] + film + ends)
         }
-        let black = CIImage(color: .black).cropped(to: extent)
-        let texture =
-            Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing)
-            + Grain.kernelArguments(amount: a.grain, size: a.grainSize, color: a.grainColor, longEdge: max(extent.width, extent.height))
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [scene, glow ?? black, noise ?? black] + film + ends + texture)
+            [scene, glow] + film + ends + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing))
     }
 
-    /// Renders the negative into a half-float buffer once, so edits never re-run the develop; its clipped
-    /// highlights read that buffer lazily.
+    /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is
+    /// one, MOV-147); its clipped highlights read that buffer lazily.
     public func materialize(_ negative: Negative) throws -> Negative {
-        let image = try materialized(negative.image)
+        let buffered = negative.image.pixelBuffer.map { CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_64RGBAHalf } ?? false
+        if buffered, negative.clippedHighlights != nil { return negative }
+        let image = buffered ? negative.image : try materialized(negative.image)
         guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return negative.with(image: image, clippedHighlights: nil) }
         return negative.with(image: image, clippedHighlights: try kernels.clippedHighlights(of: image, clipLevel: clipLevel))
     }
@@ -150,12 +146,9 @@ public final class Renderer: @unchecked Sendable {
         return ClippedLight(image: try materialized(fitting(light, to: kept)))
     }
 
-    /// `negative`'s image fitted within `longestEdge` (Lanczos).
-    func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
-        let scale = min(1, longestEdge / max(negative.size.width, negative.size.height))
-        guard scale < 1 else { return negative }
-        let e = CGRect(x: 0, y: 0, width: floor(negative.size.width * scale), height: floor(negative.size.height * scale))
-        return negative.with(image: negative.image.lanczosScaled(by: scale).cropped(to: e), clippedHighlights: nil)
+    /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
+    public func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
+        negative.resized(longestEdge: longestEdge)
     }
 
     /// Clipped light resized to fill `extent` by Lanczos, which keeps its energy.
@@ -164,17 +157,9 @@ public final class Renderer: @unchecked Sendable {
         return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent)
     }
 
-    /// `image` rendered into a half-float buffer of its size.
+    /// `image` rendered into a half-float buffer of its size, at its own origin.
     private func materialized(_ image: CIImage) throws -> CIImage {
-        var buffer: CVPixelBuffer?
-        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary
-        guard
-            CVPixelBufferCreate(nil, Int(image.extent.width), Int(image.extent.height), kCVPixelFormatType_64RGBAHalf, attributes, &buffer)
-                == kCVReturnSuccess, let buffer
-        else { throw EmulsionError.renderFailed }
-        defer { context.clearCaches() }
-        context.render(image, to: buffer, bounds: image.extent, colorSpace: Self.workingSpace)
-        let rendered = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: Self.workingSpace])
+        let rendered = try context.renderedToBuffer(image, colorSpace: Self.workingSpace)
         // Back at the image's own origin: the surround's reduced blur starts one pixel outside its extent.
         guard image.extent.origin != .zero else { return rendered }
         return rendered.transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY))

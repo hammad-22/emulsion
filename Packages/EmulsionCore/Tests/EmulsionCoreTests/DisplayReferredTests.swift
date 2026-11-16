@@ -237,19 +237,16 @@ struct DisplayReferredTests {
         }
     }
 
-    /// Halation and grain enter the edited print only: the GPU's relative print with both on (the
-    /// glow and noise read back from their kernels) matches `renderRelative` given the same glow and
-    /// the grain density (`Grain.density`, default size and color), at an exposure and Color edit. Measured: ≤ 0.0011 codes.
-    @Test func gpuRelativePrintWithHalationAndGrainMatchesTheSwiftMirror() throws {
+    /// Halation enters the edited print only: the GPU's relative print with it on (the glow read back from its kernel)
+    /// matches `renderRelative` given the same glow, at an exposure and Color edit.
+    @Test func gpuRelativePrintWithHalationMatchesTheSwiftMirror() throws {
         let colors = randomColors(count: 200, lowest: 0.35, span: 0.3)
         let negative = try developed(Fixtures.row(colors, space: DisplayFixtures.displayP3), materialized: false)
         var a = Adjustments.neutral
-        (a.halation, a.backing, a.grain, a.seed, a.exposure, a.color) = (1, .unbacked, 1, 4, 0.4, 0.5)
+        (a.halation, a.backing, a.exposure, a.color) = (1, .unbacked, 0.4, 0.5)
         let gpu = EmulsionTestCase.codes(try renderer.render(negative, a))
-        let extent = negative.image.extent
         let glows = Fixtures.linear(
             try EmulsionTestCase.kernels.halationGlow(of: negative.image, model: FilmLook.stock, saturation: a.printSaturation))
-        let noise = Fixtures.linear(try EmulsionTestCase.kernels.grainNoise(extent, seed: a.seed, size: a.grainSize))
         let estimates = Fixtures.encodedFloats(negative.image, space: SceneFixtures.linearP3)
         let k = Halation.layerReturn(amount: a.halation, backing: a.backing, greenShare: a.model.halationGreenShare)
         let gain = pow(2, a.exposure)
@@ -257,18 +254,13 @@ struct DisplayReferredTests {
         for i in colors.indices {
             let edited = estimates[i] * gain
             let glow = simd_max(glows[i], .zero) * gain
-            let exposure = Halation.exposureWithHalation(
-                simd_max(model.sensitivity * FilmModel.saturated(edited, a.printSaturation), .zero), glow: glow, layerReturn: k)
-            let grain = Grain.density(
-                logExposure: FilmModel.logExposure(exposure), noise: noise[i], amount: a.grain, size: a.grainSize, color: a.grainColor,
-                longEdge: Double(extent.width))
             let reference = model.renderRelative(
                 estimate: estimates[i], edited: edited, lights: a.printerLights, saturation: a.printSaturation, glow: glow,
-                layerReturn: k, grain: grain)
+                layerReturn: k)
             let codes = SIMD3((0..<3).map { Fixtures.encode(min(1, max(0, reference[$0]))) * 255 })
             worst = max(worst, simd_reduce_max(simd_abs(gpu[i] - codes)))
         }
-        print(String(format: "DISPLAY relative print with halation and grain vs mirror: worst %.4f codes", worst))
+        print(String(format: "DISPLAY relative print with halation vs mirror: worst %.4f codes", worst))
         #expect(worst <= 0.6)
     }
 

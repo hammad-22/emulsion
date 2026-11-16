@@ -65,4 +65,12 @@ extension CuratedLooks {
         }
         return look.adjustments
     }
+
+    /// The curated "Night Glow" look's adjustments: the curated film recipe with an unbacked negative on the standard stock.
+    static var nightGlow: Adjustments {
+        guard let look = recipes.first(where: { $0.adjustments.backing == .unbacked && $0.adjustments.stock == .standard }) else {
+            fatalError("the curated looks have no Night Glow (no unbacked recipe on the standard stock)")
+        }
+        return look.adjustments
+    }
 }

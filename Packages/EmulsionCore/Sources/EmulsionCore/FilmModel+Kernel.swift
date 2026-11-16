@@ -6,9 +6,8 @@ extension FilmModel {
     /// saturation folded in (the ABI is documented above `filmRender` in Emulsion.ci.metal). Gamma
     /// and the widths are folded into the printing-density rows and the widths passed as
     /// reciprocals, so the kernel computes printingDensity · negativeDyeAmount without dividing. The
-    /// film kernels take the scene, glow and noise samplers before these and, after them,
-    /// `relativeArguments` (`filmSystemRelative` only), `Halation.kernelArguments(for: self, …)` and
-    /// `Grain.kernelArguments`.
+    /// film kernels take the scene and glow samplers before these and, after them,
+    /// `relativeArguments` (`filmSystemRelative` only) and `Halation.kernelArguments(for: self, …)`.
     func kernelArguments(lights: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1) -> [CIVector] {
         let total = printerLights + lights
         let toeRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeToeWidth)

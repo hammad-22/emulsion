@@ -78,16 +78,11 @@ float3 fitP3(float3 rgb) {
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
 // filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone.
-// Halation and grain (filmSystem, filmSystemRelative): the scene sampler is followed by `glow`
-// (halationMix: rgb = the glow G per layer R, G, B, before the exposure control) and `noise`
-// (grainNoise, unit-variance noise per layer; grainClumpNoise for grain size > 1). After the film arguments (for
-// filmSystemRelative, after ends and baseLights) come k = returned light per layer (red, green,
-// blue) and i0..i2 = rows of the inverse sensitivity (both packed by Halation.swift), then
-// g0..g7 = one grain table knot each (packed by Grain.swift): (σ red, σ green, σ blue, log10
-// exposure vs mid-gray), σ = density standard deviation per pixel (datasheet σ at 48 µm × amount
-// × size × Selwyn scale), knots ascending, then grainColor (the grain's color part, 0…1).
-// filmSystemPlain and filmSystemRelativePlain (halation and grain off) take the same arguments
-// without glow, noise, k, i0..i2, g0..g7 and grainColor.
+// Halation (filmSystem, filmSystemRelative): the scene sampler is followed by `glow` (halationMix: rgb = the glow G
+// per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
+// baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
+// packed by Halation.swift). filmSystemPlain and filmSystemRelativePlain (halation off) take the same arguments
+// without glow, k and i0..i2. Grain is applied after the print (printGrain).
 struct FilmArgs {
     float3 m0,m1,m2;
     float4 toe,toeR,sh,shR;
@@ -138,24 +133,11 @@ LayerExposure exposeLayers(float3 p, float3 glow, float3 k, float3 i0, float3 i1
     return {q+float3(dot(i0,dE),dot(i1,dE),dot(i2,dE)),logExposure(halated)};
 }
 
-struct GrainTable { float4 g[8]; };
-// Per-layer density standard deviation per pixel at log exposure logE (Grain.densitySigma; the
-// knots arrive already scaled to the pixel): piecewise linear through the 8 knots, held at the end
-// values outside them (seven fixed segments, no search).
-float3 densitySigma(float3 logE, GrainTable t) {
-    float3 s=t.g[0].xyz;
-    for(int i=0;i<7;i++) s+=(t.g[i+1].xyz-t.g[i].xyz)*clamp((logE-t.g[i].w)/(t.g[i+1].w-t.g[i].w),0.0,1.0);
-    return s;
-}
-// Grain density per layer (Grain.density): σ·noise with its color part scaled by `color` (artistic).
-float3 grainDensity(float3 logE, GrainTable t, float3 noise, float color) { return saturated(densitySigma(logE,t)*noise,color); }
-
-// Layer log exposure → displayed print (display-linear P3); grain = printing density added to the
-// negative layers (R, G, B) before printing.
-float3 filmRender(float3 logE, FilmArgs f, float3 grain) {
+// Layer log exposure → displayed print (display-linear P3).
+float3 filmRender(float3 logE, FilmArgs f) {
     // FilmModel.negativeDyeAmount through printingDensity, with gamma and the widths folded into qt and qs.
     float3 spt=softplus((logE-f.toe.xyz)*f.toeR.xyz), sps=softplus((logE-f.sh.xyz)*f.shR.xyz);
-    float3 dNeg=float3(dot(f.qt0,spt),dot(f.qt1,spt),dot(f.qt2,spt))-float3(dot(f.qs0,sps),dot(f.qs1,sps),dot(f.qs2,sps))+grain;
+    float3 dNeg=float3(dot(f.qt0,spt),dot(f.qt1,spt),dot(f.qt2,spt))-float3(dot(f.qs0,sps),dot(f.qs1,sps),dot(f.qs2,sps));
     float3 logP=f.lights-dNeg;
     float3 kp=4.0*f.prt.xyz/f.prt.w;
     float3 dP=f.misc.x+f.prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/f.misc.y));
@@ -172,40 +154,38 @@ constant float2 retentionWhiteStops=float2(6.0,9.0);
 // q (the light the layers see) and logE (their log exposure, see exposeLayers) → displayed print
 // (display-linear P3) before the gamut fit: filmRender plus highlight chroma retention (misc.w),
 // which blends bright saturated light toward a ratio-preserving rendering through the same neutral
-// response (see FilmModel.render). The neutral response carries the same grain density.
-float3 filmPrint(float3 q, float3 logE, FilmArgs f, float3 grain) {
-    float3 o=filmRender(logE,f,grain);
+// response (see FilmModel.render).
+float3 filmPrint(float3 q, float3 logE, FilmArgs f) {
+    float3 o=filmRender(logE,f);
     float m=max(max(q.x,q.y),max(q.z,1e-7));
     float stops=log2(m/0.18);
     float white=smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,stops);
     float onset=f.misc.w*smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops);
     float w=onset+(1.0-onset)*white;
     if(w>0.0) {
-        float g=filmRender(logExposure(layerExposure(float3(m),f)),f,grain).y;
+        float g=filmRender(logExposure(layerExposure(float3(m),f)),f).y;
         float3 ratio=q*(g/m);
         o=mix(o,ratio+(float3(g)-ratio)*white,w);
     }
     return o;
 }
 
-// Scene light (working space, premultiplied), the halation glow and grain noise → displayed print
-// (working space), soft-mapped into P3.
-extern "C" float4 filmSystem(coreimage::sample_t sample, coreimage::sample_t glow, coreimage::sample_t noise,
+// Scene light (working space, premultiplied) and the halation glow → displayed print (working space), soft-mapped
+// into P3.
+extern "C" float4 filmSystem(coreimage::sample_t sample, coreimage::sample_t glow,
                              float4 m0, float4 m1, float4 m2,
                              float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                              float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
-                             float4 k, float4 i0, float4 i1, float4 i2,
-                             float4 g0, float4 g1, float4 g2, float4 g3, float4 g4, float4 g5, float4 g6, float4 g7, float grainColor) {
+                             float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 p=toP3(sample.rgb/max(a,1e-6));
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
-    GrainTable t={{g0,g1,g2,g3,g4,g5,g6,g7}};
     LayerExposure x=exposeLayers(p,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    float3 o=filmPrint(x.q,x.logE,f,grainDensity(x.logE,t,noise.rgb,grainColor));
+    float3 o=filmPrint(x.q,x.logE,f);
     return float4(fitP3(fromP3(o))*a,a);
 }
-// filmSystem with halation and grain off: no glow or noise sampler, no k, i0..i2 or grain table,
-// so a look-only render pays for neither. Bit-identical to filmSystem with k = 0 and zero noise.
+// filmSystem with halation off: no glow sampler, k or i0..i2, so a look-only render doesn't pay for them.
+// Bit-identical to filmSystem with k = 0.
 extern "C" float4 filmSystemPlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                   float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                   float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2) {
@@ -213,7 +193,7 @@ extern "C" float4 filmSystemPlain(coreimage::sample_t sample, float4 m0, float4 
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     float3 q=exposedLight(toP3(sample.rgb/max(a,1e-6)),f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
-    float3 o=filmPrint(q,logE,f,float3(0.0));
+    float3 o=filmPrint(q,logE,f);
     return float4(fitP3(fromP3(o))*a,a);
 }
 
@@ -229,7 +209,7 @@ constant int displaySearchSteps=22;
 // (filmRender takes log exposure, so f's exposure and saturation don't enter; f.lights are the
 // printer lights used).
 float neutralPrint(float linear, FilmArgs f) {
-    return filmRender(logExposure(layerExposure(float3(linear),f)),f,float3(0.0)).y;
+    return filmRender(logExposure(layerExposure(float3(linear),f)),f).y;
 }
 // F_n of each component: three neutral scenes, one per channel.
 float3 neutralPrint3(float3 v, FilmArgs f) {
@@ -283,7 +263,7 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     // exposed and saturated, so f's exposure and saturation don't enter).
     FilmArgs base=f; base.lights=baseLights;
     float3 E=max(layerExposure(s0,f),float3(1e-7));
-    float3 bb=max(filmPrint(s0,logExposure(E),base,float3(0.0)),float3(1e-6));
+    float3 bb=max(filmPrint(s0,logExposure(E),base),float3(1e-6));
     // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1 (the outer
     // clamp only removes rounding at the ends).
     float lo=compressEnds(0.0,ends), hi=compressEnds(1.0,ends);
@@ -296,27 +276,25 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     return e*g+select(float3(0.0),lift,g<1.0);
 }
 
-// Scene estimate of a display-referred photo (linear working space, premultiplied), the halation
-// glow and grain noise → displayed print (working space), soft-mapped into P3. The edited print's
+// Scene estimate of a display-referred photo (linear working space, premultiplied) and the halation
+// glow → displayed print (working space), soft-mapped into P3. The edited print's
 // change from the zero-edit print is applied to the original display value, so zero edits
 // reproduce the photo up to fitP3 (chroma above 85% of the P3 boundary is compressed); edit
-// arguments as filmSystem, plus ends and the calibrated printer lights (baseLights). Halation and
-// grain enter the edited print only.
-extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t glow, coreimage::sample_t noise,
+// arguments as filmSystem, plus ends and the calibrated printer lights (baseLights). Halation
+// enters the edited print only.
+extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t glow,
                                      float4 m0, float4 m1, float4 m2,
                                      float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                      float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
-                                     float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2,
-                                     float4 g0, float4 g1, float4 g2, float4 g3, float4 g4, float4 g5, float4 g6, float4 g7, float grainColor) {
+                                     float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
-    GrainTable t={{g0,g1,g2,g3,g4,g5,g6,g7}};
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    float3 e=filmPrint(x.q,x.logE,f,grainDensity(x.logE,t,noise.rgb,grainColor));
+    float3 e=filmPrint(x.q,x.logE,f);
     return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
 }
-// filmSystemRelative with halation and grain off (as filmSystemPlain).
+// filmSystemRelative with halation off (as filmSystemPlain).
 extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
@@ -326,7 +304,7 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0,
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
-    float3 e=filmPrint(q,logE,f,float3(0.0));
+    float3 e=filmPrint(q,logE,f);
     return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
 }
 
@@ -454,54 +432,63 @@ extern "C" float4 halationMix(coreimage::sample_t blur0, coreimage::sample_t blu
     return float4(weights.x*blur0.rgb+weights.y*blur1.rgb+weights.z*blur2.rgb,1.0);
 }
 
-// ---- Grain (see Grain.swift) ----
-// pcg4d (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020): integer
-// arithmetic only, so every device produces the same bits. A float hash is not portable: one fused
-// multiply-add more or less changes most of its values.
-uint4 pcg4d(uint4 v) {
-    v=v*1664525u+1013904223u;
-    v.x+=v.y*v.w; v.y+=v.z*v.x; v.z+=v.x*v.y; v.w+=v.y*v.z;
-    v^=v>>16u;
-    v.x+=v.y*v.w; v.y+=v.z*v.x; v.z+=v.x*v.y; v.w+=v.y*v.z;
-    return v;
+// ---- Print grain (the looks' grain, MOV-162) ----
+// fract((seed + shift)·k) for whole-number seeds below 2^23 without losing the fraction in float: seed = 4096·hi + lo,
+// the hi part uses fract(4096·k). Below 4096 it equals the original fract((seed + shift)·k), so grain is main's exactly.
+float3 grainSeedOffset(float seed, float shift) {
+    float hi=floor(seed/4096.0), lo=seed-hi*4096.0+shift;
+    return fract(fract(hi*float3(.4672177152,.9789207552,.0658319360))+fract(lo*float3(.6180339887,.7548776662,.5698402910)));
 }
-// Each value sums the four uniforms of one hash, kept to 22 bits so the sum converts to float
-// exactly; scaled to unit variance it is close to Gaussian (excess kurtosis −1.2/4).
-constant uint grainUniformShift=10u;
-constant float grainUniformStep=1.0/4194304.0; // 2^-22
-// Generator: rgb = three independent, zero-mean, unit-variance values per integer pixel (red,
-// green and blue layer), deterministic for `seed` (its bits enter the hash); opaque. White: no
-// correlation between pixels. Every step is exact in float up to the last multiply.
-float3 whiteGrain(int2 p, float seed) {
-    uint2 pixel=as_type<uint2>(p);
-    float3 n;
-    for(uint c=0;c<3;c++) {
-        uint4 a=pcg4d(uint4(pixel,as_type<uint>(seed),c))>>grainUniformShift;
-        // Four uniforms on the midpoints of [−1, 1): (2a + 1)·2^-22 − 1 each.
-        n[c]=float(2u*(a.x+a.y+a.z+a.w)+4u)*grainUniformStep-4.0;
-    }
-    // A uniform on [−1, 1) has variance 1/3.
-    return n*sqrt(3.0/4.0);
+float grainHash(float2 p, float seed, float shift) {
+    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+grainSeedOffset(seed,shift));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z)*2.0-1.0;
 }
-extern "C" float4 grainNoise(float seed, coreimage::destination dest) {
-    return float4(whiteGrain(int2(floor(dest.coord())),seed),1.0);
+float grainValueNoise(float2 p, float seed, float shift) {
+    float2 i=floor(p), f=fract(p);
+    float2 u=f*f*(3.0-2.0*f);
+    float a=grainHash(i,seed,shift), b=grainHash(i+float2(1,0),seed,shift), c=grainHash(i+float2(0,1),seed,shift),
+          d=grainHash(i+float2(1,1),seed,shift);
+    return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
 }
-// Generator: grainNoise blurred into clumps by a Gaussian of `sigma` pixels in one pass (Grain.swift,
-// grain size): taps exp(−i²/2σ²), |i| ≤ ⌈4σ⌉, normalised as in gaussianPass, over re-hashed neighbours,
-// so a full-size render keeps no noise intermediates. Opaque.
-extern "C" float4 grainClumpNoise(float seed, float sigma, coreimage::destination dest) {
-    int2 p=int2(floor(dest.coord()));
-    int radius=int(ceil(4.0*sigma));
-    float k=-1.0/(2.0*sigma*sigma);
-    float total=0.0;
-    for(int i=-radius;i<=radius;i++) total+=exp(float(i*i)*k);
-    float3 sum=float3(0.0);
-    for(int dy=-radius;dy<=radius;dy++) {
-        float3 row=float3(0.0);
-        for(int dx=-radius;dx<=radius;dx++) row+=exp(float(dx*dx)*k)*whiteGrain(p+int2(dx,dy),seed);
-        sum+=exp(float(dy*dy)*k)*row;
-    }
-    return float4(sum/(total*total),1.0);
+// The looks' grain (Kernels+Grain.swift), judged by eye against the owner's film (artistic): main's value-noise grain on cube-root
+// lightness with four changes, the owner's pick of 15 Nov 2026 (docs/DECISIONS.md).
+// Softer specks: a third, coarser octave (cells 1.7× wider) in the noise, at most about 2 px at 2400 px.
+constant float printGrainCoarseScale=1.0/1.7, printGrainCoarseWeight=0.7;
+// Keeps the per-pixel spread of the three-octave noise equal to main's two octaves: √(1.25 / (1.25 + 0.49)).
+constant float printGrainCoarseNorm=0.847;
+// Above this amount only the fine octaves grow, so a strong grain stays fine on smooth sky instead of turning mottled.
+constant float printGrainCoarseKnee=0.45;
+// Uneven specks: per-pixel gain 0.55 + 0.9·h² (h uniform), scaled back to unit RMS (1 / √0.794).
+constant float printGrainSpeckBase=0.55, printGrainSpeckSpread=0.9, printGrainSpeckNorm=1.122;
+// A hint of color: the layers' noise differs by 12% of the grain, so the grain stays neutral at whole-photo size.
+constant float printGrainColorHint=0.12;
+// Lightness grain per unit amount, on cube-root lightness (main's value).
+constant float printGrainStrength=0.045;
+// Film tone: rises out of black, strongest in dark mids, fading in highlights (shape by eye from the owner's 800T scans).
+float printGrainTone(float L) {
+    return smoothstep(.03,.25,L)*(1.1-.6*smoothstep(.45,.92,L))*(1.0-smoothstep(.85,1.0,L));
+}
+// Grain on the printed picture (working space, premultiplied → same). `params` = (amount, cell size in pixels, seed,
+// amplitude correction for sub-pixel cells, so a small preview and the full-size export carry matching grain).
+extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
+    float a=sample.a;
+    float3 rgb=sample.rgb/max(a,1e-6);
+    float Y=max(lumaSRGB(rgb),0.0);
+    float L=pow(Y,1.0/3.0);
+    float2 p=dest.coord()/max(params.y,1e-3);
+    float seed=params.z;
+    float fine=(grainValueNoise(p,seed,0.0)+.5*grainValueNoise(p*2.03+17.0,seed,1.7))*1.9;
+    float coarse=printGrainCoarseWeight*1.9*grainValueNoise(p*printGrainCoarseScale+53.0,seed,2.9);
+    float h=grainHash(floor(dest.coord()),seed,5.3)*.5+.5;
+    float speck=(printGrainSpeckBase+printGrainSpeckSpread*h*h)*printGrainSpeckNorm;
+    float unit=printGrainStrength*params.w*printGrainTone(L);
+    float n=(params.x*fine+min(params.x,printGrainCoarseKnee)*coarse)*printGrainCoarseNorm*speck;
+    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0))*1.9;
+    float3 color=(m-(m.x+m.y+m.z)/3.0)*printGrainColorHint*params.x;
+    float3 Lc=max(L+unit*(n+color),0.0);
+    float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0);
+    return float4(rgb*ratio*a,a);
 }
 
 // Scan toning (ScanToning.swift; names match); artistic, see docs/ENGINE.md.
@@ -526,6 +513,15 @@ extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
 }
 
 // ---- Light leak (LightLeak.swift; names match); see docs/ENGINE.md, "Light leak" ----
+// pcg4d (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020): integer arithmetic only, so every
+// device draws the same leak (LightLeak.pcg4d).
+uint4 pcg4d(uint4 v) {
+    v=v*1664525u+1013904223u;
+    v.x+=v.y*v.w; v.y+=v.z*v.x; v.z+=v.x*v.y; v.w+=v.y*v.z;
+    v^=v>>16u;
+    v.x+=v.y*v.w; v.y+=v.z*v.x; v.z+=v.x*v.y; v.w+=v.y*v.z;
+    return v;
+}
 constant uint lightLeakHashKey=0x4C65616Bu;
 constant float frameLongMillimetres=36.0;
 constant float raggedWavelengths[5]={16.0,6.0,2.5,1.0,0.4};

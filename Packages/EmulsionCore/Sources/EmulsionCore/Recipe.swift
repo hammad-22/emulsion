@@ -3,9 +3,9 @@ import Foundation
 /// An artistic adjustment snapshot for one of the built-in render processes. A photo owns its grain
 /// seed and its RAW white balance, which describes the light it was shot under.
 public struct Recipe: Codable, Equatable, Identifiable, Sendable {
-    /// The format written. Format 2 added the required `backing` (MOV-32), `grainSize` and `grainColor` (MOV-30); format 3
-    /// the required `stock`, `ratingStops`, `highlightEnergyStops`, `scanToning` (MOV-148), `lightLeak` and
-    /// `lightLeakVariation` (MOV-150; format 3 was unreleased, docs/RECIPES.md).
+    /// The format written. Format 2 added the required `backing` (MOV-32); format 3 the required `stock`, `ratingStops`,
+    /// `highlightEnergyStops`, `scanToning` (MOV-148), `lightLeak` and `lightLeakVariation` (MOV-150; format 3 was
+    /// unreleased, docs/RECIPES.md).
     public static let formatVersion = 3
     /// Formats read: older formats print with the defaults of the settings they lack.
     static let readableFormatVersions: ClosedRange<Int> = 1...formatVersion
@@ -105,7 +105,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
 
     /// The keys of the `adjustments` object: the numeric adjustments, the backing, the stock and the leak's variation.
     private enum Field: String, CodingKey {
-        case exposure, warmth, tint, color, highlights, shadows, grain, halation, grainSize, grainColor, backing
+        case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
         case stock, ratingStops, highlightEnergyStops, scanToning, lightLeak, lightLeakVariation
     }
 
@@ -114,7 +114,6 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         [
             (.exposure, \.exposure, 1), (.warmth, \.warmth, 1), (.tint, \.tint, 1), (.color, \.color, 1),
             (.highlights, \.highlights, 1), (.shadows, \.shadows, 1), (.grain, \.grain, 1), (.halation, \.halation, 1),
-            (.grainSize, \.grainSize, 2), (.grainColor, \.grainColor, 2),
             (.ratingStops, \.ratingStops, 3), (.highlightEnergyStops, \.highlightEnergyStops, 3), (.scanToning, \.scanToning, 3),
             (.lightLeak, \.lightLeak, 3),
         ]
