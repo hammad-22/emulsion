@@ -70,19 +70,28 @@ struct LookReviewRenders {
                 name: "tungsten800-halation-C-stronger", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops = 7 }),
             Variant(name: "tungsten800-no-leak", adjustments: seeded(CuratedLooks.tungsten800)),
         ]
-            + lightLeakAmounts.flatMap { amount in
-                lightLeakSeeds.map { leak in
-                    Variant(
-                        name: "tungsten800-leak-\(amount)-s\(leak)",
-                        adjustments: seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) })
+            + lightLeakSeeds.flatMap { cause in
+                (cause.strongToo ? [0.6, 1.0] : [0.6]).flatMap { amount in
+                    cause.seeds.map { leak in
+                        Variant(
+                            name: "tungsten800-leak-\(amount)-\(cause.slug)-s\(leak)",
+                            adjustments: seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) })
+                    }
                 }
             }
     }
 
-    /// Light leak variants (MOV-150), by cause on a 4:3 frame: 0 front pinhole, 1, 6 and 48 loading fog, 2 base piping,
-    /// 3 gate seal with piping, 5 gate seal, 12 wound roll, 18 loading band, 19 back not closed.
-    static let lightLeakAmounts = [0.6, 1.0]
-    static let lightLeakSeeds = [0, 1, 2, 3, 5, 6, 12, 18, 19, 48]
+    /// Light leak variants (MOV-150): the first twelve variations of each cause on a 4:3 frame, at amount 0.6, and the
+    /// bands and fog at 1 too.
+    static let lightLeakSeeds: [(slug: String, strongToo: Bool, seeds: [Int])] = [
+        ("gate-seal", false, [3, 5, 8, 10, 13, 15, 22, 24, 25, 26, 30, 31]),
+        ("back-not-closed", false, [19, 23, 28, 39, 47, 73, 80, 88, 99, 107, 108, 110]),
+        ("wound-roll", true, [12, 16, 27, 33, 36, 37, 38, 42, 46, 50, 52, 67]),
+        ("loading-band", true, [18, 74, 96, 103, 106, 109, 144, 146, 151, 191, 205, 206]),
+        ("loading-fog", true, [1, 6, 48, 63, 69, 95, 139, 156, 189, 216, 242, 274]),
+        ("base-piping", false, [2, 4, 7, 9, 14, 17, 20, 21, 29, 32, 34, 35]),
+        ("front-pinhole", false, [0, 11, 40, 58, 77, 79, 92, 104, 113, 117, 119, 120]),
+    ]
 
     /// The variants `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated name prefixes) names; all when unset.
     static func selected(_ variants: [Variant]) -> [Variant] {
