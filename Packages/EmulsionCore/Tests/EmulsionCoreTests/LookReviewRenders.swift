@@ -10,7 +10,8 @@ import Testing
 /// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) renders a preview instead, as the editor does: a draft
 /// develop at that size, made a preview with the clipped light of a full-size develop (`Renderer.preview`). Full size by
 /// default.
-/// `EMULSION_LOOK_REVIEW_SET=night-glow` renders the Night Glow halo options instead of the Tungsten 800 ones.
+/// `EMULSION_LOOK_REVIEW_SET=night-glow` renders the Night Glow halo options instead of the Tungsten 800 ones;
+/// `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated names) renders only those.
 /// Every variant of one file carries that file's grain seed (`ReviewRenders.seed(for:)`), so a file's variants differ
 /// only by the look and different files show different grain.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
@@ -73,7 +74,8 @@ struct LookReviewRenders {
         for url in Self.files {
             let data = try Data(contentsOf: url)
             let name = url.deletingPathExtension().lastPathComponent
-            for variant in Self.variants(seed: ReviewRenders.seed(for: url.lastPathComponent)) {
+            let only = Self.environment["EMULSION_LOOK_REVIEW_VARIANTS"].map { Set($0.split(separator: ",").map(String.init)) }
+            for variant in Self.variants(seed: ReviewRenders.seed(for: url.lastPathComponent)) where only?.contains(variant.name) ?? true {
                 let balance = variant.adjustments.developWhiteBalance
                 var renders: [Data] = []
                 var agreed: Data?
