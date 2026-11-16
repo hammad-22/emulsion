@@ -361,18 +361,18 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 
 // Clipped-highlight estimate (Halation+HighlightEnergy.swift); artistic, see docs/ENGINE.md "Night film".
 constant float2 highlightEnergySurround=float2(0.08,0.3);
-// Largest boosted layer exposure: 2^14 keeps the half-float glow finite.
-constant float halationMaxSourceExposure=16384.0;
-// Scene light → clipped light c = rgb·smoothstep(start, clip, brightest channel), opaque.
+// Largest boosted layer exposure: 2^15, half of half float's largest value, keeps the glow finite.
+constant float halationMaxSourceExposure=32768.0;
+// Scene light → clipped light c = rgb·smoothstep(start, full, brightest channel), opaque.
 extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energy) {
     float3 rgb=sample.rgb/max(sample.a,1e-6);
     return float4(rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z))),1.0);
 }
-// Scene light → its clipped share w = smoothstep(start, clip, brightest channel), opaque; blurred into the surround,
-// the share of clipped light around a pixel (a lamp's is small, a clipped sky's large).
+// Clipped light c (highlightClippedLight, maybe resampled) → its clipped share min(max(brightest channel / full, 0), 1),
+// opaque; blurred into the surround, the share of clipped light around a pixel (a lamp's is small, a clipped sky's large).
 extern "C" float4 highlightSurroundSource(coreimage::sample_t sample, float4 energy) {
     float3 rgb=sample.rgb/max(sample.a,1e-6);
-    float w=smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z)));
+    float w=clamp(max(rgb.x,max(rgb.y,rgb.z))/energy.z,0.0,1.0);
     return float4(w,w,w,1.0);
 }
 // Scene light (working space, premultiplied) → layer exposure E = max(sensitivity·saturated(p), 0)
@@ -384,11 +384,15 @@ float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturat
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
-// halationSource boosted by p + gain·max(c, 0), capped: gain = energy.x (a lamp: little clipped light around it) moving
-// to energy.w (an extended clipped area) as the surround's clipped share rises.
+// halationSource boosted by p + gain·max(c, 0), capped (Halation.highlightEnergySource). energy = (lamp stops, start,
+// full, extended stops); small = (small-source stops, the clipped shares over which they fade out). The gain is a lamp's,
+// 2^(stops + small.x·(1 − smoothstep(small.y, small.z, share))) − 1, moving to an extended area's, 2^energy.w − 1, as
+// the surround's clipped share rises over highlightEnergySurround.
 extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
-                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy) {
-    float gain=mix(energy.x,energy.w,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r));
+                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy, float4 small) {
+    float share=surround.r;
+    float lamp=exp2(energy.x+small.x*(1.0-smoothstep(small.y,small.z,share)))-1.0;
+    float gain=mix(lamp,exp2(energy.w)-1.0,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,share));
     float3 p=toP3(sample.rgb/max(sample.a,1e-6)+gain*max(clippedLight.rgb,0.0));
     return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }

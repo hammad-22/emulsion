@@ -38,13 +38,14 @@ struct HighlightEnergyTests {
         let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
         let energy = Halation.clippedRange(clipLevel: clip)
         let kernels = EmulsionTestCase.kernels
-        let clipped = Fixtures.linear(try kernels.clippedLight(of: scene, clipLevel: clip))
-        let surround = Fixtures.linear(try kernels.run(kernels.highlightSurroundSource, scene.extent, [scene, CIVector(energy)]))
+        let light = try kernels.clippedLight(of: scene, clipLevel: clip)
+        let clipped = Fixtures.linear(light)
+        let surround = Fixtures.linear(try kernels.run(kernels.highlightSurroundSource, scene.extent, [light, CIVector(energy)]))
         for (i, color) in colors.enumerated() {
             let rgb = SIMD3<Double>(color)
             let expected = Halation.clippedLight(rgb, energy: energy)
             #expect(simd_reduce_max(simd_abs(clipped[i] - expected)) <= 1e-5 * max(rgb.max(), 1), "\(rgb): \(clipped[i]) vs \(expected)")
-            let u = Halation.clippedShare(brightest: rgb.max(), energy: energy)
+            let u = Halation.clippedShare(brightest: expected.max(), energy: energy)
             #expect(abs(surround[i].x - u) < 1e-5, "\(rgb): \(surround[i].x) vs \(u)")
         }
     }
@@ -69,7 +70,8 @@ struct HighlightEnergyTests {
         let model = FilmLook.tungstenStock
         let source = try kernels.run(
             kernels.halationSourceClipped, scene.extent,
-            [scene, clipped, surround] + CIVector.rows(of: model.sensitivity) + [1.0, CIVector(energy)])
+            [scene, clipped, surround] + CIVector.rows(of: model.sensitivity)
+                + [1.0, CIVector(energy), CIVector(Halation.smallSourceArguments)])
         var worst = 0.0
         for (i, measured) in Fixtures.linear(source).enumerated() {
             let boosted = Halation.highlightEnergySource(
@@ -100,7 +102,8 @@ struct HighlightEnergyTests {
         #expect(codes.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
     }
 
-    /// Added glow, preview vs full size: measured −1.2%, +0.6%, +0.3%; own pixels 3%, 45%, 80% (ENGINE.md).
+    /// Added glow, preview vs full size: measured −0.5%, +1.0%, −4.0%; with the preview's own pixels 23%, 45%, 92% (the
+    /// small-source stops lift a lamp too faint for the clip; ENGINE.md).
     @Test(arguments: [3.0, 6.0, 12.0])
     func previewKeepsTheBoostOfSmallLamps(_ radius: Double) throws {
         let (width, height, clip, stops) = (4032, 3024, 2.0, 4.0)
@@ -126,7 +129,7 @@ struct HighlightEnergyTests {
             String(
                 format: "HALATION preview %.0f px lamp: %+.1f%%, own pixels %.0f%%", radius, 100 * (inPreview / atFullSize - 1),
                 100 * ownClippedLight / atFullSize))
-        if radius == 3 { #expect(ownClippedLight < 0.1 * atFullSize, "preview's own clipped light \(ownClippedLight)") }
+        if radius == 3 { #expect(ownClippedLight < 0.5 * atFullSize, "preview's own clipped light \(ownClippedLight)") }
     }
 
     /// The preview's clipped light is a tent-weighted average of the measured one, never below 0, so the boosted source
@@ -151,7 +154,8 @@ struct HighlightEnergyTests {
         let boosted = crop(
             try kernels.run(
                 kernels.halationSourceClipped, preview.image.extent,
-                [preview.image, highlights.light, highlights.surround] + exposure + [CIVector(energy)]))
+                [preview.image, highlights.light, highlights.surround] + exposure
+                    + [CIVector(energy), CIVector(Halation.smallSourceArguments)]))
         let plain = crop(try kernels.run(kernels.halationSource, preview.image.extent, [preview.image] + exposure))
         let worst = zip(boosted, plain).map { ($0 - $1).min() }.min() ?? 0
         #expect(worst > -1e-4, "boosted source below the plain one by \(-worst)")

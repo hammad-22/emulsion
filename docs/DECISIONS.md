@@ -6,10 +6,13 @@ The owner rejected every halo option as "too fuzzy"; measured against 51 lamps o
 weaker at the lamp, started from nothing at its edge and spread red over 14–45% of the frame. The redesign: one compact
 kernel, R(θ)·cos^(4+m)θ with t 0.127 mm and m 3.3 calibrated to the film and cut at 0.5 mm, convolved on a fixed 40 µm grid
 on a 36 mm frame (the Gaussian fit, the pyramids, `halationSpread` and the tungsten stock's green share 0.03 are removed;
-the green share is 0.5 for every stock, matched to the rim's hue); k = amount × 0.005; no per-frame bright-scene gate; the
+the green share is one engine value for every stock); k = amount × 0.005; no per-frame bright-scene gate; the
 clipped-highlight estimate judges the surround by its clipped share and gives extended clipped areas +2 stops instead of
-nothing (artistic); lamp energy Night Glow 9 stops, Tungsten 800 9.25 (calibrated to the film's rim). This replaces the
-scatter share, spread and lamp energy of the entry below. Numbers: docs/FILM-THEORY.md §6.1.
+nothing (artistic). Revised the same day after the lead's review of the renders (amber, hollow rims): the green share is
+0.03 (rims red, hue 46° against the film tubes' 35–48°), a pixel counts as fully clipped at 0.9 of the clip level (what
+night DNGs reach), small sources get 4 more stops (artistic), and the lamp energy is 7.5 stops in both night looks, so
+real lamps get filled red discs. This replaces the scatter share, spread and lamp energy of the entry below. Numbers:
+docs/FILM-THEORY.md §6.1.
 
 ## 15 November 2026: Tungsten 800 halation (owner, final)
 

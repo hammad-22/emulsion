@@ -128,6 +128,6 @@ struct HalationRim {
         }
         return Profile(
             values: groups.map { $0.isEmpty ? 0 : $0.sorted()[$0.count / 2] },
-            colors: zip(colors, groups).map { $1.isEmpty ? .zero : $0 / Double($1.count) })
+            colors: codes.isEmpty ? [] : zip(colors, groups).map { $1.isEmpty ? .zero : $0 / Double($1.count) })
     }
 }

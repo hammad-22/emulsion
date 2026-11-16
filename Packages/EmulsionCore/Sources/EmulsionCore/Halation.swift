@@ -23,9 +23,9 @@ enum Halation {
     /// Returned light per unit of exposing light at halation 1 (unbacked); calibrated with the lamp energy so lamps
     /// and tubes match the owner's film (docs/FILM-THEORY.md §6.1). Small, so lit surfaces get no visible fringe.
     static let maxReturn = 0.005
-    /// Green layer's share of red's halation unless the stock sets one; matched to the film rim's hue (docs/FILM-THEORY.md
-    /// §6.1).
-    static let defaultGreenShare = 0.5
+    /// Green layer's share of red's halation unless the stock sets one: the film's rims are red-orange (hue 35–48°); at
+    /// 0.5 ours read amber (docs/FILM-THEORY.md §6.1).
+    static let defaultGreenShare = 0.03
 
     /// Unpolarized Fresnel reflectance at the back of the base (base → air) for a ray at sin θ; 1 beyond the critical
     /// angle (total internal reflection).
