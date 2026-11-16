@@ -525,9 +525,11 @@ uint4 pcg4d(uint4 v) {
 constant uint lightLeakHashKey=0x4C65616Bu;
 constant float frameLongMillimetres=36.0;
 constant float raggedWavelengths[5]={16.0,6.0,2.5,1.0,0.4};
-constant float raggedWeights[5]={0.85,0.45,0.2,0.07,0.02};
+constant float raggedWeights[5]={0.3,0.25,0.2,0.12,0.06};
+constant float hardnessWavelength=8.0;
 constant float seamCellsPerMillimetre=0.12;
 constant uint seamLane=16u;
+constant uint hardnessLane=24u;
 constant uint boundaryLane=32u;
 // Uniform 0…1 of lattice point i in a lane, for the variation (pcg4d, integer exact).
 float lightLeakHash(int i, uint lane, uint variation) {
@@ -538,35 +540,46 @@ float lightLeakNoise(float x, uint lane, uint variation) {
     float i=floor(x);
     return mix(lightLeakHash(int(i),lane,variation),lightLeakHash(int(i)+1,lane,variation),smoothstep(0.0,1.0,x-i));
 }
-// How far a ragged record's boundary moves at `along` (mm): 1D octaves, a function of along only, so a line across the
-// boundary crosses it once: one fog body, no holes, no islands (LightLeak.boundaryDisplacement).
-float lightLeakBoundary(float along, float ragged, uint lane, uint variation) {
+// How far a ragged record's boundary moves at `along` (mm): 1D octaves at the wavelengths times `scale`, a function of
+// along only, so a line across the boundary crosses it once: one fog body, no holes, no islands
+// (LightLeak.boundaryDisplacement).
+float lightLeakBoundary(float along, float ragged, float scale, uint lane, uint variation) {
     float b=0.0;
-    for(uint o=0;o<5;o++) b+=ragged*raggedWeights[o]*2.0*(lightLeakNoise(along/raggedWavelengths[o],boundaryLane+8u*lane+o,variation)-0.5);
+    for(uint o=0;o<5;o++) b+=ragged*raggedWeights[o]*2.0*(lightLeakNoise(along/(raggedWavelengths[o]*scale),boundaryLane+8u*lane+o,variation)-0.5);
     return b;
 }
-// One cause record (LightLeak.Record.rows) at frame point p (mm): its share of the peak. r0 = (normal, offset c,
-// penumbra); r1 = (band width, fall stops per mm away from the source, source d, strength); r2 = (along centre, along
-// half width, fan, ragged amplitude); r3 = (period, seam variation, side, lane); r4.x = the tail's penumbra.
-// d = n·p − c is lit where d > 0.
-float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, float4 r4, uint variation) {
-    float along=dot(p,float2(abs(r0.y),abs(r0.x)));
+// The along-boundary direction for normal n: turned a quarter toward +x+y (LightLeak.tangent).
+float2 lightLeakTangent(float2 n) {
+    float2 t=float2(-n.y,n.x);
+    return t.x+t.y<0.0 ? -t : t;
+}
+// One cause record (LightLeak.Record.rows) at frame point p (mm): its share of the peak, soft-limited against its
+// ceiling at the peak exposure `peak`. r0 = (normal, offset c, penumbra); r1 = (band width, fall stops per mm away
+// from the source, source d, strength); r2 = (along centre, along half width, fan, ragged amplitude); r3 = (period,
+// seam variation, side, lane); r4 = (tail penumbra, penumbra variation, fall along the seam, its start); r5 =
+// (ceiling exposure, ragged scale, window softness). d = n·p − c is lit where d > 0.
+float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, float4 r4, float4 r5, float peak, uint variation) {
+    float along=dot(p,lightLeakTangent(r0.xy));
     float d=dot(p,r0.xy)-r0.z;
     float undisplaced=d;
     uint lane=uint(r3.w+0.5);
-    if(r2.w>0.0) d+=lightLeakBoundary(along,r2.w,lane,variation);
+    if(r2.w>0.0) d+=lightLeakBoundary(along,r2.w,r5.y,lane,variation);
     if(r3.x>0.0) d-=r3.x*floor((d-r1.x*0.5)/r3.x+0.5);  // wrapped opposite the band's middle
-    float e=smoothstep(-r0.w*0.5,r0.w*0.5,d);
+    float penumbra=r0.w;
+    if(r4.y>0.0) penumbra*=1.0+r4.y*2.0*(lightLeakNoise(along/hardnessWavelength,hardnessLane+lane,variation)-0.5);
+    float e=smoothstep(-penumbra*0.5,penumbra*0.5,d);
     if(r1.x>0.0) e*=1.0-smoothstep(r1.x-r4.x*0.5,r1.x+r4.x*0.5,d);
     float body=r3.x>0.0 ? d : undisplaced;  // the ragged displacement moves the hard edge only
     e*=exp2(-r1.y*abs(r1.z-body));
     if(r2.y>0.0) {
         float half_=r2.y+r2.z*max(r1.z-body,0.0);
-        float soft=max(r0.w,r4.x)*0.5;
-        e*=1.0-smoothstep(half_-soft,half_+soft,abs(along-r2.x));
+        e*=1.0-smoothstep(half_-r5.z*0.5,half_+r5.z*0.5,abs(along-r2.x));
     }
+    if(r4.z!=0.0) e*=exp2(-abs(r4.z)*max(0.0,(along-r4.w)*sign(r4.z)));
     if(r3.y>0.0) e*=1.0-r3.y*lightLeakNoise(along*seamCellsPerMillimetre,seamLane+lane,variation);
-    return r1.w*e;
+    float v=r1.w*e;
+    if(r5.x>0.0) v/=1.0+peak*v/r5.x;
+    return v;
 }
 // Layer exposure of one side's field f: red the peak's share, green and blue shares from faint to strong over the
 // onset stops of its own log exposure (LightLeak.layerExposure).
@@ -578,27 +591,29 @@ float3 leakLayerExposure(float f, float peak, float4 faint, float4 strong, float
 }
 // Scene light (working space, premultiplied) → the same plus the leak's light (linear P3 = sensitivity⁻¹ · layer
 // exposure). i0..i2: the inverse sensitivity's rows (i0.w the peak exposure, i1.w the variation); faint and strong
-// shares per side (back, front, piped); onset stops; then five rows per record (LightLeak.maximumRecords = 4; a record
+// shares per side (back, front, piped); onset stops; then six rows per record (LightLeak.maximumRecords = 4; a record
 // of strength 0 adds nothing). Frame points are in mm over the frame (x, y, width, height), so every resolution gets
 // the same leak.
 extern "C" float4 lightLeak(coreimage::sample_t sample, float4 frame, float4 i0, float4 i1, float4 i2,
                             float4 backFaint, float4 backStrong, float4 frontFaint, float4 frontStrong,
                             float4 pipedFaint, float4 pipedStrong, float4 onset,
-                            float4 a0, float4 a1, float4 a2, float4 a3, float4 a4, float4 b0, float4 b1, float4 b2, float4 b3, float4 b4,
-                            float4 c0, float4 c1, float4 c2, float4 c3, float4 c4, float4 d0, float4 d1, float4 d2, float4 d3, float4 d4,
+                            float4 a0, float4 a1, float4 a2, float4 a3, float4 a4, float4 a5,
+                            float4 b0, float4 b1, float4 b2, float4 b3, float4 b4, float4 b5,
+                            float4 c0, float4 c1, float4 c2, float4 c3, float4 c4, float4 c5,
+                            float4 d0, float4 d1, float4 d2, float4 d3, float4 d4, float4 d5,
                             coreimage::destination dest) {
     float2 u=(dest.coord()-frame.xy)/frame.zw;
     float aspect=min(frame.z,frame.w)/max(frame.z,frame.w);
     float2 t=frame.z>=frame.w ? u : u.yx;
     float2 p=float2(t.x*frameLongMillimetres,t.y*frameLongMillimetres*aspect);
     uint variation=uint(i1.w);
-    float4 rows[20]={a0,a1,a2,a3,a4,b0,b1,b2,b3,b4,c0,c1,c2,c3,c4,d0,d1,d2,d3,d4};
+    float4 rows[24]={a0,a1,a2,a3,a4,a5,b0,b1,b2,b3,b4,b5,c0,c1,c2,c3,c4,c5,d0,d1,d2,d3,d4,d5};
     float3 f=float3(0.0);
     for(uint k=0;k<4;k++) {
-        float4 r1=rows[5*k+1];
+        float4 r1=rows[6*k+1];
         if(r1.w<=0.0) continue;
-        float v=lightLeakRecord(p,rows[5*k],r1,rows[5*k+2],rows[5*k+3],rows[5*k+4],variation);
-        f[min(uint(rows[5*k+3].z+0.5),2u)]+=v;
+        float v=lightLeakRecord(p,rows[6*k],r1,rows[6*k+2],rows[6*k+3],rows[6*k+4],rows[6*k+5],i0.w,variation);
+        f[min(uint(rows[6*k+3].z+0.5),2u)]+=v;
     }
     float3 E=leakLayerExposure(f.x,i0.w,backFaint,backStrong,onset)+leakLayerExposure(f.y,i0.w,frontFaint,frontStrong,onset)
             +leakLayerExposure(f.z,i0.w,pipedFaint,pipedStrong,onset);

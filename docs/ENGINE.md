@@ -181,25 +181,26 @@ The curated look "Tungsten 800" (`CuratedLooks`) is the tungsten stock (its hala
 - **Causes are data** (`LightLeak.causes`): each cause is light falling on the film past a straight source edge (a gap, a door seam, a cassette lip). Its geometry is drawn from ranges.
   - **Geometry:** which edge it enters by, the penumbra of its hard edge, its depth or band width, the fall in stops from the source, an optional window along the seam with a fan, the raggedness, and a wound roll's repeat.
   - **The rest:** weight, side and strength; loading causes only near the ends of the roll.
-  - **Records:** the variation draws a seeded position in the roll, one cause by weight, sometimes a second loading band, and a thin piping rim 35% of the time. Each is turned into a `Record` (four float4s); the kernel evaluates up to four in a fixed loop. MOV-164 can add rebate-side causes to the same table.
+  - **Records:** the variation draws a seeded position in the roll, one cause by weight, sometimes a second loading band, another cause (12%) and a thin piping rim (35%). Each is turned into a `Record` (six float4s); the kernel evaluates up to four in a fixed loop. MOV-164 can add rebate-side causes to the same table (`LightLeak+Causes.swift`).
+  - **Variety within a cause** (all continuous; the variation indexes 2^24 leaks, not presets): entering edge, position, width and depth, a tilt off square (bands ±3°, edges ±2–3°, fog ±4°), edge hardness varying along the seam (±0–40% of the penumbra, 8 mm wavelength), falloff along the seam (0–0.15 stops/mm), partial leaks that stop mid-frame (20–50% of bands, back-not-closed and piping), the fog's raggedness amplitude and wavelength scale (0.7–1.4×), how far toward cream it goes (strength, and for bands a ceiling of 2–3.2 stops). Tested: eight variations of each cause all differ in their field by more than 2%, and each variation repeats exactly.
+  - **See-through at full strength:** bands, the wound roll, the gate seal and back-not-closed have a soft exposure ceiling, E/(1 + E/E_max), at 2–3.2 stops for bands (the owner's strongest bands, orange with the picture visible, sit at about +2 to +2.5 stops on the calibration curve) and 3.5–5 stops for the edge causes, so amount 1 keeps them see-through and only small cores go yellow. The fog has none (its core is cream on film).
 - **Shape of one record** (five float4s):
   - d = n·p − c (frame millimetres, long side 36 mm), lit where d > 0, with a smoothstep penumbra at the hard edge, and a band's far edge softened by its own tail penumbra.
   - Brightness falls 2^(−fall·|source − d|) away from the source: the frame edge for edge causes, the hard edge for bands, so a band is strongest just inside its hard edge and fades across its width (as on the owner's 21121684).
   - Optional extras: a window along the seam that widens with a fan, ragged boundaries, mild along-seam variation, and a repeat period. One hard edge, one soft tail; no repeated texture.
-- **Ragged boundaries** (the loading fog; ARTISTIC, judged against the owner's DSC_2908): a displaced line. The boundary's depth moves by 1D value-noise octaves along it at 16, 6, 2.5, 1 and 0.4 mm, weighted 0.85, 0.45, 0.2, 0.07, 0.02 (`LightLeak.raggedWavelengths`, `raggedWeights`, `boundaryDisplacement`).
-  - **Topology:** each line across the boundary crosses it once, so the fog is one body connected to its entry edge, with no holes and no detached islands. The brightness fall uses the undisplaced distance, so the body is smooth. Tested: along every line across 15 fogs, brightness never rises away from the entry edge.
-  - **No spikes:** each octave's slope stays under about 0.8; the steepest anywhere is 4.5. Tested: under 6.
-  - **What was tried and dropped:** a 2D noise threshold made holes and floating islands; a height field matched to the film's spectrum drew long parallel needles (slopes near 37); a penumbra normalized across the line smeared streaks.
-  - **Gap:** the line alone has a detrended SD of 1.7 mm, rendered 2.2–3.4 mm with the scene and penumbra, against the film's 3.3; its variance sits more at long wavelengths than the film's (the film's sub-mm share looks like scan grain).
+- **Ragged boundaries** (the loading fog; ARTISTIC, judged against the owner's DSC_2908): a displaced line, flat and finely jagged. The boundary's depth moves by 1D value-noise octaves along it at 16, 6, 2.5, 1 and 0.4 mm (times the record's scale, 0.7–1.4), weighted 0.3, 0.25, 0.2, 0.12, 0.06 (`LightLeak.raggedWavelengths`, `raggedWeights`, `boundaryDisplacement`); amplitude 4–7.
+  - **Topology:** each line across the boundary (along its normal) crosses it once, so the fog is one body connected to its entry edge, with no holes and no detached islands; the brightness fall uses the undisplaced distance, so the body is smooth. Tested along the normal of 15 fogs.
+  - **Flat, no spikes:** the line's detrended SD is 0.72 mm (tested 0.5–1.0) and its steepest slope under 6. Earlier, rounder lines (SD 1.7 mm) read as a mountain skyline at amount 1 and left red-brown lobes at 0.6.
+  - **What was tried and dropped:** a 2D noise threshold (holes and floating islands), a height field matched to the film's spectrum (needles), a penumbra normalized across the line (streaks).
 - **The causes** (weights; ARTISTIC unless marked measured):
 
   | Cause | Weight | Geometry |
   | --- | --- | --- |
-  | gate seal | 0.25 | from a long edge, 2–6 mm half-window that fans inward, falling 6–9 stops over 2–4 mm (reach at most about 15% of the short side) |
+  | gate seal | 0.25 | from a long edge, 2–6 mm half-window that fans inward, falling 6–9 stops over 2–4 mm (reach at most about 15% of the short side), tilt ±2° |
   | back not closed | 0.12 | wash from a long edge, falling 7–9 stops over 5–9 mm, so most of the frame stays clean |
   | wound roll | 0.25 | bands across the film, 4–9 mm, fading 2–4 stops from the hard edge, repeating every π·d (d 11–22 mm, ARTISTIC until measured), 3 stops weaker from start to end of roll |
   | loading band | 1.2, only within 8% of either end | bands 12–16 mm across the film, fading 3–5 stops from the hard edge (the owner's 28–41% of the long side, measured) |
-  | loading fog | 0.8, only within 8% of either end | from an end, 7.2–18 mm deep, falling 2.5–4 stops to the ragged boundary (amplitude 7.5–8.5) |
+  | loading fog | 0.8, only within 8% of either end | from an end, 7.2–18 mm deep, falling 2.5–4 stops to a flat, finely jagged boundary (amplitude 4–7), tilt ±4° |
   | base piping | 0.2 | a 0.1–0.3 mm line at a long edge (measured), piped light |
   | front pinhole | 0.05 | a small soft spot (1.5–4 × 2–5 mm), near-neutral front-side light, 2–6% strength |
 
@@ -212,7 +213,7 @@ The curated look "Tungsten 800" (`CuratedLooks`) is the tungsten stock (its hala
 - **Amount:** peak layer exposure 0.18·(2^(8.5·amount^1.6) − 1) (`LightLeak.peakStops`, `amountCurve`). Amount 1 reaches cream cores through the retention white band (MOV-99). At 0.6 the peak is about +3.75 stops: most of a leak stays see-through and only small cores saturate.
 - **Resolution:** frame points are in millimetres over the frame, so previews and exports get the same leak (tested at matching pixel centres).
 - **Display-referred photos:** the relative print reads the leak as part of the photo's estimate. The output stays finite and in range, and the leak only adds light (tested).
-- **Costs:** a loop of at most four records per pixel (the fog adds five 1D noise octaves), no blurs and no intermediates. Mac (`PerformanceProbe`, Tungsten 800, leak 0.6; another test run shared the GPU, so the larger sizes are noisy): 1600×1200 4.9 → 7.1 ms, 12 MP 19.5 → 22.3 ms, 48 MP 154 → 282 ms. `SliderDragProbe` (12 MP synthetic DNGs, 1600 px preview) holds 207 updates/s with the leak on, and dragging the leak itself 205–209. On an iPhone it is unmeasured.
+- **Costs:** a loop of at most four records per pixel (the fog adds five 1D noise octaves, hardness and seam one each), no blurs and no intermediates. Mac (`PerformanceProbe`, Tungsten 800, leak 0.6, 1600×1200), 16 Nov 2026, with another session's renders on the GPU: 6.6 ms without, 5.1 ms with, so the leak's cost is within that noise; earlier, quieter runs measured 4.9 → 7.1 ms. `SliderDragProbe` (12 MP synthetic DNGs, 1600 px preview) holds 250–350 updates/s with the leak on. On an iPhone it is unmeasured.
 
 ### Retention fade (MOV-99)
 - **What** (`FilmModel.retentionWhiteStops`, ARTISTIC): over +6 to +9 stops on the brightest channel, retention's ratio-preserving target blends toward the neutral print's white (the neutral response at the same brightness), and its weight rises from the stock's amount to 1. Above +9 stops every colour prints as that white.

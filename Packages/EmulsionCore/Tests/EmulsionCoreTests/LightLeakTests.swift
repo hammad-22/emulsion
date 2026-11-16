@@ -29,16 +29,18 @@ struct LightLeakTests {
         let measured = try Self.leakLight(width: width, height: height, amount: amount, variation: variation)
         let aspect = Double(min(width, height)) / Double(max(width, height))
         let records = LightLeak.records(variation: variation, aspect: aspect)
+        let peak = LightLeak.peakExposure(amount: amount)
         let scale = simd_reduce_max(simd_abs(LightLeak.light(SIMD3(1, 0, 0), for: FilmLook.tungstenStock, amount: amount)))
         var worst = 0.0
         for y in 0..<height {
             for x in 0..<width {
                 let u = SIMD2((Double(x) + 0.5) / Double(width), (Double(y) + 0.5) / Double(height))
-                let f = LightLeak.field(
-                    at: LightLeak.framePoint(u, width: Double(width), height: Double(height)), records: records, variation: variation)
-                let expected = LightLeak.light(f, for: FilmLook.tungstenStock, amount: amount)
-                let error = simd_reduce_max(simd_abs(measured[y * width + x] - expected) / (simd_abs(expected) + 1e-3 * scale))
-                worst = max(worst, error)
+                let point = LightLeak.framePoint(u, width: Double(width), height: Double(height))
+                let f = LightLeak.field(at: point, records: records, variation: variation, peak: peak)
+                let expected: SIMD3<Double> = LightLeak.light(f, for: FilmLook.tungstenStock, amount: amount)
+                let difference: SIMD3<Double> = simd_abs(measured[y * width + x] - expected)
+                let tolerance: SIMD3<Double> = simd_abs(expected) + SIMD3(repeating: 1e-3 * scale)
+                worst = max(worst, simd_reduce_max(difference / tolerance))
             }
         }
         // Half-float working space (2^-11 relative), float arithmetic, and sub-pixel edges (piping is 0.05 mm sharp).
@@ -137,18 +139,19 @@ struct LightLeakTests {
     }
 
     /// The fog is one body from its entry edge with no holes or detached islands: along every line across the
-    /// boundary its brightness never rises moving away from the edge, so each level is an interval from the edge.
+    /// boundary (along its normal, at a fixed place along it) its brightness never rises moving away from the edge, so
+    /// each level is an interval from the edge.
     @Test func fogIsOneBodyWithoutHolesOrIslands() {
-        let frame = SIMD2(LightLeak.frameLongMillimetres, LightLeak.frameLongMillimetres * 0.75)
         for (variation, record) in Self.fogs {
-            let fromLeft = record.normal.x < 0
-            for y in stride(from: 0.0, through: frame.y, by: 0.1) {
+            let tangent = LightLeak.tangent(record.normal)
+            for along in stride(from: -5.0, through: 40.0, by: 0.1) {
                 var last = Double.infinity
                 for step in 0...720 {
-                    let depth = Double(step) * 0.05
-                    let p = SIMD2(fromLeft ? depth : frame.x - depth, y)
-                    let f = LightLeak.field(at: p, records: [record], variation: variation).x
-                    #expect(f <= last + 1e-12, "variation \(variation): brighter at depth \(depth) mm, y \(y) mm")
+                    // d = n·p − c runs from the source edge (d = source) inward.
+                    let d = record.source - Double(step) * 0.05
+                    let p = along * tangent + (record.offset + d) * record.normal
+                    let f = LightLeak.field(at: p, records: [record], variation: variation, peak: 1).x
+                    #expect(f <= last + 1e-12, "variation \(variation): brighter at d \(d) mm, along \(along) mm")
                     if f > last + 1e-12 { return }
                     last = f
                 }
@@ -156,8 +159,9 @@ struct LightLeakTests {
         }
     }
 
-    /// The boundary wanders without spikes: a detrended SD of 1.4–2.2 mm (measured 1.69; the owner's fog has 3.3, but
-    /// matching it with a height field drew needles, docs/ENGINE.md) and a slope under 6 everywhere (measured at most 4.5; the needles had about 37).
+    /// The boundary is flat and finely jagged, like the owner's DSC_2908, without spikes: a detrended SD of 0.5–1.0 mm
+    /// for the line itself (measured 0.72; the scene and penumbra roughen it as rendered) and a slope under 6
+    /// everywhere (needles had about 37).
     @Test func fogBoundaryWandersWithoutSpikes() {
         let along = Array(stride(from: 0.0, to: 27.0, by: 0.03))
         var sds: [Double] = []
@@ -168,7 +172,7 @@ struct LightLeakTests {
             #expect(steepest < 6, "variation \(variation): slope \(steepest)")
         }
         let median = sds.sorted()[sds.count / 2]
-        #expect((1.4...2.2).contains(median), "median boundary SD \(median) mm")
+        #expect((0.5...1.0).contains(median), "median boundary SD \(median) mm")
     }
 
     /// Standard deviation of `y` about its least-squares line over `x`.
@@ -189,6 +193,42 @@ struct LightLeakTests {
             sum += r * r
         }
         return (sum / n).squareRoot()
+    }
+
+    /// The cause's field over a 4:3 frame (mm) at the peak of amount 0.6: a 0.5 mm grid, plus fine rows within 1 mm of
+    /// the long edges, where the piping lines are.
+    static func fieldGrid(_ variation: Int) -> [Double] {
+        let records = LightLeak.records(variation: variation, aspect: 0.75)
+        let peak = LightLeak.peakExposure(amount: 0.6)
+        let fine = Array(stride(from: 0.01, to: 1.0, by: 0.02))
+        let rows = Array(stride(from: 0.25, to: 27.0, by: 0.5)) + fine + fine.map { 27 - $0 }
+        return rows.flatMap { y in
+            stride(from: 0.25, to: 36.0, by: 0.5).map { x in
+                simd_reduce_add(LightLeak.field(at: SIMD2(x, y), records: records, variation: variation, peak: peak))
+            }
+        }
+    }
+
+    /// Two variations of the same cause are different leaks, not one stamp: their fields differ by more than 2% of
+    /// the brighter one's mean, for every pair among the first eight variations of each cause.
+    @Test(arguments: LightLeak.causes.map(\.name))
+    func variationsOfACauseDiffer(_ cause: String) {
+        let variations = (0..<20000).filter { LightLeak.records(variation: $0, aspect: 0.75).first?.cause == cause }.prefix(8)
+        let fields = variations.map(Self.fieldGrid)
+        for i in fields.indices {
+            for j in fields.indices where j > i {
+                let difference = zip(fields[i], fields[j]).map { abs($0 - $1) }.reduce(0, +)
+                let scale = max(fields[i].reduce(0, +), fields[j].reduce(0, +))
+                #expect(difference > 0.02 * scale, "\(cause): variations differ by \(difference / scale) of the field")
+            }
+        }
+    }
+
+    /// The same variation always draws the same leak.
+    @Test(arguments: [0, 1, 7, 12345, 9_999_999])
+    func aVariationIsDeterministic(_ variation: Int) {
+        #expect(LightLeak.records(variation: variation, aspect: 0.75) == LightLeak.records(variation: variation, aspect: 0.75))
+        #expect(Self.fieldGrid(variation) == Self.fieldGrid(variation))
     }
 
     /// A finished picture with a leak stays a picture: finite, inside the display range, the leak only adds light.
