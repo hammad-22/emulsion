@@ -64,12 +64,16 @@ struct FullSizeRenderTests {
     }
 
     /// Apple's contrast-0 path (the develop's is `Developer.nearZeroContrast`), rendered alone into a buffer
-    /// through a caching context, where it measured clean.
-    static func referenceNegative(_ data: Data, anchor: Double, whiteBalance: CameraWhiteBalance? = nil) throws -> Negative {
+    /// through a caching context, where it measured clean. `maxDimension` decodes a draft at that size, as a preview
+    /// develop does (draft and full decodes differ by a few codes in places on real files).
+    static func referenceNegative(
+        _ data: Data, anchor: Double, whiteBalance: CameraWhiteBalance? = nil, maxDimension: CGFloat? = nil
+    ) throws -> Negative {
         let raw = try RAWDevelopSupport.filter(data)
         Developer.bypassAppleRendering(raw)
         if raw.isContrastSupported { raw.contrastAmount = 0 }
-        return try RAWDecoder(raw, exposureAnchorStops: anchor, context: RAWDevelopSupport.rendererLikeContext)
+        Developer.applyPreviewScale(raw, maxDimension: maxDimension, allowsDraftMode: true)
+        return try RAWDecoder(raw, exposureAnchorStops: anchor, longestEdge: maxDimension, context: RAWDevelopSupport.rendererLikeContext)
             .negative(whiteBalance: whiteBalance)
     }
 

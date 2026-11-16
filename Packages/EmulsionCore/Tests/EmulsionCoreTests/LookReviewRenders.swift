@@ -135,13 +135,15 @@ struct LookReviewRenders {
                     Issue.record("\(file.lastPathComponent): no two of \(renders.count) renders were byte-identical (MOV-147)")
                     continue
                 }
-                // Checked against an independent render: the contrast-0 decode rendered alone (MOV-147's reference), made a
-                // preview the same way when one is asked for. A repeat can't catch a corruption that repeats.
+                // Checked against an independent render: the contrast-0 decode rendered alone (MOV-147's reference), a draft
+                // made a preview the same way when one is asked for. A repeat can't catch a corruption that repeats.
                 var independent = try FullSizeRenderTests.referenceNegative(
                     data, anchor: developed.exposureAnchorStops, whiteBalance: balance)
                 if let maxDimension = Self.maxDimension {
+                    let draft = try FullSizeRenderTests.referenceNegative(
+                        data, anchor: developed.exposureAnchorStops, whiteBalance: balance, maxDimension: maxDimension)
                     independent = try renderer.preview(
-                        independent, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: independent))
+                        draft, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: independent))
                 }
                 let reference = try renderer.export(Self.render(renderer, independent, variant), format: .jpeg, quality: 0.95)
                 let worst = try #require(
