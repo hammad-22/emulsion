@@ -10,8 +10,10 @@ the green share is one engine value for every stock); k = amount × 0.005; no pe
 clipped-highlight estimate judges the surround by its clipped share and gives extended clipped areas +2 stops instead of
 nothing (artistic). Revised the same day after the lead's review of the renders (amber, hollow rims): the green share is
 0.03 (rims red, hue 46° against the film tubes' 35–48°), a pixel counts as fully clipped at 0.9 of the clip level (what
-night DNGs reach), small sources get 4 more stops (artistic), and the lamp energy is 7.5 stops in both night looks, so
-real lamps get filled red discs. This replaces the scatter share, spread and lamp energy of the entry below. Numbers:
+night DNGs reach), and the lamp energy is Night Glow 7.8 / Tungsten 800 8.25 stops. Halo strength follows each source's
+clipped area, lowered by two artistic evidence terms (soft clip, lit surround; learned energy is MOV-158), so a handful
+of lanterns and windows get clear rims and pinpoints none (a first try with 4 extra stops for small sources lit about 50
+sources equally on one night frame and was removed). This replaces the scatter share, spread and lamp energy of the entry below. Numbers:
 docs/FILM-THEORY.md §6.1.
 
 ## 15 November 2026: Tungsten 800 halation (owner, final)

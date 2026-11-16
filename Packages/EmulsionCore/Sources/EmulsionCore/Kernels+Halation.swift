@@ -17,7 +17,7 @@ extension Kernels {
             source = try run(
                 halationSourceClipped, extent,
                 [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
-                    + [CIVector(estimate.energy), CIVector(Halation.smallSourceArguments)])
+                    + [CIVector(estimate.energy)] + Halation.evidenceArguments.map(CIVector.init))
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
@@ -96,17 +96,18 @@ extension Kernels {
     ) throws -> ClippedHighlights {
         let clipped = try keep(light ?? clippedLight(of: scene, clipLevel: clipLevel))
         return ClippedHighlights(
-            light: clipped, surround: try surroundClippedShare(of: clipped, extent: scene.extent, clipLevel: clipLevel, keep: keep))
+            light: clipped, surround: try surround(of: clipped, scene: scene, clipLevel: clipLevel, keep: keep))
     }
 
-    /// The clipped share of the surround over `extent`, from the clipped light (the full-size one in a preview, so a
-    /// preview judges a lamp's size as full size does), blurred at reduced scale.
-    private func surroundClippedShare(
-        of light: CIImage, extent: CGRect, clipLevel: Double, keep: (CIImage) throws -> CIImage
+    /// The surround over `scene`'s extent, blurred at reduced scale: r = the clipped share (from the clipped light, the
+    /// full-size one in a preview), g = how lit the rest is.
+    private func surround(
+        of light: CIImage, scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage
     ) throws -> CIImage {
+        let extent = scene.extent
         let sigma =
             Halation.highlightEnergySurroundSigmaMillimetres / Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height))
-        let share = try run(highlightSurroundSource, extent, [light, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
+        let share = try run(highlightSurroundSource, extent, [light, scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
         let level = Halation.halvings(sigma: sigma, minPixels: Kernels.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
         let pyramid = try mirroredPyramid(share, levels: [level])
         let n = pow(2, CGFloat(level))
