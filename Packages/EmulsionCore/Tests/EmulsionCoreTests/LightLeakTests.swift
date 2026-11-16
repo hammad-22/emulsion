@@ -145,7 +145,35 @@ struct LightLeakTests {
 
     static func isDeepWholeFog(_ variation: Int) -> Bool {
         guard let r = LightLeak.records(variation: variation, aspect: 0.75).first else { return false }
-        return r.cause == "loading fog" && r.source > 16 && r.alongHalfWidth == 0
+        return r.cause == "loading fog" && r.source > 16 && !isCorner(r)
+    }
+
+    /// A corner fog's front runs across the corner, far off square (an end fog is tilted at most 6°).
+    static func isCorner(_ r: LightLeak.Record) -> Bool { abs(r.normal.y) > 0.2 }
+
+    /// A corner fog is the same front from the frame's end, not a round patch: its half-peak contour is a straight
+    /// (finely ragged) line across the corner, within 1.2 mm RMS, for every corner fog among the first 20,000 draws.
+    @Test func cornerFogIsAFrontNotADisc() {
+        let corners = (0..<20000).compactMap { v in
+            LightLeak.records(variation: v, aspect: 0.75).first.flatMap { $0.cause == "loading fog" && Self.isCorner($0) ? (v, $0) : nil }
+        }
+        #expect(corners.count > 30)
+        for (variation, fog) in corners {
+            let field = { (p: SIMD2<Double>) in LightLeak.field(at: p, records: [fog], variation: variation, peak: 1).x }
+            let peak = stride(from: 0.0, through: 36.0, by: 0.5).flatMap { x in [0.0, 27.0].map { field(SIMD2(x, $0)) } }.max() ?? 0
+            var points: [SIMD2<Double>] = []
+            for y in stride(from: 0.25, to: 27.0, by: 0.5) {
+                let row = stride(from: 0.0, through: 36.0, by: 0.05).map { SIMD2($0, y) }
+                let lit = row.filter { field($0) >= peak / 2 }
+                guard let first = lit.first, let last = lit.last else { continue }
+                points.append(fog.normal.x > 0 ? first : last)
+            }
+            #expect(points.count > 5, "variation \(variation): \(points.count) rows lit")
+            let xs = points.map(\.y)
+            let ys = points.map(\.x)
+            #expect(
+                Self.detrendedSD(xs, ys) < 1.2, "variation \(variation): contour off a straight front by \(Self.detrendedSD(xs, ys)) mm")
+        }
     }
 
     static var fogs: [(variation: Int, record: LightLeak.Record)] {
@@ -200,9 +228,11 @@ struct LightLeakTests {
         let depths = fogs.map(\.source)
         let ceilings = fogs.map { log2($0.ceilingExposure / 0.18) }
         #expect(depths.contains { $0 < 5 } && depths.contains { $0 > 14 }, "depths \(depths.sorted())")
-        #expect(fogs.contains { $0.alongHalfWidth > 0 }, "a corner-only fog")
+        #expect(fogs.contains(where: Self.isCorner), "a corner-only fog")
         #expect(ceilings.filter { $0 <= 3.5 }.count > fogs.count / 2, "most see-through: \(ceilings.sorted())")
-        for fog in fogs where log2(fog.ceilingExposure / 0.18) >= 5.5 { #expect(fog.source > 13, "only deep fogs reach cream") }
+        for fog in fogs where log2(fog.ceilingExposure / 0.18) >= 5.5 && !Self.isCorner(fog) {
+            #expect(fog.source > 13, "only deep fogs reach cream")
+        }
     }
 
     /// How many causes a draw combines: one 65%, two 24.5%, three 10.5% (`extraCauseChance` 0.35, `thirdCauseChance`
@@ -254,6 +284,58 @@ struct LightLeakTests {
             }
         }
         #expect(checked > 100)
+    }
+
+    /// The share of a 4:3 frame (0.5 mm grid) where the leak at `amount` exposes more than +1 stop over mid-gray, where
+    /// the back-side light starts to turn from red to orange (`LightLeak.shareOnsetStops`).
+    static func orangeArea(_ variation: Int, amount: Double) -> Double {
+        let records = LightLeak.records(variation: variation, aspect: 0.75)
+        let peak = LightLeak.peakExposure(amount: amount)
+        var lit = 0
+        var total = 0
+        for y in stride(from: 0.25, to: 27.0, by: 0.5) {
+            for x in stride(from: 0.25, to: 36.0, by: 0.5) {
+                total += 1
+                let f = LightLeak.field(at: SIMD2(x, y), records: records, variation: variation, peak: peak)
+                if peak * simd_reduce_add(f) >= 0.18 * pow(2, LightLeak.shareOnsetStops.lowerBound) { lit += 1 }
+            }
+        }
+        return Double(lit) / Double(total)
+    }
+
+    /// Separate accidents rarely all hit hard: a draw of two or three causes leaves most of the picture, under 30% of
+    /// the frame orange at amount 0.6 (measured 25% for two and 29% for three over 5000 draws; before the extra causes
+    /// were weakened, 41% and 51%). One deep fog alone reaches about 42%, like the owner's fog (14.4 mm of 36).
+    @Test func combinedCausesLeaveMostOfThePicture() {
+        for v in 0..<2500 {
+            let records = LightLeak.records(variation: v, aspect: 0.75)
+            let causes = Set(records.map(\.cause)).subtracting(["base piping"])
+            guard causes.count > 1 else { continue }
+            let area = Self.orangeArea(v, amount: 0.6)
+            #expect(area < 0.3, "variation \(v) (\(causes.sorted())): \(area) of the frame orange")
+        }
+    }
+
+    /// An extra cause stays a red-orange glow at full strength: its exposure is held under 2.5 stops, where the
+    /// back-side shares are still orange (green under 0.3 of red), so a wound-roll frame like variation 16 reads as a
+    /// wound roll with a faint glow, not a yellow edge.
+    @Test func extraCausesStayOrangeAtFullStrength() {
+        let peak = LightLeak.peakExposure(amount: 1)
+        for v in Array(0..<1500) + [16] {
+            let records = LightLeak.records(variation: v, aspect: 0.75)
+            let main = records[0].cause
+            for r in records.dropFirst() where r.cause != main && r.cause != "base piping" && r.side == .back {
+                #expect(r.ceilingExposure > 0 && r.ceilingExposure <= LightLeak.extraCauseCeilingExposure * (1 + 1e-12))
+                let brightest =
+                    stride(from: 0.25, to: 27.0, by: 0.5).flatMap { y in
+                        stride(from: 0.25, to: 36.0, by: 0.5).map { x in
+                            peak * LightLeak.recordField(at: SIMD2(x, y), record: r, variation: v, peak: peak)
+                        }
+                    }.max() ?? 0
+                let layers = LightLeak.layerExposure(SIMD3(brightest / peak, 0, 0), amount: 1)
+                #expect(layers.y < 0.3 * layers.x, "variation \(v) \(r.cause): green \(layers.y / layers.x) of red")
+            }
+        }
     }
 
     /// Two loading bands never overlap, so together they stay under their see-through ceiling.
