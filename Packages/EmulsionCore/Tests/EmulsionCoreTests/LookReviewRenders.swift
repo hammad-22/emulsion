@@ -51,6 +51,8 @@ struct LookReviewRenders {
             let glow = CuratedLooks.nightGlow
             return [
                 Variant(name: "nohalo", adjustments: seeded(glow) { $0.halation = 0 }),
+                // For measuring the grain alone (nohalo minus this); not a review option.
+                Variant(name: "nohalo-nograin", adjustments: seeded(glow) { ($0.halation, $0.grain) = (0, 0) }),
                 Variant(name: "B", adjustments: seeded(glow) { $0.halation = 0.65 }),
                 Variant(name: "C", adjustments: seeded(glow) { ($0.halation, $0.highlightEnergyStops) = (0.65, 5.5) }),
                 Variant(

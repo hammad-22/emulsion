@@ -73,8 +73,10 @@ struct FullSizeRenderTests {
             .negative(whiteBalance: whiteBalance)
     }
 
+    /// The same develop (its clip level too, which the clipped-highlight estimate needs) read through an uncached
+    /// intermediate.
     static func uncachedRead(_ negative: Negative) -> Negative {
-        Negative(image: negative.image.insertingIntermediate(cache: false), contract: negative.contract)
+        negative.with(image: negative.image.insertingIntermediate(cache: false), clippedHighlights: nil)
     }
 
     static let uncachedContext = CIContext(options: Renderer.contextOptions.merging([.cacheIntermediates: false]) { $1 })
