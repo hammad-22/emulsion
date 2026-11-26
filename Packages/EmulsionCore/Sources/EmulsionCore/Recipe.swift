@@ -73,7 +73,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         let settings = try container.nestedContainer(keyedBy: Field.self, forKey: .adjustments)
         var adjustments = Adjustments()
         adjustments.process = process
-        for field in Self.numericFields where version >= field.since {
+        for field in Self.numericFields {
             adjustments[keyPath: field.path] = try settings.decode(Double.self, forKey: field.key)
         }
         // Format 1 has no backing (a `backing` key there is unknown and ignored, as format 1 readers ignore it)
@@ -101,11 +101,11 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
     }
 
-    /// The numeric adjustments and the format that added each; older formats read the default.
-    private static var numericFields: [(key: Field, path: WritableKeyPath<Adjustments, Double>, since: Int)] {
+    /// The numeric adjustments, all present since format 1.
+    private static var numericFields: [(key: Field, path: WritableKeyPath<Adjustments, Double>)] {
         [
-            (.exposure, \.exposure, 1), (.warmth, \.warmth, 1), (.tint, \.tint, 1), (.color, \.color, 1),
-            (.highlights, \.highlights, 1), (.shadows, \.shadows, 1), (.grain, \.grain, 1), (.halation, \.halation, 1),
+            (.exposure, \.exposure), (.warmth, \.warmth), (.tint, \.tint), (.color, \.color),
+            (.highlights, \.highlights), (.shadows, \.shadows), (.grain, \.grain), (.halation, \.halation),
         ]
     }
 }

@@ -59,8 +59,8 @@ public final class Renderer: @unchecked Sendable {
     private func renderFilm(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
         let scene = negative.image
         let extent = scene.extent
-        // Halation and grain act inside the film kernels, on layer exposure and negative density
-        // (see `Halation`, `Grain`); with both off the film kernels run without them.
+        // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain is applied to the
+        // finished print (`Kernels.printGrain`).
         let glow = a.halation > 0 ? try kernels.halationGlow(of: scene, model: model, saturation: a.printSaturation) : nil
         var image = try filmPrint(negative, glow: glow, a)
         if a.highlights != 0 || a.shadows != 0 {
