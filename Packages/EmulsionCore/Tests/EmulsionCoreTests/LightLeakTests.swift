@@ -151,29 +151,43 @@ struct LightLeakTests {
     /// A corner fog's front runs across the corner, far off square (an end fog is tilted at most 6°).
     static func isCorner(_ r: LightLeak.Record) -> Bool { abs(r.normal.y) > 0.2 }
 
-    /// A corner fog is the same front from the frame's end, not a round patch: its half-peak contour is a straight
-    /// (finely ragged) line across the corner, within 1.2 mm RMS, for every corner fog among the first 20,000 draws.
+    /// A corner fog is the same front from the frame's end, not a round patch. Corner fogs are found by their light,
+    /// not their record: a fog lit along less than 90% of its entering end. For each, along every row the lit depth
+    /// from the end (to half the fog's peak):
+    /// - is lit in one run that touches a long edge (the corner);
+    /// - is deepest at that corner (within 80% of the deepest row) and tapers, so halfway along the lit run it is at most
+    ///   75% of the corner's depth (a window of the full front, which read as a round patch, keeps its full depth);
+    /// - lies on a straight, finely ragged line across the corner (within 1.2 mm RMS).
+    /// Checked for every corner fog among the first 20,000 draws.
     @Test func cornerFogIsAFrontNotADisc() {
-        let corners = (0..<20000).compactMap { v in
-            LightLeak.records(variation: v, aspect: 0.75).first.flatMap { $0.cause == "loading fog" && Self.isCorner($0) ? (v, $0) : nil }
-        }
-        #expect(corners.count > 30)
-        for (variation, fog) in corners {
+        var corners = 0
+        for variation in 0..<20000 {
+            guard let fog = LightLeak.records(variation: variation, aspect: 0.75).first, fog.cause == "loading fog" else { continue }
             let field = { (p: SIMD2<Double>) in LightLeak.field(at: p, records: [fog], variation: variation, peak: 1).x }
-            let peak = stride(from: 0.0, through: 36.0, by: 0.5).flatMap { x in [0.0, 27.0].map { field(SIMD2(x, $0)) } }.max() ?? 0
-            var points: [SIMD2<Double>] = []
-            for y in stride(from: 0.25, to: 27.0, by: 0.5) {
-                let row = stride(from: 0.0, through: 36.0, by: 0.05).map { SIMD2($0, y) }
-                let lit = row.filter { field($0) >= peak / 2 }
-                guard let first = lit.first, let last = lit.last else { continue }
-                points.append(fog.normal.x > 0 ? first : last)
+            let fromLeft = fog.normal.x < 0
+            let rows = Array(stride(from: 0.25, to: 27.0, by: 0.5))
+            let steps = Array(stride(from: 0.05, through: 36.0, by: 0.05))
+            let peak = rows.map { field(SIMD2(fromLeft ? 0.05 : 35.95, $0)) }.max() ?? 0
+            let depths = rows.map { y in
+                steps.first { field(SIMD2(fromLeft ? $0 : 36 - $0, y)) < peak / 2 } ?? 36
             }
-            #expect(points.count > 5, "variation \(variation): \(points.count) rows lit")
-            let xs = points.map(\.y)
-            let ys = points.map(\.x)
+            let lit = depths.indices.filter { depths[$0] > 0.3 }
+            guard let first = lit.first, let last = lit.last, lit.count < rows.count * 9 / 10 else { continue }
+            corners += 1
+            #expect(last - first + 1 == lit.count, "variation \(variation): lit along the end in more than one run")
+            #expect(first == 0 || last == rows.count - 1, "variation \(variation): lit run does not reach a corner")
+            let corner = first == 0 ? first : last
+            let middle = (first + last) / 2
+            let deepest = depths.max() ?? 0
+            #expect(depths[corner] >= 0.8 * deepest, "variation \(variation): deepest away from the corner")
             #expect(
-                Self.detrendedSD(xs, ys) < 1.2, "variation \(variation): contour off a straight front by \(Self.detrendedSD(xs, ys)) mm")
+                depths[middle] <= 0.75 * depths[corner],
+                "variation \(variation): no taper, \(depths[middle]) mm halfway against \(depths[corner]) mm at the corner")
+            let ys = lit.map { rows[$0] }
+            let xs = lit.map { depths[$0] }
+            #expect(Self.detrendedSD(ys, xs) < 1.2, "variation \(variation): front off a straight line by \(Self.detrendedSD(ys, xs)) mm")
         }
+        #expect(corners > 30, "\(corners) corner fogs")
     }
 
     static var fogs: [(variation: Int, record: LightLeak.Record)] {
