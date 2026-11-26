@@ -153,7 +153,7 @@ struct DigicamTests {
     }
 
     /// Photo seeds run to 2^23; the float hash must still tell neighbouring large seeds apart (it lost the fraction of
-    /// seed·k before `digicamSeedOffset`). Correlation of the noise: measured below 0.05.
+    /// seed·k before `seededOffset`, SeededHash.h). Correlation of the noise: measured below 0.05.
     @Test(arguments: [(4_000_000.0, 4_000_001.0), (8_388_606.0, 8_388_607.0), (12_288.0, 16_384.0)])
     func largeSeedsGiveIndependentNoise(seeds: (Double, Double)) throws {
         let scene = SceneFixtures.flat(0.09, width: 1200, height: 900)

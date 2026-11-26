@@ -2,7 +2,7 @@ import EmulsionCore
 import Foundation
 
 extension Adjustments {
-    /// Seeds are whole numbers below 2^23: exact in the kernels' floats, and the digicam hash keeps neighbours apart there.
+    /// Seeds are whole numbers below 2^23: exact in the kernels' floats, and the seeded hash (SeededHash.h) keeps neighbours apart there.
     static let grainSeedCount = 1 << 23
 
     /// The seed comes from the photo's ID (23 bits), so re-renders and exports match and photos differ.
@@ -14,8 +14,8 @@ extension Adjustments {
 
     /// A look for a bundled sample shown outside the library (the empty library's prints), seeded from its file name
     /// (FNV-1a) so each sample shows its own grain.
-    public static func sample(named name: String, look: Adjustments = Adjustments()) -> Adjustments {
-        var adjustments = look
+    public static func sample(named name: String) -> Adjustments {
+        var adjustments = Adjustments()
         let hash = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
         adjustments.seed = Double(Int(hash) % grainSeedCount)
         return adjustments
