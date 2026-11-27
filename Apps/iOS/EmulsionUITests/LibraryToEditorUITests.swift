@@ -191,13 +191,73 @@ final class LibraryToEditorUITests: XCTestCase {
         app.openFirstPhoto()
         app.buttons["Looks"].tap()
         XCTAssertTrue(app.navigationBars["Looks"].waitForExistence(timeout: 5))
-        keepScreenshot(app, named: "Looks initial readability")
-        try app.performAccessibilityAudit(for: [.contrast, .textClipped])
-        for page in 1...5 {
-            app.collectionViews["looks-collection"].swipeUp()
-            keepScreenshot(app, named: "Looks text layout \(page)")
-            try app.performAccessibilityAudit(for: [.contrast, .textClipped])
+        let collection = app.collectionViews["looks-collection"]
+        var seen: Set<String> = []
+        var measured: Set<String> = []
+        var previous: [LooksText] = []
+        for page in 0...Self.mostLooksPages {
+            if page > 0 { collection.swipeUp() }
+            let texts = try looksTexts(in: collection)
+            if page > 0, texts == previous { break }
+            keepScreenshot(app, named: page == 0 ? "Looks initial readability" : "Looks text layout \(page)")
+            measured.formUnion(try auditReadableLooks(app, texts))
+            seen.formUnion(texts.map(\.label))
+            previous = texts
         }
+        XCTAssertEqual(measured, seen, "Every Looks text is measured where it can be read")
+    }
+
+    // Enough swipes to reach the end of the bundled looks at the largest text size on the smallest screen.
+    private static let mostLooksPages = 12
+    // WCAG 2.2 success criterion 1.4.3 (AA): at least 4.5:1 for body text.
+    private static let minimumTextContrast = 4.5
+
+    private struct LooksText: Equatable {
+        let label: String
+        let frame: CGRect
+    }
+
+    @MainActor
+    private func looksTexts(in collection: XCUIElement) throws -> [LooksText] {
+        var texts: [LooksText] = []
+        func visit(_ element: any XCUIElementSnapshot) {
+            if element.elementType == .staticText, !element.label.isEmpty {
+                texts.append(LooksText(label: element.label, frame: element.frame))
+            }
+            element.children.forEach(visit)
+        }
+        visit(try collection.snapshot())
+        return texts
+    }
+
+    /// Audits the Looks list where it stands and returns the labels whose contrast was measured.
+    ///
+    /// The system contrast audit fails text that has scrolled under the sheet's toolbar or past the
+    /// bottom of the screen, where it isn't meant to be read (MOV-136: the remnant under the hard
+    /// scroll edge measures 1.08:1, the same text below the toolbar 13.9:1). So a contrast finding
+    /// counts only for an element that lies wholly in the readable area, and every text at least
+    /// half inside it is also measured from the screenshot.
+    @MainActor
+    private func auditReadableLooks(_ app: XCUIApplication, _ texts: [LooksText]) throws -> Set<String> {
+        let window = app.windows.firstMatch.frame
+        let top = app.navigationBars["Looks"].frame.maxY
+        let readable = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top)
+        let screenshot = XCUIScreen.screens.map { $0.screenshot() }.first { !$0.isBlank } ?? app.screenshot()
+        var measured: Set<String> = []
+        for text in texts {
+            let visible = text.frame.intersection(readable)
+            guard visible.height >= text.frame.height / 2 else { continue }
+            let contrast = try XCTUnwrap(screenshot.textContrast(in: visible), "No pixels for \(text.label)")
+            XCTAssertGreaterThanOrEqual(contrast, Self.minimumTextContrast, "\(text.label) measures \(contrast):1")
+            measured.insert(text.label)
+        }
+        try app.performAccessibilityAudit(for: [.contrast, .textClipped]) { issue in
+            guard issue.auditType == .contrast else { return false }
+            if let element = issue.element { return !readable.contains(element.frame) }
+            // A finding without an element can't be placed; it is the hidden text only while some text is hidden.
+            return texts.contains { !readable.contains($0.frame) }
+        }
+        return measured
     }
 
     @MainActor
