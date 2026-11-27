@@ -17,7 +17,7 @@ extension Developer {
         Negative(image: Self.viewfinderEstimate.apply(to: image), contract: .previewEstimate, clipLevel: FilmLook.displayWhiteScene)
     }
 
-    /// Sampled once per process from the stock the renderer prints with.
+    /// Sampled once per process from the default stock, whatever stock an edit prints with (docs/ENGINE.md).
     private static let viewfinderEstimate = ViewfinderEstimate(model: FilmLook.stock)
 }
 

@@ -66,13 +66,7 @@ extension Kernels {
 
     /// `grid` convolved with `weights` (kernel `halationConvolution`), reflected at its edges, over its extent.
     private func convolved(_ grid: CIImage, _ weights: Halation.KernelWeights) throws -> CIImage {
-        let side = 2 * weights.radius + 1
-        let pixels = weights.values.flatMap { (w: Float) -> [Float] in [w, w, w, 1] }
-        let table = pixels.withUnsafeBufferPointer { Data(buffer: $0) }
-        let taps = CIImage(
-            bitmapData: table, bytesPerRow: side * 4 * MemoryLayout<Float>.size, size: CGSize(width: side, height: side),
-            format: .RGBAf, colorSpace: nil
-        ).samplingNearest()
+        let taps = weights.taps
         let mirrored = try mirroredToInfinity(grid, about: grid.extent)
         let reach = CGFloat(weights.radius)
         guard
@@ -109,34 +103,33 @@ extension Kernels {
             Halation.highlightEnergySurroundSigmaMillimetres / Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height))
         let share = try run(highlightSurroundSource, extent, [light, scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
         let level = Halation.halvings(sigma: sigma, minPixels: Kernels.exactBlurPixels, maxHalvings: Halation.surroundMaxHalvings)
-        let pyramid = try mirroredPyramid(share, levels: [level])
+        let mirrored = try mirroredHalvings(share, halvings: level)
         let n = pow(2, CGFloat(level))
         let reduced = extent.applying(CGAffineTransform(scaleX: 1 / n, y: 1 / n)).insetBy(dx: -1, dy: -1).integral
-        let blurred = try keep(gaussianBlur(pyramid[level], sigma: Halation.reducedSigma(sigma, halvings: level)).cropped(to: reduced))
+        let blurred = try keep(gaussianBlur(mirrored, sigma: Halation.reducedSigma(sigma, halvings: level)).cropped(to: reduced))
         return blurred.transformed(by: CGAffineTransform(scaleX: n, y: n)).cropped(to: extent)
     }
 
-    /// `image` reflected at its edges, repeating without end, and its halvings: element i is halved
-    /// i times, up to the largest of `levels`. When no level is 0 and the origin is even, the image
-    /// is mirrored after the first halving, so no full-resolution mirror is kept (review B6). An odd
-    /// width or height is first extended by its edge pixel (what the reflection puts there) to an
-    /// even one; the halved image is then reflected about the original edge, half a pixel inside
-    /// its last pixel's centre, which is exactly the halving of the reflected image. Element 0 is
-    /// then not mirrored.
-    private func mirroredPyramid(_ image: CIImage, levels: [Int]) throws -> [CIImage] {
+    /// `image` reflected at its edges, repeating without end, then halved `halvings` times. With halvings and an even
+    /// origin the image is mirrored after the first halving, so no full-resolution mirror is kept (review B6): an odd
+    /// width or height is first extended by its edge pixel (what the reflection puts there) to an even one, and the
+    /// halved image is reflected about the original edge, half a pixel inside its last pixel's centre, which is exactly
+    /// the halving of the reflected image.
+    private func mirroredHalvings(_ image: CIImage, halvings: Int) throws -> CIImage {
         let e = image.extent
         let evenOrigin = [e.minX, e.minY].allSatisfy { $0.truncatingRemainder(dividingBy: 2) == 0 }
-        var pyramid: [CIImage]
-        if (levels.min() ?? 0) > 0 && evenOrigin {
+        var reduced: CIImage
+        var done = 0
+        if halvings > 0 && evenOrigin {
             let padded = CGRect(x: e.minX, y: e.minY, width: (e.width / 2).rounded(.up) * 2, height: (e.height / 2).rounded(.up) * 2)
             let halved = image.clampedToExtent().cropped(to: padded).halved()
-            let mirror = e.applying(CGAffineTransform(scaleX: 0.5, y: 0.5))
-            pyramid = [image, try mirroredToInfinity(halved, about: mirror)]
+            reduced = try mirroredToInfinity(halved, about: e.applying(CGAffineTransform(scaleX: 0.5, y: 0.5)))
+            done = 1
         } else {
-            pyramid = [try mirroredToInfinity(image, about: e)]
+            reduced = try mirroredToInfinity(image, about: e)
         }
-        while pyramid.count <= levels.max() ?? 0 { pyramid.append(pyramid[pyramid.count - 1].halved()) }
-        return pyramid
+        for _ in done..<max(halvings, done) { reduced = reduced.halved() }
+        return reduced
     }
 
     /// `image` reflected at the edges of `mirror` (inside its extent; pixel centres or half-way

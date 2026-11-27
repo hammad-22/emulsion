@@ -51,37 +51,43 @@ enum Halation {
     /// Where the profile peaks: the critical angle's radius 2t·tan θc = 2t/√(n² − 1).
     static let peakRadiusMillimetres = 2 * baseThicknessMillimetres / (baseIndex * baseIndex - 1).squareRoot()
 
-    /// The kernel as a density on the film, per mm² of unit volume inside the support, 0 beyond it.
-    static func kernel(radiusMillimetres radius: Double) -> Double {
-        radius <= supportRadiusMillimetres ? profile(radiusMillimetres: radius) / profileVolume : 0
-    }
-
-    /// ∫ profile · 2πr dr over the support (midpoint rule, 20 000 steps).
-    private static let profileVolume: Double = {
-        let steps = 20_000
-        let dr = supportRadiusMillimetres / Double(steps)
-        return (0..<steps).reduce(0) { sum, i in
-            let r = (Double(i) + 0.5) * dr
-            return sum + profile(radiusMillimetres: r) * 2 * .pi * r * dr
-        }
-    }()
-
     /// Film-plane millimetres per image pixel: the image's long edge spans the frame.
     static func millimetresPerPixel(longEdge: Double) -> Double { FilmLook.frameWidthMillimetres / longEdge }
 
     /// The convolution's taps on a grid of `pitch` mm: (2·radius + 1)² weights, row by row from the bottom-left, each
-    /// the profile integrated over its cell (8 × 8 samples) inside the support, normalized to sum 1.
-    struct KernelWeights: Sendable, Equatable {
+    /// the profile integrated over its cell (8 × 8 samples) inside the support, normalized to sum 1; and the same as the
+    /// image `halationConvolution` samples (r = g = b = weight, nearest sampling).
+    struct KernelWeights: Sendable {
         let radius: Int
         let values: [Float]
+        let taps: CIImage
+
+        init(radius: Int, values: [Float]) {
+            self.radius = radius
+            self.values = values
+            let side = 2 * radius + 1
+            let pixels = values.flatMap { (w: Float) -> [Float] in [w, w, w, 1] }
+            taps = CIImage(
+                bitmapData: pixels.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: side * 4 * MemoryLayout<Float>.size,
+                size: CGSize(width: side, height: side), format: .RGBAf, colorSpace: nil
+            ).samplingNearest()
+        }
     }
 
     /// Sub-samples per cell side when integrating the profile over a tap's cell.
     private static let cellSamples = 8
-    private static let weightCache = Mutex<[Double: KernelWeights]>([:])
+    /// Pitches kept, most recently used last: the 40 µm grid and a few image pitches coarser than it (thumbnails).
+    private static let cachedPitches = 8
+    /// Keyed by the exact pitch, so a render's weights never depend on which pitch was cached first.
+    private static let weightCache = Mutex<[(pitch: Double, weights: KernelWeights)]>([])
 
     static func kernelWeights(pitchMillimetres pitch: Double) -> KernelWeights {
-        if let cached = weightCache.withLock({ $0[pitch] }) { return cached }
+        let cached = weightCache.withLock { cache -> KernelWeights? in
+            guard let index = cache.firstIndex(where: { $0.pitch == pitch }) else { return nil }
+            cache.append(cache.remove(at: index))
+            return cache.last?.weights
+        }
+        if let cached { return cached }
         let radius = Int((supportRadiusMillimetres / pitch + 0.5).rounded(.up))
         let side = 2 * radius + 1
         var values = [Double](repeating: 0, count: side * side)
@@ -101,7 +107,10 @@ enum Halation {
         }
         let total = values.reduce(0, +)
         let weights = KernelWeights(radius: radius, values: values.map { Float($0 / total) })
-        weightCache.withLock { $0[pitch] = weights }
+        weightCache.withLock { cache in
+            cache.append((pitch, weights))
+            if cache.count > cachedPitches { cache.removeFirst(cache.count - cachedPitches) }
+        }
         return weights
     }
 

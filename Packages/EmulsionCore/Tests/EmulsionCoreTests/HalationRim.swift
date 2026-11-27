@@ -15,6 +15,8 @@ struct HalationRim {
     static let clip = 2.0
     /// The dark ground around the sources (scene-linear, about 4.2 stops under mid-gray).
     static let ground: Float = 0.01
+    /// Film-plane mm per pixel of the frame.
+    static let millimetresPerPixel = Halation.millimetresPerPixel(longEdge: Double(width))
     /// Profile bins, as in the film measurement.
     static let binMillimetres = 0.025
 
@@ -38,7 +40,7 @@ struct HalationRim {
         let y: Double
         /// Distance (mm) of pixel (px, py) from the source's edge; nil where it isn't measured (tube ends).
         func distance(_ px: Int, _ py: Int) -> Double? {
-            let mm = Halation.millimetresPerPixel(longEdge: Double(HalationRim.width))
+            let mm = HalationRim.millimetresPerPixel
             let dx = (Double(px) + 0.5 - x) * mm
             let dy = (Double(py) + 0.5 - y) * mm
             switch shape {
@@ -57,7 +59,7 @@ struct HalationRim {
         let shapes: [Shape] =
             [.lamp(diameter: 0.06), .lamp(diameter: 0.15), .lamp(diameter: 0.5)]
             + [.tube(thickness: 0.06), .tube(thickness: 0.15), .tube(thickness: 0.5)]
-        let pitch = 5 / Halation.millimetresPerPixel(longEdge: Double(width))
+        let pitch = 5 / millimetresPerPixel
         return shapes.enumerated().map { i, shape in
             Source(shape: shape, x: Double(width) / 2 + (Double(i) - 2.5) * pitch, y: Double(height) / 2)
         }
@@ -73,14 +75,20 @@ struct HalationRim {
     static func redExcess(_ scene: CIImage, _ a: Adjustments) throws -> [Double] { try rendered(scene, a).excess }
 
     static func rendered(_ scene: CIImage, _ a: Adjustments) throws -> (excess: [Double], codes: [SIMD3<Double>]) {
-        let negative = Negative(image: scene, contract: .sceneReferred, clipLevel: clip)
+        let (on, off) = try onAndOff(Negative(image: scene, contract: .sceneReferred, clipLevel: clip), a)
+        return (zip(on, off).map { redExcess($0) - redExcess($1) }, on)
+    }
+
+    /// Display codes of `negative` rendered with `a` and with the same edit's halation off.
+    static func onAndOff(_ negative: Negative, _ a: Adjustments) throws -> (on: [SIMD3<Double>], off: [SIMD3<Double>]) {
         var off = a
         off.halation = 0
-        let on = EmulsionTestCase.codes(try EmulsionTestCase.sharedRenderer.render(negative, a))
-        let without = EmulsionTestCase.codes(try EmulsionTestCase.sharedRenderer.render(negative, off))
-        let excess = zip(on, without).map { ($0.x - ($0.y + $0.z) / 2) - ($1.x - ($1.y + $1.z) / 2) }
-        return (excess, on)
+        let renderer = EmulsionTestCase.sharedRenderer
+        return (EmulsionTestCase.codes(try renderer.render(negative, a)), EmulsionTestCase.codes(try renderer.render(negative, off)))
     }
+
+    /// Red excess R − (G + B)/2 of display codes, as the film's rims were measured.
+    static func redExcess(_ codes: SIMD3<Double>) -> Double { codes.x - (codes.y + codes.z) / 2 }
 
     struct Profile: CustomStringConvertible {
         /// Median red excess per bin, from the source's edge out.
@@ -111,7 +119,7 @@ struct HalationRim {
 
     /// The profile around `source` from `excess` (one value per pixel of the frame).
     static func profile(_ excess: [Double], around source: Source, codes: [SIMD3<Double>] = []) -> Profile {
-        let mm = Halation.millimetresPerPixel(longEdge: Double(width))
+        let mm = millimetresPerPixel
         let reach = Int((source.shape.size / 2 + 2) / mm)
         let bins = Int(1.2 / binMillimetres)
         var groups = [[Double]](repeating: [], count: bins)

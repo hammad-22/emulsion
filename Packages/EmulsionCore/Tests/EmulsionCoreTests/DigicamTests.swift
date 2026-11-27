@@ -33,8 +33,6 @@ struct DigicamTests {
         SceneFixtures.flat(value, width: width, height: height)
     }
 
-    static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
-
     static let sensorWidth = 2592, sensorHeight = 1944
     /// Sourced: ISO 12232 mid-gray code; owner-directed black floor (docs/DIGICAM.md).
     static let middleGrayCode = 118.0, blackFloorCode = 22.0
@@ -149,7 +147,7 @@ struct DigicamTests {
         let clean = try lumas(3, grain: 0)
         #expect(try lumas(9, grain: 0) == clean, "no noise at 0, whatever the seed")
         #expect(EmulsionTestCase.sd(clean) < EmulsionTestCase.sd(three) / 5, "only the vignette's gradient without noise")
-        #expect(abs(Self.mean(three) - Self.mean(clean)) < 0.5, "zero-mean within half a code")
+        #expect(abs(EmulsionTestCase.mean(three) - EmulsionTestCase.mean(clean)) < 0.5, "zero-mean within half a code")
     }
 
     /// Photo seeds run to 2^23; the float hash must still tell neighbouring large seeds apart (it lost the fraction of
@@ -164,9 +162,7 @@ struct DigicamTests {
                 .map { DigicamModel.luma($0) - DigicamModel.luma($1) }
         }
         let (a, b) = (try noise(seeds.0), try noise(seeds.1))
-        let (ma, mb) = (Self.mean(a), Self.mean(b))
-        let covariance = zip(a, b).map { ($0 - ma) * ($1 - mb) }.reduce(0, +)
-        let r = covariance / (EmulsionTestCase.sd(a) * EmulsionTestCase.sd(b) * Double(a.count))
+        let r = GrainMeasurement.correlation(a, b)
         #expect(abs(r) < 0.05, "seeds \(seeds): r \(r)")
     }
 

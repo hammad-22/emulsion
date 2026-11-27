@@ -12,7 +12,7 @@ import Testing
 /// default.
 /// `EMULSION_LOOK_REVIEW_SET=night-glow` renders the Night Glow halo options instead of the Tungsten 800 ones;
 /// `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated names) renders only those.
-/// Every variant of one file carries that file's grain seed (`ReviewRenders.seed(for:)`), so a file's variants differ
+/// Every variant of one file carries that file's grain seed (`Adjustments.grainSeed(forName:)`), so a file's variants differ
 /// only by the look and different files show different grain.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
 /// licence, so their renders stay local).
@@ -75,7 +75,8 @@ struct LookReviewRenders {
             let data = try Data(contentsOf: url)
             let name = url.deletingPathExtension().lastPathComponent
             let only = Self.environment["EMULSION_LOOK_REVIEW_VARIANTS"].map { Set($0.split(separator: ",").map(String.init)) }
-            for variant in Self.variants(seed: ReviewRenders.seed(for: url.lastPathComponent)) where only?.contains(variant.name) ?? true {
+            for variant in Self.variants(seed: Adjustments.grainSeed(forName: url.lastPathComponent))
+            where only?.contains(variant.name) ?? true {
                 let balance = variant.adjustments.developWhiteBalance
                 var renders: [Data] = []
                 var agreed: Data?
@@ -109,10 +110,7 @@ struct LookReviewRenders {
                         draft, longestEdge: maxDimension, clippedLight: renderer.measureClippedLight(of: independent))
                 }
                 let reference = try renderer.export(renderer.render(independent, variant.adjustments), format: .jpeg, quality: 0.95)
-                let worst = try #require(
-                    TileComparison.decoded(agreed).flatMap { image in
-                        TileComparison.decoded(reference).flatMap { TileComparison.worstTile(image, against: $0) }
-                    })
+                let worst = try TileComparison.worstTile(jpeg: agreed, against: reference)
                 guard worst.codes < TileComparison.corruptionThreshold else {
                     let codes = String(format: "%.1f", worst.codes)
                     Issue.record(

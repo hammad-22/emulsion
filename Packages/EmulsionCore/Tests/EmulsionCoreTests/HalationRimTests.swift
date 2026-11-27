@@ -43,7 +43,7 @@ struct HalationRimTests {
     /// A clipped speck of 2 × 2 px at preview scale (30 µm, a specular glint) gets no visible rim beside a 0.15 mm lamp:
     /// the ring spreads its little light over the whole ring. Measured: speck 8.4 codes, lamp 76.
     @Test func pinpointGetsNoRim() throws {
-        let mm = Halation.millimetresPerPixel(longEdge: Double(HalationRim.width))
+        let mm = HalationRim.millimetresPerPixel
         let (sx, sy) = (HalationRim.width / 3, HalationRim.height / 2)
         let speck = HalationRim.Source(shape: .lamp(diameter: 2 * mm), x: Double(sx) + 1, y: Double(sy) + 1)
         let lamp = HalationRim.Source(shape: .lamp(diameter: 0.15), x: Double(2 * HalationRim.width / 3), y: Double(sy))
@@ -61,18 +61,12 @@ struct HalationRimTests {
 
     /// The red change of `scene` (clip level `clip`) with Night Glow's halation over without, per pixel, in codes.
     static func redChange(_ scene: CIImage, clip: Double) throws -> [SIMD3<Double>] {
-        let negative = Negative(image: scene, contract: .sceneReferred, clipLevel: clip)
-        var off = Self.nightGlow
-        off.halation = 0
-        let renderer = EmulsionTestCase.sharedRenderer
-        return zip(
-            EmulsionTestCase.codes(try renderer.render(negative, Self.nightGlow)),
-            EmulsionTestCase.codes(try renderer.render(negative, off))
-        ).map { $0 - $1 }
+        let (on, off) = try HalationRim.onAndOff(Negative(image: scene, contract: .sceneReferred, clipLevel: clip), Self.nightGlow)
+        return zip(on, off).map { $0 - $1 }
     }
 
     static let (width, height) = (HalationRim.width, HalationRim.height)
-    static let mmPerPixel = Halation.millimetresPerPixel(longEdge: Double(HalationRim.width))
+    static let mmPerPixel = HalationRim.millimetresPerPixel
 
     /// (ii) 40 clipped bars (0.15 mm × 4 mm, 1.4 mm apart) on mid-gray: the gray between them, beyond the kernel's
     /// 0.5 mm, is unchanged (a long tail would lift it). Measured: worst 0.014 codes.
@@ -114,7 +108,7 @@ struct HalationRimTests {
         let field = (0..<(Self.width / 2 - 1)).map { simd_reduce_max(simd_abs(change[row * Self.width + $0])) }.max() ?? 0
         let rim = (Self.width / 2..<Self.width).map { x in
             let c = change[row * Self.width + x]
-            return c.x - (c.y + c.z) / 2
+            return HalationRim.redExcess(c)
         }
         let rimPeak = rim.prefix(Int(0.3 / Self.mmPerPixel)).max() ?? 0
         let far = rim.dropFirst(Int(0.6 / Self.mmPerPixel)).map(abs).max() ?? 0
@@ -136,7 +130,7 @@ struct HalationRimTests {
             return dx < 0.25 && dy < 0.15 ? SIMD3(repeating: Float(clip)) : field
         }
         let change = try Self.redChange(scene, clip: clip)
-        let worst = change.map { $0.x - ($0.y + $0.z) / 2 }.map(abs).max() ?? 0
+        let worst = change.map(HalationRim.redExcess).map(abs).max() ?? 0
         print(String(format: "HALATION clipped patch in a bright field: worst red excess %.2f codes", worst))
         #expect(worst < 1, "red excess \(worst) codes")
     }
@@ -149,7 +143,7 @@ struct HalationRimTests {
             abs(x - Self.width / 2) < Self.width / 6 && abs(y - Self.height / 2) < Self.height / 4 ? window : room
         }
         let change = try Self.redChange(scene, clip: 4)
-        let worst = change.map { $0.x - ($0.y + $0.z) / 2 }.map(abs).max() ?? 0
+        let worst = change.map(HalationRim.redExcess).map(abs).max() ?? 0
         print(String(format: "HALATION sunlit interior: worst red excess %.2f codes", worst))
         #expect(worst < 1, "red excess \(worst) codes")
     }

@@ -40,6 +40,16 @@ public struct Adjustments: Codable, Hashable, Sendable {
 
     public init() {}
 
+    /// Seeds are whole numbers below 2^23: exact in the kernels' floats, and the seeded hash (SeededHash.h) keeps
+    /// neighbours apart there.
+    public static let grainSeedCount = 1 << 23
+
+    /// The grain seed for a name (a file's or a bundled sample's): FNV-1a 32-bit of its UTF-8, mod `grainSeedCount`.
+    public static func grainSeed(forName name: String) -> Double {
+        let hash = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        return Double(Int(hash) % grainSeedCount)
+    }
+
     /// The ranges `clamped()` enforces, which the editor's controls share.
     public static let exposureRange = -3.0...3.0
     public static let balanceRange = -1.0...1.0
@@ -76,10 +86,10 @@ public struct Adjustments: Codable, Hashable, Sendable {
         return a
     }
 
-    /// Whether the clamped edit uses the clipped-highlight estimate (film process only; needs a clip level too).
+    /// Whether the edit uses the clipped-highlight estimate (film process only; needs a clip level too). Clamping can't
+    /// change these tests: both ranges start at 0.
     public var usesClippedHighlightEstimate: Bool {
-        let a = clamped()
-        return a.process == .film && a.halation > 0 && a.highlightEnergyStops > 0
+        process == .film && halation > 0 && highlightEnergyStops > 0
     }
 }
 
@@ -138,8 +148,4 @@ extension Adjustments {
     public var filmWhiteBalance: CameraWhiteBalance? {
         model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
     }
-}
-
-extension Double {
-    fileprivate func clamped(to range: ClosedRange<Double>) -> Double { min(range.upperBound, max(range.lowerBound, self)) }
 }

@@ -7,10 +7,8 @@ import simd
 
 /// Statistics and flat-patch fixtures for the grain tests (`PrintGrainTests`).
 enum GrainMeasurement {
-    static func mean(_ v: [Double]) -> Double { v.reduce(0, +) / Double(v.count) }
-
     static func correlation(_ x: [Double], _ y: [Double]) -> Double {
-        let (mx, my) = (mean(x), mean(y))
+        let (mx, my) = (EmulsionTestCase.mean(x), EmulsionTestCase.mean(y))
         var (sxy, sxx, syy) = (0.0, 0.0, 0.0)
         for (a, b) in zip(x, y) {
             sxy += (a - mx) * (b - my)

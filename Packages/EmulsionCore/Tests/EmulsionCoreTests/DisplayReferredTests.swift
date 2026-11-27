@@ -352,10 +352,12 @@ struct DisplayReferredTests {
 
     /// Deterministic P3 codes in `lowest…lowest + span` per channel.
     private func randomColors(count: Int, lowest: Float, span: Float) -> [SIMD3<Float>] {
-        var seed: UInt32 = 7
+        var rng = SplitMix(state: 7)
         return (0..<count).map { _ in
-            seed = seed &* 1_664_525 &+ 1_013_904_223
-            let unit = SIMD3(Float(seed >> 8 & 255), Float(seed >> 16 & 255), Float(seed >> 24)) / 255
+            let unit =
+                SIMD3(
+                    Float(UInt8.random(in: 0...255, using: &rng)), Float(UInt8.random(in: 0...255, using: &rng)),
+                    Float(UInt8.random(in: 0...255, using: &rng))) / 255
             return lowest + span * unit
         }
     }

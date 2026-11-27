@@ -30,16 +30,6 @@ struct ReviewRenders {
     }
     static var includesLocalSamples: Bool { environment["EMULSION_REVIEW_INCLUDE_LOCAL"] == "1" }
 
-    /// Seeds the app can give a photo (EmulsionKit's `Adjustments.grainSeedCount`, 2^23).
-    static let seedCount: UInt32 = 1 << 23
-
-    /// A grain seed per file, as the app gives each photo its own: the same file gets the same seed in both renders of a
-    /// pair, so a pair differs only by the engine, while different files show different grain (FNV-1a of the file name with its extension, as LookReviewRenders).
-    static func seed(for name: String) -> Double {
-        let hash = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
-        return Double(hash % seedCount)
-    }
-
     static func isCC0(_ url: URL) -> Bool { url.lastPathComponent.lowercased().hasSuffix("_cc0.dng") }
 
     static func samples() throws -> [URL] {
@@ -62,7 +52,9 @@ struct ReviewRenders {
             let negative = try renderer.developer.develop(Data(contentsOf: url))
             for look in Self.selectedLooks {
                 var adjustments = look.adjustments
-                adjustments.seed = Self.seed(for: url.lastPathComponent)
+                // A grain seed per file, as the app gives each photo its own: the same in both renders of a pair, so a pair
+                // differs only by the engine, while different files show different grain.
+                adjustments.seed = Adjustments.grainSeed(forName: url.lastPathComponent)
                 let rendered = try renderer.render(negative, adjustments, intent: .export)
                 let file = output.appending(path: "\(name).\(look.name).\(Self.label).jpg")
                 try renderer.export(rendered, format: .jpeg, quality: 0.95).write(to: file)

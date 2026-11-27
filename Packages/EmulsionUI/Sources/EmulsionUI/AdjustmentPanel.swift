@@ -43,7 +43,7 @@ public struct AdjustmentPanel: View {
     }
 
     private func header(_ group: AdjustmentGroup, _ selectedControl: AdjustmentControl) -> some View {
-        return HStack {
+        HStack {
             Menu {
                 Picker("Adjustments", selection: $selectedGroup) {
                     ForEach(groups) { Text($0.title).tag($0) }

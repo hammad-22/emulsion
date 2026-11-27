@@ -49,7 +49,7 @@ struct PrintGrainTests {
     @Test(arguments: [0.35, 1.0])
     func kernelMatchesItsCPUCopy(amount: Double) throws {
         let (width, height, seed) = (48, 24, 4_000_123.0)
-        var rng = SystemRandomNumberGenerator()
+        var rng = SplitMix(state: 11)
         let colors = (0..<(width * height)).map { _ in
             SIMD3<Float>(
                 Float.random(in: 0.002...1, using: &rng), Float.random(in: 0.002...1, using: &rng), Float.random(in: 0.002...1, using: &rng)
@@ -116,7 +116,7 @@ struct PrintGrainTests {
     @Test func grainKeepsTheMeanTone() throws {
         let grainy = try Self.luma(stops: 0, amount: 1, seed: 3)
         let clean = try Self.cleanLuma.get()
-        let shift = GrainMeasurement.mean(grainy) - GrainMeasurement.mean(clean)
+        let shift = EmulsionTestCase.mean(grainy) - EmulsionTestCase.mean(clean)
         print(String(format: "PRINT GRAIN mean shift at mid-gray, amount 1: %.3f codes", shift))
         #expect(abs(shift) < 0.5)
     }
