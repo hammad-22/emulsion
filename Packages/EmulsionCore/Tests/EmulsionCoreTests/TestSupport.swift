@@ -30,9 +30,10 @@ class EmulsionTestCase: XCTestCase {
     func luma(_ c: SIMD3<Double>) -> Double { Self.luma(c) }
     static func luma(_ c: SIMD3<Double>) -> Double { dot(c, FilmModel.p3Luminance) }
     func sd(_ v: [Double]) -> Double { Self.sd(v) }
+    static func mean(_ v: [Double]) -> Double { v.reduce(0, +) / Double(v.count) }
     /// Population standard deviation.
     static func sd(_ v: [Double]) -> Double {
-        let m = v.reduce(0, +) / Double(v.count)
+        let m = mean(v)
         return (v.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(v.count)).squareRoot()
     }
     /// Index of pixel (x, y) in a fixture's bottom-row-first pixel array.
@@ -72,5 +73,17 @@ extension CuratedLooks {
             fatalError("the curated looks have no Night Glow (no unbacked recipe on the standard stock)")
         }
         return look.adjustments
+    }
+}
+
+/// SplitMix64 (Steele, Lea & Flood 2014): deterministic random numbers for test inputs.
+struct SplitMix: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

@@ -20,15 +20,14 @@ import pathlib
 
 import numpy as np
 
-OUTPUT = pathlib.Path(__file__).resolve().parent / "halation-kernel.json"
-# The engine's tests read the same document (Packages/EmulsionCore/Tests/EmulsionCoreTests/References).
+# The one copy of the document: the engine's tests read it (`engine`); the rest is the derivation's record.
 TEST_REFERENCE = pathlib.Path(__file__).resolve().parents[2] / "Packages/EmulsionCore/Tests/EmulsionCoreTests/References/halation-kernel.json"
 SIGNIFICANT_DIGITS = 8
 
 BASE_INDEX = 1.48  # cellulose triacetate, textbook value; not stated on any film datasheet
 BASE_THICKNESS_UM = 140.0  # typical triacetate camera-film base: an estimate, not a datasheet value
 
-FIT_GRID = np.geomspace(0.05, 40.0, 400)  # r/t, where the encircled energy is checked to be monotone
+CHECK_GRID = np.geomspace(0.05, 40.0, 400)  # r/t, where the encircled energy is checked to be monotone
 PROFILE_SAMPLES = np.round(np.concatenate([np.arange(0.0, 4.0, 0.1), np.arange(4.0, 10.0, 0.5), np.arange(10.0, 41.0, 5.0)]), 6)
 ENCIRCLED_TABLE = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 20.0, 40.0, 100.0]
 GAUSS_NODES = 96
@@ -181,7 +180,7 @@ def check_normalization(profile):
     r = 2.0 * np.tan(theta)
     total = float(np.sum(profile.h(r) * 2.0 * np.pi * r * 2.0 / np.cos(theta) ** 2) * (np.pi / 2) / 400000)
     assert abs(total - 1.0) < 1e-4, f"PSF volume {total}, expected 1"
-    encircled = profile.encircled(FIT_GRID)
+    encircled = profile.encircled(CHECK_GRID)
     assert np.all(np.diff(encircled) >= -1e-12), "encircled energy must not decrease"
 
 
@@ -287,9 +286,8 @@ def main():
         "engine": engine,
     }
     text = json.dumps(rounded(document), indent=2) + "\n"
-    for path in (OUTPUT, TEST_REFERENCE):
-        path.write_text(text)
-        print(f"wrote {path}")
+    TEST_REFERENCE.write_text(text)
+    print(f"wrote {TEST_REFERENCE}")
 
 
 if __name__ == "__main__":

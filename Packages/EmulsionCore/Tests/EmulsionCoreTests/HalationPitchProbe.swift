@@ -11,7 +11,7 @@ import Testing
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["EMULSION_HALATION_PROBE"] != nil), .serialized)
 struct HalationPitchProbe {
     static let (width, height) = (2400, 1600)
-    static let mm = Halation.millimetresPerPixel(longEdge: Double(width))
+    static let mm = HalationRim.millimetresPerPixel
 
     /// An anti-aliased source (4 × 4 samples per pixel): clipped light where `inside` holds, dark ground elsewhere.
     static func scene(_ inside: (Double, Double) -> Bool, near: CGRect) -> CIImage {
@@ -41,7 +41,7 @@ struct HalationPitchProbe {
         off.halation = 0
         let on = EmulsionTestCase.codes(try renderer.filmPrint(negative, glow: glow, a))
         let without = EmulsionTestCase.codes(try renderer.filmPrint(negative, glow: nil, off))
-        return zip(on, without).map { ($0.x - ($0.y + $0.z) / 2) - ($1.x - ($1.y + $1.z) / 2) }
+        return zip(on, without).map { HalationRim.redExcess($0) - HalationRim.redExcess($1) }
     }
 
     /// Profile along a ray from (cx, cy) in direction (dx, dy) (unit steps in pixels), against distance in mm from

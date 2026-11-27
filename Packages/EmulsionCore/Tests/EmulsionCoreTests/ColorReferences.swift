@@ -105,7 +105,7 @@ enum ColorReferences {
     static func deltaE() throws -> DeltaE { try deltaETable.get() }
     private static let deltaETable = decoded(DeltaE.self, "delta-e")
 
-    /// The derived halation profile and its fits (MOV-32), from `Tools/halation-kernel`.
+    /// The derived halation profile and the engine's kernel table (MOV-32, MOV-148), from `Tools/halation-kernel`.
     static func halationKernel() throws -> HalationReference { try halationKernelTable.get() }
     private static let halationKernelTable = decoded(HalationReference.self, "halation-kernel")
 

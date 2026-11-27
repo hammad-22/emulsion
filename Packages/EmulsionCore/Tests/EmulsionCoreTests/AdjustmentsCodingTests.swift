@@ -76,6 +76,13 @@ extension Adjustments {
         a.process = .digicam
         return a
     }
+
+    /// A name's grain seed is FNV-1a 32-bit mod 2^23: pinned, so the app's photos and sample prints keep their grain.
+    @Test func grainSeedForANameIsPinned() {
+        #expect(Adjustments.grainSeed(forName: "IMG_0001.DNG") == 4_219_395)
+        #expect(Adjustments.grainSeed(forName: "Sample.heic") == 7_387_084)
+        #expect(Adjustments.grainSeedCount == 1 << 23)
+    }
 }
 
 /// Shuffle (MOV-150) always picks another variation inside the range.

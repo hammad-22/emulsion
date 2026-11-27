@@ -186,11 +186,8 @@ struct HalationTests {
     func filmKernelAddsTheGlowAsTheMirror(color: Double) throws {
         var colors: [SIMD3<Float>] = []
         var glows: [SIMD3<Float>] = []
-        var seed: UInt32 = 5
-        func next() -> Float {
-            seed = seed &* 1_664_525 &+ 1_013_904_223
-            return Float(seed >> 8) / Float(1 << 24)
-        }
+        var rng = SplitMix(state: 5)
+        func next() -> Float { Float.random(in: 0..<1, using: &rng) }
         for _ in 0..<200 {
             let level = 0.18 * pow(2, 6 * next() - 4)
             colors.append(level * (0.75 + 0.25 * SIMD3(next(), next(), next())))
@@ -245,11 +242,8 @@ struct HalationTests {
     /// convolved on the CPU with `Halation.kernelWeights`, reflected at the edges. Measured: 4e-5 relative (half-float intermediates).
     @Test func convolutionMatchesItsMirror() throws {
         let (width, height) = (600, 400)
-        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
-        func next() -> Float {
-            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            return Float(state >> 40) / Float(1 << 24)
-        }
+        var rng = SplitMix(state: 6)
+        func next() -> Float { Float.random(in: 0..<1, using: &rng) }
         let values = (0..<(width * height)).map { _ in SIMD3<Float>(next() * 4, next(), next() * 0.2) }
         let scene = Fixtures.image(width: width, height: height, space: SceneFixtures.linearP3) { x, y in values[y * width + x] }
         let model = FilmLook.stock
@@ -401,6 +395,23 @@ struct HalationTests {
         }
         return worst
     }
+}
+
+extension Halation {
+    /// The kernel as a density on the film, per mm² of unit volume inside the support, 0 beyond it.
+    static func kernel(radiusMillimetres radius: Double) -> Double {
+        radius <= supportRadiusMillimetres ? profile(radiusMillimetres: radius) / profileVolume : 0
+    }
+
+    /// ∫ profile · 2πr dr over the support (midpoint rule, 20 000 steps).
+    static let profileVolume: Double = {
+        let steps = 20_000
+        let dr = supportRadiusMillimetres / Double(steps)
+        return (0..<steps).reduce(0) { sum, i in
+            let r = (Double(i) + 0.5) * dr
+            return sum + profile(radiusMillimetres: r) * 2 * .pi * r * dr
+        }
+    }()
 }
 
 /// A small bright disc (frame fraction 0.005 radius) on a dark neutral background, and its reference

@@ -6,11 +6,10 @@ tool only: nothing here ships.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r Tools/halation-kernel/requirements.txt
-.venv/bin/python -I Tools/halation-kernel/halation_kernel.py   # prints the report, writes halation-kernel.json
+.venv/bin/python -I Tools/halation-kernel/halation_kernel.py   # prints the report, writes the test reference
 ```
 
-It writes the same JSON to `Packages/EmulsionCore/Tests/EmulsionCoreTests/References/halation-kernel.json`, which
-`HalationTests` reads. Deterministic (no random numbers); takes a few seconds.
+It writes `Packages/EmulsionCore/Tests/EmulsionCoreTests/References/halation-kernel.json`, which `HalationTests` reads. Deterministic (no random numbers); takes a few seconds.
 
 ## Derivation (single bounce, no backing)
 

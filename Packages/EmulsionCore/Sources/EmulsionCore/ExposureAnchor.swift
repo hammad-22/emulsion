@@ -54,7 +54,7 @@ enum ExposureAnchor {
         guard allCount > 0 else { return 0 }
         let useWindow = Double(windowCount) >= minimumWindowShare * Double(allCount)
         let mean = useWindow ? windowSum / Double(windowCount) : allSum / Double(allCount)
-        return min(max(mean, range.lowerBound), range.upperBound)
+        return mean.clamped(to: range)
     }
 
     private static func luminance(_ c: SIMD4<Float>) -> Double {

@@ -79,7 +79,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         for field in Self.numericFields where version >= field.since {
             adjustments[keyPath: field.path] = try settings.decode(Double.self, forKey: field.key)
         }
-        adjustments.backing = version == 1 ? .remJet : try settings.decode(AntihalationBacking.self, forKey: .backing)
+        if version >= 2 { adjustments.backing = try settings.decode(AntihalationBacking.self, forKey: .backing) }
         if version >= 3 {
             adjustments.stock = try settings.decode(FilmStockChoice.self, forKey: .stock)
             adjustments.lightLeakVariation = try settings.decode(Int.self, forKey: .lightLeakVariation)

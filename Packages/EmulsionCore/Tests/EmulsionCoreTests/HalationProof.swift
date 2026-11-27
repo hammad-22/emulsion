@@ -52,11 +52,8 @@ struct HalationProof {
         let (red, blue) = HalationTests.equalLuminanceRedAndBlue(red: 16)
         func redGlow(_ light: SIMD3<Float>) throws -> [SIMD3<Double>] {
             let disc = SceneFixtures.disc(size: size, radius: radius, light: light)
-            return zip(
-                EmulsionTestCase.codes(try EmulsionTestCase.render(disc, on)),
-                EmulsionTestCase.codes(try EmulsionTestCase.render(disc, off))
-            )
-            .map { $0 - $1 }
+            let (with, without) = try HalationRim.onAndOff(Negative(image: disc, contract: .sceneReferred), on)
+            return zip(with, without).map { $0 - $1 }
         }
         let fromRed = try redGlow(red)
         let fromBlue = try redGlow(blue)

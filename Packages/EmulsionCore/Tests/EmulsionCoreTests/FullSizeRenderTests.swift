@@ -11,10 +11,8 @@ import Testing
 @Suite(.enabled(if: RAWDevelopSupport.samplesFolders != nil), .serialized)
 struct FullSizeRenderTests {
     static let repeats = 4
-    /// Core Image's tiles are 256 px or larger; corrupted ones measured 15–134 codes off.
-    static let tileSize = 256
-    /// Measured worst clean tile 1.3 codes (mean |Δ| per channel) against the reference's other kernel path.
-    static let tileTolerance = 3.0
+    /// Tiles are compared by `TileComparison`: corrupted ones measured 15–134 codes off, the worst clean tile 1.3 codes
+    /// (mean |Δ| per channel) against the reference's other kernel path.
     static let look: Adjustments = {
         var look = Adjustments()
         look.halation = 1
@@ -45,8 +43,8 @@ struct FullSizeRenderTests {
             let data = try Data(contentsOf: url)
             let renderer = try Renderer()
             let anchor = try #require(renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
-            let reference = try Self.pixels(
-                renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor, whiteBalance: balance), look)))
+            let reference = TileComparison.pixels(
+                try renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor, whiteBalance: balance), look)))
             // Another context decoding the same file first changed which renders corrupted.
             let other = try Renderer()
             _ = try other.export(
@@ -55,18 +53,17 @@ struct FullSizeRenderTests {
             for run in 0..<Self.repeats {
                 let developed = try renderer.developer.develop(data, whiteBalance: balance, exposureAnchorStops: anchor)
                 outputs["export", default: []].insert(try renderer.export(renderer.render(developed, look), format: .jpeg))
-                let rendered = try Self.pixels(renderer.cgImage(renderer.render(developed, look)))
+                let rendered = TileComparison.pixels(try renderer.cgImage(renderer.render(developed, look)))
                 // A later graph that reads the develop with no caching at all: a lazy decode corrupts there.
-                let uncached = try Self.pixels(Self.renderUncached(renderer.render(Self.uncachedRead(developed), look)))
+                let uncached = TileComparison.pixels(try Self.renderUncached(renderer.render(Self.uncachedRead(developed), look)))
                 for (label, pixels) in [("render", rendered), ("uncached read", uncached)] {
-                    let bad = Self.badTiles(pixels, reference)
-                    let worst = Self.worstTile(pixels, reference)
-                    print(
-                        String(
-                            format: "%@ %@ %d: worst tile %.2f codes at (%.0f, %.0f)", name, label, run, worst.codes, worst.at.x, worst.at.y
-                        ))
+                    let bad = TileComparison.badTiles(pixels, against: reference)
+                    if let worst = TileComparison.tiles(pixels, against: reference)?.max(by: { $0.codes < $1.codes }) {
+                        print(
+                            String(format: "%@ %@ %d: worst tile %.2f codes at (%d, %d)", name, label, run, worst.codes, worst.x, worst.y))
+                    }
                     #expect(bad.isEmpty, "\(name) \(label) \(run): \(bad.count) tiles off, first \(bad.first.map { "\($0)" } ?? "")")
-                    outputs[label, default: []].insert(pixels.bytes)
+                    outputs[label, default: []].insert(Data(pixels.bytes))
                 }
             }
             for (label, distinct) in outputs {
@@ -99,58 +96,6 @@ struct FullSizeRenderTests {
 
     static func renderUncached(_ image: CIImage) throws -> CGImage {
         try #require(uncachedContext.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: Renderer.outputSpace))
-    }
-
-    struct Pixels {
-        let width: Int
-        let height: Int
-        let rowBytes: Int
-        let bytes: Data
-    }
-
-    static func pixels(_ image: CGImage) throws -> Pixels {
-        let bytes = try #require(image.dataProvider?.data as Data?)
-        return Pixels(width: image.width, height: image.height, rowBytes: image.bytesPerRow, bytes: bytes)
-    }
-
-    /// Origins of tiles whose mean |Δ| per colour channel is over `tileTolerance` codes.
-    static func badTiles(_ a: Pixels, _ b: Pixels) -> [CGPoint] {
-        guard a.width == b.width, a.height == b.height else { return [.zero] }
-        let origins = stride(from: 0, to: a.height, by: tileSize).flatMap { y in
-            stride(from: 0, to: a.width, by: tileSize).map { x in (x: x, y: y) }
-        }
-        return origins.filter { meanTileDifference(a, b, x: $0.x, y: $0.y) > tileTolerance }.map { CGPoint(x: $0.x, y: $0.y) }
-    }
-
-    /// The tile with the largest mean |Δ| per colour channel, and where it is.
-    static func worstTile(_ a: Pixels, _ b: Pixels) -> (codes: Double, at: CGPoint) {
-        guard a.width == b.width, a.height == b.height else { return (.infinity, .zero) }
-        var worst = (codes: 0.0, at: CGPoint.zero)
-        for y in stride(from: 0, to: a.height, by: tileSize) {
-            for x in stride(from: 0, to: a.width, by: tileSize) {
-                let codes = meanTileDifference(a, b, x: x, y: y)
-                if codes > worst.codes { worst = (codes, CGPoint(x: x, y: y)) }
-            }
-        }
-        return worst
-    }
-
-    private static func meanTileDifference(_ a: Pixels, _ b: Pixels, x tileX: Int, y tileY: Int) -> Double {
-        var sum = 0
-        var count = 0
-        a.bytes.withUnsafeBytes { pa in
-            b.bytes.withUnsafeBytes { pb in
-                for y in tileY..<min(tileY + tileSize, a.height) {
-                    for x in tileX..<min(tileX + tileSize, a.width) {
-                        for channel in 0..<3 {
-                            sum += abs(Int(pa[y * a.rowBytes + x * 4 + channel]) - Int(pb[y * b.rowBytes + x * 4 + channel]))
-                        }
-                        count += 3
-                    }
-                }
-            }
-        }
-        return Double(sum) / Double(count)
     }
 }
 

@@ -145,6 +145,11 @@ extension RenderServiceTests {
         #expect(service.exposureAnchor(url) == nil)
     }
 
+    /// `url` exported as a JPEG with `adjustments`, decoded.
+    private static func exportedImage(_ service: RenderService, _ url: URL, _ adjustments: Adjustments) async throws -> CGImage {
+        try decoded(try await service.export(url, adjustments, format: .jpeg))
+    }
+
     private static func decoded(_ data: Data) throws -> CGImage {
         try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
     }
@@ -231,13 +236,8 @@ extension RenderServiceTests {
         let url = library.store.url(for: try await library.store.add(TestRAW.tungstenTaggedAsDaylight, fileExtension: "dng"))
         let service = library.renderService
 
-        func decoded(_ adjustments: Adjustments) async throws -> CGImage {
-            let data = try await service.export(url, adjustments, format: .jpeg)
-            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
-            return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        }
-        let asShot = try TestRAW.grayCast(await decoded(.neutral))
-        let corrected = try TestRAW.grayCast(await decoded(Self.tungstenWhiteBalance))
+        let asShot = try TestRAW.grayCast(await Self.exportedImage(service, url, .neutral))
+        let corrected = try TestRAW.grayCast(await Self.exportedImage(service, url, Self.tungstenWhiteBalance))
         #expect(corrected < asShot, "gray cast \(corrected) codes at 2856 K, \(asShot) as shot")
         // Measured 0 codes at 2856 K, 98 as shot.
         #expect(corrected <= 1, "gray cast \(corrected) codes at 2856 K")
@@ -253,14 +253,9 @@ extension RenderServiceTests {
         var tungsten = Adjustments.neutral
         tungsten.stock = .tungsten
 
-        func exported(_ adjustments: Adjustments) async throws -> CGImage {
-            let data = try await service.export(url, adjustments, format: .jpeg)
-            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
-            return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        }
         let asShot = try TestRAW.grayCast(await service.image(url, .neutral, maxDimension: 900))
         let preview = try TestRAW.grayCast(await service.image(url, tungsten, maxDimension: 900))
-        let export = try TestRAW.grayCast(await exported(tungsten))
+        let export = try TestRAW.grayCast(await Self.exportedImage(service, url, tungsten))
         #expect(preview < asShot / 4, "gray cast \(preview) codes on the tungsten stock, \(asShot) as shot")
         #expect(abs(preview - export) <= 2, "preview \(preview), export \(export)")
         var userBalance = tungsten

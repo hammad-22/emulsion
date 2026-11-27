@@ -1,4 +1,5 @@
 #include <CoreImage/CoreImage.h>
+#include "SeededHash.h"
 using namespace metal;
 
 // Core Image working space: extended-range linear sRGB (D65). Looks are rendered in
@@ -471,22 +472,11 @@ extern "C" float4 halationConvolution(coreimage::sampler image, coreimage::sampl
 }
 
 // ---- Print grain (the looks' grain, MOV-162) ----
-// fract((seed + shift)·k) for whole-number seeds below 2^23 without losing the fraction in float: seed = 4096·hi + lo,
-// the hi part uses fract(4096·k). Below 4096 it equals the original fract((seed + shift)·k), so grain is main's exactly.
-float3 grainSeedOffset(float seed, float shift) {
-    float hi=floor(seed/4096.0), lo=seed-hi*4096.0+shift;
-    return fract(fract(hi*float3(.4672177152,.9789207552,.0658319360))+fract(lo*float3(.6180339887,.7548776662,.5698402910)));
-}
-float grainHash(float2 p, float seed, float shift) {
-    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+grainSeedOffset(seed,shift));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z)*2.0-1.0;
-}
 float grainValueNoise(float2 p, float seed, float shift) {
     float2 i=floor(p), f=fract(p);
     float2 u=f*f*(3.0-2.0*f);
-    float a=grainHash(i,seed,shift), b=grainHash(i+float2(1,0),seed,shift), c=grainHash(i+float2(0,1),seed,shift),
-          d=grainHash(i+float2(1,1),seed,shift);
+    float a=seededHash(i,seed,shift), b=seededHash(i+float2(1,0),seed,shift), c=seededHash(i+float2(0,1),seed,shift),
+          d=seededHash(i+float2(1,1),seed,shift);
     return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
 }
 // The looks' grain (Kernels+Grain.swift), judged by eye against the owner's film (artistic): main's value-noise grain on cube-root
@@ -503,6 +493,9 @@ constant float printGrainSpeckBase=0.55, printGrainSpeckSpread=0.9, printGrainSp
 constant float printGrainColorHint=0.12;
 // Lightness grain per unit amount, on cube-root lightness (main's value).
 constant float printGrainStrength=0.045;
+// Brings value noise (spread below that of a uniform −1…1 value) to about unit RMS (main's value). The offsets added to `p`
+// in printGrain only decorrelate the octaves and channels.
+constant float printGrainNoiseGain=1.9;
 // Film tone: rises out of black, strongest in dark mids, fading in highlights (shape by eye from the owner's 800T scans).
 float printGrainTone(float L) {
     return smoothstep(.03,.25,L)*(1.1-.6*smoothstep(.45,.92,L))*(1.0-smoothstep(.85,1.0,L));
@@ -514,15 +507,15 @@ extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimag
     float3 rgb=sample.rgb/max(a,1e-6);
     float Y=max(lumaSRGB(rgb),0.0);
     float L=pow(Y,1.0/3.0);
-    float2 p=dest.coord()/max(params.y,1e-3);
+    float2 p=dest.coord()/params.y;
     float seed=params.z;
-    float fine=(grainValueNoise(p,seed,0.0)+.5*grainValueNoise(p*2.03+17.0,seed,1.7))*1.9;
-    float coarse=printGrainCoarseWeight*1.9*grainValueNoise(p*printGrainCoarseScale+53.0,seed,2.9);
-    float h=grainHash(floor(dest.coord()),seed,5.3)*.5+.5;
+    float fine=(grainValueNoise(p,seed,0.0)+.5*grainValueNoise(p*2.03+17.0,seed,1.7))*printGrainNoiseGain;
+    float coarse=printGrainCoarseWeight*printGrainNoiseGain*grainValueNoise(p*printGrainCoarseScale+53.0,seed,2.9);
+    float h=seededHash(floor(dest.coord()),seed,5.3)*.5+.5;
     float speck=(printGrainSpeckBase+printGrainSpeckSpread*h*h)*printGrainSpeckNorm;
     float unit=printGrainStrength*params.w*printGrainTone(L);
     float n=(params.x*fine+min(params.x,printGrainCoarseKnee)*coarse)*printGrainCoarseNorm*speck;
-    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0))*1.9;
+    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0))*printGrainNoiseGain;
     float3 color=(m-(m.x+m.y+m.z)/3.0)*printGrainColorHint*params.x;
     float3 Lc=max(L+unit*(n+color),0.0);
     float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0);

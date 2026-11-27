@@ -15,8 +15,11 @@ struct PrintGrainTests {
         var a = Adjustments.neutral
         (a.grain, a.seed) = (amount, seed)
         let image = try EmulsionTestCase.render(GrainMeasurement.flat(stops: stops, width: width, height: height), a)
-        return GrainMeasurement.linearCrop(image, x: 400, y: 250, size: 400).map { EmulsionTestCase.luma(GrainMeasurement.codes($0)) }
+        return GrainMeasurement.lumaCodes(GrainMeasurement.linearCrop(image, x: 400, y: 250, size: 400))
     }
+
+    /// `luma` with grain off, shared by the tests that measure the grain field alone.
+    private static let cleanLuma = Result { try luma(stops: 0, amount: 0, seed: 0) }
 
     @Test func grainZeroIsTheCleanRender() throws {
         let clean = try EmulsionTestCase.render(GrainMeasurement.flat(stops: 0, width: Self.width, height: Self.height), .neutral)
@@ -34,7 +37,7 @@ struct PrintGrainTests {
     /// fraction of seed·k there).
     @Test(arguments: [(3.0, 4.0), (4_000_000.0, 4_000_001.0), (8_388_606.0, 8_388_607.0)])
     func neighbouringSeedsGiveIndependentGrain(seeds: (Double, Double)) throws {
-        let clean = try Self.luma(stops: 0, amount: 0, seed: 0)
+        let clean = try Self.cleanLuma.get()
         let a = zip(try Self.luma(stops: 0, amount: 0.35, seed: seeds.0), clean).map { $0 - $1 }
         let b = zip(try Self.luma(stops: 0, amount: 0.35, seed: seeds.1), clean).map { $0 - $1 }
         let r = GrainMeasurement.correlation(a, b)
@@ -46,7 +49,7 @@ struct PrintGrainTests {
     @Test(arguments: [0.35, 1.0])
     func kernelMatchesItsCPUCopy(amount: Double) throws {
         let (width, height, seed) = (48, 24, 4_000_123.0)
-        var rng = SystemRandomNumberGenerator()
+        var rng = SplitMix(state: 11)
         let colors = (0..<(width * height)).map { _ in
             SIMD3<Float>(
                 Float.random(in: 0.002...1, using: &rng), Float.random(in: 0.002...1, using: &rng), Float.random(in: 0.002...1, using: &rng)
@@ -81,10 +84,10 @@ struct PrintGrainTests {
     /// higher than at the default (on a flat patch). Measured share (16 px blocks): default 0.0144, top 0.0119.
     @Test func sliderTopStaysFreeOfBlotches() throws {
         let scene = SceneFixtures.flat(0.25, width: 1600, height: 1200)
+        let clean = try Self.cropLuma(EmulsionTestCase.render(scene, .neutral))
         func field(_ amount: Double) throws -> [Double] {
             var a = Adjustments.neutral
             (a.grain, a.seed) = (amount, 21)
-            let clean = try Self.cropLuma(EmulsionTestCase.render(scene, .neutral))
             return zip(try Self.cropLuma(EmulsionTestCase.render(scene, a)), clean).map { $0 - $1 }
         }
         func blotchShare(_ g: [Double]) -> Double {
@@ -98,7 +101,7 @@ struct PrintGrainTests {
                     means.append(sum / Double(block * block))
                 }
             }
-            return pow(GrainMeasurement.standardDeviation(means), 2) / pow(GrainMeasurement.standardDeviation(g), 2)
+            return pow(EmulsionTestCase.sd(means), 2) / pow(EmulsionTestCase.sd(g), 2)
         }
         let (atDefault, atTop) = (blotchShare(try field(FilmLook.grainAmount)), blotchShare(try field(1)))
         print(String(format: "PRINT GRAIN blotch share (16 px blocks): default %.4f, top %.4f", atDefault, atTop))
@@ -106,13 +109,37 @@ struct PrintGrainTests {
     }
 
     private static func cropLuma(_ image: CIImage) -> [Double] {
-        GrainMeasurement.linearCrop(image, x: 500, y: 300, size: 512).map { EmulsionTestCase.luma(GrainMeasurement.codes($0)) }
+        GrainMeasurement.lumaCodes(GrainMeasurement.linearCrop(image, x: 500, y: 300, size: 512))
+    }
+
+    /// Zero-mean: the grain moves no tone, only texture. Measured mean shift at mid-gray: well under half a code.
+    @Test func grainKeepsTheMeanTone() throws {
+        let grainy = try Self.luma(stops: 0, amount: 1, seed: 3)
+        let clean = try Self.cleanLuma.get()
+        let shift = EmulsionTestCase.mean(grainy) - EmulsionTestCase.mean(clean)
+        print(String(format: "PRINT GRAIN mean shift at mid-gray, amount 1: %.3f codes", shift))
+        #expect(abs(shift) < 0.5)
+    }
+
+    /// A preview (the negative resized to 1600 px) carries the grain of the export seen at the same size: the cells
+    /// follow the long edge and sub-pixel cells lose amplitude as averaging would. Measured σ ratio 0.80 (main's tolerance).
+    @Test func previewAndExportCarryMatchingGrain() throws {
+        var a = Adjustments.neutral
+        (a.grain, a.seed) = (FilmLook.grainAmount, 9)
+        let renderer = EmulsionTestCase.sharedRenderer
+        let negative = Negative(image: SceneFixtures.flat(0.18, width: 4000, height: 3000), contract: .sceneReferred)
+        let preview = try renderer.render(renderer.resized(negative, longestEdge: 1600), a)
+        let export = try renderer.render(negative, a).lanczosScaled(by: 0.4).cropped(to: CGRect(x: 0, y: 0, width: 1600, height: 1200))
+        let previewSD = EmulsionTestCase.sd(EmulsionTestCase.codes(preview).map(EmulsionTestCase.luma))
+        let exportSD = EmulsionTestCase.sd(EmulsionTestCase.codes(export).map(EmulsionTestCase.luma))
+        print(String(format: "PRINT GRAIN σ codes: preview %.2f, export downscaled %.2f", previewSD, exportSD))
+        #expect(abs(previewSD / exportSD - 1) < 0.35)
     }
 
     /// Strongest in the midtones (the envelope on cube-root lightness): mid-gray carries more grain than a deep shadow
     /// or a near-white highlight. Measured σ codes: shadow 0.56, mid-gray 1.77, highlight 0.30 (1200 px, grain 0.35).
     @Test func grainIsStrongestInTheMidtones() throws {
-        func sd(_ stops: Double) throws -> Double { GrainMeasurement.standardDeviation(try Self.luma(stops: stops, amount: 0.35, seed: 5)) }
+        func sd(_ stops: Double) throws -> Double { EmulsionTestCase.sd(try Self.luma(stops: stops, amount: 0.35, seed: 5)) }
         let (shadow, mid, highlight) = (try sd(-6), try sd(0), try sd(3.5))
         print(String(format: "PRINT GRAIN σ codes: shadow %.2f, mid-gray %.2f, highlight %.2f", shadow, mid, highlight))
         #expect(mid > 2 * shadow)
@@ -120,8 +147,9 @@ struct PrintGrainTests {
     }
 }
 
-/// The kernel `printGrain` on the CPU, in Float as the GPU computes it (constants as in Emulsion.ci.metal).
+/// The kernel `printGrain` on the CPU, in Float as the GPU computes it (constants as in Emulsion.ci.metal and SeededHash.h).
 enum PrintGrainReference {
+    private static let noiseGain: Float = 1.9
     private static func fract<T: SIMD>(_ v: T) -> T where T.Scalar == Float { v - v.rounded(.down) }
     private static func fract(_ v: Float) -> Float { v - v.rounded(.down) }
 
@@ -166,14 +194,14 @@ enum PrintGrainReference {
         let correction = min(1, cellPixels)
         let luma = max(dot(rgb, SIMD3(0.2126, 0.7152, 0.0722)), 0)
         let l = pow(luma, 1 / 3)
-        let p = SIMD2(Float(x) + 0.5, Float(y) + 0.5) / max(max(cellPixels, 1), 1e-3)
-        let fine = (valueNoise(p, seed, 0) + 0.5 * valueNoise(p * 2.03 + 17, seed, 1.7)) * 1.9
-        let coarse = 0.7 * 1.9 * valueNoise(p * (1 / 1.7) + 53, seed, 2.9)
+        let p = SIMD2(Float(x) + 0.5, Float(y) + 0.5) / max(cellPixels, 1)
+        let fine = (valueNoise(p, seed, 0) + 0.5 * valueNoise(p * 2.03 + 17, seed, 1.7)) * noiseGain
+        let coarse = 0.7 * noiseGain * valueNoise(p * (1 / 1.7) + 53, seed, 2.9)
         let h = hash(SIMD2(Float(x), Float(y)), seed, 5.3) * 0.5 + 0.5
         let speck = (0.55 + 0.9 * h * h) * 1.122
         let unit = 0.045 * correction * tone(l)
         let n = (amount * fine + min(amount, 0.45) * coarse) * 0.847 * speck
-        let m = SIMD3(valueNoise(p + 41, seed, 0), valueNoise(p + 83, seed, 0), valueNoise(p + 127, seed, 0)) * 1.9
+        let m = SIMD3(valueNoise(p + 41, seed, 0), valueNoise(p + 83, seed, 0), valueNoise(p + 127, seed, 0)) * noiseGain
         let color = (m - (m.x + m.y + m.z) / 3) * 0.12 * amount
         let lc = simd_max(l + unit * (n + color), .zero)
         let ratio = luma > 1e-7 ? SIMD3((0..<3).map { pow(lc[$0] / max(l, 1e-4), 3) }) : SIMD3<Float>(repeating: 1)

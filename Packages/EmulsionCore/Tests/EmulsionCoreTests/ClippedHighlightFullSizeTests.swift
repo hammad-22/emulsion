@@ -23,10 +23,7 @@ struct ClippedHighlightFullSizeTests {
                     data, anchor: developed.exposureAnchorStops, whiteBalance: a.developWhiteBalance)
                 let reference = try renderer.export(renderer.render(independent, a), format: .jpeg)
                 let export = try renderer.export(renderer.render(developed, a), format: .jpeg)
-                let worst = try #require(
-                    TileComparison.decoded(export).flatMap { image in
-                        TileComparison.decoded(reference).flatMap { TileComparison.worstTile(image, against: $0) }
-                    })
+                let worst = try TileComparison.worstTile(jpeg: export, against: reference)
                 #expect(worst.codes < TileComparison.corruptionThreshold, "\(url.lastPathComponent) at \(stops) stops: \(worst)")
             }
         }
