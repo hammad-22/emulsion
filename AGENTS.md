@@ -72,6 +72,7 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
   - Engine and look changes: before/after renders of a reference fixture at whole-photo size plus a 100% crop where the change shows, with the measured numbers.
   - Only when nothing visible can change (docs, tests, refactors): say "No visual change" and why; for refactors, give the evidence (goldens unchanged).
   - For third-party-derived data, publish residual numbers, not plots of the source curves. Proof uses only media we may publish (synthetic or CC0-derived); never the owner's or third-party photos.
+  - **Embed, don't link:** images appear inline in the description (`<img src="…" width="360">` in a Before | After table), never as a text link the reviewer has to click. Recordings appear inline too: a GIF embedded the same way, with a link to the full video beside it if there is one.
   - Proof images and recordings go on a `proof/<issue>` branch (e.g. `proof/mov-54`), linked from the PR by a commit-pinned `raw.githubusercontent.com/.../<sha>/...` URL. Never commit them to `main` or a feature branch (MOV-131).
 - **CI test crashes:** inspect the `test-diagnostics-<run>-<attempt>` artifact for the test log and macOS crash reports (MOV-127). Keep the failing exit status; don't mask crashes with retries.
 - **Run the app in the Simulator** for any app change; don't stop at "it compiles". Use the iPhone 17 Pro and iPhone Duo simulators.
@@ -139,7 +140,10 @@ Keep it under 200 lines: specific, true, no duplicates. Delete rules that no lon
 - **Errors.** Use the typed `EmulsionError` (`LocalizedError`). No `try!`, and no force unwraps except provably constant values (e.g. built-in `CGColorSpace` names). Use `guard` for early exits.
 - **Naming.** Name things after the film process (negative, print, printer lights, density, exposure in stops), not the implementation. Name units: `stops`, `log10`, `linear`, `display`.
 - **Numbers.** Every magic number gets a name or a one-line source or reason. Shared constants live in `FilmLook`; don't repeat them.
-- **Files.** One main type per file, named after it. Split a file once it does two jobs.
+- **Files.** In the engine (`EmulsionCore`, kernels): one main type per file; a distinct role goes in `Type+Role.swift`. In the apps, `EmulsionUI` and `EmulsionKit`: one file per screen or reusable component, named after its main type. Small subviews, styles and helpers used only by it stay in that file as `private` types. A type gets its own file once something else uses it or the file passes about 300 lines. At our size file count made no measurable build-time difference (MOV-185); group for the reader.
+- **Folders.** By feature (`Camera/`, `Library/`); past about 8 files, subfolders named after what they hold (`Viewfinder/`, `Rendering/`), never `Views/`, `Models/` or `Helpers/`.
+- **Reuse across apps is why this is one repository** (owner, 26 Nov 2026). A view with no app-specific dependency starts life in `EmulsionUI`; the apps keep screens, navigation, toolbars and debug hooks.
+- **New code follows these rules now; existing files are regrouped only under MOV-185**, once the parent clears the folders. Don't move or merge existing files on your own.
 - **Comments: as few as possible.** Make the code explain itself through names and small functions. Comment only what code can't say: the physics or source behind a number, a non-obvious why, or a known limitation with its Linear issue. No narrating comments, no commented-out code. A comment that doesn't match the code is a bug.
 - **Formatting** is whatever `swift format` produces. Don't hand-format against it.
 
