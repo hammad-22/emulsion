@@ -87,3 +87,54 @@ struct FullSizeRenderTests {
         try #require(uncachedContext.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: Renderer.outputSpace))
     }
 }
+
+@Test func everyRenderCachesIntermediates() {
+    #expect(Renderer.contextOptions[.cacheIntermediates] as? Bool == true)
+}
+
+@Test(arguments: RenderProcess.allCases) func viewfinderRendersOnlyCameraFrames(_ process: RenderProcess) throws {
+    let renderer = EmulsionTestCase.sharedRenderer
+    var look = Adjustments.neutral
+    look.process = process
+    let frame = SceneFixtures.flat(0.18, width: 16, height: 16)
+    #expect(throws: Never.self) { try renderer.viewfinderImage(renderer.developer.viewfinderNegative(from: frame), look) }
+    let dng = RAWDevelopChart.dng(.linearRGB, chart: RAWDevelopTests.chart, baselineStops: 0)
+    let raw = try renderer.developer.develop(dng)
+    #expect(throws: EmulsionError.renderFailed) { try renderer.viewfinderImage(raw, look) }
+}
+
+/// At contrast exactly 0 Apple's decode corrupts whole render tiles (MOV-147, docs/ENGINE.md).
+@Test func developNeverSetsContrastToZero() throws {
+    let raw = try RAWDevelopSupport.filter(RAWDevelopChart.dng(.bayerRGGB, chart: RAWDevelopTests.chart))
+    try #require(raw.isContrastSupported, "the synthetic Bayer DNG no longer supports contrast; use a file that does")
+    Developer.bypassAppleRendering(raw)
+    #expect(raw.contrastAmount == Developer.nearZeroContrast)
+    #expect(Developer.nearZeroContrast > 0)
+}
+
+/// Every RAW develop is one owned buffer, so no render can read Apple's lazy decode (MOV-147).
+@Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, 64] as [CGFloat?])
+func everyRAWDevelopIsAnOwnedBuffer(_ mosaic: SyntheticDNG.Mosaic, maxDimension: CGFloat?) throws {
+    let developer = EmulsionTestCase.sharedRenderer.developer
+    let dng = RAWDevelopChart.dng(mosaic, chart: RAWDevelopTests.chart)
+    func isHalfFloatBuffer(_ negative: Negative) -> Bool {
+        negative.image.pixelBuffer.map(CVPixelBufferGetPixelFormatType) == kCVPixelFormatType_64RGBAHalf
+    }
+    #expect(isHalfFloatBuffer(try developer.develop(dng, maxDimension: maxDimension)))
+    let decoder = try #require(developer.rawDecoder(dng, maxDimension: maxDimension))
+    #expect(isHalfFloatBuffer(try decoder.negative()))
+    #expect(isHalfFloatBuffer(try decoder.negative(whiteBalance: CameraWhiteBalance(temperature: 3200, tint: 0))))
+}
+
+/// The develop is Apple's decode rendered once into a half-float buffer: within half-float rounding of the decode read
+/// through a context like the renderer's (Core Image's half-float working format already moves Bayer decodes more).
+@Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, CameraWhiteBalance(temperature: 3200, tint: 10)])
+func developIsTheDecodeInHalfFloat(_ mosaic: SyntheticDNG.Mosaic, whiteBalance: CameraWhiteBalance?) throws {
+    let dng = RAWDevelopChart.dng(mosaic, chart: RAWDevelopTests.chart, baselineStops: 1)
+    let developed = try EmulsionTestCase.sharedRenderer.developer.develop(dng, whiteBalance: whiteBalance).image
+    let decoded = try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image
+    let worst = RAWDevelopSupport.worstRelativeDifference(
+        RAWDevelopSupport.linearThroughRendererContext(developed), RAWDevelopSupport.linearThroughRendererContext(decoded),
+        floor: RAWDevelopSupport.halfFloatFloor)
+    #expect(worst < RAWDevelopSupport.halfFloatTolerance, "worst relative difference \(worst)")
+}
