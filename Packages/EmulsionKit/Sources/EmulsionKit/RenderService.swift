@@ -140,6 +140,13 @@ public actor RenderService {
         clippedLightMeasurements.withLock { $0[url] }
     }
 
+    /// The measurement for a render made without the measured light to await, unless it found none (no clip level, or
+    /// the develop failed): then there is nothing to refine.
+    private nonisolated func pendingClippedLightMeasurement(for url: URL) -> Task<Void, Never>? {
+        let foundNone = clippedLights.withLock { if case .some(.none) = $0[url] { true } else { false } }
+        return foundNone ? nil : clippedLightMeasurement(for: url)
+    }
+
     /// The prefix of every preview cache key of `url`.
     private static func previewKey(_ url: URL) -> String { url.absoluteString + "@" }
 
@@ -168,7 +175,7 @@ public actor RenderService {
         let measured = estimate && hasMeasuredClippedLight(url)
         let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
         if let thumbnail, let cached = thumbnails.image(thumbnail) ?? thumbnails.storedImage(thumbnail) {
-            return (cached, estimate && !measured ? clippedLightMeasurement(for: url) : nil)
+            return (cached, estimate && !measured ? pendingClippedLightMeasurement(for: url) : nil)
         }
         let render = try await render(url, adjustments, maxDimension: maxDimension)
         if let key = render.thumbnail, render.isNew { thumbnails.store(render.image, key) }
@@ -190,7 +197,7 @@ public actor RenderService {
         let held = estimate && hasMeasuredClippedLight(url)
         let heldKey = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: held)
         if let heldKey, let cached = thumbnails.image(heldKey) {
-            return (cached, false, heldKey, estimate && !held ? clippedLightMeasurement(for: url) : nil)
+            return (cached, false, heldKey, estimate && !held ? pendingClippedLightMeasurement(for: url) : nil)
         }
         try Task.checkCancellation()
         let renderer = try engine()
@@ -202,7 +209,7 @@ public actor RenderService {
         let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: clippedLight != nil)
         if let thumbnail { thumbnails.keep(image, thumbnail) }
         latestRenders.keep(image, url, maxDimension: maxDimension)
-        return (image, true, thumbnail, estimate && clippedLight == nil ? clippedLightMeasurement(for: url) : nil)
+        return (image, true, thumbnail, estimate && clippedLight == nil ? pendingClippedLightMeasurement(for: url) : nil)
     }
 
     /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in

@@ -65,6 +65,28 @@ extension RenderServiceTests {
         #expect(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024).refinement == nil)
     }
 
+    /// A photo whose measurement ended with no clipped light (here its full-size develop fails: the original is gone
+    /// while its preview stays cached) renders once per request: there is nothing left to refine.
+    @Test func aPhotoWithNoMeasuredLightIsNotRefinedAgain() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let service = library.renderService
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        try FileManager.default.removeItem(at: url)
+        service.open(url)
+        var step = Adjustments.clippedHighlightEstimate
+        step.exposure = 0.5
+        let first = try await service.refinableImage(url, step, maxDimension: 1024)
+        await first.refinement?.value
+        await service.clippedLightMeasurement(for: url)?.value
+        #expect(!service.hasMeasuredClippedLight(url), "the full-size develop failed")
+
+        for exposure in [0.5, 1] {
+            step.exposure = exposure
+            #expect(try await service.refinableImage(url, step, maxDimension: 1024).refinement == nil, "exposure \(exposure)")
+        }
+    }
+
     @Test func closingCancelsTheMeasurement() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
