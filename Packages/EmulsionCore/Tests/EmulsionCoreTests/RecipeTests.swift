@@ -107,12 +107,12 @@ struct RecipeTests {
         #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(unknown.utf8)) }
     }
 
-    /// Format 3 (MOV-148, MOV-150) writes and requires the stock, the rating, the clipped-highlight estimate, scan toning
-    /// and the light leak; an unknown stock is rejected.
-    @Test func formatThreeRequiresTheNightSettings() throws {
+    /// Format 4 (MOV-148, MOV-150) writes and requires the stock, the rating, the clipped-highlight estimate, scan
+    /// toning and the light leak; an unknown stock is rejected.
+    @Test func formatFourRequiresTheNightSettingsAndTheLeak() throws {
         let data = try Recipe(name: "Night", adjustments: Self.night).encoded()
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(object["formatVersion"] as? Int == 3)
+        #expect(object["formatVersion"] as? Int == 4)
         let settings = try #require(object["adjustments"] as? [String: Any])
         #expect(settings.count == 15 && settings["stock"] as? String == "tungsten")
         #expect(settings["lightLeak"] as? Double == 0.6 && settings["lightLeakVariation"] as? Int == 4_242)
@@ -132,7 +132,7 @@ struct RecipeTests {
         #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(Data(unknown.utf8)) }
     }
 
-    /// A format-2 recipe reads as exactly these settings and re-encodes to format 3 without loss.
+    /// A format-2 recipe reads as exactly these settings and re-encodes to format 4 without loss.
     @Test func formatTwoReadsExactlyAndRewritesLosslessly() throws {
         let saved = """
             {
@@ -165,7 +165,7 @@ struct RecipeTests {
         #expect(recipe.name == "Dusk" && recipe.summary == "Cool and soft.")
         let rewritten = try recipe.encoded()
         let object = try #require(try JSONSerialization.jsonObject(with: rewritten) as? [String: Any])
-        #expect(object["formatVersion"] as? Int == 3)
+        #expect(object["formatVersion"] as? Int == 4)
         let reread = try Recipe.decode(rewritten)
         #expect(reread == recipe && reread.adjustments == expected)
         #expect(try Recipe.decode(reread.encoded()) == reread)
@@ -175,12 +175,41 @@ struct RecipeTests {
     /// file prints as every older reader prints it.
     @Test func formatTwoIgnoresTheNightSettings() throws {
         let json = String(decoding: try Recipe(name: "Night", adjustments: Self.night).encoded(), as: UTF8.self)
-        let formatTwo = json.replacingOccurrences(of: "\"formatVersion\" : 3", with: "\"formatVersion\" : 2")
+        let formatTwo = json.replacingOccurrences(of: "\"formatVersion\" : 4", with: "\"formatVersion\" : 2")
         #expect(formatTwo != json)
         let read = try Recipe.decode(Data(formatTwo.utf8)).adjustments
         #expect(read.stock == .standard && read.ratingStops == 0 && read.highlightEnergyStops == 0 && read.scanToning == 0)
         #expect(read.lightLeak == 0 && read.lightLeakVariation == 0)
         #expect(read.backing == .unbacked && read.halation == Self.night.halation)
+    }
+
+    /// A format-3 recipe as the film-stack release writes it, without the light leak, reads with no leak (B1).
+    @Test func formatThreeWithoutTheLeakReadsWithNoLeak() throws {
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: Recipe(name: "Night", adjustments: Self.night).encoded()) as? [String: Any])
+        var settings = try #require(object["adjustments"] as? [String: Any])
+        (settings["lightLeak"], settings["lightLeakVariation"]) = (nil, nil)
+        (object["adjustments"], object["formatVersion"]) = (settings, 3)
+        let read = try Recipe.decode(JSONSerialization.data(withJSONObject: object)).adjustments
+        var expected = Self.night
+        (expected.lightLeak, expected.lightLeakVariation) = (0, 0)
+        #expect(read == expected)
+    }
+
+    /// Format 3 as this branch wrote it before format 4 (unreleased) keeps its leak; a format-3 file with only one of
+    /// the two leak keys is rejected, and so is a format-4 file without them (in the test above).
+    @Test func formatThreeWithTheLeakKeepsIt() throws {
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: Recipe(name: "Night", adjustments: Self.night).encoded()) as? [String: Any])
+        object["formatVersion"] = 3
+        #expect(try Recipe.decode(JSONSerialization.data(withJSONObject: object)).adjustments == Self.night)
+        for key in ["lightLeak", "lightLeakVariation"] {
+            var settings = try #require(object["adjustments"] as? [String: Any])
+            settings[key] = nil
+            var trimmed = object
+            trimmed["adjustments"] = settings
+            #expect(throws: EmulsionError.invalidRecipe, "\(key)") { try Recipe.decode(JSONSerialization.data(withJSONObject: trimmed)) }
+        }
     }
 
     private static var night: Adjustments {
@@ -227,7 +256,7 @@ struct RecipeTests {
         var unbacked = Adjustments()
         unbacked.backing = .unbacked
         let json = String(decoding: try Recipe(name: "Glow", adjustments: unbacked).encoded(), as: UTF8.self)
-        let formatOne = json.replacingOccurrences(of: "\"formatVersion\" : 3", with: "\"formatVersion\" : 1")
+        let formatOne = json.replacingOccurrences(of: "\"formatVersion\" : 4", with: "\"formatVersion\" : 1")
         #expect(formatOne != json)
         #expect(try Recipe.decode(Data(formatOne.utf8)).adjustments.backing == .remJet)
         let withoutBacking = formatOne.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
@@ -250,8 +279,8 @@ struct RecipeTests {
     @Test func compatibilityAndCorruptionAreExplicit() throws {
         let data = try Recipe(name: "Test", adjustments: Adjustments()).encoded()
         let json = String(decoding: data, as: UTF8.self)
-        for version in [0, 4] {
-            let changed = Data(json.replacingOccurrences(of: "\"formatVersion\" : 3", with: "\"formatVersion\" : \(version)").utf8)
+        for version in [0, 5] {
+            let changed = Data(json.replacingOccurrences(of: "\"formatVersion\" : 4", with: "\"formatVersion\" : \(version)").utf8)
             #expect(throws: EmulsionError.recipeVersionUnsupported) { try Recipe.decode(changed) }
             #expect(throws: EmulsionError.recipeVersionUnsupported) { try JSONDecoder().decode(Recipe.self, from: changed) }
         }
