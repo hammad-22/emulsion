@@ -302,8 +302,21 @@ struct NegativeFitTests {
         for word in ["kodak", "vision", "5207", "5219"] { #expect(!name.contains(word), "\(stock.name)") }
     }
 
-    /// Words that must not appear in a file the apps ship (MOV-92), compared case-insensitively.
-    static let brandWords = ["kodak", "vision3", "eastman", "fuji"]
+    /// Words that must not appear in a file the apps ship (MOV-92), compared case-insensitively: makers, product lines
+    /// and product designations.
+    static let brandWords = [
+        "kodak", "vision3", "eastman", "fuji", "500t", "250d", "800t", "50d", "200t", "5219", "5207", "5203", "5213", "2383",
+    ]
+
+    /// Whether `text` holds `word` on its own: not inside a longer word, a digest or a decimal (0.5219).
+    static func contains(_ text: String, word: String) -> Bool {
+        text.range(of: "(?<![\\w.])\(word)(?![\\w.])", options: .regularExpression) != nil
+    }
+
+    @Test func brandWordsMatchOnlyWholeWords() {
+        #expect(Self.contains("a \"500t\" fit", word: "500t") && Self.contains("(5219)", word: "5219"))
+        #expect(!Self.contains("0.5219, f0b50d7", word: "5219") && !Self.contains("f0b50d7", word: "50d"))
+    }
 
     /// The shipped default is the committed fit of `FittedStock.defaultSourceStock` with a brand-free name and provenance
     /// (MOV-92): the same numbers and tracing digest, so the two copies can't drift apart unnoticed.
@@ -316,10 +329,10 @@ struct NegativeFitTests {
         #expect(bundled.rendering == committed.rendering)
         #expect(bundled.provenance.sourceSHA256 == committed.provenance.sourceSHA256)
         let text = try #require(String(data: file, encoding: .utf8)).lowercased()
-        for word in Self.brandWords { #expect(!text.contains(word), "\(word)") }
+        for word in Self.brandWords { #expect(!Self.contains(text, word: word), "\(word)") }
     }
 
-    /// The shipped tungsten stock (MOV-148) is the committed 500T fit with a brand-free name and provenance and the
+    /// The shipped tungsten stock (MOV-148) is the committed tungsten 500-speed fit with a brand-free name and provenance and the
     /// chart's 3200 K balance: the same numbers, rendering choices and tracing digest.
     @Test func bundledTungstenIsTheCommittedFitWithoutBrandNames() throws {
         let file = try FilmStock.bundledFile(named: "tungsten-500")
@@ -332,7 +345,7 @@ struct NegativeFitTests {
         #expect(bundled.provenance.sourceStock == nil)
         #expect(bundled.colorBalanceKelvin == 3200)
         let text = try #require(String(data: file, encoding: .utf8)).lowercased()
-        for word in Self.brandWords + ["5219"] { #expect(!text.contains(word), "\(word)") }
+        for word in Self.brandWords { #expect(!Self.contains(text, word: word), "\(word)") }
     }
 
     @Test(arguments: StockDataTests.stocks(.printFilm))

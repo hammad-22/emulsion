@@ -261,7 +261,7 @@ def main():
         "base_index": BASE_INDEX,
         "base_index_source": "cellulose triacetate, textbook value; not from a film datasheet",
         "base_thickness_um_example": BASE_THICKNESS_UM,
-        "base_thickness_source": "typical triacetate camera-film base, estimate; VISION3 sheets do not state it",
+        "base_thickness_source": "typical triacetate camera-film base, estimate; the camera-negative datasheets do not state it",
         "critical_angle_deg": float(np.degrees(theta_c)),
         "critical_radius_t": float(2.0 * np.tan(theta_c)),
         "critical_radius_um_at_140um": float(2.0 * np.tan(theta_c) * BASE_THICKNESS_UM),

@@ -487,7 +487,7 @@ constant float printGrainStrength=0.045;
 // Brings value noise (spread below that of a uniform −1…1 value) to about unit RMS (main's value). The offsets added to `p`
 // in printGrain only decorrelate the octaves and channels.
 constant float printGrainNoiseGain=1.9;
-// Film tone: rises out of black, strongest in dark mids, fading in highlights (shape by eye from the owner's 800T scans).
+// Film tone: rises out of black, strongest in dark mids, fading in highlights (shape by eye against the owner's film scans; artistic).
 float printGrainTone(float L) {
     return smoothstep(.03,.25,L)*(1.1-.6*smoothstep(.45,.92,L))*(1.0-smoothstep(.85,1.0,L));
 }
