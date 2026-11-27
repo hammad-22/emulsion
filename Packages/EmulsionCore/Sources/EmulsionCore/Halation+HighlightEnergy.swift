@@ -49,6 +49,12 @@ extension Halation {
         return scene + (lamp + (pow(2, min(energy.w, stops)) - 1 - lamp) * extended) * (1 - lit) * c
     }
 
+    /// The layer exposure a boosted source (`highlightEnergySource`, here in display-linear P3) feeds the glow:
+    /// max(sensitivity · saturated(p), 0), capped at `maxSourceExposure` (kernel `halationSourceClipped`).
+    static func cappedSourceExposure(_ boosted: SIMD3<Double>, model: FilmModel, saturation: Double) -> SIMD3<Double> {
+        simd_min(simd_max(model.sensitivity * FilmModel.saturated(boosted, saturation), .zero), SIMD3(repeating: maxSourceExposure))
+    }
+
     /// The surround's source per pixel (kernel `highlightSurroundSource`): (clipped share w = min(max(c) / full, 1), the
     /// unclipped brightness min(max(scene) / full, 1)·(1 − w)).
     static func surroundSource(clippedLight: SIMD3<Double>, scene: SIMD3<Double>, energy: SIMD4<Double>) -> SIMD2<Double> {

@@ -61,7 +61,7 @@ public struct FilmModel: Sendable, Equatable {
 
     /// The light the negative is balanced for (kelvin), or nil: RAW photos then develop at this white balance unless
     /// the user sets one (`Adjustments.developWhiteBalance`).
-    public let colorBalanceKelvin: Double?
+    let colorBalanceKelvin: Double?
 
     /// The green layer's share of the red layer's halation (`Halation.layerReturn`): the stock's, else
     /// `Halation.defaultGreenShare`.
@@ -124,7 +124,7 @@ public struct FilmModel: Sendable, Equatable {
     }
 
     /// log10 scene exposure (per layer, relative to mid-gray) → printing density above minimum density.
-    public func negativePrintingDensity(_ logE: SIMD3<Double>) -> SIMD3<Double> { printingDensity * negativeDyeAmount(logE) }
+    func negativePrintingDensity(_ logE: SIMD3<Double>) -> SIMD3<Double> { printingDensity * negativeDyeAmount(logE) }
 
     /// log10 print exposure → print density (before dye cross-absorption).
     public func printDensity(_ logP: SIMD3<Double>) -> SIMD3<Double> {
@@ -151,7 +151,7 @@ public struct FilmModel: Sendable, Equatable {
         // The light the layers see, with the halation's change of exposure (for chroma retention).
         let s = light + inverseSensitivity * simd_max(halated - exposure, .zero)
         let perLayer = system(logExposure: Self.logExposure(halated), lights: lights)
-        let m = max(s.max(), 1e-7)
+        let m = max(s.max(), Self.layerExposureFloor)
         let w = highlightChromaRetention * Self.smoothstep(1.5, 4.0, log2(m / 0.18))
         guard w > 0 else { return perLayer }
         let neutral = system(logExposure: layerLogExposure(SIMD3(repeating: m)), lights: lights)

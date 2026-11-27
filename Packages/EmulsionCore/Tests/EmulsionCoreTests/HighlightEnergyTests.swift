@@ -77,7 +77,7 @@ struct HighlightEnergyTests {
         for (i, measured) in Fixtures.linear(source).enumerated() {
             let boosted = Halation.highlightEnergySource(
                 SIMD3(colors[i]), clippedLight: SIMD3(clippedLight[i]), energy: energy, surround: surroundValue)
-            let expected = simd_max(model.sensitivity * (Self.p3FromWorking * boosted), .zero)
+            let expected = Halation.cappedSourceExposure(Self.p3FromWorking * boosted, model: model, saturation: 1)
             worst = max(worst, simd_reduce_max(simd_abs(measured - expected)) / max(expected.max(), 1e-6))
         }
         #expect(worst < 1e-5, "relative error \(worst)")

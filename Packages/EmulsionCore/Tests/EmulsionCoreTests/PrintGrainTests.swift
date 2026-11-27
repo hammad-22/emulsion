@@ -134,7 +134,7 @@ struct PrintGrainTests {
     }
 
     /// A preview (the negative resized to 1600 px) carries the grain of the export seen at the same size: the cells
-    /// follow the long edge and sub-pixel cells lose amplitude as averaging would. Measured σ ratio 0.80 (main's tolerance).
+    /// follow the long edge and sub-pixel cells lose amplitude as averaging would. Measured σ ratio 0.80 (the tolerance of the original two-octave value-noise grain (before MOV-162)).
     @Test func previewAndExportCarryMatchingGrain() throws {
         var a = Adjustments.neutral
         (a.grain, a.seed) = (FilmLook.grainAmount, 9)
@@ -161,7 +161,22 @@ struct PrintGrainTests {
 
 /// The kernel `printGrain` on the CPU, in Float as the GPU computes it (constants as in Emulsion.ci.metal and SeededHash.h).
 enum PrintGrainReference {
-    private static let noiseGain: Float = 1.9
+    // The kernel's constants, named as there.
+    private static let printGrainNoiseGain: Float = 1.9
+    private static let printGrainStrength: Float = 0.045
+    private static let printGrainCoarseScale: Float = 1 / 1.7
+    private static let printGrainCoarseWeight: Float = 0.7
+    private static let printGrainCoarseNorm: Float = 0.847
+    private static let printGrainCoarseKnee: Float = 0.45
+    private static let printGrainSpeckBase: Float = 0.55
+    private static let printGrainSpeckSpread: Float = 0.9
+    private static let printGrainSpeckNorm: Float = 1.122
+    private static let printGrainColorHint: Float = 0.12
+    private static let printGrainToneRise = SIMD2<Float>(0.03, 0.25)
+    private static let printGrainToneFall = SIMD2<Float>(0.45, 0.92)
+    private static let printGrainToneTop = SIMD2<Float>(0.85, 1)
+    private static let printGrainTonePeak: Float = 1.1
+    private static let printGrainToneFallDepth: Float = 0.6
     private static func fract<T: SIMD>(_ v: T) -> T where T.Scalar == Float { v - v.rounded(.down) }
     private static func fract(_ v: Float) -> Float { v - v.rounded(.down) }
 
@@ -197,7 +212,9 @@ enum PrintGrainReference {
     }
 
     static func tone(_ l: Float) -> Float {
-        smoothstep(0.03, 0.25, l) * (1.1 - 0.6 * smoothstep(0.45, 0.92, l)) * (1 - smoothstep(0.85, 1, l))
+        smoothstep(printGrainToneRise.x, printGrainToneRise.y, l)
+            * (printGrainTonePeak - printGrainToneFallDepth * smoothstep(printGrainToneFall.x, printGrainToneFall.y, l))
+            * (1 - smoothstep(printGrainToneTop.x, printGrainToneTop.y, l))
     }
 
     /// Linear working-space `rgb` (opaque) at pixel (x, y) of an image with this long edge, after the grain.
@@ -207,14 +224,14 @@ enum PrintGrainReference {
         let luma = max(dot(rgb, SIMD3(0.2126, 0.7152, 0.0722)), 0)
         let l = pow(luma, 1 / 3)
         let p = SIMD2(Float(x) + 0.5, Float(y) + 0.5) / max(cellPixels, 1)
-        let fine = (valueNoise(p, seed, 0) + 0.5 * valueNoise(p * 2.03 + 17, seed, 1.7)) * noiseGain
-        let coarse = 0.7 * noiseGain * valueNoise(p * (1 / 1.7) + 53, seed, 2.9)
+        let fine = (valueNoise(p, seed, 0) + 0.5 * valueNoise(p * 2.03 + 17, seed, 1.7)) * printGrainNoiseGain
+        let coarse = printGrainCoarseWeight * printGrainNoiseGain * valueNoise(p * printGrainCoarseScale + 53, seed, 2.9)
         let h = hash(SIMD2(Float(x), Float(y)), seed, 5.3) * 0.5 + 0.5
-        let speck = (0.55 + 0.9 * h * h) * 1.122
-        let unit = 0.045 * correction * tone(l)
-        let n = (amount * fine + min(amount, 0.45) * coarse) * 0.847 * speck
-        let m = SIMD3(valueNoise(p + 41, seed, 0), valueNoise(p + 83, seed, 0), valueNoise(p + 127, seed, 0)) * noiseGain
-        let color = (m - (m.x + m.y + m.z) / 3) * 0.12 * amount
+        let speck = (printGrainSpeckBase + printGrainSpeckSpread * h * h) * printGrainSpeckNorm
+        let unit = printGrainStrength * correction * tone(l)
+        let n = (amount * fine + min(amount, printGrainCoarseKnee) * coarse) * printGrainCoarseNorm * speck
+        let m = SIMD3(valueNoise(p + 41, seed, 0), valueNoise(p + 83, seed, 0), valueNoise(p + 127, seed, 0)) * printGrainNoiseGain
+        let color = (m - (m.x + m.y + m.z) / 3) * printGrainColorHint * amount
         let lc = simd_max(l + unit * (n + color), .zero)
         let ratio = luma > 1e-7 ? SIMD3((0..<3).map { pow(lc[$0] / max(l, 1e-4), 3) }) : SIMD3<Float>(repeating: 1)
         return rgb * ratio
