@@ -143,9 +143,11 @@ extension Adjustments {
     /// aren't RAW keep the balance baked into them.
     public var developWhiteBalance: CameraWhiteBalance? { whiteBalance ?? filmWhiteBalance }
 
-    /// The stock's colour balance as a RAW white balance (tint 0), or nil when the stock has none and RAW develops as
-    /// shot: where the editor's white balance rests while the user has set none.
+    /// The stock's colour balance as a RAW white balance (tint 0), or nil when the stock has none, or the process isn't
+    /// film (the digicam process has no stock), and RAW develops as shot: where the editor's white balance rests while
+    /// the user has set none.
     public var filmWhiteBalance: CameraWhiteBalance? {
-        model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
+        guard process == .film else { return nil }
+        return model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
     }
 }

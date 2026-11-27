@@ -25,6 +25,19 @@ struct TungstenStockTests {
         #expect(a.developWhiteBalance == daylight)
     }
 
+    /// The digicam process has no film stock, so a digicam edit that carries the tungsten stock (a format-3 recipe can)
+    /// still develops as shot, or at the user's white balance.
+    @Test func digicamDevelopsWithoutTheFilmBalance() {
+        var a = Adjustments()
+        a.process = .digicam
+        a.stock = .tungsten
+        #expect(a.filmWhiteBalance == nil)
+        #expect(a.developWhiteBalance == nil)
+        let user = CameraWhiteBalance(temperature: 5600, tint: 3)
+        a.whiteBalance = user
+        #expect(a.developWhiteBalance == user)
+    }
+
     /// Both bundled stocks use the engine's halation green share (matched to the film rim's hue); a stock that sets
     /// one gets its own, and the kernel's k follows it.
     @Test func halationGreenShareFollowsTheStock() throws {
