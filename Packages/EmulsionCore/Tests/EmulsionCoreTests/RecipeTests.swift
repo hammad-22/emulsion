@@ -212,6 +212,16 @@ struct RecipeTests {
         }
     }
 
+    /// The process changes only by applying a look, which replaces the leak with the look's own, so a film edit's leak
+    /// is never left stored and unrendered under the digicam process (B3; docs/ENGINE.md, "Light leak").
+    @Test func applyingADigicamLookClearsAFilmLeak() throws {
+        let digicam = try #require(CuratedLooks.recipes.first { $0.adjustments.process == .digicam })
+        var edit = Self.night
+        edit.seed = 9
+        let applied = digicam.applying(to: edit)
+        #expect(applied.process == .digicam && applied.lightLeak == 0 && applied.lightLeakVariation == 0)
+    }
+
     private static var night: Adjustments {
         var a = Adjustments()
         a.stock = .tungsten
