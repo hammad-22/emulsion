@@ -27,6 +27,32 @@ struct PhotoStoreRecoveryTests {
         #expect(adjustments.halation == Adjustments().halation)
     }
 
+    /// An index as main wrote it before 23-bit seeds (seeds below 1024, no stock, backing or night fields) opens with no
+    /// migration: unedited photos stay unedited and keep (and render with) their stored seed.
+    @Test func anIndexWithOlderSeedsOpensUnedited() async throws {
+        let library = TestLibrary()
+        let photos = try await library.addPhotos(2)
+        let seeds = [72.0, 1023]
+        let records = zip(photos, seeds).map { photo, seed in
+            """
+            {"id": "\(photo.id)", "created": 0, "fileName": "\(photo.fileName)", "isRAW": false,
+             "adjustments": {"exposure": 0, "warmth": 0, "tint": 0, "color": 0, "highlights": 0, "shadows": 0,
+                             "grain": 0.35, "halation": 0.35, "process": "film", "seed": \(seed)}}
+            """
+        }
+        try Data("[\(records.joined(separator: ","))]".utf8).write(to: library.store.indexURL)
+
+        let reopened = library.reopened()
+
+        for (photo, seed) in zip(photos, seeds) {
+            let record = try #require(reopened.photo(photo.id))
+            #expect(!record.isEdited)
+            var look = Adjustments()
+            look.seed = seed
+            #expect(record.adjustments == look, "renders with its stored seed")
+        }
+    }
+
     @Test func aRecordMissingItsEditsGetsTheDefaultLook() async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")

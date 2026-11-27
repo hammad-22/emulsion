@@ -33,6 +33,18 @@ struct PrintGrainTests {
         #expect(try Self.luma(stops: 0, amount: 0.35, seed: 12) == Self.luma(stops: 0, amount: 0.35, seed: 12))
     }
 
+    /// Seeds below 4096 (every seed saved before 23-bit seeds was below 1024) give exactly the offset of the hash before
+    /// the seed split, fract((seed + shift)·k), so their grain pattern didn't move with the split (SeededHash.h).
+    @Test(arguments: [0.0, 1, 72, 1023, 4095])
+    func seedsBelow4096KeepTheirHashOffset(seed: Double) {
+        let k = SIMD3<Float>(0.6180339887, 0.7548776662, 0.5698402910)
+        for shift: Float in [0, 1.7, 2.9, 5.3] {
+            let product = (Float(seed) + shift) * k
+            let before = product - product.rounded(.down)
+            #expect(PrintGrainReference.seedOffset(Float(seed), shift) == before, "seed \(seed), shift \(shift)")
+        }
+    }
+
     /// Photo seeds run to 2^23; neighbouring seeds must give independent grain (the float hash used to lose the
     /// fraction of seed·k there).
     @Test(arguments: [(3.0, 4.0), (4_000_000.0, 4_000_001.0), (8_388_606.0, 8_388_607.0)])
