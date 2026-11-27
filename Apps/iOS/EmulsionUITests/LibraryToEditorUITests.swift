@@ -209,8 +209,12 @@ final class LibraryToEditorUITests: XCTestCase {
 
     // Enough swipes to reach the end of the bundled looks at the largest text size on the smallest screen.
     private static let mostLooksPages = 12
-    // WCAG 2.2 success criterion 1.4.3 (AA): at least 4.5:1 for body text.
+    // WCAG 2.2 success criterion 1.4.6 (AAA): look names, descriptions and headings use the primary
+    // color and must keep at least 7:1. The system's secondary color measures about 5:1 here.
+    private static let enhancedTextContrast = 7.0
+    // WCAG 2.2 success criterion 1.4.3 (AA), for the section footer, which keeps the system footer style.
     private static let minimumTextContrast = 4.5
+    private static let footerPrefix = "Artistic looks"
 
     private struct LooksText: Equatable {
         let label: String
@@ -239,23 +243,38 @@ final class LibraryToEditorUITests: XCTestCase {
     /// half inside it is also measured from the screenshot.
     @MainActor
     private func auditReadableLooks(_ app: XCUIApplication, _ texts: [LooksText]) throws -> Set<String> {
-        let window = app.windows.firstMatch.frame
-        let top = app.navigationBars["Looks"].frame.maxY
-        let readable = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top)
+        let list = app.collectionViews["looks-collection"].frame.intersection(app.windows.firstMatch.frame)
+        let bar = app.navigationBars["Looks"].frame
+        // A horizontal toolbar covers the top of the list; on a folded iPhone Duo it stands beside the list.
+        let top = bar.width > bar.height ? max(list.minY, bar.maxY) : list.minY
+        let readable = CGRect(x: list.minX, y: top, width: list.width, height: list.maxY - top)
         let screenshot = XCUIScreen.screens.map { $0.screenshot() }.first { !$0.isBlank } ?? app.screenshot()
         var measured: Set<String> = []
         for text in texts {
             let visible = text.frame.intersection(readable)
             guard visible.height >= text.frame.height / 2 else { continue }
             let contrast = try XCTUnwrap(screenshot.textContrast(in: visible), "No pixels for \(text.label)")
-            XCTAssertGreaterThanOrEqual(contrast, Self.minimumTextContrast, "\(text.label) measures \(contrast):1")
+            let required = text.label.hasPrefix(Self.footerPrefix) ? Self.minimumTextContrast : Self.enhancedTextContrast
+            XCTAssertGreaterThanOrEqual(contrast, required, "\(text.label) measures \(contrast):1")
+            print("Measured contrast \(contrast):1 (needs \(required):1) for \"\(text.label)\"")
             measured.insert(text.label)
         }
         try app.performAccessibilityAudit(for: [.contrast, .textClipped]) { issue in
             guard issue.auditType == .contrast else { return false }
-            if let element = issue.element { return !readable.contains(element.frame) }
-            // A finding without an element can't be placed; it is the hidden text only while some text is hidden.
-            return texts.contains { !readable.contains($0.frame) }
+            let ignored: Bool
+            let subject: String
+            if let element = issue.element {
+                let frame = element.frame
+                ignored = !readable.contains(frame)
+                subject = "\"\(element.label)\" at \(frame)"
+            } else {
+                // A finding without an element can't be placed; it is the hidden text only while some text is hidden.
+                let hidden = texts.filter { !readable.contains($0.frame) }
+                ignored = !hidden.isEmpty
+                subject = "no element; not fully readable: \(hidden.map(\.label))"
+            }
+            if ignored { print("Ignored contrast finding outside the readable area \(readable): \(subject)") }
+            return ignored
         }
         return measured
     }
