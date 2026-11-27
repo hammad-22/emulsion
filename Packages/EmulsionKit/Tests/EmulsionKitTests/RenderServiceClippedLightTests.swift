@@ -22,14 +22,93 @@ extension RenderServiceTests {
         #expect(afterMeasuring == reads + 2, "the preview's decoder, then the full-size develop on the actor")
         #expect(service.hasMeasuredClippedLight(url))
         var step = Adjustments.clippedHighlightEstimate
-        for kelvin in [3000.0, 3400, 9000] {
-            step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
+        for exposure in [0.5, 1, -1] {
+            step.exposure = exposure
             #expect(try await service.refinableImage(url, step, maxDimension: 1024).refinement == nil, "used the measured light")
         }
         #expect(await service.clippedLightMeasurementCount == 1)
 
         await service.close(url).value
         #expect(!service.hasMeasuredClippedLight(url))
+    }
+
+    /// The clipped light is measured at the white balance the photo develops at: after a change it is measured again
+    /// (once the control rests), and the editor's render then equals one whose light was measured there, and the export.
+    @Test func aWhiteBalanceChangeMeasuresTheClippedLightAgain() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        service.open(url)
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        await service.clippedLightMeasurement(for: url)?.value
+        var warm = Adjustments.clippedHighlightEstimate
+        warm.whiteBalance = CameraWhiteBalance(temperature: 3000, tint: 0)
+
+        let provisional = try await service.refinableImage(url, warm, maxDimension: 1024)
+        let refinement = try #require(provisional.refinement, "measured at another white balance")
+        await refinement.value
+        let refined = try await service.refinableImage(url, warm, maxDimension: 1024)
+        #expect(refined.refinement == nil)
+        #expect(await service.clippedLightMeasurementCount == 2)
+
+        let fresh = TestLibrary().renderService
+        fresh.open(url)
+        _ = try await fresh.image(url, warm, maxDimension: 1024)
+        await fresh.clippedLightMeasurement(for: url)?.value
+        let measuredThere = try await fresh.refinableImage(url, warm, maxDimension: 1024)
+        #expect(measuredThere.refinement == nil)
+        #expect(TestPixels.difference(refined.image, measuredThere.image).max == 0)
+
+        // The glow the estimate adds (the render less the same render without it) moves to the export's, which develops
+        // at full size and measures its own light. Measured (red excess over JPEG noise, codes summed): editor 850,
+        // export 1086, the light held from as shot 10920. The remaining gap is the preview's against the export's at
+        // this white balance (a service that measured at 3000 K first renders the same editor image); as shot they
+        // agree within 5% (1582, 1656).
+        var plain = warm
+        plain.highlightEnergyStops = 0
+        let editorGlow = try await Self.glow(service.image(url, plain, maxDimension: 1024), refined.image)
+        let provisionalGlow = try await Self.glow(service.image(url, plain, maxDimension: 1024), provisional.image)
+        let exportGlow = try await Self.glow(Self.exported(service, url, plain), Self.exported(service, url, warm))
+        #expect(
+            abs(editorGlow - exportGlow) < 0.1 * abs(provisionalGlow - exportGlow),
+            "editor \(editorGlow), held \(provisionalGlow), export \(exportGlow)")
+    }
+
+    /// Red excess below this is JPEG coding, not glow (8-bit codes).
+    private static let jpegNoiseCodes = 3.0
+
+    /// The total red excess `with` adds over `without` above JPEG noise, in 8-bit codes.
+    private static func glow(_ without: CGImage, _ with: CGImage) throws -> Double {
+        let (a, b) = (TestPixels.rgba(try TestPixels.redrawn(without)), TestPixels.rgba(try TestPixels.redrawn(with)))
+        return stride(from: 0, to: a.count, by: 4).reduce(0) { sum, i in
+            let change = (0..<3).map { Double(b[i + $0]) - Double(a[i + $0]) }
+            let excess = change[0] - (change[1] + change[2]) / 2
+            return sum + (excess > Self.jpegNoiseCodes ? excess : 0)
+        }
+    }
+
+    private static func exported(_ service: RenderService, _ url: URL, _ adjustments: Adjustments) async throws -> CGImage {
+        let data = try await service.export(url, adjustments, format: .jpeg)
+        return try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+    }
+
+    /// A white balance drag measures the clipped light once, after it rests, not at every step.
+    @Test func aWhiteBalanceDragMeasuresOnceItRests() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        service.open(url)
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        await service.clippedLightMeasurement(for: url)?.value
+        let reads = await service.fileReadCount
+        // The steps arrive together, as a drag's do; each queued measurement cancels the one before it.
+        let steps = stride(from: 4000.0, through: 6000, by: 500).map { kelvin in
+            var step = Adjustments.clippedHighlightEstimate
+            step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
+            return Task { try await service.refinableImage(url, step, maxDimension: 1024).refinement }
+        }
+        for step in steps { await (try await step.value)?.value }
+        #expect(await service.fileReadCount == reads + 1, "one full-size develop")
     }
 
     @Test func thumbnailsKeyOnTheClippedLightTheyUsed() async throws {
