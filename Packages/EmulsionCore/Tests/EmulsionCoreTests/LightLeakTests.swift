@@ -44,7 +44,7 @@ struct LightLeakTests {
             }
         }
         // Half-float working space (2^-11 relative), float arithmetic, and sub-pixel edges (piping is 0.05 mm sharp).
-        #expect(worst < 5e-3, "variation \(variation) \(width)×\(height): worst relative error \(worst)")
+        #expect(worst < 2e-3, "variation \(variation) \(width)×\(height): worst relative error \(worst)")
     }
 
     /// Amount 0 is no leak at all: the exposed scene is the developed light itself, whatever the variation.
@@ -117,7 +117,7 @@ struct LightLeakTests {
                 worst = max(worst, simd_reduce_max(simd_abs(small - large) / (simd_abs(large) + 1e-3 * scale)))
             }
         }
-        #expect(worst < 5e-3, "worst relative difference \(worst)")
+        #expect(worst < 2e-3, "worst relative difference \(worst)")
     }
 
     /// Faint back-side light exposes the red layer only, so the print is deep red where a leak fades; strong cores
@@ -217,7 +217,7 @@ struct LightLeakTests {
         }
     }
 
-    /// The boundary is flat and finely jagged, like the owner's DSC_2908, without spikes or saw-tooth wedges: a
+    /// The boundary is flat and finely jagged, like the start-of-roll fog measured on the owner's film, without spikes or saw-tooth wedges: a
     /// detrended SD of 0.3–0.8 mm for the line itself (measured 0.42; shallow fogs are flatter; the scene and penumbra
     /// roughen it as rendered) and a slope under 3.5 everywhere (measured 2.7; needles had about 37).
     @Test func fogBoundaryWandersWithoutSpikes() {

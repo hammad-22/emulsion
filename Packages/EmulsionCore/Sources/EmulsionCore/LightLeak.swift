@@ -34,7 +34,7 @@ enum LightLeak {
     /// Ragged boundaries are a displaced line: the boundary's depth moves by 1D value-noise octaves along it, at these
     /// wavelengths (mm, times the record's scale) and weights, times the record's amplitude. Each line across the
     /// boundary crosses it once, so the fog is one body with no holes or islands. Flat and finely jagged like the
-    /// owner's DSC_2908: weak long octaves, small fine ones; artistic.
+    /// owner's start-of-roll fog: weak long octaves, small fine ones; artistic.
     /// The middle octaves stay weak: strong 1–2.5 mm octaves drew saw-tooth wedges into the edge.
     static let raggedWavelengths: [Double] = [16, 6, 2.5, 1, 0.4]
     static let raggedWeights: [Double] = [0.35, 0.3, 0.12, 0.08, 0.06]
