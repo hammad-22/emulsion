@@ -46,14 +46,14 @@ public struct VerticalAdjustmentPanel: View {
             .accessibilityValue(group.title)
             AdjustmentRuler(control: control, adjustments: $adjustments, axis: .vertical)
             Button {
-                adjustments[keyPath: control.keyPath] = Adjustments()[keyPath: control.keyPath]
+                adjustments[keyPath: control.keyPath] = control.neutral(in: adjustments)
             } label: {
                 Label("Reset Adjustment", systemImage: "arrow.counterclockwise")
                     .labelStyle(.iconOnly)
                     .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
             }
             .buttonStyle(.borderless)
-            .disabled(adjustments[keyPath: control.keyPath] == Adjustments()[keyPath: control.keyPath])
+            .disabled(adjustments[keyPath: control.keyPath] == control.neutral(in: adjustments))
         }
         .padding(FilmLabLayout.compact)
         .glassEffect(.regular, in: .rect(cornerRadius: FilmLabLayout.panelCorner))
