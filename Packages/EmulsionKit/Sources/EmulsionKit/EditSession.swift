@@ -44,11 +44,11 @@ public final class EditSession {
     public var url: URL { store.url(for: photo) }
 
     /// True while there is something for `reset()` to undo.
-    public var isEdited: Bool { adjustments != .defaults(for: photo.id) }
+    public var isEdited: Bool { adjustments != adjustments.defaultLookKeepingTheSeed }
 
     /// Back to the default look, with the RAW white balance as shot; the photo keeps its grain pattern.
     public func reset() {
-        adjustments = .defaults(for: photo.id)
+        adjustments = adjustments.defaultLookKeepingTheSeed
     }
 
     /// Replaces adjustment values only. Originals and this photo's grain pattern stay intact.

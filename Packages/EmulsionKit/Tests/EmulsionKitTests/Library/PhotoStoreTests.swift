@@ -95,6 +95,16 @@ struct PhotoStoreTests {
         #expect(Adjustments.defaults(for: a).seed != Adjustments.defaults(for: b).seed)
     }
 
+    /// Libraries saved before 23-bit seeds hold seeds below 1024 (the first ID byte × 4 + the second's last two bits);
+    /// such a photo keeps its seed and isn't marked edited, and a new import still gets a 23-bit seed.
+    @Test func aPhotoSavedWithAnOlderSeedIsNotEdited() throws {
+        let json = #"{"id":"12340000-0000-0000-0000-000000000000","fileName":"a.jpg","adjustments":{"seed":72}}"#
+        let record = try JSONDecoder().decode(PhotoRecord.self, from: Data(json.utf8))
+        #expect(record.adjustments.seed == 72)
+        #expect(!record.isEdited)
+        #expect(Adjustments.defaults(for: record.id).seed == 0x12_3400)
+    }
+
     @Test func samplePrintsEachHaveTheirOwnGrain() {
         let seeds = PhotoStore.sampleURLs.map { Adjustments.sample(named: $0.lastPathComponent).seed }
         #expect(Set(seeds).count == seeds.count)

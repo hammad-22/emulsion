@@ -305,7 +305,7 @@ struct HalationTests {
     }
 
     /// The reflection asks Core Image only for the source pixels it reads (asking for the whole
-    /// image kept a full-resolution intermediate at 48 MP, review B6): every pixel centre of a
+    /// image kept a full-resolution intermediate at 48 MP): every pixel centre of a
     /// requested rect, reflected as the kernel `mirroredEdges` does, lies in the rect it asks for,
     /// for whole and half-pixel (halved odd) mirrors and rects inside, across and beyond the edges.
     @Test(arguments: [CGRect(x: 0, y: 0, width: 40, height: 30), CGRect(x: 0, y: 0, width: 20.5, height: 15.5)])

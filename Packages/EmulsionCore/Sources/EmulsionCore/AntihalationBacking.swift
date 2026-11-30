@@ -11,8 +11,8 @@ public enum AntihalationBacking: String, Codable, CaseIterable, Sendable {
     case remJet
 
     /// Share of the unbacked return that comes back to the emulsion. Both backings are estimated at
-    /// 0.05 and deliberately equal: Kodak says only that the undercoat "performs equally" to rem-jet
-    /// (VISION3 AHU talking points, May 2025).
+    /// 0.05 and deliberately equal: the maker says only that the undercoat "performs equally" to rem-jet
+    /// (`docs/FILM-THEORY.md` §6.1).
     var returnFraction: Double {
         switch self {
         case .unbacked: 1

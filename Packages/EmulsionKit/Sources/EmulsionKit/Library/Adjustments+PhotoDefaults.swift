@@ -9,6 +9,14 @@ extension Adjustments {
         return adjustments
     }
 
+    /// The default look with this edit's grain seed: what Reset returns to and what counts as unedited. A photo keeps
+    /// the seed it was imported with; libraries saved before 23-bit seeds hold seeds below 1024.
+    var defaultLookKeepingTheSeed: Adjustments {
+        var rest = Adjustments()
+        rest.seed = seed
+        return rest
+    }
+
     /// A look for a bundled sample shown outside the library (the empty library's prints), seeded from its file name
     /// so each sample shows its own grain.
     public static func sample(named name: String) -> Adjustments {

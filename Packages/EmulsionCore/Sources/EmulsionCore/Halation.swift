@@ -136,7 +136,7 @@ enum Halation {
     /// The pixels of `extent` (rounded out to whole pixels) that the reflection at its edges (kernel
     /// `mirroredEdges`) reads to fill `rect`: the rect itself inside, its reflection at the edges
     /// within one image width or height, all of `extent` beyond. Asking for all of it for every tile kept a whole full-resolution
-    /// intermediate (review B6).
+    /// intermediate.
     static func mirroredSource(of rect: CGRect, in extent: CGRect) -> CGRect {
         func reflected(_ lo: CGFloat, _ hi: CGFloat, _ start: CGFloat, _ end: CGFloat) -> (CGFloat, CGFloat) {
             guard lo >= start - (end - start), hi <= end + (end - start) else { return (start, end) }

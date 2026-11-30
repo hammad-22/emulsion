@@ -4,7 +4,7 @@
     "base_index": 1.48,
     "base_index_source": "cellulose triacetate, textbook value; not from a film datasheet",
     "base_thickness_um_example": 140.0,
-    "base_thickness_source": "typical triacetate camera-film base, estimate; VISION3 sheets do not state it",
+    "base_thickness_source": "typical triacetate camera-film base, estimate; the camera-negative datasheets do not state it",
     "critical_angle_deg": 42.506642,
     "critical_radius_t": 1.8330889,
     "critical_radius_um_at_140um": 256.63245,

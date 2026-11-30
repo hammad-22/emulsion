@@ -46,6 +46,13 @@ struct AdjustmentsCodingTests {
         #expect(saved.stock == .standard && saved.exposure == 0.5 && saved.scanToning == 1)
     }
 
+    /// Likewise an unknown backing prints with rem-jet, the default (MOV-128).
+    @Test func anUnknownBackingPrintsWithRemJet() throws {
+        let saved = try JSONDecoder().decode(
+            Adjustments.self, from: Data(#"{"backing": "carbon", "exposure": 0.5, "stock": "tungsten"}"#.utf8))
+        #expect(saved.backing == .remJet && saved.exposure == 0.5 && saved.stock == .tungsten)
+    }
+
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
         #expect(Mirror(reflecting: edited).children.count == 18, "a new field needs a line in init(from:) and here")

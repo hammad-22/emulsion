@@ -2,15 +2,13 @@ import CoreImage
 import Synchronization
 
 /// A full-size develop's clipped light, held for the photo being edited; see docs/ENGINE.md, "Night film".
-///
-/// `@unchecked Sendable`: the images are rendered buffers nothing mutates; the cache is a `Mutex`.
-public final class ClippedLight: @unchecked Sendable {
+public final class ClippedLight: Sendable {
     /// Longest edge kept, in pixels: a 2560 × 1920 half-float buffer is 39 MB.
     static let longEdge: CGFloat = 2560
     let image: CIImage
-    /// Highlights per preview extent, made once and reused at other white balances; most recently used last.
+    /// Highlights per preview extent, made once and reused by later previews of that size; most recently used last.
     private let highlightsByExtent = Mutex<[(extent: CGRect, highlights: ClippedHighlights)]>([])
-    /// Extents kept, each a preview-sized half-float buffer (about 24 MB at 2560 × 1440).
+    /// Extents kept, each a preview-sized half-float buffer (about 29.5 MB at 2560 × 1440).
     static let keptExtents = 2
 
     init(image: CIImage) {

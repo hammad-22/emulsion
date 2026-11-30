@@ -35,6 +35,10 @@ jobs:
       - name: Kernels compile
         run: sh Tools/build-kernels.sh
 
+      # The required-tests check (MOV-147's guards) must itself stay in the suite.
+      - name: Required tests are checked
+        run: grep -q 'func requiredTestsExist()' Packages/EmulsionCore/Tests/EmulsionCoreTests/RequiredTests.swift
+
       - name: Engine tests
         working-directory: Packages/EmulsionCore
         env:

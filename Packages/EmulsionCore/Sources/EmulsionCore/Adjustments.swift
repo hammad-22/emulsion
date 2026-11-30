@@ -130,20 +130,21 @@ extension Adjustments {
         try decode(.shadows, into: &shadows)
         try decode(.grain, into: &grain)
         try decode(.halation, into: &halation)
-        try decode(.backing, into: &backing)
         try decode(.seed, into: &seed)
         try decode(.whiteBalance, into: &whiteBalance)
-        // A stock a later version added is unknown here: print with the standard stock rather than fail to read the
-        // whole library (the edit's other settings still apply).
-        stock = (try? saved.decodeIfPresent(FilmStockChoice.self, forKey: .stock)) ?? stock
         try decode(.ratingStops, into: &ratingStops)
         try decode(.highlightEnergyStops, into: &highlightEnergyStops)
         try decode(.scanToning, into: &scanToning)
         try decode(.lightLeak, into: &lightLeak)
         try decode(.lightLeakVariation, into: &lightLeakVariation)
-        // A process this version doesn't know (saved by a newer app) renders as film rather than
-        // making the whole library index unreadable.
-        process = (try? saved.decodeIfPresent(RenderProcess.self, forKey: .process)) ?? .film
+        // A backing, stock or process a later version added is unknown here: keep the default (rem-jet, the standard
+        // stock, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
+        func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
+            value = (try? saved.decodeIfPresent(Value.self, forKey: key)) ?? value
+        }
+        decodeIfKnown(.backing, into: &backing)
+        decodeIfKnown(.stock, into: &stock)
+        decodeIfKnown(.process, into: &process)
     }
 }
 

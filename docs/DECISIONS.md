@@ -24,9 +24,9 @@ of lanterns and windows get clear rims and pinpoints none (a first try with 4 ex
 sources equally on one night frame and was removed). This replaces the scatter share, spread and lamp energy of the entry below. Numbers:
 docs/FILM-THEORY.md §6.1.
 
-## 15 November 2026: Tungsten 800 halation (owner, final)
+## Superseded 15 Nov 2026 (see above): 15 November 2026: Tungsten 800 halation (owner)
 
-Tungsten 800 halation (owner, final): lamp energy 5.25 stops, i.e. slightly less than the 5.5 between A=5 and B=6; scatter share 0.05; spread 0.4 (MOV-148). The halation amount now means the share of exposing light that scatters into the base, 0…0.1 (`Halation.maxScatterShare`): the owner rejected a red veil over the whole photo, and their film shows no ordinary-light halation at edges. This makes every look's halation much subtler, deliberately; Night Glow (0.65, unbacked, no lamp estimate) is now far weaker and is flagged for the owner, not retuned.
+Tungsten 800 halation (owner): lamp energy 5.25 stops, i.e. slightly less than the 5.5 between A=5 and B=6; scatter share 0.05; spread 0.4 (MOV-148). The halation amount now means the share of exposing light that scatters into the base, 0…0.1 (`Halation.maxScatterShare`): the owner rejected a red veil over the whole photo, and their film shows no ordinary-light halation at edges. This makes every look's halation much subtler, deliberately; Night Glow (0.65, unbacked, no lamp estimate) is now far weaker and is flagged for the owner, not retuned.
 
 ## 15 November 2026: the looks' grain is main's grain with four film-like changes (owner, MOV-162)
 
@@ -52,7 +52,7 @@ grain defaults below.
 
 The night tungsten look is named Tungsten 800 (MOV-148). Counsel review of the name is still open (MOV-92).
 
-## 14 November 2026: subtler halation for Tungsten 800 (owner)
+## Superseded 15 Nov 2026 (see above): 14 November 2026: subtler halation for Tungsten 800 (owner)
 
 The owner found the halation "too overpowered" and asked for it to be more subtle while keeping its colour, which the parent session took as a yes to the bright-scene gate. Tungsten 800's clipped-highlight estimate drops from 4 to 2 stops, the tungsten stock's halos narrow to 0.4 of the derived widths (calibrated to the owner's 800T scans, FILM-THEORY §6.1), and the estimate is gated off in bright frames (docs/ENGINE.md, "Night film").
 

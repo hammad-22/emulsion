@@ -7,7 +7,7 @@ public enum FilmStockChoice: String, Codable, CaseIterable, Sendable {
     case tungsten
 
     /// The film system for this choice, loaded and calibrated once per process.
-    public var model: FilmModel {
+    var model: FilmModel {
         switch self {
         case .standard: FilmLook.stock
         case .tungsten: FilmLook.tungstenStock

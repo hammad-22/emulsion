@@ -7,7 +7,7 @@ import simd
 struct FilmStockTests {
     /// Pins the default stock's look at a handful of chromatic inputs (display-linear P3, before the gamut fit). The
     /// earlier pin, bit-identical to the engine before stock files, was retired when the default's negative was fitted
-    /// to the 250D datasheet (MOV-25): the look changed on purpose. Values recorded from this commit's engine.
+    /// to the daylight 250-speed camera-negative datasheet (MOV-25): the look changed on purpose. Values recorded from this commit's engine.
     @Test(arguments: [
         (SIMD3(0.18, 0.18, 0.18), SIMD3(0.17000000000000007, 0.17000000000000007, 0.16999999999999982)),
         (SIMD3(0.40, 0.20, 0.13), SIMD3(0.36993044991474383, 0.19463700419777452, 0.12120576504022522)),

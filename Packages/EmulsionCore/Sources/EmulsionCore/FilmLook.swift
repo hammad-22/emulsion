@@ -20,9 +20,9 @@ public enum FilmLook {
     /// Width of the assumed frame: a 35 mm still frame (36 × 24 mm), the format of the owner's film the halation is
     /// calibrated to. The image's long edge maps to it (halation's spread). Other gauges are MOV-31.
     static let frameWidthMillimetres = 36.0
-    /// Default grain amount (main's, owner 15 Nov 2026): the in-app camera's grain, adjustable in the editor.
+    /// Default grain amount (the original grain's, before MOV-162; owner 15 Nov 2026): the in-app camera's grain, adjustable in the editor.
     static let grainAmount = 0.35
-    /// Print grain cell size as a fraction of the long edge (≈1.7 px at 4032; artistic, main's grain).
+    /// Print grain cell size as a fraction of the long edge (≈1.7 px at 4032; artistic, as the original two-octave value-noise grain (before MOV-162)).
     static let printGrainCell = 1.0 / 2400
     /// Printer points per unit of the Warmth/Tint controls (log10 print exposure).
     public static let printerPoint = 0.05

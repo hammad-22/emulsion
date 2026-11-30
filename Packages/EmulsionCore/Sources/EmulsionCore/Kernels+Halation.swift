@@ -111,7 +111,7 @@ extension Kernels {
     }
 
     /// `image` reflected at its edges, repeating without end, then halved `halvings` times. With halvings and an even
-    /// origin the image is mirrored after the first halving, so no full-resolution mirror is kept (review B6): an odd
+    /// origin the image is mirrored after the first halving, so no full-resolution mirror is kept: an odd
     /// width or height is first extended by its edge pixel (what the reflection puts there) to an even one, and the
     /// halved image is reflected about the original edge, half a pixel inside its last pixel's centre, which is exactly
     /// the halving of the reflected image.
