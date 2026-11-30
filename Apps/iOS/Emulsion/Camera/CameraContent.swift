@@ -24,29 +24,24 @@ struct CameraContent: View {
                         .padding(.trailing, FilmLabLayout.inset)
                 }
             } else {
-                VStack(spacing: FilmLabLayout.gap) {
-                    CaptureFormatBar(model: model)
-                        .padding(.top, FilmLabLayout.compact)
-                    stage
-                }
+                stage
             }
         }
         .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
     }
 
     private var stage: some View {
-        CameraExposureControls(model: model, activeControl: $activeExposureControl) {
-            VStack(spacing: FilmLabLayout.gap) {
+        CameraExposureControls(model: model, activeControl: $activeExposureControl, showsCaptureFormat: !isWide) {
+            VStack(spacing: FilmLabLayout.compact) {
                 viewfinder
-                if showsRecipes || alwaysShowsRecipes {
+                if alwaysShowsRecipes {
                     recipeStrip
                         .padding(.horizontal, FilmLabLayout.inset)
-                        .transition(.opacity)
                 }
                 if !isWide { controls(axis: .horizontal).padding(.horizontal, FilmLabLayout.inset) }
             }
         }
-        .padding(.bottom, FilmLabLayout.compact)
+        .padding(.bottom, FilmLabLayout.hairline)
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -59,7 +54,15 @@ struct CameraContent: View {
             CameraUnavailableView(reason: .unavailable { Task { await model.start() } })
         case .idle, .starting, .running, .interrupted:
             ViewfinderView(model: model) {
-                if !isWide { viewfinderZoom }
+                VStack(spacing: FilmLabLayout.compact) {
+                    if showsRecipes && !alwaysShowsRecipes {
+                        recipeStrip
+                            .padding(.horizontal, FilmLabLayout.inset)
+                            .transition(.opacity)
+                    }
+                    if !isWide { viewfinderZoom }
+                }
+                .padding(.bottom, FilmLabLayout.gap)
             }
         }
     }
@@ -71,7 +74,6 @@ struct CameraContent: View {
             }
             .disabled(!model.acceptsInput)
             .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
-            .padding(.bottom, FilmLabLayout.gap)
         }
     }
 

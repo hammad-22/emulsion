@@ -5,18 +5,18 @@ import SwiftUI
 struct CameraExposureControls<Content: View>: View {
     let model: CameraModel
     @Binding var activeControl: ExposureControl?
+    let showsCaptureFormat: Bool
     @ViewBuilder let content: Content
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @GestureState private var drag: ExposureDrag?
 
     private let maximumWidth: CGFloat = 360
     private let minimumReadoutWidth: CGFloat = 68
 
     var body: some View {
-        VStack(spacing: FilmLabLayout.gap) {
-            if let exposure = model.capabilities?.exposure {
-                readouts(exposure)
-            }
+        VStack(spacing: FilmLabLayout.compact) {
+            header
             if model.pressure >= .critical { CoolingNote() }
             content
             if let exposure = model.capabilities?.exposure, let activeControl, model.status == .running {
@@ -33,6 +33,35 @@ struct CameraExposureControls<Content: View>: View {
         .sensoryFeedback(.selection, trigger: drag?.index) { previous, next in
             guard let next, let drag else { return false }
             return next != (previous ?? drag.startIndex)
+        }
+    }
+
+    @ViewBuilder private var header: some View {
+        if showsCaptureFormat {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    stackedHeader
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: FilmLabLayout.compact) {
+                            CaptureFormatBar(model: model)
+                            if let exposure = model.capabilities?.exposure { readouts(exposure) }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        stackedHeader
+                    }
+                }
+            }
+            .padding(.horizontal, FilmLabLayout.compact)
+        } else if let exposure = model.capabilities?.exposure {
+            readouts(exposure)
+        }
+    }
+
+    private var stackedHeader: some View {
+        VStack(spacing: FilmLabLayout.hairline) {
+            CaptureFormatBar(model: model)
+            if let exposure = model.capabilities?.exposure { readouts(exposure) }
         }
     }
 
@@ -57,7 +86,7 @@ struct CameraExposureControls<Content: View>: View {
             }
             .gesture(scrub(control, stops: stops, from: currentIndex))
             .padding(.horizontal, FilmLabLayout.minimumControlHeight + FilmLabLayout.compact)
-            .padding(.vertical, FilmLabLayout.gap)
+            .padding(.vertical, FilmLabLayout.compact)
             .overlay(alignment: .trailing) { autoButton(isManual: exposure.isManual) }
             .frame(maxWidth: maximumWidth)
             .glassEffect(.regular, in: .rect(cornerRadius: FilmLabLayout.panelCorner))

@@ -24,6 +24,9 @@ final class CameraUITests: XCTestCase {
             XCTAssertGreaterThan(scale.frame.minY, app.buttons["Take Photo"].frame.maxY)
             let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
             XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
+            if app.frame.height >= app.frame.width * 2 {
+                XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
+            }
         }
 
         iso.tap()
@@ -72,10 +75,11 @@ final class CameraUITests: XCTestCase {
         app.buttons["Wide, 1×"].tap()
 
         let recipe = app.buttons["Recipe"]
+        let frameBeforeRecipes = viewfinder.frame
         recipe.tap()
         let warm = app.buttons["Warm Light"]
         XCTAssertTrue(warm.waitForExistence(timeout: 2))
-        XCTAssertGreaterThanOrEqual(warm.frame.minY, viewfinder.frame.maxY)
+        XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
         if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)
