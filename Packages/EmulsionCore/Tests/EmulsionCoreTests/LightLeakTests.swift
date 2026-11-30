@@ -443,6 +443,30 @@ struct LightLeakTests {
         #expect(flipped == 0, "\(flipped) variations draw different causes at different sizes")
     }
 
+    /// Pins every drawn leak: the records of variations 0..<5000 at 4:3 and 3:2, every field rounded to float, hashed
+    /// (FNV-1a, 64-bit). The owner approved these leaks; a refactor must keep the hash, and an intended change must
+    /// update it and say which variations moved.
+    @Test func drawnLeaksArePinned() {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        func mix(_ text: String) {
+            for byte in text.utf8 {
+                hash ^= UInt64(byte)
+                hash &*= 0x100_0000_01b3
+            }
+        }
+        for aspect in [0.75, 2.0 / 3.0] {
+            for v in 0..<5000 {
+                for r in LightLeak.records(variation: v, aspect: aspect) {
+                    mix(r.cause)
+                    for value in r.rows.flatMap({ [$0.x, $0.y, $0.z, $0.w] }) + [r.depth, r.start] { mix("\(Float(value)),") }
+                }
+                mix(";")
+            }
+        }
+        #expect(hash == Self.pinnedLeaks, "drawn leaks hash \(String(hash, radix: 16))")
+    }
+    static let pinnedLeaks: UInt64 = 0x4c44_fac1_cabf_9b9a
+
     /// The same variation always draws the same leak.
     @Test(arguments: [0, 1, 7, 12345, 9_999_999])
     func aVariationIsDeterministic(_ variation: Int) {
