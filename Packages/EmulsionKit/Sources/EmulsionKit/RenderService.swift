@@ -193,7 +193,11 @@ public actor RenderService {
         var images: [Recipe.ID: CGImage] = [:]
         for recipe in recipes {
             try Task.checkCancellation()
-            images[recipe.id] = try? renderer.viewfinderImage(negative, recipe.adjustments)
+            var look = recipe.adjustments
+            // Small swatches show the color and tone of the look without the full-resolution texture passes.
+            look.grain = 0
+            if look.process == .film { look.halation = 0 }
+            images[recipe.id] = try? renderer.viewfinderImage(negative, look)
         }
         return images
     }

@@ -14,34 +14,35 @@ struct CameraContent: View {
     @State private var showsRecipes = false
     @State private var activeExposureControl: ExposureControl?
 
+    private let verticalRecipeWidth: CGFloat = 144
+
     var body: some View {
-        Group {
-            if isWide {
-                HStack(spacing: FilmLabLayout.inset) {
-                    stage
-                    controls(axis: .vertical)
+        CameraExposureControls(
+            model: model, activeControl: $activeExposureControl, isWide: isWide, usesVerticalControls: alwaysShowsRecipes
+        ) {
+            if alwaysShowsRecipes {
+                HStack(spacing: FilmLabLayout.compact) {
+                    viewfinder
+                    recipeStrip(axis: .vertical)
+                        .frame(width: verticalRecipeWidth)
                         .padding(.vertical, FilmLabLayout.inset)
-                        .padding(.trailing, FilmLabLayout.inset)
                 }
             } else {
-                stage
-            }
-        }
-        .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
-    }
-
-    private var stage: some View {
-        CameraExposureControls(model: model, activeControl: $activeExposureControl, showsCaptureFormat: !isWide) {
-            VStack(spacing: FilmLabLayout.compact) {
                 viewfinder
-                if alwaysShowsRecipes {
-                    recipeStrip
-                        .padding(.horizontal, FilmLabLayout.inset)
-                }
-                if !isWide { controls(axis: .horizontal).padding(.horizontal, FilmLabLayout.inset) }
             }
+        } captureControls: {
+            controls(axis: isWide ? .vertical : .horizontal)
+        } railZoom: {
+            zoomPicker
+                .opacity(showsOverlayRecipes ? 0 : 1)
+                .allowsHitTesting(!showsOverlayRecipes)
+                .accessibilityHidden(showsOverlayRecipes)
         }
         .padding(.bottom, FilmLabLayout.hairline)
+        .onChange(of: activeExposureControl) { _, control in
+            if control != nil { showsRecipes = false }
+        }
+        .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -54,22 +55,23 @@ struct CameraContent: View {
             CameraUnavailableView(reason: .unavailable { Task { await model.start() } })
         case .idle, .starting, .running, .interrupted:
             ViewfinderView(model: model) {
-                VStack(spacing: FilmLabLayout.compact) {
-                    if showsRecipes && !alwaysShowsRecipes {
-                        recipeStrip
+                Group {
+                    if showsOverlayRecipes {
+                        recipeStrip(axis: .horizontal)
                             .padding(.horizontal, FilmLabLayout.inset)
                             .transition(.opacity)
+                    } else if !isWide {
+                        zoomPicker.transition(.opacity)
                     }
-                    if !isWide { viewfinderZoom }
                 }
                 .padding(.bottom, FilmLabLayout.gap)
             }
         }
     }
 
-    @ViewBuilder private var viewfinderZoom: some View {
+    @ViewBuilder private var zoomPicker: some View {
         if let capabilities = model.capabilities, capabilities.lenses.count > 1 {
-            LensPicker(capabilities: capabilities) { option in
+            LensPicker(capabilities: capabilities, axis: alwaysShowsRecipes ? .vertical : .horizontal) { option in
                 await model.select(option.lens, zoomFactor: option.zoomFactor)
             }
             .disabled(!model.acceptsInput)
@@ -77,8 +79,10 @@ struct CameraContent: View {
         }
     }
 
-    private var recipeStrip: some View {
-        RecipeStrip(model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe) { model.recipe = $0 }
+    private func recipeStrip(axis: Axis) -> some View {
+        RecipeStrip(model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis) {
+            model.recipe = $0
+        }
     }
 
     private func controls(axis: Axis) -> some View {
@@ -91,6 +95,8 @@ struct CameraContent: View {
     private func toggleRecipes() {
         withAnimation(FilmLabLayout.cameraControlFade) { showsRecipes.toggle() }
     }
+
+    private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
 
     private var isWide: Bool { horizontalSizeClass == .regular || verticalSizeClass == .compact }
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }

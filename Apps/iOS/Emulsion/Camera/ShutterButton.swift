@@ -5,8 +5,8 @@ struct ShutterButton: View {
     let captureCount: Int
     let action: () -> Void
 
-    private static let diameter: CGFloat = 82
-    private static let centerDiameter: CGFloat = 56
+    static let diameter: CGFloat = 88
+    private static let centerDiameter: CGFloat = 62
     private static let centerOpacity = 0.63
     private static let glassTintOpacity = 0.22
 

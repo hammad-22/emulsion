@@ -19,9 +19,13 @@ struct CameraControls: View {
 
     @ViewBuilder private var controls: some View {
         if axis == .vertical {
-            ViewThatFits(in: .vertical) {
-                rail
-                ScrollView { rail }.scrollIndicators(.hidden)
+            VStack(spacing: FilmLabLayout.gap) {
+                shutter
+                Spacer(minLength: 0)
+                HStack(spacing: FilmLabLayout.compact) {
+                    library
+                    recipe
+                }
             }
         } else {
             HStack {
@@ -29,29 +33,6 @@ struct CameraControls: View {
                 shutter
                 recipe.frame(maxWidth: .infinity, alignment: .trailing)
             }
-        }
-    }
-
-    private var rail: some View {
-        VStack(spacing: FilmLabLayout.gap) {
-            CaptureFormatBar(model: model)
-            Spacer(minLength: 0)
-            lenses
-            shutter
-            Spacer(minLength: 0)
-            HStack(spacing: FilmLabLayout.compact) {
-                library
-                recipe
-            }
-        }
-    }
-
-    @ViewBuilder private var lenses: some View {
-        if let capabilities = model.capabilities, capabilities.lenses.count > 1 {
-            LensPicker(capabilities: capabilities) { option in
-                await model.select(option.lens, zoomFactor: option.zoomFactor)
-            }
-            .disabled(!model.acceptsInput)
         }
     }
 

@@ -7,6 +7,7 @@ struct RecipeStrip: View {
     let model: CameraModel
     let recipes: [Recipe]
     let selection: Recipe
+    let axis: Axis
     let select: (Recipe) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,26 +23,14 @@ struct RecipeStrip: View {
     private var visibleRecipes: [Recipe] { recipes.filter { visibleIDs.contains($0.id) } }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: FilmLabLayout.compact) { chips }
-                .task(id: model.status == .running ? recipes : []) { await showLivePreviews(for: recipes) }
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: FilmLabLayout.compact) { chips }
-                        .scrollTargetLayout()
-                }
-                .scrollIndicators(.hidden)
-                .onScrollTargetVisibilityChange(idType: Recipe.ID.self, threshold: Self.minimumVisibleFraction) { visibleIDs = Set($0) }
-                .task(id: model.status == .running ? visibleRecipes : []) { await showLivePreviews(for: visibleRecipes) }
-                .fixedSize(horizontal: false, vertical: true)
-                .clipShape(.rect(cornerRadius: FilmLabLayout.gap))
-                .onAppear {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { proxy.scrollTo(selection.id, anchor: .center) }
-                }
-                .onChange(of: selection.id) { _, id in
-                    withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(id, anchor: .center) }
+        Group {
+            if axis == .vertical {
+                scrollingStrip
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: FilmLabLayout.compact) { chips }
+                        .task(id: model.status == .running ? recipes : []) { await showLivePreviews(for: recipes) }
+                    scrollingStrip
                 }
             }
         }
@@ -61,9 +50,40 @@ struct RecipeStrip: View {
         }
     }
 
+    private var scrollingStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(axis == .vertical ? .vertical : .horizontal) {
+                scrollingChips
+            }
+            .scrollIndicators(.hidden)
+            .onScrollTargetVisibilityChange(idType: Recipe.ID.self, threshold: Self.minimumVisibleFraction) { visibleIDs = Set($0) }
+            .task(id: model.status == .running ? visibleRecipes : []) { await showLivePreviews(for: visibleRecipes) }
+            .fixedSize(horizontal: false, vertical: axis == .horizontal)
+            .clipShape(.rect(cornerRadius: FilmLabLayout.gap))
+            .onAppear {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo(selection.id, anchor: .center) }
+            }
+            .onChange(of: selection.id) { _, id in
+                withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
+    @ViewBuilder private var scrollingChips: some View {
+        if axis == .vertical {
+            LazyVStack(spacing: FilmLabLayout.compact) { chips }
+                .scrollTargetLayout()
+        } else {
+            LazyHStack(alignment: .top, spacing: FilmLabLayout.compact) { chips }
+                .scrollTargetLayout()
+        }
+    }
+
     private var chips: some View {
         ForEach(recipes) { recipe in
-            RecipeChip(recipe: recipe, previewImage: previews[recipe.id], isSelected: recipe.id == selection.id) {
+            RecipeChip(recipe: recipe, previewImage: previews[recipe.id], isSelected: recipe.id == selection.id, scrollAxis: axis) {
                 select(recipe)
             }
             .id(recipe.id)

@@ -2,11 +2,14 @@ import EmulsionKit
 import EmulsionUI
 import SwiftUI
 
-struct CameraExposureControls<Content: View>: View {
+struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: View>: View {
     let model: CameraModel
     @Binding var activeControl: ExposureControl?
-    let showsCaptureFormat: Bool
+    let isWide: Bool
+    let usesVerticalControls: Bool
     @ViewBuilder let content: Content
+    @ViewBuilder let captureControls: CaptureControls
+    @ViewBuilder let railZoom: RailZoom
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @GestureState private var dragTranslation: CGFloat?
@@ -18,18 +21,37 @@ struct CameraExposureControls<Content: View>: View {
         return scrubbedStop(scrubStart.control, from: scrubIndex, translation: dragTranslation, count: scrubStart.stops.count)
     }
 
+    private let minimumRailWidth: CGFloat = 216
+    private let accessibleCaptureHeight: CGFloat = 104
+    private let verticalRulerWidth: CGFloat = 132
+    private let verticalActionWidth: CGFloat = 156
+    private var rulerAxis: Axis { usesVerticalControls ? .vertical : .horizontal }
     private let maximumWidth: CGFloat = 360
     private let minimumReadoutWidth: CGFloat = 68
 
     var body: some View {
         VStack(spacing: FilmLabLayout.compact) {
-            header
+            if !usesVerticalControls {
+                header.padding(.trailing, isWide ? minimumRailWidth + FilmLabLayout.inset * 2 : 0)
+            }
             if model.pressure >= .critical { CoolingNote() }
-            content
-            if let exposure = model.capabilities?.exposure, let activeControl, model.status == .running {
-                adjustment(activeControl, exposure: exposure)
-                    .id(activeControl)
-                    .transition(.opacity)
+            if isWide {
+                HStack(spacing: FilmLabLayout.inset) {
+                    content
+                    ViewThatFits(in: .vertical) {
+                        cameraRail
+                        ScrollView { cameraRail }.scrollIndicators(.hidden)
+                    }
+                    .frame(minWidth: minimumRailWidth)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.vertical, FilmLabLayout.inset)
+                    .padding(.trailing, FilmLabLayout.inset)
+                }
+            } else {
+                content
+                captureSlot
+                    .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? accessibleCaptureHeight : ShutterButton.diameter)
+                    .padding(.horizontal, FilmLabLayout.inset)
             }
         }
         .onChange(of: model.status) { _, _ in setActiveControl(nil) }
@@ -46,8 +68,39 @@ struct CameraExposureControls<Content: View>: View {
         }
     }
 
+    private var cameraRail: some View {
+        VStack(spacing: FilmLabLayout.gap) {
+            CaptureFormatBar(model: model)
+            Spacer(minLength: 0)
+            if usesVerticalControls {
+                HStack(spacing: FilmLabLayout.compact) {
+                    VStack(spacing: FilmLabLayout.gap) {
+                        header
+                        railZoom
+                    }
+                    captureSlot.frame(width: verticalActionWidth)
+                }
+            } else {
+                railZoom
+                captureSlot
+            }
+            if activeControl != nil { Spacer(minLength: 0) }
+        }
+    }
+
+    @ViewBuilder private var captureSlot: some View {
+        if let exposure = model.capabilities?.exposure, let activeControl, model.status == .running {
+            adjustment(activeControl, exposure: exposure)
+                .frame(width: isWide && !usesVerticalControls ? minimumRailWidth : nil)
+                .id(activeControl)
+                .transition(.opacity)
+        } else {
+            captureControls.transition(.opacity)
+        }
+    }
+
     @ViewBuilder private var header: some View {
-        if showsCaptureFormat {
+        if !isWide {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
                     stackedHeader
@@ -76,7 +129,11 @@ struct CameraExposureControls<Content: View>: View {
     }
 
     private func readouts(_ exposure: CameraExposure) -> some View {
-        HStack(spacing: FilmLabLayout.compact) {
+        let layout =
+            usesVerticalControls
+            ? AnyLayout(VStackLayout(spacing: FilmLabLayout.compact))
+            : AnyLayout(HStackLayout(spacing: FilmLabLayout.compact))
+        return layout {
             ForEach(ExposureControl.allCases) { control in
                 controlView(control, exposure: exposure)
             }
@@ -89,16 +146,17 @@ struct CameraExposureControls<Content: View>: View {
         if let currentIndex = control.nearestStopIndex(in: exposure, stops: stops) {
             let preview = drag?.control == control ? drag : nil
             ExposureScale(
-                control: control, stops: stops, index: preview?.index ?? currentIndex,
+                control: control, axis: rulerAxis, stops: stops, index: preview?.index ?? currentIndex,
                 tickOffset: preview?.tickOffset ?? 0, isAutomatic: !exposure.isManual && preview == nil
             ) {
                 apply(control.change(to: $0))
             }
-            .gesture(scrub(control, stops: stops))
-            .padding(.horizontal, FilmLabLayout.minimumControlHeight + FilmLabLayout.compact)
+            .gesture(scrub(control, stops: stops, axis: rulerAxis))
+            .padding(.horizontal, usesVerticalControls ? FilmLabLayout.compact : FilmLabLayout.minimumControlHeight + FilmLabLayout.compact)
             .padding(.vertical, FilmLabLayout.compact)
-            .overlay(alignment: .trailing) { autoButton(isManual: exposure.isManual) }
-            .frame(maxWidth: maximumWidth)
+            .padding(.bottom, usesVerticalControls ? FilmLabLayout.minimumControlHeight : 0)
+            .overlay(alignment: usesVerticalControls ? .bottom : .trailing) { autoButton(isManual: exposure.isManual) }
+            .frame(maxWidth: usesVerticalControls ? verticalRulerWidth : maximumWidth)
             .glassEffect(.regular, in: .rect(cornerRadius: FilmLabLayout.panelCorner))
             .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
             .disabled(!model.acceptsInput)
@@ -119,7 +177,7 @@ struct CameraExposureControls<Content: View>: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Auto Exposure")
         .accessibilityAddTraits(isManual ? [] : .isSelected)
-        .padding(.trailing, FilmLabLayout.compact)
+        .padding(.trailing, usesVerticalControls ? 0 : FilmLabLayout.compact)
     }
 
     @ViewBuilder private func controlView(_ control: ExposureControl, exposure: CameraExposure) -> some View {
@@ -143,7 +201,7 @@ struct CameraExposureControls<Content: View>: View {
             .accessibilityValue(value)
             .accessibilityAddTraits(activeControl == control ? .isSelected : [])
             .accessibilityShowsLargeContentViewer()
-            .highPriorityGesture(scrub(control, stops: stops))
+            .highPriorityGesture(scrub(control, stops: stops, axis: rulerAxis))
         } else {
             let value = control.readout(in: exposure)
             readout(control, value: value)
@@ -154,14 +212,15 @@ struct CameraExposureControls<Content: View>: View {
         }
     }
 
-    private func scrub(_ control: ExposureControl, stops: [Double]) -> some Gesture {
-        DragGesture()
+    private func scrub(_ control: ExposureControl, stops: [Double], axis: Axis) -> some Gesture {
+        let direction: CGFloat = axis == .horizontal && layoutDirection == .rightToLeft ? -1 : 1
+        return DragGesture()
             .updating($dragTranslation) { value, translation, _ in
-                guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) else { return }
-                translation = value.translation.width
+                guard model.acceptsInput, let distance = axis.cameraDragDistance(value.translation) else { return }
+                translation = distance * direction
             }
             .onChanged { value in
-                guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height),
+                guard model.acceptsInput, axis.cameraDragDistance(value.translation) != nil,
                     scrubStart == nil
                 else { return }
                 setActiveControl(control)
@@ -176,7 +235,7 @@ struct CameraExposureControls<Content: View>: View {
                 scrubStart = ScrubStart(id: id, control: control, stops: stops, read: read)
             }
             .onEnded { value in
-                guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height),
+                guard model.acceptsInput, let distance = axis.cameraDragDistance(value.translation),
                     let start = scrubStart, start.control == control, activeControl == control
                 else { return }
                 scrubStart = nil
@@ -184,7 +243,7 @@ struct CameraExposureControls<Content: View>: View {
                 let capabilities = model.capabilities
                 Task {
                     guard let index = await start.read.value, model.capabilities == capabilities, activeControl == control else { return }
-                    let next = scrubbedStop(control, from: index, translation: value.translation.width, count: start.stops.count).index
+                    let next = scrubbedStop(control, from: index, translation: distance * direction, count: start.stops.count).index
                     if next != index { await model.changeExposure(control.change(to: start.stops[next])) }
                 }
             }
@@ -197,8 +256,8 @@ struct CameraExposureControls<Content: View>: View {
     }
 
     private func scrubbedStop(_ control: ExposureControl, from index: Int, translation: CGFloat, count: Int) -> ExposureDrag {
-        let direction: CGFloat = layoutDirection == .rightToLeft ? -1 : 1
-        let position = min(max(CGFloat(index) - translation * direction / ExposureScale.stopSpacing, 0), CGFloat(count - 1))
+        let direction: CGFloat = !usesVerticalControls && layoutDirection == .rightToLeft ? -1 : 1
+        let position = min(max(CGFloat(index) - translation / ExposureScale.stopSpacing, 0), CGFloat(count - 1))
         let nearest = Int(position.rounded())
         let offset = (CGFloat(nearest) - position) * ExposureScale.stopSpacing * direction
         return ExposureDrag(control: control, startIndex: index, index: nearest, tickOffset: offset)

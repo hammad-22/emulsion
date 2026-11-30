@@ -6,6 +6,7 @@ struct RecipeChip: View {
     let recipe: Recipe
     let previewImage: CGImage?
     let isSelected: Bool
+    let scrollAxis: Axis
     let action: () -> Void
 
     @ScaledMetric private var preferredWidth = 92.0
@@ -56,7 +57,7 @@ struct RecipeChip: View {
     private var visiblePreviewMask: some View {
         GeometryReader { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
-            let visible = proxy.bounds(of: .scrollView(axis: .horizontal)).map { bounds.intersection($0) } ?? bounds
+            let visible = proxy.bounds(of: .scrollView(axis: scrollAxis)).map { bounds.intersection($0) } ?? bounds
             if !visible.isEmpty {
                 let radius = min(FilmLabLayout.gap, min(visible.width, visible.height) / 2)
                 Path(roundedRect: visible, cornerRadius: radius, style: .continuous)

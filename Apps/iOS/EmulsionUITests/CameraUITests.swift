@@ -14,24 +14,45 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Aperture"].exists)
         XCTAssertFalse(app.buttons["Aperture"].exists, "A fixed aperture is a readout")
 
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        XCTAssertTrue(viewfinder.waitForExistence(timeout: 5))
+        let originalFrame = viewfinder.frame
+        let captureButton = app.buttons["Take Photo"]
+        XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(originalFrame.intersection(captureButton.frame).isEmpty)
+
+        let wideLens = app.buttons["Wide, 1×"]
+        let ultraWideLens = app.buttons["Ultra Wide, 0.5×"]
+        XCTAssertTrue(wideLens.waitForExistence(timeout: 5))
+        let zoomIsVertical = abs(wideLens.frame.midY - ultraWideLens.frame.midY) > abs(wideLens.frame.midX - ultraWideLens.frame.midX)
+
         let shutterCenter = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        shutterCenter.press(forDuration: 0.05, thenDragTo: shutterCenter.withOffset(CGVector(dx: -56, dy: 0)))
+        shutterCenter.press(
+            forDuration: 0.05, thenDragTo: shutterCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -56) : CGVector(dx: -56, dy: 0)))
         XCTAssertEqual(shutter.value as? String, "1/125")
         XCTAssertEqual(iso.value as? String, "100")
         XCTAssertFalse(app.buttons["Done"].exists)
         let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
-        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
-        let captureButton = app.buttons["Take Photo"]
-        XCTAssertTrue(viewfinder.frame.intersection(captureButton.frame).isEmpty)
+        XCTAssertTrue(scale.waitForExistence(timeout: 5))
+        XCTAssertFalse(captureButton.exists)
+        XCTAssertFalse(app.buttons["Library"].exists)
+        XCTAssertFalse(app.buttons["Recipe"].exists)
+        XCTAssertEqual(viewfinder.frame, originalFrame)
+        XCTAssertTrue(scale.frame.intersection(viewfinder.frame).isEmpty)
+        if zoomIsVertical {
+            XCTAssertGreaterThan(scale.frame.height, scale.frame.width)
+            XCTAssertEqual(shutter.frame.midX, iso.frame.midX, accuracy: 1)
+            XCTAssertLessThan(shutter.frame.midY, iso.frame.midY)
+        }
         if app.frame.height >= app.frame.width * 2 {
-            XCTAssertGreaterThan(scale.frame.minY, captureButton.frame.maxY)
-            XCTAssertGreaterThanOrEqual(captureButton.frame.minY, viewfinder.frame.maxY)
+            XCTAssertGreaterThanOrEqual(scale.frame.minY, originalFrame.maxY)
             XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
         }
 
         iso.tap()
         let scaleCenter = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        scaleCenter.press(forDuration: 0.05, thenDragTo: scaleCenter.withOffset(CGVector(dx: -28, dy: 0)))
+        scaleCenter.press(
+            forDuration: 0.05, thenDragTo: scaleCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -28) : CGVector(dx: -28, dy: 0)))
         XCTAssertEqual(iso.value as? String, "140")
         XCTAssertEqual(shutter.value as? String, "1/125")
         app.buttons["Auto Exposure"].tap()
@@ -39,6 +60,7 @@ final class CameraUITests: XCTestCase {
         XCTAssertEqual(iso.value as? String, "Auto")
         iso.tap()
         XCTAssertFalse(app.buttons["Auto Exposure"].exists)
+        XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -121,6 +143,7 @@ final class CameraUITests: XCTestCase {
         let warm = app.buttons["Warm Light"]
         XCTAssertTrue(warm.waitForExistence(timeout: 2))
         XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
+        XCTAssertFalse(app.buttons["Wide, 1×"].exists, "Opening filters replaces the zoom buttons")
         if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)
@@ -130,6 +153,8 @@ final class CameraUITests: XCTestCase {
         XCTAssertEqual(recipe.value as? String, "Warm Light")
         sleep(1)
         keepScreenshot(app, named: "Camera 2b Warm Light")
+        recipe.tap()
+        XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 2))
 
         viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
         XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.focusReticle].waitForExistence(timeout: 1))

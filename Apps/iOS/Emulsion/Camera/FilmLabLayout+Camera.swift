@@ -8,3 +8,11 @@ extension FilmLabLayout {
     static let largestCameraTextSize = DynamicTypeSize.accessibility1
     static let cameraControlFade = Animation.easeInOut(duration: 0.2)
 }
+
+extension Axis {
+    func cameraDragDistance(_ translation: CGSize) -> CGFloat? {
+        let primary = self == .vertical ? translation.height : translation.width
+        let cross = self == .vertical ? translation.width : translation.height
+        return abs(primary) > abs(cross) ? primary : nil
+    }
+}
