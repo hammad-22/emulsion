@@ -436,27 +436,38 @@ extern "C" float4 highlightCellTent(coreimage::sampler cells, float4 frame, core
     }
     return float4(sum/max(total,1e-6),1.0);
 }
-// Smoothed cell sums A = Σw_T·T, B = Σw_S·S and (U = Σw_T, V = Σw_T·saturated) → (stops over the clip per channel,
-// lower-bound share): stops = clamp(log2(max(A/B, 1)), 0, limits.x) where B > limits.y, else 0; share = V/U where
-// U > limits.y, else 0. The share is in alpha, unpremultiplied (HighlightEnergyMap.image's layout).
-extern "C" float4 highlightEnergyCells(coreimage::sample_t trueSums, coreimage::sample_t sceneSums, coreimage::sample_t weights,
-                                       float4 limits) {
-    float3 a=trueSums.rgb, b=sceneSums.rgb;
-    float3 stops=select(float3(0.0),clamp(log2(max(a/max(b,1e-30),1.0)),0.0,limits.x),b>limits.y);
-    return float4(stops,weights.r>limits.y?weights.g/weights.r:0.0);
+// Smoothed cell sums A = Σw_T·T and (U = Σw_T, V = Σw_T·saturated) → (the cell's light Q = A/U relative to the clip
+// level, lower-bound share): Q = clamp(A/U · limits.z, 0, limits.x) per channel where U > limits.y, else 0, limits.z =
+// 1/clip level; share = V/U where U > limits.y, else 0. The share is in alpha, unpremultiplied (HighlightEnergyMap.image's
+// layout; HighlightEnergyMap.cellLight).
+extern "C" float4 highlightEnergyCells(coreimage::sample_t trueSums, coreimage::sample_t weights, float4 limits) {
+    float u=weights.r;
+    bool clipped=u>limits.y;
+    float3 q=clipped?clamp(trueSums.rgb/u*limits.z,0.0,limits.x):float3(0.0);
+    return float4(q,clipped?weights.g/u:0.0);
 }
-// Scene light (working space, premultiplied) with its clipped light c (highlightClippedLight, maybe resampled) brought back
-// up by the measured map (stops per channel in rgb, sampled at the pixel): the true light p + t·max(c, 0)·(2^stops − 1),
-// t ≤ 1 the largest share that keeps the brightest channel within maxLight (Halation.maxTrueLight), premultiplied as the
-// scene. The film kernels and halationSource both read it (Halation.trueLight).
-extern "C" float4 highlightTrueLight(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t map,
-                                     float maxLight) {
+// Clipped light c (highlightClippedLight, maybe resampled; working space) and the measured map's light q (rgb, relative
+// to the clip level at the measurement's white balance, sampled at the pixel) → the light the true light adds, opaque:
+// max(w·L·q − c, 0) = w·max(L·q − S′, 0) per channel, with L the rows m0..m2 (the clip level × the white-balance transform)
+// and w = smoothstep(energy.y, energy.z, brightest channel of c), the clipped weight of the developed light S′ wherever it
+// clipped fully (Halation.addedLight). The measured light replaces Apple's rebuilt clipped light instead of scaling it.
+extern "C" float4 highlightAddedLight(coreimage::sample_t clippedLight, coreimage::sample_t map, float4 m0, float4 m1, float4 m2,
+                                      float4 energy) {
+    float3 c=max(clippedLight.rgb,0.0);
+    float w=smoothstep(energy.y,energy.z,max(c.x,max(c.y,c.z)));
+    float3 light=float3(dot(m0.xyz,map.rgb),dot(m1.xyz,map.rgb),dot(m2.xyz,map.rgb));
+    return float4(max(w*light-c,0.0),1.0);
+}
+// Scene light (working space, premultiplied) and the added light d (highlightAddedLight, maybe averaged down) → the true
+// light p + t·d, t ≤ 1 the largest share that keeps the brightest channel within maxLight (Halation.maxTrueLight),
+// premultiplied as the scene. The film kernels and halationSource both read it (Halation.trueLight).
+extern "C" float4 highlightTrueLight(coreimage::sample_t sample, coreimage::sample_t added, float maxLight) {
     float a=sample.a;
     float3 p=sample.rgb/max(a,1e-6);
-    float3 added=max(clippedLight.rgb,0.0)*(exp2(map.rgb)-1.0);
+    float3 d=max(added.rgb,0.0);
     float room=max(maxLight-max(p.x,max(p.y,p.z)),0.0);
-    float t=min(1.0,room/max(max(added.x,max(added.y,added.z)),1e-30));
-    return float4((p+t*added)*a,a);
+    float t=min(1.0,room/max(max(d.x,max(d.y,d.z)),1e-30));
+    return float4((p+t*d)*a,a);
 }
 // Layer exposures M (halationSource of the true light) and E (halationSourceClipped), opaque, and the map (lower-bound share b in
 // alpha) → per layer mix(M, max(M, E), b): where the measurement saturated, the larger of the measured and the estimated.

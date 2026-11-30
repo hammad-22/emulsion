@@ -99,7 +99,7 @@ struct HighlightMeasurerTests {
     @Test func localSearchFindsNearMoversOnly() throws {
         let frames = SimulatedFrames(HighlightTruthScenes.nightTraffic(), darkFrames: [.init(nominalStops: 5), .init(nominalStops: 10)])
         let result = try frames.measure(.noBoost)
-        var lines = ["Local search, nightTraffic {5,10}, noBoost: region: stops at each light's centre"]
+        var lines = ["Local search, nightTraffic {5,10}, noBoost: region: stops over the clip level at each light's centre"]
         let centres: [(String, [(Int, Int)], Bool)] = [
             ("headlights moved 12px", [(150, 300), (190, 300)], true), ("tail lights moved 25px", [(300, 345), (360, 345)], true),
             ("headlights moved 60px", [(230, 250), (350, 250)], false), ("vanished", [(490, 60)], false),
@@ -107,15 +107,20 @@ struct HighlightMeasurerTests {
             ("lamp r8 +10 (fixed)", [(260, 130)], true),
         ]
         for (name, points, isFound) in centres {
-            let stops = points.map { result.map.cell(atPixelX: $0.0, y: $0.1).stops.max() }
+            let stops = points.map { HighlightEnergyMap.stopsOverClip(result.map.cell(atPixelX: $0.0, y: $0.1).light) }
             lines.append("  \(name): " + stops.map { String(format: "%.2f", $0) }.joined(separator: ", "))
             for value in stops { #expect(isFound ? value > 3 : value == 0, "\(name): \(value)") }
         }
         // Every 60 px mover is about 50 px edge to edge from the nearest light seen only in the dark frames, past the
-        // window (1.5 mm, 21 px here): no cell of its region may take a match, not only its centre.
-        for region in frames.scene.regions where region.name.contains("moved 60px") || region.name.hasPrefix("vanished") {
-            let worst = region.y.flatMap { y in region.x.map { x in result.map.cell(atPixelX: x, y: y).stops.max() } }.max() ?? 0
-            #expect(worst == 0, "\(region.name): \(worst) stops")
+        // window (1.5 mm, 21 px here): no clipped pixel of its region may take a match, not only its centre. (Cells where
+        // only the dark frames saw the moved light hold it, but nothing clipped there takes it.)
+        let scene = frames.scene
+        for region in scene.regions where region.name.contains("moved 60px") || region.name.hasPrefix("vanished") {
+            let clipped = region.y.flatMap { y in region.x.map { (x: $0, y: y) } }.filter {
+                Double(scene.truth[$0.y * scene.width + $0.x].max()) > HighlightTruthScenes.clipLevel
+            }
+            let worst = clipped.map { HighlightEnergyMap.stopsOverClip(result.map.cell(atPixelX: $0.x, y: $0.y).light) }.max() ?? 0
+            #expect(!clipped.isEmpty && worst == 0, "\(region.name): \(worst) stops")
         }
         let s = result.shares
         lines.append(

@@ -137,12 +137,13 @@ extension HDRISceneRenders {
             let (boxWidth, boxHeight) = (Double(maxX - minX + 1), Double(maxY - minY + 1))
             let aspect = max(boxWidth, boxHeight) / min(boxWidth, boxHeight)
             let trueStops = log2(trueMax.reduce(0, +) / trueMax.reduce(0) { $0 + min($1, clip) })
-            // The map's energy over the region: the halation source adds c·(2^s − 1), so its stops are log2(Σ c·2^s / Σ c),
-            // s the cell's largest channel stops and c the captured light's brightest channel.
+            // The map's energy over the region: the true light puts the cell's light q (relative to the clip level) where
+            // the capture clipped, so its stops are log2(Σ max(clip·q, c) / Σ c), on the brightest channel, c the
+            // captured light's.
             var (boosted, captured) = (0.0, 0.0)
             for (p, (x, y)) in zip(pixels, zip(xs, ys)) {
                 let c = Double(capture.main[p].max())
-                boosted += c * exp2(capture.map.cell(atPixelX: x, y: y).stops.max())
+                boosted += max(clip * capture.map.cell(atPixelX: x, y: y).light.max(), c)
                 captured += c
             }
             let radius = (Double(pixels.count) / .pi).squareRoot() * mm

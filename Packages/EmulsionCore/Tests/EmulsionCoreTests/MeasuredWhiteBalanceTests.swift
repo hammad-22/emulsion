@@ -1,0 +1,252 @@
+import CoreImage
+import EmulsionFixtures
+import Foundation
+import Testing
+import simd
+
+@testable import EmulsionCore
+
+/// A map measured as shot, carried to another white balance by the fitted `WhiteBalanceTransform` (MOV-158), against a
+/// map measured at that white balance and the truth (the scene 8 stops darker, unclipped, developed there and scaled
+/// back), per lamp, on synthetic DNGs (a linear main frame, Bayer dark frames 5 and 10 stops under).
+@Suite(.serialized)
+struct MeasuredWhiteBalanceTests {
+    private static var developer: Developer { EmulsionTestCase.sharedRenderer.developer }
+    static let balances: [(name: String, whiteBalance: CameraWhiteBalance?)] = [
+        ("as shot", nil), ("5000 K", CameraWhiteBalance(temperature: 5000, tint: 0)),
+        ("3200 K tint 10", CameraWhiteBalance(temperature: 3200, tint: 10)),
+    ]
+    /// The as-shot map's added light per lamp, carried, within this share of the map measured at the render's balance.
+    static let acceptance = 0.05
+    private static let truthStops = 8.0
+    private static let boxMargin = 4
+
+    /// One lamp at one balance: added light summed over its box (all channels).
+    struct Lamp {
+        let name: String
+        /// The as-shot map carried by the chosen form, the cone diagonal and the free 3×3.
+        let carried: Double
+        let carriedCone: Double
+        let carriedFree: Double
+        /// The map measured at this balance (identity transform).
+        let there: Double
+        /// T′ − S′ where the develop clipped.
+        let truth: Double
+        /// Where the scene's true light is under the clip (a soft lamp's edge): added by the carried map, and where
+        /// nothing clipped in this develop (must be 0).
+        let underClip: Double
+        let unclipped: Double
+
+        var error: Double { carried / there - 1 }
+    }
+
+    struct Balance {
+        let name: String
+        let transform: WhiteBalanceTransform
+        let cat16Residual: Double
+        let lamps: [Lamp]
+    }
+
+    /// The table for `scene` at `balances`.
+    static func table(
+        _ scene: HighlightTruthScenes.Scene, balances: [(name: String, whiteBalance: CameraWhiteBalance?)] = balances
+    ) throws -> [Balance] {
+        let main = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
+        let darkFrames = [5.0, 10].map {
+            DarkFrame(data: HighlightMeasurementFileTests.dng(scene, .bayerRGGB, stops: $0), exposureStops: $0)
+        }
+        let unclipped = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: truthStops)
+        let asShotMeasurement = try #require(try developer.measureHighlights(main: main, darkFrames: darkFrames))
+        let asShotMap = asShotMeasurement.map
+        // The fixture is about the white balance: its dark frames must register where they were taken.
+        for frame in asShotMeasurement.report.darkFrames {
+            #expect(frame.isRegistered && hypot(frame.registrationShiftX, frame.registrationShiftY) < 1, "\(scene.name): \(frame)")
+        }
+        let decoder = try #require(developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
+        let anchor = decoder.exposureAnchorStops
+        let truthDecoder = try #require(
+            developer.rawDecoder(unclipped, maxDimension: HighlightMeasurer.measurementLongEdge, exposureAnchorStops: anchor))
+        let sampleDecoder = try #require(
+            developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
+        let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
+        let renderer = EmulsionTestCase.sharedRenderer
+        let width = scene.width
+        let lampClip = Float(HighlightTruthScenes.clipLevel)
+        var results = [Balance]()
+        for (name, balance) in balances {
+            let negative = try decoder.negative(whiteBalance: balance)
+            let clip = try #require(negative.clipLevel)
+            let plain = Kernels.floats(negative.image)
+            let truth = Kernels.floats(try truthDecoder.negative(whiteBalance: balance).image).map { $0 * Float(exp2(truthStops)) }
+            let clipped = Kernels.floats(try renderer.kernels.clippedLight(of: negative.image, clipLevel: clip))
+            let current = try sampleDecoder.whiteBalanceSample(balance)
+            let transform = try WhiteBalanceTransform(from: asShotSample, to: current)
+            let pairs = WhiteBalanceSample.usablePairs(asShotSample, current)
+            let cat16Residual =
+                balance == nil
+                ? 0 : WhiteBalanceTransform(fittedTo: pairs, cone: WhiteBalanceTransform.cat16ConeFromWorking).coneDiagonalResidual
+            let coneMatrix =
+                balance == nil
+                ? matrix_identity_double3x3 : WhiteBalanceTransform.coneDiagonal(pairs, cone: WhiteBalanceTransform.coneFromWorking)
+            let freeMatrix = balance == nil ? matrix_identity_double3x3 : (WhiteBalanceTransform.free(pairs) ?? coneMatrix)
+            let mapThere =
+                balance == nil
+                ? asShotMap
+                : try #require(
+                    try developer.measureHighlights(main: main, darkFrames: darkFrames, unmatched: .measuredBest, whiteBalance: balance)
+                ).map
+            func added(_ map: HighlightEnergyMap, _ matrix: simd_double3x3) throws -> [Float] {
+                let carried = WhiteBalanceTransform(
+                    matrix: matrix, form: .free, residual: 0, coneDiagonalResidual: 0, freeResidual: 0, conditioning: 0, sampleCount: 0)
+                let exposed = Kernels.floats(
+                    try renderer.exposedScene(negative.withHighlightEnergy(map, whiteBalanceTransform: carried), Adjustments()))
+                return zip(exposed, plain).map { $0 - $1 }
+            }
+            let (carried, carriedCone, carriedFree, there) = (
+                try added(asShotMap, transform.matrix), try added(asShotMap, coneMatrix), try added(asShotMap, freeMatrix),
+                try added(mapThere, matrix_identity_double3x3)
+            )
+            func sum(_ values: [Float], _ i: Int) -> Double { Double(values[i * 4] + values[i * 4 + 1] + values[i * 4 + 2]) }
+            var lamps = [Lamp]()
+            for region in scene.regions {
+                var totals = [Double](repeating: 0, count: 7)
+                for y in max(region.y.lowerBound - boxMargin, 0)..<min(region.y.upperBound + boxMargin, scene.height) {
+                    for x in max(region.x.lowerBound - boxMargin, 0)..<min(region.x.upperBound + boxMargin, width) {
+                        let i = y * width + x
+                        totals[0] += sum(carried, i)
+                        totals[1] += sum(carriedCone, i)
+                        totals[2] += sum(carriedFree, i)
+                        totals[3] += sum(there, i)
+                        let developClipped = max(clipped[i * 4], clipped[i * 4 + 1], clipped[i * 4 + 2]) > 0
+                        if developClipped { totals[4] += sum(truth, i) - sum(plain, i) }
+                        if scene.truth[i].max() <= lampClip { totals[5] += sum(carried, i) }
+                        if !developClipped { totals[6] += sum(carried, i) }
+                    }
+                }
+                lamps.append(
+                    Lamp(
+                        name: region.name, carried: totals[0], carriedCone: totals[1], carriedFree: totals[2], there: totals[3],
+                        truth: totals[4], underClip: totals[5], unclipped: totals[6]))
+            }
+            results.append(Balance(name: name, transform: transform, cat16Residual: cat16Residual, lamps: lamps))
+        }
+        print(report(scene.name, results))
+        return results
+    }
+
+    static func report(_ name: String, _ results: [Balance]) -> String {
+        func percent(_ a: Double, _ b: Double) -> String { String(format: "%+.1f%%", (a / b - 1) * 100) }
+        var lines = ["MOV-158 white balance, \(name): per lamp, carried as-shot map (chosen | cone | free) vs map there vs truth"]
+        for balance in results {
+            let t = balance.transform
+            lines.append(
+                String(
+                    format: "  %@: form %@, residual %.4f (cone Bradford %.4f, CAT16 %.4f, free %.4f), conditioning %.2e, %d samples",
+                    balance.name, t.form.rawValue, t.residual, t.coneDiagonalResidual, balance.cat16Residual, t.freeResidual,
+                    t.conditioning, t.sampleCount))
+            for lamp in balance.lamps {
+                lines.append(
+                    String(
+                        format: "    %@: carried %.1f (%@ vs there; cone %@, free %@) | there %.1f | truth %.1f (carried %@, there %@)"
+                            + " | under the clip %.2f, unclipped %.2f",
+                        lamp.name, lamp.carried, percent(lamp.carried, lamp.there), percent(lamp.carriedCone, lamp.there),
+                        percent(lamp.carriedFree, lamp.there), lamp.there, lamp.truth, percent(lamp.carried, lamp.truth),
+                        percent(lamp.there, lamp.truth), lamp.underClip, lamp.unclipped))
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The colour chart: enough colour for the free 3×3, which then carries every lamp within the acceptance.
+    @Test func aColorChartCarriesItsLampsFreely() throws {
+        let results = try Self.table(HighlightTruthScenes.colorChartLamps())
+        for balance in results.dropFirst() {
+            #expect(balance.transform.form == .free, "\(balance.name): \(balance.transform.conditioning)")
+            for lamp in balance.lamps {
+                #expect(abs(lamp.error) <= Self.acceptance, "\(balance.name) \(lamp.name): \(lamp.error)")
+                #expect(lamp.unclipped == 0)
+            }
+        }
+    }
+
+    /// Soft lamps: carried within the acceptance, nothing added where nothing clipped.
+    @Test func softLampsAreCarriedAndAddNothingWhereNothingClipped() throws {
+        let results = try Self.table(HighlightTruthScenes.softLamps())
+        for balance in results.dropFirst() {
+            for lamp in balance.lamps {
+                #expect(abs(lamp.error) <= Self.acceptance, "\(balance.name) \(lamp.name): \(lamp.error)")
+            }
+        }
+        #expect(results.allSatisfy { $0.lamps.allSatisfy { $0.unclipped == 0 } })
+    }
+
+    /// An editor-sized preview (1024 px, a draft decode with the full-size develop's clipped light, as the editor makes
+    /// it) against the full-size render of a 2048 px DNG (nightLamps × 4), as shot and at 3200 K tint 10, both with the
+    /// map carried by the same transform: the light the map adds (times each pixel's area) and Night Glow's glow (the
+    /// render less the same at halation 0, Display P3 codes; the export scaled to the preview's size).
+    @Test func editorPreviewAddsTheExportsLight() throws {
+        let scene = HighlightTruthScenes.nightLamps().upsampled(by: 4)
+        let main = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
+        let darkFrames = [5.0, 10].map {
+            DarkFrame(data: HighlightMeasurementFileTests.dng(scene, .bayerRGGB, stops: $0), exposureStops: $0)
+        }
+        let map = try #require(try Self.developer.measureHighlights(main: main, darkFrames: darkFrames)).map
+        let renderer = EmulsionTestCase.sharedRenderer
+        let fullDecoder = try #require(Self.developer.rawDecoder(main))
+        let anchor = fullDecoder.exposureAnchorStops
+        let previewDecoder = try #require(Self.developer.rawDecoder(main, maxDimension: 1024, exposureAnchorStops: anchor))
+        let sampleDecoder = try #require(
+            Self.developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
+        let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
+        var look = CuratedLooks.nightGlow
+        look.grain = 0
+        var plainLook = look
+        plainLook.halation = 0
+        var lines = ["MOV-158 editor preview (1024 px) vs full size (2048 px), nightLamps×4, measured map, Night Glow"]
+        for (name, balance) in [Self.balances[0], Self.balances[2]] {
+            let transform = try WhiteBalanceTransform(from: asShotSample, to: try sampleDecoder.whiteBalanceSample(balance))
+            let developed = try fullDecoder.negative(whiteBalance: balance)
+            let light = try #require(try renderer.measureClippedLight(of: developed))
+            let full = developed.withHighlightEnergy(map, whiteBalanceTransform: transform)
+            let preview = try renderer.preview(
+                try previewDecoder.negative(whiteBalance: balance), longestEdge: 1024, clippedLight: light
+            ).withHighlightEnergy(map, whiteBalanceTransform: transform)
+            func added(_ negative: Negative) throws -> SIMD3<Double> {
+                let area = pow(Double(scene.width) / negative.size.width, 2)
+                let exposed = MeasuredPreviewConservationTests.sum(Kernels.floats(try renderer.exposedScene(negative, look)))
+                return (exposed - MeasuredPreviewConservationTests.sum(Kernels.floats(negative.image))) * area
+            }
+            func glow(_ negative: Negative, scale: CGFloat) throws -> (total: Double, rim: Double) {
+                func codes(_ a: Adjustments) throws -> [SIMD3<Double>] {
+                    var image = try renderer.render(negative, a)
+                    if scale < 1 { image = image.lanczosScaled(by: scale).cropped(to: preview.image.extent) }
+                    return EmulsionTestCase.codes(image)
+                }
+                var (total, rim) = (0.0, 0.0)
+                for (with, without) in zip(try codes(look), try codes(plainLook)) {
+                    let change = with - without
+                    total += simd_max(change, .zero).sum()
+                    rim += max(change.x - (change.y + change.z) / 2 - Self.rimNoiseCodes, 0)
+                }
+                return (total, rim)
+            }
+            let (previewAdded, fullAdded) = (try added(preview), try added(full))
+            let (previewGlow, fullGlow) = (try glow(preview, scale: 1), try glow(full, scale: preview.size.width / full.size.width))
+            let addedError = (previewAdded - fullAdded) / fullAdded
+            lines.append(
+                String(
+                    format: "  %@ (%@): added light full %.4g preview %+.2f%% %+.2f%% %+.2f%%; glow full %.0f preview %+.1f%%;"
+                        + " rim red excess full %.0f preview %+.1f%%", name, transform.form.rawValue, fullAdded.sum(),
+                    100 * addedError.x, 100 * addedError.y, 100 * addedError.z, fullGlow.total,
+                    100 * (previewGlow.total / fullGlow.total - 1), fullGlow.rim, 100 * (previewGlow.rim / fullGlow.rim - 1)))
+            #expect(simd_reduce_max(simd_abs(addedError)) < Self.editorAddedTolerance, "\(name): \(addedError)")
+        }
+        print(lines.joined(separator: "\n"))
+    }
+
+    /// Red excess under this many codes is rounding, not a rim.
+    private static let rimNoiseCodes = 1.0
+    /// The editor preview's added light within this share of the full size's per channel (a draft decode, not a resize
+    /// of the full develop, so not the conservation tests' 0.01%).
+    private static let editorAddedTolerance = 0.02
+}

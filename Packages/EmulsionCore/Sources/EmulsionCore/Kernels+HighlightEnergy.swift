@@ -1,30 +1,38 @@
 import CoreImage
 import Foundation
+import simd
 
 /// The highlight energy map's cells as `Kernels.highlightEnergyCells` builds them: the 3×3-smoothed sums A = w_T·T,
-/// B = w_S·S and (U, V, w_S·max S) as `HighlightEnergyMap.measured` defines them, and the cell values.
+/// B = w_S·S and (U, V, w_S·max S) as `HighlightEnergyMap.measured` defines them, the clip level, and the cell values.
 struct HighlightEnergyCells {
     let trueSums: HighlightEnergyMap.Plane
     let sceneSums: HighlightEnergyMap.Plane
     let weights: HighlightEnergyMap.Plane
-    /// RGBA per cell, top row first: stops r, g, b and the lower-bound share.
+    /// RGBA per cell, top row first: light r, g, b relative to the clip level and the lower-bound share.
     let values: [Float]
+    let clipLevel: Double
     let imageWidth: Int
     let imageHeight: Int
 }
 
 /// A negative's measured highlight energy map, its clipped light (`highlightClippedLight`, a preview's measured one when
-/// attached) at the image's size and the developed (clipped) light it came from: what the film's true light and
-/// halation's measured source read (MOV-158).
+/// attached) at the image's size, the developed (clipped) light it came from and what carries the map's light to this
+/// develop: what the film's true light and halation's measured source read (MOV-158).
 struct MeasuredHighlights {
     let map: HighlightEnergyMap
     let light: CIImage
     let clippedScene: CIImage
+    /// The map's light (relative to the clip level, at the measurement's white balance) → this develop's working-space
+    /// light: the clip level × the white-balance transform (`WhiteBalanceTransform`; identity as shot and for photos
+    /// that aren't RAW).
+    let lightTransform: simd_double3x3
+    /// The clipped weight's range (`Halation.clippedRange`).
+    let energy: SIMD4<Double>
     /// The look's estimated source, where it raises a lower bound, times `Halation.maxReturn` over the render's return:
     /// its assumed energy was calibrated with `maxReturn`, so this keeps its glow what the estimate path gives.
     let estimateScale: Double
     /// A preview's full-size clipped light, which `light` was averaged down from: the measured light is added at that
-    /// size (`Kernels.trueLight(of:stops:)`). Nil at full size or without one.
+    /// size (`Kernels.addedLight(of:measuredLight:)`). Nil at full size or without one.
     var fullSizeLight: CIImage? = nil
 }
 
@@ -44,8 +52,8 @@ extension Kernels {
     ) throws -> HighlightEnergyMap {
         let cells = try highlightEnergyCells(scene: scene, trueLight: trueLight, saturated: saturated, clipLevel: clipLevel)
         let statistics = HighlightEnergyMap.cellMap(
-            trueSums: cells.trueSums, sceneSums: cells.sceneSums, weights: cells.weights, imageWidth: cells.imageWidth,
-            imageHeight: cells.imageHeight, source: source, ceilingStops: ceilingStops)
+            trueSums: cells.trueSums, sceneSums: cells.sceneSums, weights: cells.weights, clipLevel: clipLevel,
+            imageWidth: cells.imageWidth, imageHeight: cells.imageHeight, source: source, ceilingStops: ceilingStops)
         return HighlightEnergyMap(
             width: statistics.width, height: statistics.height, imageWidth: cells.imageWidth, imageHeight: cells.imageHeight,
             values: cells.values, source: source, ceilingStops: ceilingStops, clippedShare: statistics.clippedShare,
@@ -72,12 +80,12 @@ extension Kernels {
         let trueSums = try cells(run(highlightClippedLight, frame, [t, energy]))
         let sceneSums = try cells(run(highlightClippedLight, frame, [s, energy]))
         let weights = try cells(run(highlightMeasureWeights, frame, [s, t, mask, energy]))
-        let limits = CIVector(x: HighlightEnergyMap.maxStops, y: HighlightEnergyMap.emptyEnergy, z: 0, w: 0)
-        let cellValues = try run(highlightEnergyCells, sceneSums.extent, [trueSums, sceneSums, weights, limits])
+        let limits = CIVector(x: HighlightEnergyMap.maxLight, y: HighlightEnergyMap.emptyEnergy, z: 1 / clipLevel, w: 0)
+        let cellValues = try run(highlightEnergyCells, sceneSums.extent, [trueSums, weights, limits])
         defer { Self.measurementContext.clearCaches() }
         return HighlightEnergyCells(
             trueSums: Self.plane(trueSums), sceneSums: Self.plane(sceneSums), weights: Self.plane(weights),
-            values: Self.floats(cellValues), imageWidth: imageWidth, imageHeight: imageHeight)
+            values: Self.floats(cellValues), clipLevel: clipLevel, imageWidth: imageWidth, imageHeight: imageHeight)
     }
 
     /// `cells` (opaque, at the origin) averaged with their neighbours by the 3×3 tent (kernel `highlightCellTent`).
@@ -91,39 +99,35 @@ extension Kernels {
         return smoothed
     }
 
-    /// The true light of `measured`'s clipped scene: its clipped light brought back up by the map's stops (kernel
-    /// `highlightTrueLight`), what the film is exposed to.
+    /// The true light of `measured`'s clipped scene: the developed light with its clipped part replaced by the map's
+    /// measured light (kernels `highlightAddedLight` and `highlightTrueLight`), what the film is exposed to.
     func trueLight(_ measured: MeasuredHighlights) throws -> CIImage {
-        try trueLight(of: measured, stops: measured.map.image(over:))
+        try trueLight(of: measured, measuredLight: measured.map.image(over:))
     }
 
-    /// `measured`'s clipped scene with its clipped light brought back up by `stops` (made over a given extent). With a
-    /// preview's full-size clipped light, the added light c·(2^stops − 1) is made at that size and averaged down as the
-    /// clipped light was (`fitted`), so a preview adds the energy the full size adds: stops are a log, so sampling them
-    /// at the preview loses a small lamp's energy beside empty cells, and spreading their largest takes a noisy edge
-    /// cell's (`MeasuredPreviewConservationTests`).
-    func trueLight(of measured: MeasuredHighlights, stops: (CGRect) -> CIImage) throws -> CIImage {
+    /// `measured`'s clipped scene with the light `measuredLight` (relative to the clip level, made over a given extent)
+    /// put in where it clipped, capped at `Halation.maxTrueLight`.
+    func trueLight(of measured: MeasuredHighlights, measuredLight: (CGRect) -> CIImage) throws -> CIImage {
         let scene = measured.clippedScene
-        guard let full = measured.fullSizeLight, full.extent.width > scene.extent.width else {
-            return try trueLight(of: scene, light: measured.light, stops: stops(scene.extent))
+        let added = try addedLight(of: measured, measuredLight: measuredLight)
+        return try run(highlightTrueLight, scene.extent, [scene, added, Halation.maxTrueLight])
+    }
+
+    /// The light the true light adds over `measured`'s clipped scene, w·max(L·q − S′, 0) (`highlightAddedLight`). With a
+    /// preview's full-size clipped light it is made at that size and averaged down as the clipped light was (`fitted`),
+    /// so a preview adds the light the full size adds: the map sampled at the preview loses a small lamp's light beside
+    /// empty cells (`MeasuredPreviewConservationTests`).
+    func addedLight(of measured: MeasuredHighlights, measuredLight: (CGRect) -> CIImage) throws -> CIImage {
+        let scene = measured.clippedScene
+        func added(_ light: CIImage, over extent: CGRect) throws -> CIImage {
+            try run(
+                highlightAddedLight, extent,
+                [light, measuredLight(extent)] + CIVector.rows(of: measured.lightTransform) + [CIVector(measured.energy)])
         }
-        let added = try fitted(trueLight(of: Self.constant(0, over: full.extent), light: full, stops: stops(full.extent)), to: scene.extent)
-        // 1 stop: 2^1 − 1 = 1, so the kernel adds the averaged light as it is.
-        return try trueLight(of: scene, light: added, stops: Self.constant(1, over: scene.extent))
-    }
-
-    /// `value` in rgb, alpha 1, over `extent`, with no color space.
-    static func constant(_ value: Float, over extent: CGRect) -> CIImage {
-        let pixel: [Float] = [value, value, value, 1]
-        return CIImage(
-            bitmapData: pixel.withUnsafeBytes { Data($0) }, bytesPerRow: 4 * MemoryLayout<Float>.size, size: CGSize(width: 1, height: 1),
-            format: .RGBAf, colorSpace: nil
-        ).clampedToExtent().cropped(to: extent)
-    }
-
-    /// `scene` with its clipped `light` brought back up by `stops` (rgb, over its extent), capped at `Halation.maxTrueLight`.
-    func trueLight(of scene: CIImage, light: CIImage, stops: CIImage) throws -> CIImage {
-        try run(highlightTrueLight, scene.extent, [scene, light, stops, Halation.maxTrueLight])
+        guard let full = measured.fullSizeLight, full.extent.width > scene.extent.width else {
+            return try added(measured.light, over: scene.extent)
+        }
+        return try fitted(added(full, over: full.extent), to: scene.extent)
     }
 
     /// The halation source of `trueLight` (`trueLight(_:)` of `measured`); where the map is only a lower bound and the

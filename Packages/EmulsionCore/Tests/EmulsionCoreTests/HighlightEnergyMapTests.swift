@@ -10,7 +10,8 @@ struct HighlightEnergyMapTests {
     private static let clip = HighlightTruthScenes.clipLevel
     private static let energy = Halation.clippedRange(clipLevel: clip)
 
-    @Test func cellStopsAddBackExactlyTheMeasuredExcess() throws {
+    /// Each cell holds its clipped pixels' mean true light, so on uniform lamps the light added back is the excess exactly.
+    @Test func cellLightAddsBackExactlyTheMeasuredExcess() throws {
         let scene = HighlightTruthScenes.nightLamps()
         let capture = scene.capture(darkFrameStops: 8, addsNoise: false)
         #expect(capture.map.width == scene.width && capture.map.height == scene.height)
@@ -20,8 +21,7 @@ struct HighlightEnergyMapTests {
                 let s = SIMD3<Double>(capture.main[y * scene.width + x])
                 let w = Halation.clippedWeight(s, energy: Self.energy)
                 guard w > 0 else { continue }
-                let stops = capture.map.cell(atPixelX: x, y: y).stops
-                let added = w * s * (SIMD3(exp2(stops.x), exp2(stops.y), exp2(stops.z)) - 1)
+                let added = Self.addedLight(s, capture.map.cell(atPixelX: x, y: y).light)
                 let excess = w * (SIMD3<Double>(scene.truth[y * scene.width + x]) - s)
                 for c in 0..<3 { #expect(abs(added[c] - excess[c]) <= 1e-4 * excess[c]) }
                 checked += 1
@@ -55,8 +55,7 @@ struct HighlightEnergyMapTests {
             for x in 0..<width {
                 let s = SIMD3<Double>(scene[y * width + x])
                 let w = Halation.clippedWeight(s, energy: Self.energy)
-                let stops = map.cell(atPixelX: x, y: y).stops
-                recovered += w * s * (SIMD3(exp2(stops.x), exp2(stops.y), exp2(stops.z)) - 1)
+                recovered += Self.addedLight(s, map.cell(atPixelX: x, y: y).light)
                 excess += w * (SIMD3<Double>(truth[y * width + x]) - s)
             }
         }
@@ -98,23 +97,34 @@ struct HighlightEnergyMapTests {
         #expect(simd_distance(source, measured + (SIMD3(8.8, 9.5, 0) - measured) * share) < 1e-12)
     }
 
-    /// The true light of a fully clipped pixel, none added under the clip, and the cap keeping the added light's hue.
-    @Test func trueLightRestoresAFullyClippedPixel() {
+    /// The light the map adds to `scene` at the clip level, as shot.
+    private static func addedLight(_ scene: SIMD3<Double>, _ light: SIMD3<Double>, transform: simd_double3x3 = matrix_identity_double3x3)
+        -> SIMD3<Double>
+    {
+        Halation.addedLight(
+            clippedLight: Halation.clippedLight(scene, energy: energy), measuredLight: light, lightTransform: clip * transform,
+            energy: energy)
+    }
+
+    /// A fully clipped pixel takes the measured light (carried by the white-balance transform), nothing is added under
+    /// the clip or where the measured light is under the developed one, and the cap keeps the added light's hue.
+    @Test func trueLightReplacesAFullyClippedPixel() {
         let scene = SIMD3(repeating: Self.clip)
-        let clipped = Halation.clippedLight(scene, energy: Self.energy)
-        let source = Halation.trueLight(scene, clippedLight: clipped, stops: SIMD3(2, 1, 0))
-        #expect(simd_distance(source, scene * SIMD3(4, 2, 1)) < 1e-12)
+        let restored = Halation.trueLight(scene, added: Self.addedLight(scene, SIMD3(4, 2, 1)))
+        #expect(simd_distance(restored, Self.clip * SIMD3(4, 2, 1)) < 1e-12)
+        let gains = simd_double3x3(diagonal: SIMD3(0.5, 1, 3))
+        let carried = Halation.trueLight(scene, added: Self.addedLight(scene, SIMD3(4, 2, 1), transform: gains))
+        #expect(simd_distance(carried, Self.clip * SIMD3(2, 2, 3)) < 1e-12)
+        #expect(Self.addedLight(scene, SIMD3(0.5, 0.5, 0.5)) == .zero, "the rebuilt light is kept, not lowered")
         let below = scene * 0.5
-        #expect(
-            Halation.trueLight(below, clippedLight: Halation.clippedLight(below, energy: Self.energy), stops: SIMD3(repeating: 5))
-                == below)
-        let capped = Halation.trueLight(scene, clippedLight: clipped, stops: SIMD3(15, 14, 0))
+        #expect(Halation.trueLight(below, added: Self.addedLight(below, SIMD3(repeating: 32))) == below)
+        let capped = Halation.trueLight(scene, added: Self.addedLight(scene, SIMD3(exp2(15), exp2(14), 1)))
         let addedRatio = (capped.x - scene.x) / (capped.y - scene.y)
         #expect(abs(capped.max() - Halation.maxTrueLight) < 1e-9 && abs(addedRatio - (exp2(15) - 1) / (exp2(14) - 1)) < 1e-9)
     }
 
     /// A light that moved between the frames gets nothing (not the estimate), and counts as unmatched.
-    @Test func lightWithNoCounterpartGetsNoStops() {
+    @Test func lightWithNoCounterpartGetsNoLight() {
         let (width, height) = (64, 48)
         func lamp(at cx: Int) -> [SIMD3<Float>] {
             (0..<width * height).map { i in
@@ -126,7 +136,7 @@ struct HighlightEnergyMapTests {
             scene: truth.map { simd_min($0, SIMD3(repeating: Float(Self.clip))) }, trueLight: lamp(at: 50),
             saturated: Array(repeating: false, count: truth.count), width: width, height: height, clipLevel: Self.clip,
             source: .darkFrame, ceilingStops: 8)
-        #expect(map.cell(atPixelX: 12, y: 24).stops == .zero)
+        #expect(map.cell(atPixelX: 12, y: 24).light == .zero)
         #expect(map.unmatchedShare == 1)
     }
 
@@ -137,9 +147,14 @@ struct HighlightEnergyMapTests {
         #expect(decoded.ceilingStops == map.ceilingStops && decoded.clippedShare == map.clippedShare)
         #expect(decoded.lowerBoundShare == map.lowerBoundShare && decoded.unmatchedShare == map.unmatchedShare)
         #expect(decoded.imageWidth == map.imageWidth && decoded.imageHeight == map.imageHeight)
+        // Light in log steps of 1/2048 stop from 2^−16 of the clip level, the share in 1/65535.
+        let halfLightStep = Float(exp2(0.5 / 2048) - 1)
         for (i, (a, b)) in zip(map.values, decoded.values).enumerated() {
-            let quantum: Float = i % 4 == 3 ? 1 / 65535 : 1 / 4096
-            #expect(abs(a - b) <= quantum / 2 + 1e-6)
+            if i % 4 == 3 {
+                #expect(abs(a - b) <= 0.5 / 65535 + 1e-6)
+            } else {
+                #expect(abs(a - b) <= max(a * halfLightStep * 1.0001, a < Float(exp2(-16.0)) ? a : 0), "\(a) vs \(b)")
+            }
         }
         #expect(try HighlightEnergyMap(encoded: decoded.encoded()) == decoded)
     }
@@ -149,12 +164,21 @@ struct HighlightEnergyMapTests {
         var wrongMagic = data
         wrongMagic[0] ^= 0xFF
         var wrongVersion = data
-        wrongVersion[4] = 2
+        wrongVersion[4] = 3
         var wrongHeaderLength = data
         wrongHeaderLength[6] ^= 0xFF
         for broken in [Data(), data.prefix(5), data.prefix(data.count / 2), data.dropLast(), wrongMagic, wrongVersion, wrongHeaderLength] {
             #expect(throws: EmulsionError.unreadableHighlightEnergyMap) { try HighlightEnergyMap(encoded: Data(broken)) }
         }
+    }
+
+    /// Version 1 stored stops over Apple's rebuilt clipped light (MOV-158): it reads as outdated, not as unreadable, so
+    /// the app can measure the photo again.
+    @Test func aVersionOneMapIsOutdated() throws {
+        var data = try HighlightTruthScenes.nightLantern().capture(darkFrameStops: 6, addsNoise: false).map.encoded()
+        #expect(data[4] == 2 && data[5] == 0)
+        data[4] = 1
+        #expect(throws: EmulsionError.outdatedHighlightEnergyMap) { try HighlightEnergyMap(encoded: data) }
     }
 
     /// Size checks come before decompressing: a payload that inflates past the header's size, or a file larger
@@ -188,9 +212,9 @@ struct HighlightEnergyMapTests {
         for y in 0..<map.height {
             for x in 0..<map.width {
                 let i = (y * map.width + x) * 4
-                let (stops, share) = map.cell(x: x, y: y)
+                let (light, share) = map.cell(x: x, y: y)
                 let read = SIMD4(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]), Double(pixels[i + 3]))
-                if simd_distance(read, SIMD4(stops, share)) > 1e-5 { mismatches += 1 }
+                if simd_distance(read, SIMD4(light, share)) > 1e-5 * max(1, light.max()) { mismatches += 1 }
             }
         }
         #expect(mismatches == 0)

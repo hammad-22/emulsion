@@ -229,6 +229,60 @@ public enum HighlightTruthScenes {
         return scene
     }
 
+    /// Cool lamp color, a daylight-blue panel (artistic).
+    private static let cool = SIMD3<Double>(0.55, 0.75, 1)
+
+    /// A chart of 24 patches (40 px: saturated and pale colours and a gray scale, at most 0.16 of the clip, so 3200 K's
+    /// blue gain leaves them unclipped) on mid-gray, with five clipped lamps (r 6–14): neutral +9, warm +8, cool +8, a
+    /// red tail light +7 and a green sign +7. Enough colour to fit a white-balance transform freely (MOV-158).
+    public static func colorChartLamps() -> Scene {
+        var canvas = Canvas { _, _ in SIMD3(repeating: midGray) }
+        let patches: [SIMD3<Double>] = [
+            [0.8, 0.1, 0.1], [0.1, 0.7, 0.15], [0.1, 0.15, 0.8], [0.8, 0.75, 0.1], [0.7, 0.1, 0.7], [0.1, 0.7, 0.75],
+            [0.9, 0.45, 0.1], [0.35, 0.15, 0.7], [0.55, 0.8, 0.2], [0.85, 0.35, 0.45], [0.2, 0.4, 0.65], [0.4, 0.3, 0.2],
+            [0.95, 0.8, 0.7], [0.7, 0.85, 0.95], [0.8, 0.95, 0.75], [0.95, 0.75, 0.85], [0.6, 0.55, 0.4], [0.3, 0.5, 0.35],
+            [0.95, 0.95, 0.95], [0.6, 0.6, 0.6], [0.36, 0.36, 0.36], [0.19, 0.19, 0.19], [0.09, 0.09, 0.09], [0.035, 0.035, 0.035],
+        ]
+        for (i, color) in patches.enumerated() {
+            let (column, row) = (i % 6, i / 6)
+            let x = 24 + column * 48
+            let y = 24 + row * 48
+            canvas.rectangle(x: x..<x + 40, y: y..<y + 40, light: color * 0.35, name: "")
+        }
+        // Sizes and places all differ, so the dark frames register on them unambiguously.
+        let lamps: [(String, SIMD3<Double>, Double, Int, Int, Int)] = [
+            ("neutral", neutral, 9, 350, 50, 12), ("warm", warm, 8, 455, 85, 8), ("cool", cool, 8, 378, 172, 10),
+            ("red", tailLight, 7, 470, 215, 6), ("green", SIMD3(0.1, 1, 0.3), 7, 405, 310, 14),
+        ]
+        let regions = lamps.map { name, color, stops, cx, cy, radius in
+            canvas.disc(center: (cx, cy), radius: radius, light: color * level(stops), name: "lamp \(name) r\(radius) +\(Int(stops))")
+        }
+        return canvas.scene("colorChartLamps", regions: regions)
+    }
+
+    /// Two lamps with a soft (Gaussian) fall-off into night ground, neutral (σ 5 px, +9 at the centre) and warm (σ 7 px,
+    /// +8.5), beside nightLamps' hard lamps and tube (which the dark frames register on): the soft lamps cross the clip
+    /// 14–16 px out, through partly clipped, coloured edges (MOV-158).
+    public static func softLamps() -> Scene {
+        let lamps: [(name: String, color: SIMD3<Double>, stops: Double, sigma: Double, x: Int, y: Int)] = [
+            ("soft neutral σ5 +9", neutral, 9, 5, 190, 300), ("soft warm σ7 +8.5", warm, 8.5, 7, 400, 310),
+        ]
+        var canvas = Canvas { x, y in
+            var light = nightGround(x: x, y: y)
+            for lamp in lamps {
+                let r2 = Double((x - lamp.x) * (x - lamp.x) + (y - lamp.y) * (y - lamp.y))
+                light += lamp.color * level(lamp.stops) * exp(-r2 / (2 * lamp.sigma * lamp.sigma))
+            }
+            return light
+        }
+        paintLamps(&canvas)
+        let regions = lamps.map { lamp in
+            let reach = Int(4 * lamp.sigma)
+            return Region(name: lamp.name, x: lamp.x - reach..<lamp.x + reach + 1, y: lamp.y - reach..<lamp.y + reach + 1)
+        }
+        return canvas.scene("softLamps", regions: regions)
+    }
+
     public static func level(_ stopsOverMidGray: Double) -> Double { midGray * exp2(stopsOverMidGray) }
 
     private static func nightGround(x: Int, y: Int) -> SIMD3<Double> {

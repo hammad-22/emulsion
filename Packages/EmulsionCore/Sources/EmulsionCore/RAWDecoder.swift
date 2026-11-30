@@ -71,3 +71,17 @@ public final class RAWDecoder {
         CameraWhiteBalance(temperature: Double(raw.neutralTemperature), tint: Double(raw.neutralTint))
     }
 }
+
+extension RAWDecoder {
+    /// The file developed at `whiteBalance` (nil: as shot) at `WhiteBalanceSample.longEdge`, read back, for fitting
+    /// the white-balance transform of a measured highlight map (MOV-158). One small develop.
+    public func whiteBalanceSample(_ whiteBalance: CameraWhiteBalance?) throws -> WhiteBalanceSample {
+        let developed = try negative(whiteBalance: whiteBalance, longestEdge: WhiteBalanceSample.longEdge)
+        guard let clipLevel = developed.clipLevel else { throw EmulsionError.unsupportedPhoto }
+        let floats = Kernels.floats(developed.image)
+        let pixels = stride(from: 0, to: floats.count, by: 4).map { SIMD3(floats[$0], floats[$0 + 1], floats[$0 + 2]) }
+        return WhiteBalanceSample(
+            pixels: pixels, width: Int(developed.size.width), height: Int(developed.size.height), clipLevel: clipLevel,
+            whiteBalance: whiteBalance?.clamped())
+    }
+}

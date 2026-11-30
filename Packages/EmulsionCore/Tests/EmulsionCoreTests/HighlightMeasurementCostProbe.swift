@@ -52,7 +52,7 @@ struct HighlightMeasurementCostProbe {
         var random = SystemRandomNumberGenerator()
         let (width, height) = (1024, 768)
         let values = (0..<width * height * 4).map { i in
-            i % 4 == 3 ? Float.random(in: 0...1, using: &random) : Float.random(in: 0...15, using: &random)
+            i % 4 == 3 ? Float.random(in: 0...1, using: &random) : exp2(Float.random(in: -16...15, using: &random))
         }
         let worst = HighlightEnergyMap(
             width: width, height: height, imageWidth: 2048, imageHeight: 1536, values: values, source: .darkFrame, ceilingStops: 10,

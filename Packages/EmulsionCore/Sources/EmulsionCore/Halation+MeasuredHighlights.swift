@@ -2,8 +2,8 @@ import Foundation
 import simd
 
 /// The film's exposure and halation's source from a measured highlight energy map (MOV-158); mirrors of the kernels
-/// `highlightMeasureWeights`, `highlightTrueLight` and `halationSourceLowerBound`; see docs/ENGINE.md, "Measured
-/// clipped highlights".
+/// `highlightMeasureWeights`, `highlightAddedLight`, `highlightTrueLight` and `halationSourceLowerBound`; see
+/// docs/ENGINE.md, "Measured clipped highlights".
 extension Halation {
     /// Returned light per unit of exposing light at halation 1 (unbacked) when a measured map gives the clipped light its
     /// true energy. HYPOTHESIS for the device session, range 0.009–0.0125 (`MeasuredReturnSweep`, synthetic): the film's
@@ -23,18 +23,28 @@ extension Halation {
         FilmModel.smoothstep(energy.y, energy.z, light.max())
     }
 
-    /// The scene with its clipped light c brought back up by the measured stops, p + t·max(c, 0)·(2^stops − 1), t ≤ 1 the
-    /// largest share keeping the brightest channel within `maxLight` (kernel `highlightTrueLight`).
-    static func trueLight(
-        _ scene: SIMD3<Double>, clippedLight: SIMD3<Double>, stops: SIMD3<Double>, maxLight: Double = maxTrueLight
+    /// The light the true light adds where the develop clipped: w·max(L·q − S′, 0) = max(w·L·q − c, 0) per channel, c the
+    /// clipped light (`clippedLight`), w = `clippedWeight(c)` (the clipped weight of S′ wherever it clipped fully), q the
+    /// map's light relative to the clip level and L the clip level × the white-balance transform (kernel
+    /// `highlightAddedLight`). The measured light replaces Apple's rebuilt clipped light, which moves with white balance
+    /// by one factor for every channel (MOV-158), instead of scaling it.
+    static func addedLight(
+        clippedLight: SIMD3<Double>, measuredLight q: SIMD3<Double>, lightTransform: simd_double3x3, energy: SIMD4<Double>
     ) -> SIMD3<Double> {
-        let added = simd_max(clippedLight, .zero) * (SIMD3(exp2(stops.x), exp2(stops.y), exp2(stops.z)) - 1)
+        let c = simd_max(clippedLight, .zero)
+        return simd_max(clippedWeight(c, energy: energy) * (lightTransform * q) - c, .zero)
+    }
+
+    /// The scene with the `added` light, p + t·added, t ≤ 1 the largest share keeping the brightest channel within
+    /// `maxLight` (kernel `highlightTrueLight`).
+    static func trueLight(_ scene: SIMD3<Double>, added: SIMD3<Double>, maxLight: Double = maxTrueLight) -> SIMD3<Double> {
+        let d = simd_max(added, .zero)
         let room = max(maxLight - scene.max(), 0)
-        return scene + added * min(1, room / max(added.max(), 1e-30))
+        return scene + d * min(1, room / max(d.max(), 1e-30))
     }
 
     /// The estimated layer exposure capped per layer at the source the map's lower-bound ceiling gives (the layer
-    /// exposure of `trueLight` at the ceiling's stops): `Kernels.lowerBoundEstimate`.
+    /// exposure of `trueLight` with the ceiling's light): `Kernels.lowerBoundEstimate`.
     static func cappedEstimate(_ estimated: SIMD3<Double>, ceilingSource: SIMD3<Double>) -> SIMD3<Double> {
         simd_min(estimated, ceilingSource)
     }

@@ -90,4 +90,56 @@ struct RenderServiceHighlightEnergyTests {
         let measured = try await library.renderService.image(url, look, maxDimension: 256)
         #expect(TestPixels.rgba(measured) != TestPixels.rgba(plain))
     }
+
+    /// The map is carried to the develop's white balance by a transform fitted once per white balance (MOV-158): a white
+    /// balance drag of the open photo fits none per step, and one after it rests; meanwhile the last transform stands in
+    /// and the render is not kept as that edit's thumbnail.
+    @Test func aWhiteBalanceDragFitsTheTransformOnceItRests() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.captureWithDarkFrames())
+        library.settings.rendersMeasuredHighlights = true
+        let service = library.renderService
+        var look = try Self.nightLook()
+        look.grain = 0
+        look.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 10)
+        service.open(url)
+        _ = try await service.image(url, look, maxDimension: 600)
+        #expect(await service.whiteBalanceFitCount == 1, "the first render fits at once")
+
+        let steps = stride(from: 3400.0, through: 4200, by: 200).map { kelvin in
+            var step = look
+            step.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 10)
+            return step
+        }
+        var refinements = [Task<Void, Never>]()
+        for step in steps {
+            let render = try await service.refinableImage(url, step, maxDimension: 600)
+            refinements += render.refinement.map { [$0] } ?? []
+            #expect(service.cachedThumbnail(url, step, maxDimension: 600) == nil)
+        }
+        #expect(await service.whiteBalanceFitCount == 1, "no fit per step")
+        for refinement in refinements { await refinement.value }
+        #expect(await service.whiteBalanceFitCount == 2, "one fit after the drag rests")
+        let last = try #require(steps.last)
+        let rested = try await service.refinableImage(url, last, maxDimension: 600)
+        #expect(rested.refinement == nil)
+        let report = try await service.highlightEnergyReport(url, last)
+        let fits = await service.whiteBalanceFitCount
+        print("MOV-158 drag: \(steps.count) steps, \(fits) fits; transform \(String(describing: report?.whiteBalanceTransform))")
+        #expect(report?.whiteBalanceTransform.form == .coneDiagonal && fits == 2)
+        await service.close(url).value
+    }
+
+    /// An export at the editor's white balance uses the transform the editor fitted, so they agree, and fits nothing more.
+    @Test func anExportUsesTheEditorsTransform() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.captureWithDarkFrames())
+        library.settings.rendersMeasuredHighlights = true
+        let service = library.renderService
+        var look = try Self.nightLook()
+        look.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 10)
+        _ = try await service.image(url, look, maxDimension: 600)
+        _ = try await service.export(url, look, format: .jpeg)
+        #expect(await service.whiteBalanceFitCount == 1)
+    }
 }

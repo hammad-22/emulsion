@@ -121,9 +121,11 @@ struct HighlightEnergyProof {
                 let w = Halation.clippedWeight(s, energy: energy)
                 let sampled = capture.map.sampled(atPixelX: x, y: y)
                 let share = sampled.w
-                let gain = SIMD3(exp2(sampled.x), exp2(sampled.y), exp2(sampled.z))
-                recovered += w * (s * gain).sum()
-                added += w * (s * (gain - 1)).sum()
+                let light = Halation.addedLight(
+                    clippedLight: Halation.clippedLight(s, energy: energy), measuredLight: SIMD3(sampled.x, sampled.y, sampled.z),
+                    lightTransform: HighlightTruthScenes.clipLevel * matrix_identity_double3x3, energy: energy)
+                recovered += (w * s + light).sum()
+                added += light.sum()
                 assumed += w * s.sum() * exp2(assumedConstantStops)
                 sceneLight += s.sum()
                 weight += w

@@ -60,8 +60,10 @@ struct MeasuredPreviewExportTests {
             #expect(editorGlow.total > 0 && exportGlow.total > 0)
             // Measured: the estimate's rim agrees within 5% at both white balances here (−3.2%, −3.1%; the total is
             // about 10% under even with the editor at full size, JPEG and render intent). With the map the 256 px
-            // editor has about 45% less rim than the export at either white balance (−46.5%, −42.5%), while at full
-            // size it agrees (+3.7%, +2.2%): not MOV-190's white balance gap. The preview adds the full size's light
+            // editor has 48–61% less rim than the export (−47.5% as shot, −60.7% at 3000 K, where the map carried to
+            // the white balance now gives the lamps less red and the glow is weaker; −46.5% and −42.5% with version-1
+            // maps), while at full size it agreed (+3.7%, +2.2%, version 1): not MOV-190's white balance gap. At a
+            // 1024 px editor size the gap is 17–19% (`MeasuredWhiteBalanceTests.editorPreviewAddsTheExportsLight`). The preview adds the full size's light
             // and glow (`MeasuredPreviewConservationTests`, within 0.1%); the rim is lost in the print, on dark ground
             // beside the lamps, and more so as the glow weakens (unverified cause: the print's toe over the glow's
             // steep fall-off, averaged before the print in a preview and after it in the export). Printed, not asserted.

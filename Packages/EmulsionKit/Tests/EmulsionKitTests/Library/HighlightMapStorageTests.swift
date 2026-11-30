@@ -137,4 +137,59 @@ struct HighlightMapStorageTests {
         #expect(photo.highlightMapFileName == nil && photo.highlightMeasurementFailure == nil)
         #expect(try library.storedFileNames == [photo.fileName, StoredFileName.libraryIndex])
     }
+
+    /// A map stored as format version 1 (MOV-158) is removed at launch and renders as no map; a capture's dark frames
+    /// are gone, so the photo records why it has none.
+    @Test func anOutdatedCaptureMapIsRemovedAndRecorded() async throws {
+        let library = TestLibrary()
+        let photo = try await library.captureWithDarkFrames()
+        let url = library.store.url(for: photo)
+        let file = try #require(library.store.highlightMapURL(for: photo))
+        try Self.markOutdated(file)
+
+        let reopened = library.reopened()
+        reopened.renderService.rendersMeasuredHighlights = true
+        let record = try #require(reopened.photo(photo.id))
+        let look = try TestLooks.curated(3).adjustments
+        let rendered = try await reopened.renderService.image(url, look, maxDimension: 600)
+        let plain = try await TestLibrary().renderService.image(url, look, maxDimension: 600)
+
+        #expect(record.highlightMapFileName == nil && record.highlightMeasurementFailure == PhotoStore.outdatedDarkFrameMap)
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        #expect(await reopened.renderService.highlightMap(url) == nil)
+        #expect(TestPixels.rgba(rendered) == TestPixels.rgba(plain))
+        let saved = try #require(library.reopened().photo(photo.id))
+        #expect(saved.highlightMapFileName == nil && saved.highlightMeasurementFailure == record.highlightMeasurementFailure)
+    }
+
+    /// An outdated gain-map import is measured again when it is opened, through the import's lazy path.
+    @Test(.enabled(if: Self.isMac)) func anOutdatedGainMapIsMeasuredAgainWhenOpened() async throws {
+        let library = TestLibrary()
+        library.settings.rendersMeasuredHighlights = true
+        let added = try await library.store.add(try #require(HighlightCaptures.gainMapStill))
+        await library.store.highlightMeasurement(of: added.id)?.value
+        let file = try #require(library.store.photo(added.id).flatMap(library.store.highlightMapURL(for:)))
+        try Self.markOutdated(file)
+
+        let reopened = library.reopened()
+        reopened.renderService.rendersMeasuredHighlights = true
+        #expect(reopened.photo(added.id)?.highlightMapFileName == nil)
+        #expect(reopened.photo(added.id)?.highlightMeasurementFailure == nil)
+        let session = EditSession(photo: try #require(reopened.photo(added.id)), store: reopened)
+        await reopened.highlightMeasurement(of: added.id)?.value
+        session.close()
+
+        let photo = try #require(reopened.photo(added.id))
+        #expect(photo.highlightMeasurement?.source == .gainMap && photo.highlightMapFileName != nil)
+        #expect(try HighlightEnergyMap(encoded: Data(contentsOf: file)).source == .gainMap)
+    }
+
+    /// Rewrites a stored map's format version to 1.
+    private static func markOutdated(_ file: URL) throws {
+        var data = try Data(contentsOf: file)
+        data[4] = 1
+        data[5] = 0
+        try data.write(to: file)
+        #expect(throws: EmulsionError.outdatedHighlightEnergyMap) { try HighlightEnergyMap(encoded: data) }
+    }
 }

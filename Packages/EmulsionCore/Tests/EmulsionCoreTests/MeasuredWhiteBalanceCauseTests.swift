@@ -6,11 +6,13 @@ import simd
 
 @testable import EmulsionCore
 
-/// Why a map measured as shot adds the wrong light at another white balance (MOV-158, docs/ENGINE.md "Measured clipped
-/// highlights", known limit): the nightLamps DNGs of `HighlightMeasurementFileTests`, developed as shot, at 5000 K and at
+/// Why a version-1 map (stops over the developed clipped light) measured as shot added the wrong light at another white
+/// balance, and that the measured light carried by `WhiteBalanceTransform` does not (MOV-158, docs/ENGINE.md "Measured
+/// clipped highlights"): the nightLamps DNGs of `HighlightMeasurementFileTests`, developed as shot, at 5000 K and at
 /// 3200 K tint 10. Per lamp, inside the lamp (true light over the scene's clip) and in the ring around it (the rest of
-/// its box, 4 px wider): the clipped light c′ = S′·w′, the light the as-shot map and a map measured there add, and the
-/// truth, an unclipped develop of the same scene 8 stops darker at that white balance, scaled back up.
+/// its box, 4 px wider): the clipped light c′ = S′·w′, the light the as-shot map (carried) and a map measured there add,
+/// and the truth, an unclipped develop of the same scene 8 stops darker at that white balance, scaled back up. The
+/// decoder's behaviour is pinned: Apple's highlight recovery rebuilds clipped light neutral, moved by one factor h.
 struct MeasuredWhiteBalanceCauseTests {
     private static var developer: Developer { EmulsionTestCase.sharedRenderer.developer }
     private static let truthStops = 8.0
@@ -32,6 +34,10 @@ struct MeasuredWhiteBalanceCauseTests {
         let unclipped = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: Self.truthStops)
         let asShotMap = try #require(try Self.developer.measureHighlights(main: main, darkFrames: darkFrames)).map
         let decoder = try #require(Self.developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
+        let sampleDecoder = try #require(
+            Self.developer.rawDecoder(
+                main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: decoder.exposureAnchorStops))
+        let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
         let truthDecoder = try #require(
             Self.developer.rawDecoder(
                 unclipped, maxDimension: HighlightMeasurer.measurementLongEdge, exposureAnchorStops: decoder.exposureAnchorStops))
@@ -86,26 +92,26 @@ struct MeasuredWhiteBalanceCauseTests {
                     try Self.developer.measureHighlights(
                         main: main, darkFrames: darkFrames, unmatched: .measuredBest, whiteBalance: balance)
                 ).map
-            func added(_ map: HighlightEnergyMap) throws -> [Float] {
+            let transform = try WhiteBalanceTransform(from: asShotSample, to: try sampleDecoder.whiteBalanceSample(balance))
+            func added(_ map: HighlightEnergyMap, _ transform: WhiteBalanceTransform?) throws -> [Float] {
                 let renderer = EmulsionTestCase.sharedRenderer
-                let exposed = Kernels.floats(try renderer.exposedScene(negative.withHighlightEnergy(map), Adjustments()))
+                let exposed = Kernels.floats(
+                    try renderer.exposedScene(negative.withHighlightEnergy(map, whiteBalanceTransform: transform), Adjustments()))
                 return zip(exposed, plain).map { $0 - $1 }
             }
             develops.append(
                 Develop(
-                    clip: clip, scene: plain, truth: truth, clipped: clipped, addedAsShotMap: try added(asShotMap),
-                    addedMapThere: try added(mapThere)))
+                    clip: clip, scene: plain, truth: truth, clipped: clipped, addedAsShotMap: try added(asShotMap, transform),
+                    addedMapThere: try added(mapThere, nil)))
         }
 
         var lines = ["MOV-158 white-balance cause, nightLamps (linear main, Bayer {5,10}), per lamp: inside | ring"]
         var excess = [[Double]](repeating: [], count: balances.count)
-        var predicted = [[Double]](repeating: [], count: balances.count)
         var ringClippedPixels = 0
+        var ringAdded = 0.0
         var clippedGains = [SIMD3<Double>](repeating: .zero, count: balances.count)
         var unclippedGainSpread = [Double](repeating: 0, count: balances.count)
-        var asShotAdded = [Double](repeating: 0, count: scene.regions.count)
-        var reusedOverScaledAsShot = [Double]()
-        for (r, region) in scene.regions.enumerated() {
+        for region in scene.regions {
             lines.append("  \(region.name)")
             let asShot = develops[0]
             let unclippedAsShot = split(region) { rgb(asShot.truth, $0) }
@@ -125,7 +131,7 @@ struct MeasuredWhiteBalanceCauseTests {
                         format: "    %@: clip %.4f; w′>0 px %d | %d; unclipped gain g %@, clipped gain h %@", name, d.clip,
                         Int(weighted.inside.x), Int(weighted.ring.x), ratio(g, .one), ratio(h, .one)))
                 lines.append("      c′ \(f(c.inside)) | \(f(c.ring))")
-                lines.append("      added, as-shot map \(f(reused.inside)) | \(f(reused.ring))")
+                lines.append("      added, as-shot map carried \(f(reused.inside)) | \(f(reused.ring))")
                 lines.append("      added, map there   \(f(there.inside)) | \(f(there.ring))")
                 lines.append("      truth T′ − S′      \(f(truthAdded.inside)) | \(f(truthAdded.ring))")
                 lines.append(
@@ -137,22 +143,15 @@ struct MeasuredWhiteBalanceCauseTests {
                 let reusedSum = (reused.inside + reused.ring).sum()
                 let thereSum = (there.inside + there.ring).sum()
                 excess[b].append(reusedSum / thereSum - 1)
-                if b == 0 { asShotAdded[r] = reusedSum }
-                // c′ = h·c and the stops are the same, so the as-shot map adds h × its as-shot light; the right light is
-                // the map measured there's.
-                predicted[b].append(h.x * asShotAdded[r] / thereSum - 1)
-                if b == 2 { reusedOverScaledAsShot.append(reusedSum / (h.x * asShotAdded[r])) }
                 ringClippedPixels += Int(weighted.ring.x)
+                ringAdded += reused.ring.sum() + there.ring.sum()
                 clippedGains[b] = h
                 unclippedGainSpread[b] = g.max() / g.min()
             }
         }
-        lines.append("  excess predicted as h × the as-shot map's added light ÷ the map there's, vs measured, per lamp:")
+        lines.append("  as-shot map carried ÷ the map there's, per lamp:")
         for (b, (name, _)) in balances.enumerated() {
-            lines.append(
-                "    \(name): "
-                    + zip(predicted[b], excess[b]).map { String(format: "%+.0f%% vs %+.0f%%", $0 * 100, $1 * 100) }
-                    .joined(separator: ", "))
+            lines.append("    \(name): " + excess[b].map { String(format: "%+.1f%%", $0 * 100) }.joined(separator: ", "))
         }
         lines.append("  a clipped lamp centre (r8 +10) and an unclipped ground pixel, Apple's decode with highlight recovery on | off:")
         for (name, balance) in balances {
@@ -175,13 +174,14 @@ struct MeasuredWhiteBalanceCauseTests {
         print(lines.joined(separator: "\n"))
         // The cause: highlight recovery rebuilds a fully clipped pixel as neutral white, at a level that moves with white
         // balance by one factor h (2.45 at 3200 K tint 10), while unclipped light moves by per-channel gains (0.33 to
-        // 2.67). The as-shot map's light is c′·(2^stops − 1) with c′ = h·c, so it adds h × its as-shot light, neutral,
-        // where the truth is g·T − h·S. No pixel outside a lamp is clipped at any balance (not a spreading plateau).
+        // 2.67). A version-1 map's light was c′·(2^stops − 1) with c′ = h·c, so it added h × its as-shot light, neutral,
+        // where the truth is g·T − h·S (+86% to +225% per lamp, measured before the redesign). The map now stores the
+        // measured light, which replaces c′ and is carried by the fitted transform, so h drops out. No pixel outside a
+        // lamp is clipped at any balance (not a spreading plateau), and nothing is added there.
         let h = clippedGains[2]
-        #expect(ringClippedPixels == 0)
+        #expect(ringClippedPixels == 0 && ringAdded == 0)
         #expect(h.max() / h.min() < 1.01 && h.x > 2.3, "clipped gain \(h)")
         #expect(unclippedGainSpread[2] > 5, "unclipped gain spread \(unclippedGainSpread[2])")
-        #expect(reusedOverScaledAsShot.allSatisfy { abs($0 - 1) < 0.01 }, "\(reusedOverScaledAsShot)")
-        #expect(zip(predicted[2], excess[2]).allSatisfy { abs($0 - $1) < 0.01 }, "\(predicted[2]) vs \(excess[2])")
+        #expect(excess.allSatisfy { $0.allSatisfy { abs($0) <= MeasuredWhiteBalanceTests.acceptance } }, "\(excess)")
     }
 }

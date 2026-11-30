@@ -9,7 +9,7 @@ struct Kernels {
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
     let printGrain, scanToning, lightnessGuide, localTone: CIColorKernel
-    let highlightMeasureWeights, highlightEnergyCells, highlightTrueLight, halationSourceLowerBound: CIColorKernel
+    let highlightMeasureWeights, highlightEnergyCells, highlightAddedLight, highlightTrueLight, halationSourceLowerBound: CIColorKernel
     let mirroredEdges: CIWarpKernel
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
@@ -32,6 +32,7 @@ struct Kernels {
         localTone = try load("localTone")
         highlightMeasureWeights = try load("highlightMeasureWeights")
         highlightEnergyCells = try load("highlightEnergyCells")
+        highlightAddedLight = try load("highlightAddedLight")
         highlightTrueLight = try load("highlightTrueLight")
         halationSourceLowerBound = try load("halationSourceLowerBound")
         mirroredEdges = try CIWarpKernel(functionName: "mirroredEdges", fromMetalLibraryData: data)

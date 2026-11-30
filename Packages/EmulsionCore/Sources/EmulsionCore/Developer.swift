@@ -28,11 +28,14 @@ public struct Negative: @unchecked Sendable {
     let clippedHighlights: ClippedHighlights?
     /// The measured energy of the clipped highlights (MOV-158), which halation reads instead of the estimate; at any size.
     let highlightEnergy: HighlightEnergyMap?
+    /// Carries the map's light, measured as shot, to this develop's white balance; nil is the identity.
+    let whiteBalanceTransform: WhiteBalanceTransform?
     public var size: CGSize { image.extent.size }
 
     init(
         image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
-        clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil, highlightEnergy: HighlightEnergyMap? = nil
+        clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil, highlightEnergy: HighlightEnergyMap? = nil,
+        whiteBalanceTransform: WhiteBalanceTransform? = nil
     ) {
         self.image = image
         self.contract = contract
@@ -41,6 +44,7 @@ public struct Negative: @unchecked Sendable {
         self.clipLevel = clipLevel
         self.clippedHighlights = clippedHighlights
         self.highlightEnergy = highlightEnergy
+        self.whiteBalanceTransform = whiteBalanceTransform
     }
 
     /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
@@ -48,7 +52,8 @@ public struct Negative: @unchecked Sendable {
     func with(image: CIImage, clippedHighlights: ClippedHighlights?) -> Negative {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
-            clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: highlightEnergy)
+            clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: highlightEnergy,
+            whiteBalanceTransform: whiteBalanceTransform)
     }
 
     /// Scaled down (Lanczos) to `longestEdge` on its long side; unchanged when it already fits.

@@ -125,7 +125,7 @@ struct MeasuredCoreTests {
         let lit = display.map { $0.max() >= 0.5 }
         let distance = HDRISceneRenders.ClippedRegions.nearestFeature(lit, width: scene.width, height: scene.height).distanceSquared
         let reach = 0.6 / Halation.millimetresPerPixel(longEdge: Double(scene.width))
-        var lines = ["Display-referred with a gain-map map (max \(String(format: "%.2f", map.values.max() ?? 0)) stops):"]
+        var lines = ["Display-referred with a gain-map map (max \(String(format: "%.2f", map.values.max() ?? 0)) × the clip level):"]
         for (name, look) in [("Night Glow", CuratedLooks.nightGlow), ("Tungsten 800", CuratedLooks.tungsten800)] {
             var a = look
             a.grain = 0

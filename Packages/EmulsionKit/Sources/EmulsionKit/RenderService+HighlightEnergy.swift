@@ -45,10 +45,6 @@ extension RenderService {
         highlightMap(storedFor: url)
     }
 
-    static func attaching(_ map: HighlightEnergyMap?, to negative: Negative) -> Negative {
-        map.map(negative.withHighlightEnergy) ?? negative
-    }
-
     /// The map of the RAW at `url` measured from `darkFrames` taken right after it.
     func measureHighlights(main url: URL, darkFrames: [DarkFrame]) throws -> HighlightMeasurement? {
         try engine().developer.measureHighlights(main: Self.contents(of: url), darkFrames: darkFrames)
@@ -68,16 +64,19 @@ extension RenderService {
         let preview = try negative(
             url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance, clippedLight: nil, measured: false)
         let map = usingMeasuredHighlights ? highlightMap(storedFor: url) : nil
-        return try renderer.cgImage(renderer.render(Self.attaching(map, to: preview), adjustments))
+        let carried = try attaching(map, to: preview, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
+        return try renderer.cgImage(renderer.render(carried.negative, adjustments))
     }
 
     /// Where halation took the energy of `url`'s clipped highlights from under `adjustments`, with its stored map, at
-    /// the editor's largest preview size; nil without a readable map or a clip level. For a debug screen.
+    /// the editor's largest preview size, and how the map was carried to the white balance (form, residual, colour
+    /// span); nil without a readable map or a clip level. For a debug screen.
     public func highlightEnergyReport(_ url: URL, _ adjustments: Adjustments) throws -> HighlightEnergyReport? {
         guard let map = highlightMap(storedFor: url) else { return nil }
         let preview = try negative(
             url, maxDimension: Self.maxPreviewDimension, whiteBalance: adjustments.developWhiteBalance, clippedLight: nil,
             measured: false)
-        return try engine().highlightEnergyReport(for: preview.withHighlightEnergy(map), adjustments: adjustments)
+        let carried = try attaching(map, to: preview, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
+        return try engine().highlightEnergyReport(for: carried.negative, adjustments: adjustments)
     }
 }

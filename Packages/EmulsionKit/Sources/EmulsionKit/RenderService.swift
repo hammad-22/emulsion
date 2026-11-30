@@ -42,7 +42,7 @@ public actor RenderService {
     nonisolated let measuredExposureAnchors: AsyncStream<(URL, StoredExposureAnchor)>
     private nonisolated let measuredExposureAnchor: AsyncStream<(URL, StoredExposureAnchor)>.Continuation
     /// The photo open in the editor, set from the main actor before its first render is asked for.
-    private nonisolated let openPhoto = Mutex<URL?>(nil)
+    nonisolated let openPhoto = Mutex<URL?>(nil)
     /// The open photo's RAW decoder, kept so a white balance drag renders each step without
     /// reading or decoding the file again (MOV-137). Only ever one: it holds the file's bytes and
     /// Apple's decode. `maxDimension` is the largest preview asked for so far; smaller ones are
@@ -63,6 +63,12 @@ public actor RenderService {
     nonisolated let measuredHighlightsSetting = Mutex(false)
     /// Each photo's stored highlight energy map file, registered by the photo store, and the map once read.
     nonisolated let highlightMaps = Mutex<[URL: StoredHighlightMap]>([:])
+    /// Per RAW photo with a map, its as-shot white-balance sample and the transform last fitted (MOV-158).
+    var whiteBalanceFits: [URL: WhiteBalanceFit] = [:]
+    /// The open photo's fit queued for when its white balance control rests.
+    var queuedWhiteBalanceFit: (url: URL, whiteBalance: CameraWhiteBalance, task: Task<Void, Never>)?
+    /// White-balance transforms fitted; for tests.
+    var whiteBalanceFitCount = 0
 
     /// Tests pass one renderer to every service so they don't each start a GPU context
     /// (MOV-127), and caches the system never purges so caching is checkable (MOV-130).
@@ -239,15 +245,18 @@ public actor RenderService {
         let preview = try negative(
             url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight.light, measured: measured)
         try Task.checkCancellation()
-        let image = try renderer.cgImage(renderer.render(Self.attaching(map, to: preview), adjustments))
-        let thumbnail = ThumbnailCache.Key(
-            url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured, measuredHighlights: map != nil)
+        let carried = try attaching(map, to: preview, of: url, whiteBalance: whiteBalance, defersFit: true)
+        let image = try renderer.cgImage(renderer.render(carried.negative, adjustments))
+        // A transform fitted at another white balance stood in: not this edit's thumbnail.
+        let thumbnail =
+            carried.pendingFit == nil
+            ? ThumbnailCache.Key(
+                url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured, measuredHighlights: map != nil)
+            : nil
         if let thumbnail { thumbnails.keep(image, thumbnail) }
         latestRenders.keep(image, url, maxDimension: maxDimension, measuredHighlights: map != nil)
-        return (
-            image, true, thumbnail,
-            clippedLight.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance)
-        )
+        let pendingLight = clippedLight.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance)
+        return (image, true, thumbnail, Self.both(pendingLight, carried.pendingFit))
     }
 
     /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in
@@ -340,7 +349,8 @@ public actor RenderService {
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
         let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
-        return try renderer.export(renderer.render(Self.attaching(map, to: full), adjustments, intent: .export), format: format)
+        let carried = try attaching(map, to: full, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
+        return try renderer.export(renderer.render(carried.negative, adjustments, intent: .export), format: format)
     }
 
     /// Reads and develops the file with its exposure anchor; the anchor is measured as shot, so
@@ -372,7 +382,7 @@ public actor RenderService {
     }
 
     /// The anchor known for the file as it is now (restored or measured), or nil to measure it.
-    private func knownExposureAnchor(_ url: URL) -> Double? {
+    func knownExposureAnchor(_ url: URL) -> Double? {
         let source = FileIdentity(url)
         return exposureAnchors.withLock { $0[url] }.flatMap { $0.source == source ? $0.stops : nil }
     }
@@ -420,6 +430,7 @@ public actor RenderService {
     private func release(_ url: URL) {
         if openDecoder?.url != openPhoto.withLock({ $0 }) { openDecoder = nil }
         guard openPhoto.withLock({ $0 }) != url else { return }
+        if queuedWhiteBalanceFit?.url == url { queuedWhiteBalanceFit?.task.cancel() }
         for (key, entry) in previews where entry.measured && key.hasPrefix(Self.previewKey(url)) {
             previews[key] = nil
             lruKeys.removeAll { $0 == key }
@@ -440,6 +451,7 @@ public actor RenderService {
         let prefix = Self.previewKey(url)
         clippedLights.withLock { $0[url] = nil }
         highlightMaps.withLock { $0[url] = nil }
+        forgetWhiteBalanceFits(url)
         for key in previews.keys where key.hasPrefix(prefix) { previews[key] = nil }
         lruKeys.removeAll { $0.hasPrefix(prefix) }
         thumbnails.remove(url)

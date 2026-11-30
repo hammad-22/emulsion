@@ -65,7 +65,7 @@ extension HighlightMeasurer {
 
     /// Clipped light in the main frame with no counterpart in its neighbourhood (A < `unmatchedRatio`·B, the builder's
     /// test) is matched to the nearest unassigned light seen only in the true light within `matchWindowMillimetres`,
-    /// taking its energy (ΣA over it ÷ ΣB over the main light); what stays unmatched follows `policy`.
+    /// taking its light (ΣA ÷ ΣU over it, the cells' own definition); what stays unmatched follows `policy`.
     static func matched(_ cells: HighlightEnergyCells, clipLevel: Double, policy: UnmatchedPolicy) -> MatchedCells {
         let (width, height) = (cells.sceneSums.width, cells.sceneSums.height)
         let a = topRowFirst(cells.trueSums)
@@ -95,13 +95,10 @@ extension HighlightMeasurer {
             guard let nearest else { continue }
             assigned[nearest] = true
             let found = trueLights[nearest]
-            var stops = SIMD3<Double>.zero
-            for c in 0..<3 where light.sceneSum[c] > empty {
-                stops[c] = min(HighlightEnergyMap.maxStops, max(0, log2(max(found.trueSum[c] / light.sceneSum[c], 1))))
-            }
+            let measured = HighlightEnergyMap.cellLight(trueSum: found.trueSum, weight: found.trueWeight, clipLevel: cells.clipLevel)
             let share = found.trueWeight > empty ? found.saturatedWeight / found.trueWeight : 0
             for cell in light.cells {
-                for (c, value) in [stops.x, stops.y, stops.z, share].enumerated() { values[cell * 4 + c] = Float(value) }
+                for (c, value) in [measured.x, measured.y, measured.z, share].enumerated() { values[cell * 4 + c] = Float(value) }
                 isMatched[cell] = true
             }
         }
@@ -144,9 +141,10 @@ extension HighlightMeasurer {
             clippedShare: clipped / Double(a.count), lowerBoundShare: clipped > empty ? saturated / clipped : 0)
     }
 
-    /// Per cell, the most stops the estimate may add (`UnmatchedPolicy.cappedEstimate`): in each unmatched light, the
-    /// median measured boost of the photo's measured sources (connected clipped light, `measuredSourceShare` of it
-    /// matched) within `similarAreaFactor` of its area; `HighlightEnergyMap.maxStops` (no cap) elsewhere or with none.
+    /// Per cell, the light the estimate may reach as stops over the clip level (`UnmatchedPolicy.cappedEstimate`): in
+    /// each unmatched light, the median measured light of the photo's measured sources (connected clipped light,
+    /// `measuredSourceShare` of it matched; each the mean of its cells' stops over the clip level, weighted by their
+    /// clipped light) within `similarAreaFactor` of its area; `HighlightEnergyMap.maxStops` (no cap) elsewhere or with none.
     private static func ceilingStops(
         unmatched: [Bool], values: [Float], width: Int, height: Int, a: [SIMD3<Double>], b: [SIMD3<Double>], w: [SIMD3<Double>]
     ) -> [Float] {
@@ -158,7 +156,8 @@ extension HighlightMeasurer {
                 light += b[cell].max()
                 guard !unmatched[cell] else { continue }
                 matchedLight += b[cell].max()
-                stops += b[cell].max() * Double(max(values[cell * 4], values[cell * 4 + 1], values[cell * 4 + 2]))
+                let cellLight = SIMD3(Double(values[cell * 4]), Double(values[cell * 4 + 1]), Double(values[cell * 4 + 2]))
+                stops += b[cell].max() * HighlightEnergyMap.stopsOverClip(cellLight)
             }
             if light > 0, matchedLight >= measuredSourceShare * light { measured.append((source.cells.count, stops / matchedLight)) }
         }

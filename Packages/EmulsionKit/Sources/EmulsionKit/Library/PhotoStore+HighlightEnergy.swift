@@ -10,10 +10,41 @@ extension PhotoStore {
         photo.highlightMapFileName.map { folder.appending(path: $0) }
     }
 
+    /// Registers each stored map with the render service. A map in an outdated format (MOV-158: version 1 stored stops
+    /// over Apple's rebuilt clipped light) renders as no map: it is removed, a gain-map import is measured again when it
+    /// is opened (`measureGainMapHighlightsIfNeeded`), and a capture, whose dark frames are gone, records why it has none.
     func restoreHighlightMaps() {
+        var outdated = [UUID: URL]()
         for photo in photos {
-            if let map = highlightMapURL(for: photo) { renderService.useHighlightMap(map, for: url(for: photo)) }
+            guard let map = highlightMapURL(for: photo) else { continue }
+            if Self.isOutdated(map) {
+                outdated[photo.id] = map
+            } else {
+                renderService.useHighlightMap(map, for: url(for: photo))
+            }
         }
+        guard !outdated.isEmpty else { return }
+        do {
+            try commit { photos in
+                for i in photos.indices where outdated[photos[i].id] != nil {
+                    photos[i].highlightMapFileName = nil
+                    if photos[i].highlightMeasurement?.source == .darkFrame || photos[i].isRAW {
+                        photos[i].highlightMeasurementFailure = Self.outdatedDarkFrameMap
+                    }
+                }
+            }
+        } catch {
+            report(error)
+        }
+        for file in outdated.values { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// Reads only the file's first bytes.
+    private static func isOutdated(_ map: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: map) else { return false }
+        defer { try? handle.close() }
+        let start = (try? handle.read(upToCount: HighlightEnergyMap.fileStartBytes)) ?? Data()
+        return HighlightEnergyMap.isOutdated(fileStart: start)
     }
 
     func measureHighlights(of photo: PhotoRecord, darkFrames: [DarkFrame]) {
@@ -105,4 +136,6 @@ extension PhotoStore {
     }
 
     private static let nothingMeasured = "No measurement: the main frame isn't RAW, has no clip level, or no dark frame arrived."
+    static let outdatedDarkFrameMap =
+        "No measurement: the stored map was in an older format, and its dark frames are gone, so it can't be measured again."
 }

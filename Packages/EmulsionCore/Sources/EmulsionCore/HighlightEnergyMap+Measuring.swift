@@ -9,9 +9,11 @@ extension HighlightEnergyMap {
     ///
     /// Per cell, A = mean w_T·T, B = mean w_S·S, U = mean w_T, V = mean w_T·saturated (w the clipped weight of
     /// `Halation.clippedWeight`), each a tent-weighted mean onto the cell grid (`tentAveraged`, the kernel
-    /// `halationTentAverage`), then smoothed over cells by a 3×3 tent (`cellTent`). Stops = log2(max(A/B, 1)), the
-    /// share V/U. The frames are registered to about a cell, so a light is compared per neighbourhood, not per pixel: a
-    /// pixel-wise ratio lost 1.8–3.5 stops on small lamps at a 3 px shift (measured, `HighlightEnergyProof`).
+    /// `halationTentAverage`), then smoothed over cells by a 3×3 tent (`cellTent`). The cell's light Q = A/U (the mean
+    /// true light of its clipped pixels) relative to the clip level, the share V/U. B finds light with no counterpart in
+    /// the measurement (`unmatchedShare`, the matching). The frames are registered to about a cell, so a light is
+    /// measured per neighbourhood, not per pixel: a pixel-wise ratio lost 1.8–3.5 stops on small lamps at a 3 px shift
+    /// (measured, `HighlightEnergyProof`).
     static func measured(
         scene: [SIMD3<Float>], trueLight: [SIMD3<Float>], saturated: [Bool], width: Int, height: Int, clipLevel: Double,
         source: Source, ceilingStops: Double
@@ -40,14 +42,15 @@ extension HighlightEnergyMap {
             Plane(values: values, width: width, height: height).tentAveraged(factor: n).cellTent()
         }
         return cellMap(
-            trueSums: cells(trueSums), sceneSums: cells(sceneSums), weights: cells(weights), imageWidth: width,
-            imageHeight: height, source: source, ceilingStops: ceilingStops)
+            trueSums: cells(trueSums), sceneSums: cells(sceneSums), weights: cells(weights), clipLevel: clipLevel,
+            imageWidth: width, imageHeight: height, source: source, ceilingStops: ceilingStops)
     }
 
-    /// The map from the smoothed cell planes (bottom row first): stops and shares per cell (`highlightEnergyCells`), and
+    /// The map from the smoothed cell planes (bottom row first): light and share per cell (`highlightEnergyCells`), and
     /// the photo's statistics. Shared by the CPU definition and the GPU build, which reads its planes back.
     static func cellMap(
-        trueSums: Plane, sceneSums: Plane, weights: Plane, imageWidth: Int, imageHeight: Int, source: Source, ceilingStops: Double
+        trueSums: Plane, sceneSums: Plane, weights: Plane, clipLevel: Double, imageWidth: Int, imageHeight: Int, source: Source,
+        ceilingStops: Double
     ) -> HighlightEnergyMap {
         let (width, height) = (sceneSums.width, sceneSums.height)
         var values = [Float](repeating: 0, count: width * height * channels)
@@ -56,10 +59,10 @@ extension HighlightEnergyMap {
             for x in 0..<width {
                 let i = y * width + x
                 let (a, b, w) = (trueSums.values[i], sceneSums.values[i], weights.values[i])
-                let stops = cellStops(trueSum: a, sceneSum: b)
+                let light = cellLight(trueSum: a, weight: w.x, clipLevel: clipLevel)
                 let share = w.x > emptyEnergy ? w.y / w.x : 0
                 let cell = ((height - 1 - y) * width + x) * channels
-                for (c, value) in [stops.x, stops.y, stops.z, share].enumerated() { values[cell + c] = Float(value) }
+                for (c, value) in [light.x, light.y, light.z, share].enumerated() { values[cell + c] = Float(value) }
                 clipped += w.x
                 saturated += w.y
                 scene += w.z
@@ -72,12 +75,11 @@ extension HighlightEnergyMap {
             lowerBoundShare: clipped > emptyEnergy ? saturated / clipped : 0, unmatchedShare: scene > emptyEnergy ? unmatched / scene : 0)
     }
 
-    /// Stops over the clip per channel, clamp(log2(max(A/B, 1)), 0, maxStops) where B holds clipped light, else 0:
-    /// light with no counterpart in the measurement (A < B) gets none.
-    static func cellStops(trueSum a: SIMD3<Double>, sceneSum b: SIMD3<Double>) -> SIMD3<Double> {
-        var stops = SIMD3<Double>.zero
-        for c in 0..<3 where b[c] > emptyEnergy { stops[c] = min(maxStops, max(0, log2(max(a[c] / b[c], 1)))) }
-        return stops
+    /// The mean true light of clipped pixels relative to the clip level, clamp(A / (U·clip), 0, maxLight) per channel
+    /// where U holds clipped weight, else 0 (kernel `highlightEnergyCells`).
+    static func cellLight(trueSum a: SIMD3<Double>, weight u: Double, clipLevel: Double) -> SIMD3<Double> {
+        guard u > emptyEnergy else { return .zero }
+        return simd_clamp(a / (u * clipLevel), .zero, SIMD3(repeating: maxLight))
     }
 
     /// Three channels per pixel, bottom row first.

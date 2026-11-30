@@ -40,6 +40,13 @@ struct MeasuredHalationTests {
 
     private static var exposure: [Any] { CIVector.rows(of: FilmLook.tungstenStock.sensitivity) + [1.0] }
 
+    /// `map` over `image` at the clip level, as shot (identity white-balance transform).
+    private static func measured(_ map: HighlightEnergyMap, light: CIImage, image: CIImage) -> MeasuredHighlights {
+        MeasuredHighlights(
+            map: map, light: light, clippedScene: image, lightTransform: clip * matrix_identity_double3x3, energy: energy,
+            estimateScale: 1)
+    }
+
     /// The true light's cap keeps its layer exposure under the half-float source cap for every stock at the Color
     /// control's top: the largest absolute row sum of sensitivity · saturation · (working → P3), times the cap.
     @Test func trueLightCapKeepsLayerExposureFinite() {
@@ -59,7 +66,7 @@ struct MeasuredHalationTests {
         #expect(gain * Halation.maxTrueLight <= Halation.maxSourceExposure)
     }
 
-    /// Measured: stops within 2e-6 relative, shares within 1e-7.
+    /// Measured: light within 2e-6 relative, shares within 1e-7.
     @Test(arguments: HighlightTruthScenes.all().map(\.name) + ["nightLamps×3"])
     func gpuMapMatchesItsMirror(sceneName: String) throws {
         let scene =
@@ -74,9 +81,9 @@ struct MeasuredHalationTests {
             for x in 0..<cpu.width {
                 let (c, g) = (cpu.cell(x: x, y: y), gpu.cell(x: x, y: y))
                 for k in 0..<3 {
-                    let d = abs(g.stops[k] - c.stops[k])
-                    if c.stops[k] > 0.01 {
-                        worstRelative = max(worstRelative, d / c.stops[k])
+                    let d = abs(g.light[k] - c.light[k])
+                    if c.light[k] > 0.01 {
+                        worstRelative = max(worstRelative, d / c.light[k])
                     } else {
                         worstAbsolute = max(worstAbsolute, d)
                     }
@@ -86,15 +93,16 @@ struct MeasuredHalationTests {
         }
         print(
             String(
-                format: "MEASURED map GPU vs CPU %@: stops relative %.1e, absolute %.1e, share %.1e; unmatched %.4f vs %.4f",
+                format: "MEASURED map GPU vs CPU %@: light relative %.1e, absolute %.1e, share %.1e; unmatched %.4f vs %.4f",
                 sceneName, worstRelative, worstAbsolute, worstShare, gpu.unmatchedShare, cpu.unmatchedShare))
         #expect(worstRelative <= 1e-4 && worstAbsolute <= 1e-3 && worstShare <= 1e-3)
         #expect(abs(gpu.clippedShare - cpu.clippedShare) <= 1e-4 && abs(gpu.lowerBoundShare - cpu.lowerBoundShare) <= 1e-4)
         #expect(abs(gpu.unmatchedShare - cpu.unmatchedShare) <= 1e-3)
     }
 
-    /// Chromatic light from 0.3 to 4 × the clip, its clipped light, and stops (up to 14, past the cap) and shares per
-    /// pixel: the true light, its halation source and the lower bound. Measured: 1e-7.
+    /// Chromatic light from 0.3 to 4 × the clip, its clipped light, and measured light (up to 2^14 of the clip, past the
+    /// cap, carried by a white-balance transform with cross terms) and shares per pixel: the added and true light, its
+    /// halation source and the lower bound. Measured: 1e-7.
     @Test func trueLightAndLowerBoundSourcesMatchTheirMirrors() throws {
         let count = 96
         let colors = (0..<count).map { i -> SIMD3<Float> in
@@ -102,19 +110,26 @@ struct MeasuredHalationTests {
             return [SIMD3(v, v, v), SIMD3(v, 0.4 * v, 0.1 * v), SIMD3(0.2 * v, v, 0.6 * v)][i % 3]
         }
         let stops = (0..<count).map { i in SIMD3<Float>(Float(i % 7), Float(i % 5) * 1.5, Float(i % 11) * 0.9) + (i % 13 == 0 ? 8 : 0) }
+        let lights = stops.map { SIMD3(exp2($0.x), exp2($0.y), exp2($0.z)) }
+        let transform = Self.clip * simd_double3x3(rows: [SIMD3(0.42, 0.05, -0.02), SIMD3(0.03, 0.97, 0.01), SIMD3(-0.04, 0.12, 2.6)])
         let shares = (0..<count).map { Float($0 % 4) / 3 }
         let scene = Self.image(colors, width: count, height: 1, space: Fixtures.linearSRGB)
         let light = try Self.kernels.clippedLight(of: scene, clipLevel: Self.clip)
-        let map = Self.image(stops, alpha: shares, width: count, height: 1, space: nil)
+        let map = Self.image(lights, alpha: shares, width: count, height: 1, space: nil)
         let estimated = Self.image(colors.map { $0 * 7 }, width: count, height: 1, space: Fixtures.linearSRGB)
-        let trueLight = try Self.kernels.trueLight(of: scene, light: light, stops: map)
+        let added = try Self.kernels.run(
+            Self.kernels.highlightAddedLight, scene.extent, [light, map] + CIVector.rows(of: transform) + [CIVector(Self.energy)])
+        let trueLight = try Self.kernels.run(Self.kernels.highlightTrueLight, scene.extent, [scene, added, Halation.maxTrueLight])
         let measured = try Self.kernels.run(Self.kernels.halationSource, scene.extent, [trueLight] + Self.exposure)
         let combined = try Self.kernels.run(Self.kernels.halationSourceLowerBound, scene.extent, [measured, estimated, map])
         let (t, m, c) = (Fixtures.linear(trueLight), Fixtures.linear(measured), Fixtures.linear(combined))
         var (worstTrue, worstMeasured, worstCombined, capped) = (0.0, 0.0, 0.0, 0)
         for i in 0..<count {
             let s = SIMD3<Double>(colors[i])
-            let light = Halation.trueLight(s, clippedLight: Halation.clippedLight(s, energy: Self.energy), stops: SIMD3(stops[i]))
+            let addedLight = Halation.addedLight(
+                clippedLight: Halation.clippedLight(s, energy: Self.energy), measuredLight: SIMD3(lights[i]), lightTransform: transform,
+                energy: Self.energy)
+            let light = Halation.trueLight(s, added: addedLight)
             if light.max() >= Halation.maxTrueLight * 0.999 { capped += 1 }
             worstTrue = max(worstTrue, simd_reduce_max(simd_abs(t[i] - light)) / max(light.max(), 1e-6))
             let expected = Self.layerExposure(light, model: FilmLook.tungstenStock)
@@ -144,8 +159,7 @@ struct MeasuredHalationTests {
             clipLevel: Self.clip, source: .darkFrame, ceilingStops: 8)
         #expect(map.block == 2 && map.height == 601)
         let image = Self.image(scene, width: width, height: height, space: Fixtures.linearSRGB)
-        let measured = MeasuredHighlights(
-            map: map, light: try Self.kernels.clippedLight(of: image, clipLevel: Self.clip), clippedScene: image, estimateScale: 1)
+        let measured = Self.measured(map, light: try Self.kernels.clippedLight(of: image, clipLevel: Self.clip), image: image)
         let source = try Self.kernels.measuredHalationSource(
             of: try Self.kernels.trueLight(measured), measured, exposure: Self.exposure, estimate: nil)
         let window = CGRect(x: cx - 12, y: height - 1 - cy - 12, width: 25, height: 25)
@@ -156,11 +170,11 @@ struct MeasuredHalationTests {
             for i in 0..<25 {
                 let (x, yTop) = (cx - 12 + i, cy - 12 + (24 - j))
                 let s = SIMD3<Double>(scene[yTop * width + x])
-                let stops = map.sampled(atPixelX: x, y: yTop)
-                let expected = Self.layerExposure(
-                    Halation.trueLight(
-                        s, clippedLight: Halation.clippedLight(s, energy: Self.energy), stops: SIMD3(stops.x, stops.y, stops.z)),
-                    model: FilmLook.tungstenStock)
+                let sampled = map.sampled(atPixelX: x, y: yTop)
+                let added = Halation.addedLight(
+                    clippedLight: Halation.clippedLight(s, energy: Self.energy), measuredLight: SIMD3(sampled.x, sampled.y, sampled.z),
+                    lightTransform: Self.clip * matrix_identity_double3x3, energy: Self.energy)
+                let expected = Self.layerExposure(Halation.trueLight(s, added: added), model: FilmLook.tungstenStock)
                 if Halation.clippedWeight(s, energy: Self.energy) > 0 { lampPixels += 1 }
                 worst = max(worst, simd_reduce_max(simd_abs(read[j * 25 + i] - expected)) / max(expected.max(), 1e-6))
             }
@@ -168,9 +182,9 @@ struct MeasuredHalationTests {
         let centre = map.sampled(atPixelX: cx, y: cy)
         print(
             String(
-                format: "MEASURED orientation: lamp centre %.3f stops (red), relative error %.1e over %d lamp pixels", centre.x, worst,
-                lampPixels))
-        #expect(centre.x > 3.9 && lampPixels > 100)
+                format: "MEASURED orientation: lamp centre %.3f × the clip level (red), relative error %.1e over %d lamp pixels",
+                centre.x, worst, lampPixels))
+        #expect(abs(centre.x - 16) < 0.01 && lampPixels > 100)
         #expect(worst < 1e-5)
     }
 
@@ -185,7 +199,7 @@ struct MeasuredHalationTests {
         let look = CuratedLooks.nightGlow
         let energy = try #require(Halation.highlightEnergy(stops: look.highlightEnergyStops, clipLevel: Self.clip))
         let highlights = try Self.kernels.clippedHighlights(of: image, clipLevel: Self.clip)
-        let measured = MeasuredHighlights(map: map, light: highlights.light, clippedScene: image, estimateScale: 1)
+        let measured = Self.measured(map, light: highlights.light, image: image)
         let exposure: [Any] = CIVector.rows(of: look.model.sensitivity) + [look.printSaturation]
         let trueLight = try Self.kernels.trueLight(measured)
         let combined = Fixtures.linear(

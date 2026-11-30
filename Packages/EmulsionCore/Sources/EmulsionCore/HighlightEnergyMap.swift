@@ -1,8 +1,8 @@
 import Foundation
 import simd
 
-/// How far the photo's clipped lights really went over the clip, measured per cell from a darker
-/// frame or a gain map (MOV-158). Halation reads it instead of guessing the energy of clipped lights.
+/// The true light of the photo's clipped highlights, measured per cell from darker frames or a gain map (MOV-158). The
+/// film and halation read it instead of guessing the energy of clipped lights.
 ///
 /// Cells are row-major, top row first, over an image of `imageWidth` × `imageHeight` pixels. Cell edges are
 /// n = `blockSize(width:height:)` pixels, counted from the image's bottom-left corner (Core Image's origin), so a
@@ -16,10 +16,11 @@ public struct HighlightEnergyMap: Sendable, Equatable {
     /// The size of the image the map was measured on.
     public let imageWidth: Int
     public let imageHeight: Int
-    /// RGBA per cell: stops over the clip for r, g, b, then the lower-bound share (0…1).
+    /// RGBA per cell: the mean true light of the cell's clipped pixels in r, g, b (working space at the measurement's
+    /// white balance, as shot for dark frames), relative to the clip level, then the lower-bound share (0…1).
     public let values: [Float]
     public let source: Source
-    /// Stops over the clip the measurement could reach before it saturated.
+    /// Stops over the clip level the measurement could reach before it saturated.
     public let ceilingStops: Double
     /// The measurement's clipped weight, mean per cell.
     public let clippedShare: Double
@@ -28,16 +29,18 @@ public struct HighlightEnergyMap: Sendable, Equatable {
     /// Share of the clipped scene light (w·max channel) in cells where the measurement has under `unmatchedRatio` of
     /// it: light that moved between the frames, which gets no added energy (unless flagged as a lower bound).
     public let unmatchedShare: Double
-    /// Per cell (top row first), the most stops the look's estimate may add where the cell is a lower bound; nil means
-    /// no cap (`UnmatchedPolicy.cappedEstimate`).
+    /// Per cell (top row first), where the cell is a lower bound, the light the look's estimate may reach, as stops over
+    /// the clip level of a neutral light (`UnmatchedPolicy.cappedEstimate`); `maxStops` and nil mean no cap.
     public let lowerBoundCeilingStops: [Float]?
     /// Some cell is at least partly a lower bound, so the renderer runs the look's estimate there.
     public let hasLowerBounds: Bool
 
     /// The halo is convolved on a 40 µm grid, about 900 cells across a 36 mm frame; finer cells can't change it.
     public static let maxLongEdge = 1024
-    /// 2^15 keeps the half-float glow finite.
+    /// Most stops over the clip level a cell's light may be: 2^15 keeps the half-float glow finite.
     public static let maxStops = 15.0
+    /// The largest light a cell may hold, relative to the clip level.
+    static var maxLight: Double { exp2(maxStops) }
     /// Below this clipped light a cell has nothing to measure.
     static let emptyEnergy = 1e-12
     /// A cell whose measured clipped light is under this share of its scene's clipped light is unmatched.
@@ -67,18 +70,19 @@ public struct HighlightEnergyMap: Sendable, Equatable {
     /// Input pixels per cell edge.
     var block: Int { Self.blockSize(width: imageWidth, height: imageHeight) }
 
-    public func cell(x: Int, y: Int) -> (stops: SIMD3<Double>, lowerBoundShare: Double) {
+    /// The cell's measured light relative to the clip level and its lower-bound share.
+    public func cell(x: Int, y: Int) -> (light: SIMD3<Double>, lowerBoundShare: Double) {
         let i = (y * width + x) * Self.channels
         return (SIMD3(Double(values[i]), Double(values[i + 1]), Double(values[i + 2])), Double(values[i + 3]))
     }
 
     /// The cell holding pixel (x, y) of the measured image, top row first.
-    public func cell(atPixelX x: Int, y: Int) -> (stops: SIMD3<Double>, lowerBoundShare: Double) {
+    public func cell(atPixelX x: Int, y: Int) -> (light: SIMD3<Double>, lowerBoundShare: Double) {
         cell(x: x / block, y: height - 1 - (imageHeight - 1 - y) / block)
     }
 
     /// The map sampled bilinearly (edges clamped) at pixel (x, y) of the measured image, top row first, as
-    /// `image(over:)` samples it for the halation kernels: (stops r, g, b, lower-bound share).
+    /// `image(over:)` samples it for the kernels: (light r, g, b relative to the clip level, lower-bound share).
     func sampled(atPixelX x: Int, y: Int) -> SIMD4<Double> {
         let n = Double(block)
         let u = (Double(x) + 0.5) / n - 0.5
@@ -88,8 +92,8 @@ public struct HighlightEnergyMap: Sendable, Equatable {
         func value(_ cx: Int, _ cy: Int) -> SIMD4<Double> {
             let column = min(max(cx, 0), width - 1)
             let row = height - 1 - min(max(cy, 0), height - 1)
-            let (stops, share) = cell(x: column, y: row)
-            return SIMD4(stops, share)
+            let (light, share) = cell(x: column, y: row)
+            return SIMD4(light, share)
         }
         let bottom = value(x0, y0) * (1 - tx) + value(x0 + 1, y0) * tx
         let top = value(x0, y0 + 1) * (1 - tx) + value(x0 + 1, y0 + 1) * tx

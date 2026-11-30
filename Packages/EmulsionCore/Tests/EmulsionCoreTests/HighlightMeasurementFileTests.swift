@@ -21,16 +21,13 @@ struct HighlightMeasurementFileTests {
             .data { x, y in SyntheticDNG.camera(linearSRGB: SIMD3<Double>(light[y * scene.width + x]) * scale, cameraFromXYZ: camera) }
     }
 
-    /// nightLamps as a linear DNG main frame and Bayer dark frames 5 and 10 stops under: each lamp's measured stops at
-    /// its centre against log2(true light ÷ developed main frame) there.
+    /// nightLamps as a linear DNG main frame and Bayer dark frames 5 and 10 stops under: each lamp's measured light at its
+    /// centre (stops over the clip level) against its true light's.
     @Test func darkFrameDNGsRoundTrip() throws {
         let scene = HighlightTruthScenes.nightLamps()
         let main = Self.dng(scene, .linearRGB, stops: 0)
         let darkFrames = [5.0, 10].map { DarkFrame(data: Self.dng(scene, .bayerRGGB, stops: $0), exposureStops: $0) }
         let measurement = try #require(try Self.developer.measureHighlights(main: main, darkFrames: darkFrames))
-        let developed = try #require(Self.developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge)).negative()
-        let pixels = Kernels.floats(developed.image)
-        let clip = try #require(developed.clipLevel)
         let report = measurement.report
         var lines = [
             "Dark-frame DNG round trip, nightLamps (linear main, Bayer {5,10}): \(report.measurementWidth)x\(report.measurementHeight),"
@@ -44,11 +41,8 @@ struct HighlightMeasurementFileTests {
                     frame.isRegistered ? "yes" : "no"))
         }
         for (name, x, y) in [("lamp r3 +9", 110, 110), ("lamp r8 +10", 260, 130), ("lamp r20 +8", 400, 170), ("tube +9", 61, 260)] {
-            let i = (y * scene.width + x) * 4
-            let developedMax = Double(max(pixels[i], pixels[i + 1], pixels[i + 2]))
-            let trueMax = Double(scene.truth[y * scene.width + x].max()) / HighlightTruthScenes.clipLevel * clip
-            let expected = log2(trueMax / developedMax)
-            let measured = measurement.map.cell(atPixelX: x, y: y).stops.max()
+            let expected = log2(Double(scene.truth[y * scene.width + x].max()) / HighlightTruthScenes.clipLevel)
+            let measured = HighlightEnergyMap.stopsOverClip(measurement.map.cell(atPixelX: x, y: y).light)
             lines.append(String(format: "  %@: measured %.3f, expected %.3f stops", name, measured, expected))
             #expect(abs(measured - expected) < 0.35, "\(name): \(measured) vs \(expected)")
         }
@@ -60,51 +54,19 @@ struct HighlightMeasurementFileTests {
         #expect(report.source == .darkFrame && report.darkFrames.count == 2 && report.unmatchedPolicy == .measuredBest)
     }
 
-    /// The map is measured at the as-shot white balance (D65 here) and reused at the develop's: added true light per lamp
-    /// (sum over its box, all channels) with the as-shot map against a map measured at the render's white balance.
-    /// Reported, not gated: the error is large (docs/ENGINE.md, "Measured clipped highlights", known limit).
-    @Test(arguments: [CameraWhiteBalance(temperature: 5000, tint: 0), CameraWhiteBalance(temperature: 3200, tint: 10)])
-    func aMapMeasuredAsShotAtAnotherWhiteBalance(other: CameraWhiteBalance) throws {
-        let scene = HighlightTruthScenes.nightLamps()
-        let main = Self.dng(scene, .linearRGB, stops: 0)
-        let darkFrames = [5.0, 10].map { DarkFrame(data: Self.dng(scene, .bayerRGGB, stops: $0), exposureStops: $0) }
-        let asShotMap = try #require(try Self.developer.measureHighlights(main: main, darkFrames: darkFrames)).map
-        let otherMap = try #require(
-            try Self.developer.measureHighlights(main: main, darkFrames: darkFrames, unmatched: .measuredBest, whiteBalance: other)
-        ).map
-        let decoder = try #require(Self.developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
-        func addedLight(_ whiteBalance: CameraWhiteBalance?, _ map: HighlightEnergyMap) throws -> [Double] {
-            let negative = try decoder.negative(whiteBalance: whiteBalance)
-            let plain = Kernels.floats(negative.image)
-            let exposed = Kernels.floats(try EmulsionTestCase.sharedRenderer.exposedScene(negative.withHighlightEnergy(map), Adjustments()))
-            let width = Int(negative.size.width)
-            return scene.regions.map { region in
-                var sum = 0.0
-                for y in max(region.y.lowerBound - 4, 0)..<min(region.y.upperBound + 4, scene.height) {
-                    for x in max(region.x.lowerBound - 4, 0)..<min(region.x.upperBound + 4, width) {
-                        let i = (y * width + x) * 4
-                        for c in 0..<3 { sum += Double(exposed[i + c] - plain[i + c]) }
-                    }
-                }
-                return sum
+    /// The map is measured at the as-shot white balance (D65 here) and carried to the develop's by the fitted
+    /// `WhiteBalanceTransform`: added true light per lamp (sum over its box, all channels) within
+    /// `MeasuredWhiteBalanceTests.acceptance` of a map measured at the render's white balance. The night scene has
+    /// little colour, so the cone diagonal is chosen.
+    @Test func aMapMeasuredAsShotAtAnotherWhiteBalance() throws {
+        let results = try MeasuredWhiteBalanceTests.table(HighlightTruthScenes.nightLamps())
+        for balance in results.dropFirst() {
+            #expect(balance.transform.form == .coneDiagonal, "\(balance.name): \(balance.transform.conditioning)")
+            for lamp in balance.lamps {
+                #expect(lamp.carried > 0 && lamp.there > 0, "\(lamp.name)")
+                #expect(abs(lamp.error) <= MeasuredWhiteBalanceTests.acceptance, "\(balance.name) \(lamp.name): \(lamp.error)")
             }
         }
-        let asShot = try addedLight(nil, asShotMap)
-        let reused = try addedLight(other, asShotMap)
-        let measuredThere = try addedLight(other, otherMap)
-        var lines = [
-            String(
-                format: "Map measured as shot, rendered at %.0f K tint %.0f (added light, sum over each lamp): %@",
-                other.temperature, other.tint, "as shot | reused | measured there")
-        ]
-        for (i, region) in scene.regions.enumerated() {
-            #expect(reused[i] > 0 && measuredThere[i] > 0, "\(region.name)")
-            let error = reused[i] / measuredThere[i] - 1
-            lines.append(
-                String(
-                    format: "  %@: %.1f | %.1f | %.1f (%+.2f%%)", region.name, asShot[i], reused[i], measuredThere[i], error * 100))
-        }
-        print(lines.joined(separator: "\n"))
     }
 
     @Test func aStillIsNotAMainFrame() throws {
@@ -112,7 +74,7 @@ struct HighlightMeasurementFileTests {
         #expect(try Self.developer.measureHighlights(main: still, darkFrames: [DarkFrame(data: still, exposureStops: 5)]) == nil)
     }
 
-    /// Where the SDR base is at display white, the measured stops are log2 of the patch's HDR ratio (1×, 2×, 4×, 8×);
+    /// Where the SDR base is at display white, the measured light is the patch's HDR ratio (1×, 2×, 4×, 8×) times the clip;
     /// the 8× patch reaches the file's 3-stop headroom and is flagged a lower bound.
     @Test(arguments: GainMapHeadroomTests.clippedBaseFiles)
     func gainMapStopsAreThePatchRatios(_ file: GainMapHeadroomTests.GainMapFile) throws {
@@ -122,8 +84,9 @@ struct HighlightMeasurementFileTests {
         for (i, level) in GainMapFixtures.patchLevels.enumerated() {
             let centre = GainMapFixtures.patchCenter(i)
             let cell = measurement.map.cell(atPixelX: centre.x, y: GainMapFixtures.height - 1 - centre.y)
-            found.append(String(format: "%.0fx %.3f (b %.2f)", level, cell.stops.max(), cell.lowerBoundShare))
-            #expect(abs(cell.stops.max() - log2(level)) < 0.1, "\(file) \(level)x: \(cell.stops)")
+            let stops = HighlightEnergyMap.stopsOverClip(cell.light)
+            found.append(String(format: "%.0fx %.3f (b %.2f)", level, stops, cell.lowerBoundShare))
+            #expect(abs(stops - log2(level)) < 0.1, "\(file) \(level)x: \(cell.light)")
             #expect((cell.lowerBoundShare > 0.5) == (level >= exp2(GainMapFixtures.headroomStops)), "\(file) \(level)x share")
         }
         print("Gain map \(file.testDescription): " + found.joined(separator: ", "))
