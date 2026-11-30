@@ -15,18 +15,18 @@ final class CameraUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Aperture"].exists, "A fixed aperture is a readout")
 
         let shutterCenter = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        shutterCenter.press(forDuration: 0.05, thenDragTo: shutterCenter.withOffset(CGVector(dx: 56, dy: 0)))
+        shutterCenter.press(forDuration: 0.05, thenDragTo: shutterCenter.withOffset(CGVector(dx: -56, dy: 0)))
         XCTAssertEqual(shutter.value as? String, "1/125")
         XCTAssertEqual(iso.value as? String, "100")
         XCTAssertFalse(app.buttons["Done"].exists)
         let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
-        if app.frame.height > app.frame.width {
-            XCTAssertGreaterThan(scale.frame.minY, app.buttons["Take Photo"].frame.maxY)
-            let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
-            XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
-            if app.frame.height >= app.frame.width * 2 {
-                XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
-            }
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        let captureButton = app.buttons["Take Photo"]
+        XCTAssertTrue(viewfinder.frame.intersection(captureButton.frame).isEmpty)
+        if app.frame.height >= app.frame.width * 2 {
+            XCTAssertGreaterThan(scale.frame.minY, captureButton.frame.maxY)
+            XCTAssertGreaterThanOrEqual(captureButton.frame.minY, viewfinder.frame.maxY)
+            XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
         }
 
         iso.tap()

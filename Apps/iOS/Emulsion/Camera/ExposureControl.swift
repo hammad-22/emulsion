@@ -18,7 +18,7 @@ enum ExposureControl: CaseIterable, Identifiable {
 
     func stops(in exposure: CameraExposure) -> [Double] {
         switch self {
-        case .shutter: exposure.shutterStops
+        case .shutter: Array(exposure.shutterStops.reversed())
         case .iso: exposure.isoStops.map(Double.init)
         case .aperture: exposure.apertureStops.map(Double.init)
         }

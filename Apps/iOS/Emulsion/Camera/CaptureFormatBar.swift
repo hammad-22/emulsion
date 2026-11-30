@@ -8,15 +8,13 @@ struct CaptureFormatBar: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        GlassEffectContainer {
-            HStack {
-                if let capabilities = model.capabilities {
-                    Text(capabilities.rawFormat.title)
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, FilmLabLayout.compact)
-                        .accessibilityLabel("Format: \(capabilities.rawFormat.title)")
-                    resolution(capabilities)
-                }
+        HStack {
+            if let capabilities = model.capabilities {
+                Text(capabilities.rawFormat.title)
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, FilmLabLayout.compact)
+                    .accessibilityLabel("Format: \(capabilities.rawFormat.title)")
+                resolution(capabilities)
             }
         }
         .frame(minHeight: FilmLabLayout.minimumControlHeight)
@@ -33,8 +31,10 @@ struct CaptureFormatBar: View {
             Text(shown.title)
                 .font(.caption.weight(.bold))
                 .monospacedDigit()
+                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
+                .contentShape(.rect)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.plain)
         .disabled(!supportsFull)
         .accessibilityLabel("Resolution")
         .accessibilityValue(shown.title)
