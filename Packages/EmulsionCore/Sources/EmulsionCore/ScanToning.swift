@@ -17,7 +17,10 @@ enum ScanToning {
         let lightness = cbrt(max(dot(display, FilmModel.p3Luminance), 0))
         let shadow = 1 - FilmModel.smoothstep(shadowLightness.lowerBound, shadowLightness.upperBound, lightness)
         let highlight = FilmModel.smoothstep(highlightLightness.lowerBound, highlightLightness.upperBound, lightness)
-        let toned = display * (1 + amount * ((shadowGain - 1) * shadow + (highlightGain - 1) * highlight))
+        let shadowChange: SIMD3<Double> = (shadowGain - 1) * shadow
+        let highlightChange: SIMD3<Double> = (highlightGain - 1) * highlight
+        let gain: SIMD3<Double> = 1 + amount * (shadowChange + highlightChange)
+        let toned: SIMD3<Double> = display * gain
         let black = amount * blackPoint
         return simd_max((toned - black) / (1 - black), .zero)
     }
