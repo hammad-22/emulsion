@@ -22,7 +22,26 @@ struct LightLeakTests {
         try #require((0..<5000).first { LightLeak.records(variation: $0, aspect: 0.75).first?.cause == cause }, "no \(cause)")
     }
 
-    @Test(arguments: [(160, 120), (120, 160)], [0, 1, 2, 3, 4, 5, 6, 7])
+    /// The regression and full-size cases' leaks are what their names say, so a table change can't relabel them.
+    @Test func theRegressionLeaksAreABandAndAFog() {
+        let band = LightLeak.records(variation: RegressionCase.tungsten800Bands.lightLeakVariation, aspect: 0.75).first
+        let fog = LightLeak.records(variation: RegressionCase.tungsten800Fog.lightLeakVariation, aspect: 0.75).first
+        #expect(band?.cause == "loading band" && fog?.cause == "loading fog")
+        #expect((fog?.depth ?? 0) > 9, "the fog is deep")
+    }
+
+    /// The roll ends where loading causes occur (the same for both).
+    static var rollEnds: Double { LightLeak.causes.compactMap(\.rollEnds).max() ?? 0 }
+
+    /// The variation reaches the kernel as a float: the last two (exact below 2^24) are different leaks.
+    @Test func theLastVariationsReachTheKernelApart() throws {
+        let last = LightLeak.variationCount - 1
+        #expect(
+            try Self.leakLight(width: 160, height: 120, amount: 0.8, variation: last - 1)
+                != Self.leakLight(width: 160, height: 120, amount: 0.8, variation: last))
+    }
+
+    @Test(arguments: [(160, 120), (120, 160)], [0, 1, 2, 3, 4, 5, 6, 7, 16_777_214, 16_777_215])
     func kernelMatchesItsMirror(size: (Int, Int), variation: Int) throws {
         let (width, height) = size
         let amount = 0.8
@@ -71,9 +90,10 @@ struct LightLeakTests {
         let total = anywhere.map(\.weight).reduce(0, +)
         let middle = (0..<6000).filter { v in
             let roll = LightLeak.hash(0, lane: LightLeak.parameterLane, variation: v)
-            return roll > 0.08 && roll < 0.92
+            return roll > Self.rollEnds && roll < 1 - Self.rollEnds
         }.compactMap { LightLeak.records(variation: $0, aspect: 0.75).first?.cause }
-        #expect(!middle.contains { $0.hasPrefix("loading") })
+        let rollEndCauses = Set(LightLeak.causes.filter { $0.rollEnds != nil }.map(\.name))
+        #expect(!middle.contains { rollEndCauses.contains($0) })
         for cause in anywhere {
             let share = Double(middle.filter { $0 == cause.name }.count) / Double(middle.count)
             #expect(abs(share - cause.weight / total) < 0.03, "\(cause.name): \(share) vs \(cause.weight / total)")
@@ -81,7 +101,7 @@ struct LightLeakTests {
         #expect(primaries.contains("loading band") && primaries.contains("loading fog"))
         let ends = (0..<6000).filter { v in
             let roll = LightLeak.hash(0, lane: LightLeak.parameterLane, variation: v)
-            return roll < 0.08 || roll > 0.92
+            return roll < Self.rollEnds || roll > 1 - Self.rollEnds
         }.compactMap { LightLeak.records(variation: $0, aspect: 0.75).first?.cause }
         let endTotal = LightLeak.causes.map(\.weight).reduce(0, +)
         for cause in LightLeak.causes {
@@ -138,7 +158,6 @@ struct LightLeakTests {
         let core = row[2]
         let faint = try #require(row.first { $0.x < 30 && $0.x > 15 })
         let hue = { (lab: SIMD3<Double>) in atan2(lab.z, lab.y) * 180 / .pi }
-        print("leak core", core, "faint", faint)
         #expect(hue(faint) < 42 && faint.y > 25, "faint \(faint)")
         #expect(core.x > 85 && hypot(core.y, core.z) < 45 && hue(core) > 70, "core \(core)")
     }
@@ -311,7 +330,7 @@ struct LightLeakTests {
             for x in stride(from: 0.25, to: 36.0, by: 0.5) {
                 total += 1
                 let f = LightLeak.field(at: SIMD2(x, y), records: records, variation: variation, peak: peak)
-                if peak * simd_reduce_add(f) >= 0.18 * pow(2, LightLeak.shareOnsetStops.lowerBound) { lit += 1 }
+                if peak * simd_reduce_add(f) >= LightLeak.midGrayExposure * pow(2, LightLeak.shareOnsetStops.lowerBound) { lit += 1 }
             }
         }
         return Double(lit) / Double(total)
@@ -319,7 +338,7 @@ struct LightLeakTests {
 
     /// Separate accidents rarely all hit hard: a draw of two or three causes leaves most of the picture, under 30% of
     /// the frame orange at amount 0.6 (measured worst 12% for two and 16% for three over 5000
-    /// draws; before the extra causes were weakened, 41% and 51%). One deep fog alone reaches about 42%, like the owner's fog (14.4 mm of 36).
+    /// draws; before the extra causes were weakened, 41% and 51%). One deep fog alone reaches about 43%, like the owner's fog (14.4 mm of 36).
     @Test func combinedCausesLeaveMostOfThePicture() {
         for v in 0..<2500 {
             let records = LightLeak.records(variation: v, aspect: 0.75)
@@ -333,7 +352,7 @@ struct LightLeakTests {
     /// An extra cause stays a red glow at full strength: its exposure is held under 1.5 stops, where the back-side light
     /// is still red (green under a tenth of red), so a wound-roll frame like variation 16 reads as a wound roll with a
     /// faint red glow, not a yellow edge.
-    @Test func extraCausesStayOrangeAtFullStrength() {
+    @Test func extraCausesStayRedAtFullStrength() {
         let peak = LightLeak.peakExposure(amount: 1)
         for v in Array(0..<1500) + [16] {
             let records = LightLeak.records(variation: v, aspect: 0.75)

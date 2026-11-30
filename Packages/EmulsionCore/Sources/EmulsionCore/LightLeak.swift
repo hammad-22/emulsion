@@ -6,10 +6,10 @@ import simd
 /// by the variation (LightLeak+Causes.swift); the kernel `lightLeak` evaluates them; names match. See docs/ENGINE.md,
 /// "Light leak".
 enum LightLeak {
-    /// The frame's long side: the owner's 135 frames, where the leaks were measured.
-    static let frameLongMillimetres = 36.0
-    /// Peak layer exposure: 0.18·(2^(peakStops·amount^amountCurve) − 1); calibrated so amount 1 reaches the owner's
-    /// cream cores and 0.6 saturates only small cores (docs/ENGINE.md).
+    /// Mid-gray layer exposure: "stops over mid-gray" here count from it.
+    static let midGrayExposure = 0.18
+    /// Peak layer exposure: midGray·(2^(peakStops·amount^amountCurve) − 1). Artistic, calibrated against the owner's film:
+    /// amount 1 reaches its cream cores and 0.6 saturates only small cores (docs/ENGINE.md).
     static let peakStops = 8.5
     static let amountCurve = 1.6
     /// Layer shares (red, green, blue) of each side's light, faint and strong; between them they follow the leak's own
@@ -20,14 +20,16 @@ enum LightLeak {
         .front: (SIMD3(1, 0.9, 0.75), SIMD3(1, 0.9, 0.75)),
         .piped: (SIMD3(1, 0.02, 0.001), SIMD3(1, 0.05, 0.001)),
     ]
-    /// Stops over mid-gray of a side's own exposure over which its shares go from faint to strong.
+    /// Stops over mid-gray of a side's own exposure over which its shares go from faint to strong. Artistic, calibrated
+    /// against the owner's film (the leak colours' progression, docs/ENGINE.md).
     static let shareOnsetStops = 1.0...4.0
     /// Variations are whole numbers below this, exact in the kernel's floats (2^24).
     static let variationCount = 1 << 24
     /// At most this many records per leak (the kernel's fixed loop).
     static let maximumRecords = 4
     /// Exposure penumbra per mm of the visible (10–90%) edge the causes give: the film's log response shows a smoothstep
-    /// ramp in exposure about this many times narrower; calibrated on strong bands (docs/ENGINE.md, "Light leak").
+    /// ramp in exposure about this many times narrower. Artistic, calibrated against the edge widths measured on the
+    /// owner's film (strong bands; docs/ENGINE.md, "Light leak").
     static let penumbraPerVisibleMillimetre = 5.0
     /// The smallest penumbra the kernel takes, mm (a smoothstep needs two distinct edges).
     static let minimumPenumbraMillimetres = 0.01
@@ -64,7 +66,7 @@ enum LightLeak {
             let side = Int(r.side.rawValue)
             if r.ceilingExposure > 0, peak > 0 { unlit[side] *= 1 - peak * v / ceiling[side] } else { added[side] += v }
         }
-        return added + ceiling * (1 - unlit) / max(peak, .leastNormalMagnitude)
+        return added + ceiling * (1 - unlit) / max(peak, 1e-30)
     }
 
     /// One record's share of the peak at `p`, soft-limited against its ceiling (kernel `lightLeakRecord`).
@@ -116,7 +118,7 @@ enum LightLeak {
     }
 
     /// Red-layer exposure of the peak at `amount`, so 0 is no leak.
-    static func peakExposure(amount: Double) -> Double { 0.18 * (pow(2, peakStops * pow(amount, amountCurve)) - 1) }
+    static func peakExposure(amount: Double) -> Double { midGrayExposure * (pow(2, peakStops * pow(amount, amountCurve)) - 1) }
 
     /// Layer exposure of each side's field `f` at `amount`: red the field's share of the peak, green and blue its
     /// shares, which follow the side's own log exposure (kernel `leakLayerExposure`).
@@ -125,7 +127,7 @@ enum LightLeak {
         return Side.allCases.reduce(SIMD3<Double>.zero) { total, side in
             let exposure = peak * f[Int(side.rawValue)]
             guard exposure > 0, let pair = shares[side] else { return total }
-            let t = smoothstep(shareOnsetStops.lowerBound, shareOnsetStops.upperBound, log2(exposure / 0.18))
+            let t = smoothstep(shareOnsetStops.lowerBound, shareOnsetStops.upperBound, log2(exposure / midGrayExposure))
             return total + exposure * (pair.faint + (pair.strong - pair.faint) * t)
         }
     }
@@ -139,7 +141,7 @@ enum LightLeak {
     static func framePoint(_ u: SIMD2<Double>, width: Double, height: Double) -> SIMD2<Double> {
         let aspect = min(width, height) / max(width, height)
         let t = width >= height ? u : SIMD2(u.y, u.x)
-        return SIMD2(t.x * frameLongMillimetres, t.y * frameLongMillimetres * aspect)
+        return SIMD2(t.x * FilmLook.frameWidthMillimetres, t.y * FilmLook.frameWidthMillimetres * aspect)
     }
 
     /// Value noise along `x`: smoothstep between hashed lattice values (kernel `lightLeakNoise`).
@@ -159,11 +161,11 @@ enum LightLeak {
 
     /// Uniform 0…1 of lattice point `i` in `lane` (kernel `lightLeakHash`).
     static func hash(_ i: Int32, lane: UInt32, variation: Int) -> Double {
-        Double(pcg4d(SIMD4(UInt32(bitPattern: i), UInt32(variation), lane, hashKey)).x) / 4_294_967_296
+        Double(pcg4d(SIMD4(UInt32(bitPattern: i), UInt32(variation), lane, lightLeakHashKey)).x) / 4_294_967_296
     }
 
     /// Keeps the leak's hashes apart from the grain's ("Leak" in ASCII).
-    static let hashKey: UInt32 = 0x4C65_616B
+    static let lightLeakHashKey: UInt32 = 0x4C65_616B
 
     /// pcg4d (Jarzynski and Olano, JCGT 9(3), 2020), the kernels' integer hash.
     static func pcg4d(_ input: SIMD4<UInt32>) -> SIMD4<UInt32> {

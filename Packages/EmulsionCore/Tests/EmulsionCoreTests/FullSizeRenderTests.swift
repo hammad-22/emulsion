@@ -26,14 +26,20 @@ struct FullSizeRenderTests {
         return look
     }()
 
-    /// Tungsten 800 with a light leak (MOV-150): variation 74 is a loading band, 156 a deep loading fog.
+    /// Tungsten 800 with a light leak (MOV-150): the regression cases' band and deep fog
+    /// (`LightLeakTests.theRegressionLeaksAreABandAndAFog`).
+    static let band = RegressionCase.tungsten800Bands.lightLeakVariation
+    static let fog = RegressionCase.tungsten800Fog.lightLeakVariation
+
     static func leaked(_ amount: Double, _ variation: Int) -> (String, Adjustments) {
         var look = tungsten800
         (look.lightLeak, look.lightLeakVariation) = (amount, variation)
         return ("tungsten800 leak \(amount) variation \(variation)", look)
     }
 
-    @Test(arguments: [("halation", look), ("tungsten800", tungsten800), leaked(0.6, 74), leaked(1, 74), leaked(0.6, 156), leaked(1, 156)])
+    @Test(arguments: [
+        ("halation", look), ("tungsten800", tungsten800), leaked(0.6, band), leaked(1, band), leaked(0.6, fog), leaked(1, fog),
+    ])
     func fullSizeRendersMatchAnIndependentDecode(_ lookName: String, _ look: Adjustments) throws {
         let urls = try RAWDevelopSupport.sampleURLs()
         try #require(!urls.isEmpty, "EMULSION_RAW_SAMPLES lists no .dng files")

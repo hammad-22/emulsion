@@ -1,6 +1,7 @@
-import EmulsionCore
 import Foundation
 import Testing
+
+@testable import EmulsionCore
 
 /// Edits are stored in every user's library index, so decoding must survive app updates.
 struct AdjustmentsCodingTests {

@@ -60,7 +60,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
     static let ratingRange = -2.0...2.0
     static let highlightEnergyRange = 0.0...10.0
     /// The light leak's variations: whole numbers the kernel holds exactly.
-    public static let lightLeakVariationRange = 0...(LightLeak.variationCount - 1)
+    static let lightLeakVariationRange = 0...(LightLeak.variationCount - 1)
 
     /// The default edit in `process`, where Reset returns a control: the digicam process has its own Noise and Processing.
     public static func defaults(for process: RenderProcess) -> Adjustments {
@@ -89,8 +89,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
         a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
         a.scanToning = scanToning.clamped(to: Self.amountRange)
         a.lightLeak = lightLeak.clamped(to: Self.amountRange)
-        a.lightLeakVariation = min(
-            max(lightLeakVariation, Self.lightLeakVariationRange.lowerBound), Self.lightLeakVariationRange.upperBound)
+        a.lightLeakVariation = lightLeakVariation.clamped(to: Self.lightLeakVariationRange)
         return a
     }
 
@@ -101,7 +100,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
     }
 
     /// A different light leak variation, picked at random (the editor's Shuffle).
-    public mutating func shuffleLightLeak<Generator: RandomNumberGenerator>(using generator: inout Generator) {
+    mutating func shuffleLightLeak<Generator: RandomNumberGenerator>(using generator: inout Generator) {
         var next = lightLeakVariation
         while next == lightLeakVariation { next = Int.random(in: Self.lightLeakVariationRange, using: &generator) }
         lightLeakVariation = next

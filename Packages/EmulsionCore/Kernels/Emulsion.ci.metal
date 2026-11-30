@@ -554,7 +554,8 @@ uint4 pcg4d(uint4 v) {
     return v;
 }
 constant uint lightLeakHashKey=0x4C65616Bu;
-constant float frameLongMillimetres=36.0;
+constant float frameWidthMillimetres=36.0;  // FilmLook.frameWidthMillimetres
+constant float midGrayExposure=0.18;  // LightLeak.midGrayExposure
 constant float raggedWavelengths[5]={16.0,6.0,2.5,1.0,0.4};
 constant float raggedWeights[5]={0.35,0.3,0.12,0.08,0.06};
 constant float hardnessWavelength=8.0;
@@ -623,7 +624,7 @@ float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, floa
 float3 leakLayerExposure(float f, float peak, float4 faint, float4 strong, float4 onset) {
     float E=peak*f;
     if(E<=0.0) return float3(0.0);
-    float t=smoothstep(onset.x,onset.y,log2(E/0.18));
+    float t=smoothstep(onset.x,onset.y,log2(E/midGrayExposure));
     return E*mix(faint.rgb,strong.rgb,t);
 }
 // Scene light (working space, premultiplied) → the same plus the leak's light (linear P3 = sensitivity⁻¹ · layer
@@ -642,7 +643,7 @@ extern "C" float4 lightLeak(coreimage::sample_t sample, float4 frame, float4 i0,
     float2 u=(dest.coord()-frame.xy)/frame.zw;
     float aspect=min(frame.z,frame.w)/max(frame.z,frame.w);
     float2 t=frame.z>=frame.w ? u : u.yx;
-    float2 p=float2(t.x*frameLongMillimetres,t.y*frameLongMillimetres*aspect);
+    float2 p=float2(t.x*frameWidthMillimetres,t.y*frameWidthMillimetres*aspect);
     uint variation=uint(i1.w);
     float4 rows[24]={a0,a1,a2,a3,a4,a5,b0,b1,b2,b3,b4,b5,c0,c1,c2,c3,c4,c5,d0,d1,d2,d3,d4,d5};
     // Records with a ceiling combine as a union under their side's highest ceiling C, C·(1 − Π(1 − E_i/C)), so the sum

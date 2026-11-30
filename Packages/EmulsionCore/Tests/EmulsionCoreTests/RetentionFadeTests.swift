@@ -14,7 +14,9 @@ struct RetentionFadeTests {
     @Test func nothingChangesUpToTheWhiteBand() {
         for stops in stride(from: -4.0, through: FilmModel.retentionWhiteStops.lowerBound, by: 0.01) {
             #expect(FilmModel.retentionWhiteShare(stops: stops) == 0)
-            #expect(FilmModel.retentionWeight(amount: Self.amount, stops: stops) == Self.amount * FilmModel.smoothstep(1.5, 4.0, stops))
+            #expect(
+                FilmModel.retentionWeight(amount: Self.amount, stops: stops) == Self.amount
+                    * FilmModel.smoothstep(FilmModel.retentionOnsetStops.lowerBound, FilmModel.retentionOnsetStops.upperBound, stops))
         }
         for stops in stride(from: FilmModel.retentionWhiteStops.upperBound, through: 14, by: 0.25) {
             #expect(FilmModel.retentionWhiteShare(stops: stops) == 1 && FilmModel.retentionWeight(amount: Self.amount, stops: stops) == 1)
@@ -60,8 +62,8 @@ struct RetentionFadeTests {
     @Test(arguments: saturated.map(\.name))
     func saturatedRampsRiseMonotonicallyWithoutBands(_ name: String) throws {
         let light = try #require(Self.saturated.first { $0.name == name }).light
-        let lab = try Self.ramp(light).map(ColorDifference.lab(fromDisplayP3:))
         let samples = try Self.ramp(light)
+        let lab = samples.map(ColorDifference.lab(fromDisplayP3:))
         #expect(Banding.bands(in: samples).isEmpty, "\(name): \(Banding.bands(in: samples))")
         let worst = zip(lab, lab.dropFirst()).map { $1.x - $0.x }.min() ?? 0
         #expect(worst > -Self.largestLightnessDropPerStep, "\(name): lightness falls by \(worst) in one step")
@@ -73,7 +75,6 @@ struct RetentionFadeTests {
     func saturatedLightEndsNearWhite(_ name: String) throws {
         let light = try #require(Self.saturated.first { $0.name == name }).light
         let top = ColorDifference.lab(fromDisplayP3: try Self.ramp(light).last ?? .zero)
-        print(String(format: "%@ ramp at +12 stops: L* %.1f a* %+.1f b* %+.1f C* %.1f", name, top.x, top.y, top.z, hypot(top.y, top.z)))
         #expect(top.x > 95 && hypot(top.y, top.z) < 10, "\(name) at +12 stops: \(top)")
     }
 }

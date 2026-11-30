@@ -54,6 +54,13 @@ extension LightLeak {
         /// Chance the light reaches only toward one corner of its entering edge, and how far along that edge (share).
         var cornerChance = 0.0
         var cornerShare: ClosedRange<Double> = 0.35...0.7
+        /// Chance the cause adds a second band of its own, kept only beside the first (the owner's start-of-roll frame
+        /// has two); artistic.
+        var secondBandChance = 0.0
+        /// Deeper than this (mm), the cause stands alone: no other cause joins it (nil: any depth).
+        var standsAloneBeyondDepth: Double? = nil
+        /// Whether the cause can join another as an extra; the piping rim joins on its own (`pipingRimChance`).
+        var joinsAsExtra = true
         /// Chance the light also enters by the opposite edge, with its own draws (a back open on both sides).
         var bothEdgesChance = 0.0
     }
@@ -76,25 +83,22 @@ extension LightLeak {
         Cause(
             name: "loading band", weight: 1.2, rollEnds: 0.08, side: .back, entry: .acrossFilm, penumbra: 1.3...2.3,
             penumbraVariation: 0...0.6, depth: 12...16, tailShare: 0.3...0.8, fallStops: 3...5, strength: 0.15...0.35, angle: -5...5,
-            partialChance: 0.3, alongFall: 0...0.1, seamVariation: 0...0.4, ceilingStops: 1.8...2.7),
+            partialChance: 0.3, alongFall: 0...0.1, seamVariation: 0...0.4, ceilingStops: 1.8...2.7, secondBandChance: 0.5),
         Cause(
             name: "loading fog", weight: 0.25, rollEnds: 0.08, side: .back, entry: .end, penumbra: 0.9...1.2, penumbraVariation: 0...0.4,
             depth: 2.5...18, depthSkew: 1.5, fallStops: 2.5...4, strength: 0.9...1.3, angle: -6...6, alongFall: 0...0.05, ragged: 3...5,
             raggedScale: 0.7...1.4, ceilingStops: 2.2...9,
-            ceilingFollowsDepth: true, cornerChance: 0.3),
-        Cause(
-            name: "base piping", weight: 0.2, side: .piped, entry: .longEdge, penumbra: 0.01...0.02, depth: 0.1...0.3,
-            strength: 0.01...0.04,
-            partialChance: 0.5, alongFall: 0...0.15),
+            ceilingFollowsDepth: true, cornerChance: 0.3, standsAloneBeyondDepth: 9),
+        pipingRim,
         Cause(
             name: "front pinhole", weight: 0.05, side: .front, entry: .spot, penumbra: 0.3...0.5, depth: 1.5...4, tailShare: 0.6...1,
             strength: 0.02...0.06),
     ]
-    /// A thin piping rim joins other causes this often; artistic.
+    /// Base piping: a cause of its own, and a thin rim that joins other causes `pipingRimChance` of the time; artistic.
+    static let pipingRim = Cause(
+        name: "base piping", weight: 0.2, side: .piped, entry: .longEdge, penumbra: 0.01...0.02, depth: 0.1...0.3, strength: 0.01...0.04,
+        partialChance: 0.5, alongFall: 0...0.15, joinsAsExtra: false)
     static let pipingRimChance = 0.35
-    /// The loading cause adds a second band this often, kept only beside the first (the owner's start-of-roll frame has
-    /// two); artistic.
-    static let secondBandChance = 0.5
     /// Other causes join the first this often (a second, and of those a third this often); each is a different cause
     /// with its own draws, never piping (the rim covers it). Artistic: a camera can leak in more than one place, and a
     /// frame at the end of a roll can be both fogged and banded.
@@ -104,15 +108,12 @@ extension LightLeak {
     /// a frame with three causes stays mostly picture. Artistic, set so no multi-cause draw lights more than about a
     /// third of the frame at amount 0.6 (`LightLeakTests.combinedCausesLeaveMostOfThePicture`).
     static let extraCauseStrength = [0.5, 0.35]
-    /// A fog deeper than this stands alone: it already fogs about a quarter of the frame or more, so a frame that lay that
-    /// exposed at the end of the roll reads as one fogged end, not a sum of accidents. Artistic.
-    static let deepFogMillimetres = 9.0
     /// The main cause's strength when three causes meet, for the same reason.
     static let threeCauseMainStrength = 0.7
     /// An extra cause's highest exposure: 1.5 stops over mid-gray, where the back-side light is still red (green under
     /// a tenth of red), so an extra edge glow stays a red glow at amount 1 instead of an orange or yellow wash over the
     /// main cause. Artistic.
-    static let extraCauseCeilingExposure = 0.18 * pow(2, 1.5)
+    static let extraCauseCeilingExposure = midGrayExposure * pow(2, 1.5)
 
     /// One evaluated cause: `rows` are the kernel's six float4s (docs/ENGINE.md, "Light leak").
     struct Record: Equatable {
@@ -146,7 +147,6 @@ extension LightLeak {
             ]
         }
     }
-    static let rowsPerRecord = 6
 
     /// The along-boundary direction for `normal`: turned a quarter toward +x+y, so it increases with x or y.
     static func tangent(_ normal: SIMD2<Double>) -> SIMD2<Double> {
@@ -171,14 +171,14 @@ extension LightLeak {
                 return choice < 0
             } ?? candidates[candidates.count - 1]
         }
-        let frame = SIMD2(frameLongMillimetres, frameLongMillimetres * aspect)
+        let frame = SIMD2(FilmLook.frameWidthMillimetres, FilmLook.frameWidthMillimetres * aspect)
         func add(_ cause: Cause, to records: inout [Record]) {
             records.append(record(cause, frame: frame, roll: roll, lane: records.count, pick: pick, draw: draw))
         }
         let cause = choose(from: candidates)
         var records: [Record] = []
         add(cause, to: &records)
-        if cause.name == "loading band", draw() < secondBandChance {
+        if cause.secondBandChance > 0, draw() < cause.secondBandChance {
             // Only beside the first: overlapping bands would add past their see-through ceiling.
             let second = record(cause, frame: frame, roll: roll, lane: records.count, pick: pick, draw: draw)
             if !overlap(second, records[0]) { records.append(second) }
@@ -188,19 +188,20 @@ extension LightLeak {
         }
         // Different causes only: a second fog would enter from the other end, which one end of a roll cannot do.
         var extras = draw() < extraCauseChance ? (draw() < thirdCauseChance ? 2 : 1) : 0
-        if cause.name == "loading fog", records[0].depth > deepFogMillimetres { extras = 0 }
+        // A fog this deep already fogs about a quarter of the frame or more: a frame that lay that exposed at the end of
+        // the roll reads as one fogged end, not a sum of accidents (artistic).
+        if let depth = cause.standsAloneBeyondDepth, records[0].depth > depth { extras = 0 }
         if extras == 2 { for i in records.indices { records[i].strength *= threeCauseMainStrength } }
         for extra in 0..<extras {
             let present = Set(records.map(\.cause))
-            let others = candidates.filter { !present.contains($0.name) && $0.name != "base piping" }
+            let others = candidates.filter { !present.contains($0.name) && $0.joinsAsExtra }
             var joined = record(choose(from: others), frame: frame, roll: roll, lane: records.count, pick: pick, draw: draw)
             joined.strength *= extraCauseStrength[extra]
             joined.ceilingExposure = min(joined.ceilingExposure, extraCauseCeilingExposure)
             records.append(joined)
         }
-        if cause.name != "base piping", draw() < pipingRimChance, let piping = causes.first(where: { $0.name == "base piping" }) {
-            add(piping, to: &records)
-        }
+        // The rim joins every other cause (piping itself is the rim).
+        if cause.joinsAsExtra, draw() < pipingRimChance { add(pipingRim, to: &records) }
         return Array(records.prefix(maximumRecords))
     }
 
@@ -229,7 +230,7 @@ extension LightLeak {
         let depth = cause.depth.lowerBound + (cause.depth.upperBound - cause.depth.lowerBound) * depthShare
         r.depth = depth
         let ceilingStops = drawnCeiling ?? cause.ceilingStops.map { $0.lowerBound + ($0.upperBound - $0.lowerBound) * pow(depthShare, 3) }
-        r.ceilingExposure = ceilingStops.map { 0.18 * pow(2, $0) } ?? 0
+        r.ceilingExposure = ceilingStops.map { midGrayExposure * pow(2, $0) } ?? 0
         // At most half the depth, so a shallow boundary never reaches the entering edge and the body stays whole.
         r.ragged = min(ragged, depth / 2)
         r.fallPerMillimetre = pick(cause.fallStops) / depth
@@ -273,8 +274,8 @@ extension LightLeak {
                 r.ragged = min(r.ragged, r.source / 2)
             }
         case .acrossFilm:
-            // A band (or a spot, with a window) across the film from x = offset, brightest at its hard edge and fading
-            // across its width; a wound roll repeats it every π·d. One band starts inside the frame.
+            // A band across the film from x = offset, brightest at its hard edge and fading across its width; a wound
+            // roll repeats it every π·d. One band starts inside the frame.
             r.normal = turned(SIMD2(1, 0))
             r.width = depth
             r.tailPenumbra = max(pick(cause.tailShare) * depth, r.penumbra)
@@ -283,10 +284,6 @@ extension LightLeak {
             r.offset = dot(r.normal, SIMD2(r.start, centre.y))
             r.source = 0
             alongLength = frame.y
-            if let half = cause.alongHalfWidth {
-                r.alongHalfWidth = pick(half)
-                r.alongCentre = dot(tangent(r.normal), SIMD2(centre.x, pick(0.1...0.9) * frame.y))
-            }
         case .spot:
             // A round spot anywhere on the frame, soft over `tailPenumbra`.
             r.normal = SIMD2(1, 0)
