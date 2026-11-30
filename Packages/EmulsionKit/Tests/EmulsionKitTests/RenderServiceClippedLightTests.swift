@@ -175,7 +175,9 @@ extension RenderServiceTests {
         let reads = await service.fileReadCount
         await service.close(url).value
         await refinement.value
-        #expect(await service.fileReadCount == reads, "no full-size develop")
+        // The measurement is queued on the service: closing cancels it before it starts, unless the service already
+        // began its one develop (a slow machine), whose result is then dropped.
+        #expect(await service.fileReadCount <= reads + 1, "at most the develop already running")
         #expect(!service.hasMeasuredClippedLight(url))
     }
 
