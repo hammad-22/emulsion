@@ -22,6 +22,8 @@ final class CameraUITests: XCTestCase {
         let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
         if app.frame.height > app.frame.width {
             XCTAssertGreaterThan(scale.frame.minY, app.buttons["Take Photo"].frame.maxY)
+            let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+            XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
         }
 
         iso.tap()
@@ -48,6 +50,7 @@ final class CameraUITests: XCTestCase {
         if app.frame.height > app.frame.width {
             XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
             XCTAssertGreaterThanOrEqual(viewfinder.frame.minY, aperture.frame.maxY)
+            XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
             if app.frame.height >= app.frame.width * 2 {
                 XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
             }
@@ -72,6 +75,7 @@ final class CameraUITests: XCTestCase {
         recipe.tap()
         let warm = app.buttons["Warm Light"]
         XCTAssertTrue(warm.waitForExistence(timeout: 2))
+        XCTAssertGreaterThanOrEqual(warm.frame.minY, viewfinder.frame.maxY)
         if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)

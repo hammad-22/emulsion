@@ -2,8 +2,9 @@ import EmulsionKit
 import EmulsionUI
 import SwiftUI
 
-struct ViewfinderView: View {
+struct ViewfinderView<Zoom: View>: View {
     let model: CameraModel
+    @ViewBuilder let zoom: Zoom
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -34,6 +35,7 @@ struct ViewfinderView: View {
             .accessibilityAction { focus(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
             .overlay { FocusReticle(point: model.focusPoint) }
+            .overlay(alignment: .bottom) { zoom }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

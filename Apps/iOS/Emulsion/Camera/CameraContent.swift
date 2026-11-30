@@ -13,13 +13,9 @@ struct CameraContent: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showsRecipes = false
     @State private var activeExposureControl: ExposureControl?
-    @State private var exposureHeaderBottom: CGFloat = 0
-    @Namespace private var cameraCoordinates
 
     var body: some View {
-        ZStack {
-            viewfinder
-                .padding(.top, exposureHeaderBottom > 0 ? exposureHeaderBottom + FilmLabLayout.compact : 0)
+        Group {
             if isWide {
                 HStack(spacing: FilmLabLayout.inset) {
                     stage
@@ -35,26 +31,22 @@ struct CameraContent: View {
                 }
             }
         }
-        .coordinateSpace(name: cameraCoordinates)
         .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
     }
 
     private var stage: some View {
-        VStack(spacing: FilmLabLayout.gap) {
-            CameraExposureControls(
-                model: model, activeControl: $activeExposureControl, headerBottom: $exposureHeaderBottom,
-                coordinateSpace: cameraCoordinates
-            ) {
-                VStack(spacing: FilmLabLayout.gap) {
-                    Spacer(minLength: 0)
-                    viewfinderControls(showingRecipes: showsRecipes && !alwaysShowsRecipes)
-                    if !isWide { controls(axis: .horizontal) }
+        CameraExposureControls(model: model, activeControl: $activeExposureControl) {
+            VStack(spacing: FilmLabLayout.gap) {
+                viewfinder
+                if showsRecipes || alwaysShowsRecipes {
+                    recipeStrip
+                        .padding(.horizontal, FilmLabLayout.inset)
+                        .transition(.opacity)
                 }
+                if !isWide { controls(axis: .horizontal).padding(.horizontal, FilmLabLayout.inset) }
             }
-            if alwaysShowsRecipes { recipeStrip }
         }
-        .padding(.horizontal, FilmLabLayout.inset)
-        .padding(.vertical, isWide ? FilmLabLayout.inset : FilmLabLayout.compact)
+        .padding(.bottom, FilmLabLayout.compact)
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -66,23 +58,20 @@ struct CameraContent: View {
         case .unavailable:
             CameraUnavailableView(reason: .unavailable { Task { await model.start() } })
         case .idle, .starting, .running, .interrupted:
-            ViewfinderView(model: model)
+            ViewfinderView(model: model) {
+                if !isWide { viewfinderZoom }
+            }
         }
     }
 
-    private func viewfinderControls(showingRecipes: Bool) -> some View {
-        VStack(spacing: FilmLabLayout.compact) {
-            if showingRecipes {
-                recipeStrip
-                    .transition(.opacity)
+    @ViewBuilder private var viewfinderZoom: some View {
+        if let capabilities = model.capabilities, capabilities.lenses.count > 1 {
+            LensPicker(capabilities: capabilities) { option in
+                Task { await model.select(option.lens, zoomFactor: option.zoomFactor) }
             }
-            if !isWide, let capabilities = model.capabilities, capabilities.lenses.count > 1 {
-                LensPicker(capabilities: capabilities) { option in
-                    Task { await model.select(option.lens, zoomFactor: option.zoomFactor) }
-                }
-                .disabled(!model.acceptsInput)
-                .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
-            }
+            .disabled(!model.acceptsInput)
+            .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
+            .padding(.bottom, FilmLabLayout.gap)
         }
     }
 

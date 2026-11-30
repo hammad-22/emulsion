@@ -5,8 +5,6 @@ import SwiftUI
 struct CameraExposureControls<Content: View>: View {
     let model: CameraModel
     @Binding var activeControl: ExposureControl?
-    @Binding var headerBottom: CGFloat
-    let coordinateSpace: Namespace.ID
     @ViewBuilder let content: Content
     @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var drag: ExposureDrag?
@@ -18,11 +16,6 @@ struct CameraExposureControls<Content: View>: View {
         VStack(spacing: FilmLabLayout.gap) {
             if let exposure = model.capabilities?.exposure {
                 readouts(exposure)
-                    .onGeometryChange(for: CGFloat.self) { [coordinateSpace] proxy in
-                        proxy.frame(in: .named(coordinateSpace)).maxY
-                    } action: {
-                        headerBottom = $0
-                    }
             }
             if model.pressure >= .critical { CoolingNote() }
             content
