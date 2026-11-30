@@ -79,14 +79,16 @@
             }
         }
 
-        public func capture(_ resolution: AppSettings.Resolution) async throws(CameraError) -> CapturedPhoto {
+        public func capture(
+            _ resolution: AppSettings.Resolution, highlightBracket: HighlightBracket
+        ) async throws(CameraError) -> CapturedPhoto {
             guard session.isRunning, let rawPixelFormat else { throw .captureFailed }
+            let request = PhotoRequest.main(resolution, rawFormat: rawFormat, supported: photoDimensions)
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)
-            if let size = PhotoDimensions.choose(resolution, from: photoDimensions) {
+            if let size = request.dimensions {
                 settings.maxPhotoDimensions = CMVideoDimensions(width: size.width, height: size.height)
             }
-            // Bayer RAW must prioritize speed; ProRAW may use quality (AVCapturePhotoOutput.h).
-            settings.photoQualityPrioritization = rawFormat == .bayer ? .speed : .quality
+            settings.photoQualityPrioritization = request.prioritizesSpeed ? .speed : .quality
             if let codec = Self.preferredThumbnailCodec(settings.availableRawEmbeddedThumbnailPhotoCodecTypes) {
                 settings.rawEmbeddedThumbnailPhotoFormat = [
                     AVVideoCodecKey: codec, AVVideoWidthKey: Self.thumbnailSize, AVVideoHeightKey: Self.thumbnailSize,
@@ -97,13 +99,37 @@
             {
                 connection.videoRotationAngle = angle
             }
+            guard let main = try await take(settings).get().last, let data = main.data else { throw .captureFailed }
+            guard highlightBracket.isOn else { return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure) }
+            let previousExposure = exposureToRestore(for: highlightBracket)
+            let outcome = await DarkFrameDeadline.result(within: DarkFrameDeadline.timeout) {
+                await self.captureDarkFrames(highlightBracket, after: main.exposure)
+            }
+            if let previousExposure { await restoreExposure(to: previousExposure) }
+            let (frames, report) =
+                outcome ?? ([], .unavailable(.darkFramesTimedOut, requested: highlightBracket, main: main.exposure))
+            return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure, darkFrames: frames, highlightReport: report)
+        }
+
+        /// Every photo the request delivers, in order.
+        func take(_ settings: AVCapturePhotoSettings) async -> Result<[PhotoCaptureDelegate.Delivered], CameraError> {
             let delegate = PhotoCaptureDelegate()
             let result = await withCheckedContinuation { continuation in
                 delegate.deliver(to: continuation)
                 photoOutput.capturePhoto(with: settings, delegate: delegate)
             }
             withExtendedLifetime(delegate) {}
-            return CapturedPhoto(data: try result.get(), fileExtension: "dng")
+            return result
+        }
+
+        public func darkFrameCapabilities() -> DarkFrameCapabilities? {
+            guard let device = input?.device else { return nil }
+            return DarkFrameCapabilities(
+                bayerRAWAvailable: bayerPixelFormat != nil, maxBracketedPhotoCount: photoOutput.maxBracketedCapturePhotoCount,
+                supportsCustomExposure: device.isExposureModeSupported(.custom),
+                minExposureSeconds: device.activeFormat.minExposureDuration.seconds, minISO: Double(device.activeFormat.minISO),
+                exposureSeconds: device.exposureDuration.seconds, iso: Double(device.iso), lensAperture: Double(device.lensAperture),
+                zoomFactor: Double(device.videoZoomFactor))
         }
 
         public func attachViewfinder(_ layer: ViewfinderLayer) {
@@ -114,7 +140,8 @@
         private var capabilities: CameraCapabilities {
             CameraCapabilities(
                 lenses: lensOptions, lens: lens, rawFormat: rawFormat,
-                supportsFullResolution: PhotoDimensions.supportsFullResolution(photoDimensions))
+                supportsFullResolution: PhotoDimensions.supportsFullResolution(photoDimensions),
+                darkFrames: darkFrameCapabilities())
         }
 
         private static func preferredThumbnailCodec(_ available: [AVVideoCodecType]) -> AVVideoCodecType? {

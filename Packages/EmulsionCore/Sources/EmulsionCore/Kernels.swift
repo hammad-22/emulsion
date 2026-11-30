@@ -9,8 +9,9 @@ struct Kernels {
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
     let printGrain, scanToning, lightnessGuide, localTone: CIColorKernel
+    let highlightMeasureWeights, highlightEnergyCells, highlightTrueLight, halationSourceLowerBound: CIColorKernel
     let mirroredEdges: CIWarpKernel
-    let gaussianPass, halationTentAverage, halationConvolution: CIKernel
+    let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
@@ -29,10 +30,15 @@ struct Kernels {
         scanToning = try load("scanToning")
         lightnessGuide = try load("lightnessGuide")
         localTone = try load("localTone")
+        highlightMeasureWeights = try load("highlightMeasureWeights")
+        highlightEnergyCells = try load("highlightEnergyCells")
+        highlightTrueLight = try load("highlightTrueLight")
+        halationSourceLowerBound = try load("halationSourceLowerBound")
         mirroredEdges = try CIWarpKernel(functionName: "mirroredEdges", fromMetalLibraryData: data)
         gaussianPass = try CIKernel(functionName: "gaussianPass", fromMetalLibraryData: data)
         halationTentAverage = try CIKernel(functionName: "halationTentAverage", fromMetalLibraryData: data)
         halationConvolution = try CIKernel(functionName: "halationConvolution", fromMetalLibraryData: data)
+        highlightCellTent = try CIKernel(functionName: "highlightCellTent", fromMetalLibraryData: data)
     }
 
     /// The metallib holding every process's kernels, for this platform.

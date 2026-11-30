@@ -26,11 +26,13 @@ public struct Negative: @unchecked Sendable {
     let clipLevel: Double?
     /// The clipped-highlight estimate's inputs for a materialized preview; nil means read them from `image`.
     let clippedHighlights: ClippedHighlights?
+    /// The measured energy of the clipped highlights (MOV-158), which halation reads instead of the estimate; at any size.
+    let highlightEnergy: HighlightEnergyMap?
     public var size: CGSize { image.extent.size }
 
     init(
         image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
-        clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil
+        clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil, highlightEnergy: HighlightEnergyMap? = nil
     ) {
         self.image = image
         self.contract = contract
@@ -38,6 +40,7 @@ public struct Negative: @unchecked Sendable {
         self.asShotWhiteBalance = asShotWhiteBalance
         self.clipLevel = clipLevel
         self.clippedHighlights = clippedHighlights
+        self.highlightEnergy = highlightEnergy
     }
 
     /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
@@ -45,7 +48,7 @@ public struct Negative: @unchecked Sendable {
     func with(image: CIImage, clippedHighlights: ClippedHighlights?) -> Negative {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
-            clipLevel: clipLevel, clippedHighlights: clippedHighlights)
+            clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: highlightEnergy)
     }
 
     /// Scaled down (Lanczos) to `longestEdge` on its long side; unchanged when it already fits.
@@ -62,7 +65,7 @@ public struct Negative: @unchecked Sendable {
 /// above 1.0. Display-referred photos only get an estimate of scene light from the neutral
 /// film curve: the camera's rendering can't be undone.
 public struct Developer {
-    private let kernels: Kernels
+    let kernels: Kernels
     /// The renderer's caching context (MOV-147), for the exposure anchor and each `RAWDecoder`.
     private let context: CIContext
 
@@ -109,8 +112,8 @@ public struct Developer {
         }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
         // PQ/HLG stills are tone-mapped by Core Image), so HDR headroom is discarded until MOV-49.
-        guard var image = CIImage(data: data, options: [.applyOrientationProperty: true, .toneMapHDRtoSDR: true]),
-            !image.extent.isEmpty, !image.extent.isInfinite
+        guard var image = CIImage(data: data, options: Self.displayReferredDecodeOptions), !image.extent.isEmpty,
+            !image.extent.isInfinite
         else { throw EmulsionError.unsupportedPhoto }
         if let maxDimension {
             let scale = min(1, maxDimension / max(image.extent.width, image.extent.height))
@@ -120,6 +123,9 @@ public struct Developer {
         }
         return try sceneFromDisplay(Self.normalized(image))
     }
+
+    /// How display-referred stills decode: EXIF orientation applied, HDR stills as their SDR rendition.
+    static var displayReferredDecodeOptions: [CIImageOption: Any] { [.applyOrientationProperty: true, .toneMapHDRtoSDR: true] }
 
     /// The decoder of a RAW file, kept by the caller to develop it again at other white balances
     /// without decoding it again; nil when `data` isn't RAW. `develop` is one `negative` of a

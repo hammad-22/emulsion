@@ -59,6 +59,10 @@ public actor RenderService {
     /// A white balance change measures again once the control has rested this long, so a drag's steps don't each wait
     /// behind a full-size develop; until then the editor shows the light measured at the last white balance.
     static let clippedLightRemeasureDelay: Duration = .milliseconds(300)
+    /// Whether renders use stored highlight energy maps (MOV-158); `AppSettings` keeps it.
+    nonisolated let measuredHighlightsSetting = Mutex(false)
+    /// Each photo's stored highlight energy map file, registered by the photo store, and the map once read.
+    nonisolated let highlightMaps = Mutex<[URL: StoredHighlightMap]>([:])
 
     /// Tests pass one renderer to every service so they don't each start a GPU context
     /// (MOV-127), and caches the system never purges so caching is checkable (MOV-130).
@@ -75,7 +79,7 @@ public actor RenderService {
     /// Ends the photo store's wait for anchors.
     deinit { measuredExposureAnchor.finish() }
 
-    private func engine() throws -> Renderer {
+    func engine() throws -> Renderer {
         if let renderer { return renderer }
         let new = try Renderer()
         renderer = new
@@ -84,7 +88,7 @@ public actor RenderService {
 
     /// The preview develop of `url`, cached, with `clippedLight` (the photo's measured one) when given; `measured`:
     /// measured at this white balance, so it never needs attaching again.
-    private func negative(
+    func negative(
         _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight?,
         measured: Bool
     ) throws -> Negative {
@@ -197,7 +201,9 @@ public actor RenderService {
         let estimate = adjustments.usesClippedHighlightEstimate
         let whiteBalance = adjustments.developWhiteBalance
         let measured = estimate && holdsClippedLight(url, whiteBalance: whiteBalance)
-        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
+        let thumbnail = ThumbnailCache.Key(
+            url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured,
+            measuredHighlights: usesMeasuredHighlights(url))
         if let thumbnail, let cached = thumbnails.image(thumbnail) ?? thumbnails.storedImage(thumbnail) {
             return (cached, estimate && !measured ? pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance) : nil)
         }
@@ -220,7 +226,9 @@ public actor RenderService {
         let estimate = adjustments.usesClippedHighlightEstimate
         let whiteBalance = adjustments.developWhiteBalance
         let held = estimate && holdsClippedLight(url, whiteBalance: whiteBalance)
-        let heldKey = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: held)
+        let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
+        let heldKey = ThumbnailCache.Key(
+            url, adjustments, maxDimension: maxDimension, measuredClippedLight: held, measuredHighlights: map != nil)
         if let heldKey, let cached = thumbnails.image(heldKey) {
             return (cached, false, heldKey, estimate && !held ? pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance) : nil)
         }
@@ -231,10 +239,11 @@ public actor RenderService {
         let preview = try negative(
             url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight.light, measured: measured)
         try Task.checkCancellation()
-        let image = try renderer.cgImage(renderer.render(preview, adjustments))
-        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
+        let image = try renderer.cgImage(renderer.render(Self.attaching(map, to: preview), adjustments))
+        let thumbnail = ThumbnailCache.Key(
+            url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured, measuredHighlights: map != nil)
         if let thumbnail { thumbnails.keep(image, thumbnail) }
-        latestRenders.keep(image, url, maxDimension: maxDimension)
+        latestRenders.keep(image, url, maxDimension: maxDimension, measuredHighlights: map != nil)
         return (
             image, true, thumbnail,
             clippedLight.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance)
@@ -244,14 +253,17 @@ public actor RenderService {
     /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in
     /// while a rebuilt view renders again. Never an original. Safe to call from the main actor.
     public nonisolated func latestRender(_ url: URL) -> CGImage? {
-        latestRenders.image(url)
+        latestRenders.image(url, measuredHighlights: usesMeasuredHighlights(url))
     }
 
     /// A thumbnail already rendered with exactly this edit, if it's still in memory. Safe to
     /// call from the main actor: it hashes the edit and looks the image up, never reading a file.
     public nonisolated func cachedThumbnail(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) -> CGImage? {
         let measured = adjustments.usesClippedHighlightEstimate && holdsClippedLight(url, whiteBalance: adjustments.developWhiteBalance)
-        return ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured).flatMap(thumbnails.image)
+        return ThumbnailCache.Key(
+            url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured,
+            measuredHighlights: usesMeasuredHighlights(url)
+        ).flatMap(thumbnails.image)
     }
 
     /// The original photo as the camera or app delivered it, without the film process: the
@@ -327,7 +339,8 @@ public actor RenderService {
         if openDecoder?.url == url { openDecoder = nil }
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
-        return try renderer.export(renderer.render(full, adjustments, intent: .export), format: format)
+        let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
+        return try renderer.export(renderer.render(Self.attaching(map, to: full), adjustments, intent: .export), format: format)
     }
 
     /// Reads and develops the file with its exposure anchor; the anchor is measured as shot, so
@@ -375,7 +388,7 @@ public actor RenderService {
 
     /// The file's bytes, mapped where that's safe: a kept decoder holds them for as long as the
     /// editor is open, and mapped pages can be dropped and read back instead of staying in memory.
-    private static func contents(of url: URL) throws -> Data {
+    static func contents(of url: URL) throws -> Data {
         try Data(contentsOf: url, options: .mappedIfSafe)
     }
 
@@ -426,6 +439,7 @@ public actor RenderService {
         if openDecoder?.url == url { openDecoder = nil }
         let prefix = Self.previewKey(url)
         clippedLights.withLock { $0[url] = nil }
+        highlightMaps.withLock { $0[url] = nil }
         for key in previews.keys where key.hasPrefix(prefix) { previews[key] = nil }
         lruKeys.removeAll { $0.hasPrefix(prefix) }
         thumbnails.remove(url)

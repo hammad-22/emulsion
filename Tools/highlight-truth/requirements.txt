@@ -1,0 +1,2 @@
+# Offline research tooling only; never shipped. NumPy is BSD-3-Clause. Same pin as Tools/color-references.
+numpy==2.5.4

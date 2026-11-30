@@ -145,16 +145,21 @@ public final class CameraModel {
         let resolution = capabilities.resolution(for: settings.resolution)
         let photo: CapturedPhoto
         do {
-            photo = try await source.capture(resolution)
+            photo = try await source.capture(resolution, highlightBracket: settings.highlightBracket)
         } catch {
             self.error = error
             return
         }
         do {
-            lastCapture = try await store.add(photo.data, fileExtension: photo.fileExtension, look: look)
+            lastCapture = try await store.add(photo, look: look)
         } catch {
             self.error = .saveFailed
         }
+    }
+
+    /// What decides whether dark frames can be taken, read now (MOV-158); for a debug screen.
+    public func darkFrameCapabilities() async -> DarkFrameCapabilities? {
+        await source.darkFrameCapabilities()
     }
 
     public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<CGImage> {

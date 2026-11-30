@@ -17,6 +17,7 @@ public final class AppSettings {
 
     private enum Key {
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
+        static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
     }
 
     public var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
@@ -25,14 +26,34 @@ public final class AppSettings {
     /// A snapshot, so it survives the recipe being deleted from the saved looks.
     public var recipe: Recipe { didSet { defaults.set(try? recipe.encoded(), forKey: Key.recipe) } }
 
-    private let defaults: UserDefaults
+    /// Dark frames after each in-app capture (MOV-158); off by default. Their maps are stored even while renders
+    /// don't use them.
+    public var highlightBracket: HighlightBracket {
+        didSet { defaults.set(try? JSONEncoder().encode(highlightBracket), forKey: Key.highlightBracket) }
+    }
+    /// Renders use stored highlight energy maps (MOV-158). Off until the measured path is calibrated on a device.
+    public var rendersMeasuredHighlights: Bool {
+        didSet {
+            defaults.set(rendersMeasuredHighlights, forKey: Key.rendersMeasuredHighlights)
+            renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
+        }
+    }
 
-    public init(defaults: UserDefaults = .standard) {
+    private let defaults: UserDefaults
+    private let renderService: RenderService
+
+    /// `renderService` follows `rendersMeasuredHighlights`; the app has one, as `PhotoStore()` uses.
+    public init(defaults: UserDefaults = .standard, renderService: RenderService = .shared) {
         self.defaults = defaults
+        self.renderService = renderService
+        highlightBracket =
+            defaults.data(forKey: Key.highlightBracket).flatMap { try? JSONDecoder().decode(HighlightBracket.self, from: $0) } ?? .off
+        rendersMeasuredHighlights = defaults.bool(forKey: Key.rendersMeasuredHighlights)
         autoSave = defaults.bool(forKey: Key.autoSave)
         format = Renderer.ExportFormat(rawValue: defaults.string(forKey: Key.format) ?? "") ?? .heic
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
+        renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
     }
 
     static var defaultRecipe: Recipe {
