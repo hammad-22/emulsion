@@ -76,7 +76,7 @@ struct FullSizeRenderTests {
     }
 
     /// Its own, so the reference never shares a cache with the renders it checks.
-    static let referenceContext = CachingContext(options: Renderer.contextOptions)
+    static let referenceContext = CachingContext()
 
     /// The same develop (its clip level too, which the clipped-highlight estimate needs) read through an uncached
     /// intermediate.

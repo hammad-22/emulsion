@@ -36,7 +36,7 @@ public final class RAWDecoder {
         var decoded = try decode(whiteBalance: whiteBalance)
         if let fit = [longestEdge, self.longestEdge].compactMap(\.self).min() { decoded = decoded.resized(longestEdge: fit) }
         return Negative(
-            image: try context.render { try $0.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace) }, contract: decoded.contract,
+            image: try context.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace), contract: decoded.contract,
             exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance, clipLevel: decoded.clipLevel)
     }
 

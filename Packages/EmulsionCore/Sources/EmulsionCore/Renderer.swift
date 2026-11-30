@@ -9,8 +9,7 @@ import UniformTypeIdentifiers
 /// exports run the same graph, with spatial effects sized relative to the image so they agree
 /// across resolutions.
 ///
-/// `@unchecked Sendable`: every stored property is a `let`. A `CIContext` may be shared across threads (Apple's
-/// CIContext documentation); the caching one renders one at a time (`CachingContext`, MOV-166), and the loaded
+/// `@unchecked Sendable`: every stored property is a `let`, the contexts are thread-safe and the loaded
 /// `CIColorKernel`s are only read.
 public final class Renderer: @unchecked Sendable {
     public static let outputSpace = CGColorSpace(name: CGColorSpace.displayP3)!
@@ -21,7 +20,7 @@ public final class Renderer: @unchecked Sendable {
     public let developer: Developer
     /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
     /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
-    /// docs/ENGINE.md). One render at a time, each clearing the caches after itself (MOV-166).
+    /// docs/ENGINE.md).
     private let context: CachingContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
     /// caching context's per-frame cache write and clear (+0.8 ms per 1600 px frame, Mac).
@@ -37,7 +36,7 @@ public final class Renderer: @unchecked Sendable {
         let library = try Kernels.library()
         kernels = try Kernels(library: library)
         digicamKernels = try DigicamKernels(library: library)
-        context = CachingContext(options: Self.contextOptions)
+        context = CachingContext()
         viewfinderContext = CIContext(options: Self.contextOptions.merging([.cacheIntermediates: false]) { $1 })
         developer = Developer(kernels: kernels, context: context)
     }
@@ -161,7 +160,7 @@ public final class Renderer: @unchecked Sendable {
 
     /// `image` rendered into a half-float buffer of its size, at its own origin.
     private func materialized(_ image: CIImage) throws -> CIImage {
-        let rendered = try context.render { try $0.renderedToBuffer(image, colorSpace: Self.workingSpace) }
+        let rendered = try context.renderedToBuffer(image, colorSpace: Self.workingSpace)
         // Back at the image's own origin: the surround's reduced blur starts one pixel outside its extent.
         guard image.extent.origin != .zero else { return rendered }
         return rendered.transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY))

@@ -29,24 +29,6 @@ extension CIImage {
     }
 }
 
-extension CIContext {
-    /// `image` rendered once into a half-float buffer that the returned image reads; extended-range values are kept.
-    func renderedToBuffer(_ image: CIImage, colorSpace: CGColorSpace) throws -> CIImage {
-        var buffer: CVPixelBuffer?
-        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary
-        let created = CVPixelBufferCreate(
-            nil, Int(image.extent.width), Int(image.extent.height), kCVPixelFormatType_64RGBAHalf, attributes, &buffer)
-        guard created == kCVReturnSuccess, let buffer else { throw EmulsionError.renderFailed }
-        let destination = CIRenderDestination(pixelBuffer: buffer)
-        destination.colorSpace = colorSpace
-        // A render task reports a failed render, which `render(_:to:bounds:colorSpace:)` doesn't.
-        try startTask(toRender: image, from: image.extent, to: destination, at: .zero).waitUntilCompleted()
-        // Attached rather than passed as an option, which would hide the buffer from `CIImage.pixelBuffer`.
-        CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, colorSpace, .shouldPropagate)
-        return CIImage(cvPixelBuffer: buffer)
-    }
-}
-
 extension Double {
     func clamped(to range: ClosedRange<Double>) -> Double { min(range.upperBound, max(range.lowerBound, self)) }
 }

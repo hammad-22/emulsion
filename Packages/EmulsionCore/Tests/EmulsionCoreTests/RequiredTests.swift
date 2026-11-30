@@ -2,8 +2,8 @@ import Foundation
 import Testing
 
 /// Tests no cleanup may remove or rename: MOV-147's guards against Apple's lazy RAW decode, and MOV-166's against
-/// concurrent renders on the shared caching context (docs/ENGINE.md). Each
-/// must stay an `@Test` function in this target. CI also checks that this file still declares `requiredTestsExist`.
+/// concurrent renders on the shared caching context (docs/ENGINE.md). Each must stay an `@Test` function in this
+/// target. CI also checks that this file still declares `requiredTestsExist`.
 struct RequiredTests {
     static let names = [
         "everyRenderCachesIntermediates", "viewfinderRendersOnlyCameraFrames", "developNeverSetsContrastToZero",
