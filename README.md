@@ -1,0 +1,8 @@
+# Proof media for MOV-150 (light leaks) and MOV-99 (highlight color fade)
+
+All renders of one CC0 photo (an iPhone 12 DNG) or of synthetic ramps. No film scans, no third-party photos.
+Each file is one side-by-side image, labelled in the image.
+
+- `leak-<cause>-s<variation>.whole.jpg` / `.crop100.jpg`: the Tungsten 800 look without a leak (the film-stack branch) on the left, with a light leak at amount 0.6 on the right; whole photo, and a 100% crop where the change is largest.
+- `retention-fade.*`: four saturated light bands rising from 0 to +12 stops, before and after the highlight color fade.
+- `raw-vs-jpeg.*`: the same leak on the RAW photo (left) and on a JPEG made from it (right): a known limitation.
