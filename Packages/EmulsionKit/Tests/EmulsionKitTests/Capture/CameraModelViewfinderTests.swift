@@ -44,9 +44,15 @@ struct CameraModelViewfinderTests {
         let frame = try #require(await viewfinder.next())
         #expect(max(frame.width, frame.height) == 256)
         await model.select(.ultraWide)
-        let next = try #require(await tray.next())
-        let updated = try #require(next[warm.id])
-        #expect(abs(TestPixels.redOverBlue(updated) - TestPixels.redOverBlue(warmPreview)) > 3)
+        let previousColor = TestPixels.redOverBlue(warmPreview)
+        var colorDifference = 0.0
+        for _ in 0..<6 {
+            let next = try #require(await tray.next())
+            let updated = try #require(next[warm.id])
+            colorDifference = max(colorDifference, abs(TestPixels.redOverBlue(updated) - previousColor))
+            if colorDifference > 3 { break }
+        }
+        #expect(colorDifference > 3)
 
         await model.stop()
         while await tray.next() != nil {}

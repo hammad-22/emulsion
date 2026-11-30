@@ -59,6 +59,30 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testFlashCyclesThroughAvailableModes() {
+        let app = XCUIApplication()
+        app.launch()
+        let flash = app.buttons["Flash"]
+        guard flash.waitForExistence(timeout: 5) else { return XCTFail("Flash is visible on the camera") }
+        let resolution = app.buttons["Resolution"]
+        let initiallyStandard = resolution.value as? String == "12 MP"
+        if initiallyStandard { resolution.tap() }
+        XCTAssertEqual(resolution.value as? String, "48 MP")
+        XCTAssertEqual(flash.value as? String, "Off")
+
+        flash.tap()
+        XCTAssertEqual(flash.value as? String, "On")
+        XCTAssertEqual(resolution.value as? String, "12 MP")
+        XCTAssertFalse(resolution.isEnabled)
+        flash.tap()
+        XCTAssertEqual(flash.value as? String, "Auto")
+        XCTAssertEqual(resolution.value as? String, "48 MP")
+        flash.tap()
+        XCTAssertEqual(flash.value as? String, "Off")
+        if initiallyStandard { resolution.tap() }
+    }
+
+    @MainActor
     func testCaptureAppearsInLibrary() throws {
         let app = XCUIApplication()
         app.launch()

@@ -12,7 +12,7 @@ public protocol CameraSource: Sendable {
     func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities
     /// `framePoint` is 0…1 of the upright frame as displayed, top-left origin.
     func focusAndExpose(at framePoint: CGPoint) async
-    func capture(_ resolution: AppSettings.Resolution) async throws(CameraError) -> CapturedPhoto
+    func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto
     func attachViewfinder(_ layer: ViewfinderLayer) async
 }
 

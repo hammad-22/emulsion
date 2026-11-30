@@ -25,6 +25,10 @@ public final class CameraModel {
     public private(set) var pressure = CameraPressure.nominal
     public private(set) var capabilities: CameraCapabilities?
     public private(set) var isCapturing = false
+    private var requestedFlashMode = CameraFlashMode.off
+    public var flashMode: CameraFlashMode {
+        capabilities?.flashModes.contains(requestedFlashMode) == true ? requestedFlashMode : .off
+    }
     private var isSelectingLens = false
     private var isChangingExposure = false
     public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
@@ -164,16 +168,23 @@ public final class CameraModel {
         await source.focusAndExpose(at: point)
     }
 
+    public func cycleFlashMode() {
+        guard acceptsInput, let modes = capabilities?.flashModes, modes.count > 1,
+            let current = modes.firstIndex(of: flashMode)
+        else { return }
+        requestedFlashMode = modes[(current + 1) % modes.count]
+    }
+
     public func capture() async {
         guard acceptsInput, let capabilities else { return }
         isCapturing = true
         captureCount += 1
         defer { isCapturing = false }
         let look = recipe.adjustments
-        let resolution = capabilities.resolution(for: settings.resolution)
+        let resolution = capabilities.resolution(for: settings.resolution, flashMode: flashMode)
         let photo: CapturedPhoto
         do {
-            photo = try await source.capture(resolution)
+            photo = try await source.capture(resolution, flashMode: flashMode)
         } catch {
             self.error = error
             return

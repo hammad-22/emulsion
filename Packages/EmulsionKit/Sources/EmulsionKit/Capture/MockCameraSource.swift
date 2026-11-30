@@ -14,6 +14,7 @@ public actor MockCameraSource: CameraSource {
     private let startError: CameraError?
     private let captureError: CameraError?
     private let lenses: [LensOption]
+    private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
     private nonisolated let stream = SourceStream.frames()
     private nonisolated let eventStream = SourceStream.events()
@@ -27,6 +28,7 @@ public actor MockCameraSource: CameraSource {
 
     var isRunning: Bool { delivery != nil }
     private(set) var lastFocusPoint: CGPoint?
+    private(set) var lastCaptureFlashMode: CameraFlashMode?
     private(set) var lastCaptureResolution: AppSettings.Resolution?
 
     private static let defaultLenses = [
@@ -44,12 +46,13 @@ public actor MockCameraSource: CameraSource {
 
     init(
         startError: CameraError? = nil, captureError: CameraError? = nil, lenses: [LensOption] = defaultLenses,
-        captureGate: CaptureGate? = nil
+        captureGate: CaptureGate? = nil, flashModes: [CameraFlashMode] = CameraFlashMode.allCases
     ) {
         self.startError = startError
         self.captureError = captureError
         self.lenses = lenses
         self.captureGate = captureGate
+        self.flashModes = flashModes
     }
 
     struct CaptureGate {
@@ -121,8 +124,9 @@ public actor MockCameraSource: CameraSource {
         lastFocusPoint = framePoint
     }
 
-    public func capture(_ resolution: AppSettings.Resolution) async throws(CameraError) -> CapturedPhoto {
+    public func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto {
         lastCaptureResolution = resolution
+        lastCaptureFlashMode = flashMode
         if let captureGate {
             captureGate.started.yield()
             for await _ in captureGate.release { break }
@@ -137,7 +141,8 @@ public actor MockCameraSource: CameraSource {
     private var capabilities: CameraCapabilities {
         CameraCapabilities(
             lenses: lenses, lens: lens, zoomFactor: zoomFactor, rawFormat: .proRAW,
-            supportsFullResolution: lens != .ultraWide && zoomFactor == 1, exposure: simulatedExposure)
+            supportsFullResolution: lens != .ultraWide && zoomFactor == 1, exposure: simulatedExposure,
+            flashModes: flashModes)
     }
 
     private var simulatedExposure: CameraExposure {

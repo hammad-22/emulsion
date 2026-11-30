@@ -105,7 +105,7 @@
             }
         }
 
-        public func capture(_ resolution: AppSettings.Resolution) async throws(CameraError) -> CapturedPhoto {
+        public func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto {
             guard !isCapturingPhoto, !isChangingExposure, session.isRunning, let rawPixelFormat, let device = input?.device,
                 photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
             else { throw .captureFailed }
@@ -117,7 +117,10 @@
             isCapturingPhoto = true
             defer { isCapturingPhoto = false }
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)
-            if let size = PhotoDimensions.choose(isZoomed ? .standard : resolution, from: photoDimensions) {
+            if flashMode != .off, supportedFlashModes(on: device).contains(flashMode) {
+                settings.flashMode = flashMode.avMode
+            }
+            if let size = PhotoDimensions.choose(isZoomed || settings.flashMode == .on ? .standard : resolution, from: photoDimensions) {
                 settings.maxPhotoDimensions = CMVideoDimensions(width: size.width, height: size.height)
             }
             // Speed preserves custom exposure and is mandatory for Bayer RAW (AVCapturePhotoOutput.h).
@@ -156,11 +159,27 @@
                 lenses: LensOption.options(for: devices, nativeZoom: verifiedNativeZoom),
                 lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat,
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
-                exposure: input.flatMap { exposure(on: $0.device) })
+                exposure: input.flatMap { exposure(on: $0.device) },
+                flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off])
+        }
+
+        private func supportedFlashModes(on device: AVCaptureDevice) -> [CameraFlashMode] {
+            guard device.hasFlash else { return [.off] }
+            let supported = photoOutput.supportedFlashModes
+            return CameraFlashMode.allCases.filter { $0 == .off || supported.contains($0.avMode) }
         }
 
         private static func preferredThumbnailCodec(_ available: [AVVideoCodecType]) -> AVVideoCodecType? {
             available.contains(.jpeg) ? .jpeg : available.first
+        }
+    }
+    extension CameraFlashMode {
+        fileprivate var avMode: AVCaptureDevice.FlashMode {
+            switch self {
+            case .off: .off
+            case .on: .on
+            case .auto: .auto
+            }
         }
     }
 #endif
