@@ -5,9 +5,8 @@ struct ShutterButton: View {
     let captureCount: Int
     let action: () -> Void
 
-    /// Artistic: near the system Camera's shutter, well above the 44 pt minimum target.
-    static let diameter: CGFloat = 76
-    private static let centerDiameter: CGFloat = 50
+    private static let diameter: CGFloat = 82
+    private static let centerDiameter: CGFloat = 56
     private static let centerOpacity = 0.63
     private static let glassTintOpacity = 0.22
 
