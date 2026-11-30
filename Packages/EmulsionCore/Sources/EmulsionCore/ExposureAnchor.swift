@@ -19,15 +19,17 @@ enum ExposureAnchor {
     static let range = -2.0...5.0
 
     /// Needs Apple's rendering bypassed and draft mode off; `context` must cache intermediates.
-    static func stops(of raw: CIRAWFilter, context: CIContext) -> Double {
-        let linear = pixels(raw.outputImage, context: context)
-        // Only these two: changing boostShadowAmount or contrastAmount too forces a new decode.
-        raw.localToneMapAmount = 1
-        raw.boostAmount = 1
-        let profile = pixels(raw.outputImage, context: context)
-        raw.localToneMapAmount = 0
-        raw.boostAmount = 0
-        context.clearCaches()
+    static func stops(of raw: CIRAWFilter, context: CachingContext) -> Double {
+        let (linear, profile) = context.render { context in
+            let linear = pixels(raw.outputImage, context: context)
+            // Only these two: changing boostShadowAmount or contrastAmount too forces a new decode.
+            raw.localToneMapAmount = 1
+            raw.boostAmount = 1
+            let profile = pixels(raw.outputImage, context: context)
+            raw.localToneMapAmount = 0
+            raw.boostAmount = 0
+            return (linear, profile)
+        }
         return stops(linear: linear, profile: profile)
     }
 

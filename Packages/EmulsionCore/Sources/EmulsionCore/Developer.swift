@@ -64,9 +64,9 @@ public struct Negative: @unchecked Sendable {
 public struct Developer {
     private let kernels: Kernels
     /// The renderer's caching context (MOV-147), for the exposure anchor and each `RAWDecoder`.
-    private let context: CIContext
+    private let context: CachingContext
 
-    init(kernels: Kernels, context: CIContext) {
+    init(kernels: Kernels, context: CachingContext) {
         self.kernels = kernels
         self.context = context
     }

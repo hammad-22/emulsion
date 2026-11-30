@@ -7,6 +7,7 @@ enum TestEnvironment: String {
     case rawProbeDump = "EMULSION_RAW_PROBE_DUMP"
     case proofDirectory = "EMULSION_PROOF_DIR"
     case displayReferredProof = "EMULSION_PROOF"
+    case stressRounds = "EMULSION_STRESS_ROUNDS"
 
     var value: String? { ProcessInfo.processInfo.environment[rawValue] }
     var isSet: Bool { value != nil }

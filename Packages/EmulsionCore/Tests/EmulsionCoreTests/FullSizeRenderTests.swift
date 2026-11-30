@@ -71,9 +71,12 @@ struct FullSizeRenderTests {
         Developer.bypassAppleRendering(raw)
         if raw.isContrastSupported { raw.contrastAmount = 0 }
         Developer.applyPreviewScale(raw, maxDimension: maxDimension, allowsDraftMode: true)
-        return try RAWDecoder(raw, exposureAnchorStops: anchor, longestEdge: maxDimension, context: RAWDevelopSupport.rendererLikeContext)
+        return try RAWDecoder(raw, exposureAnchorStops: anchor, longestEdge: maxDimension, context: referenceContext)
             .negative(whiteBalance: whiteBalance)
     }
+
+    /// Its own, so the reference never shares a cache with the renders it checks.
+    static let referenceContext = CachingContext(options: Renderer.contextOptions)
 
     /// The same develop (its clip level too, which the clipped-highlight estimate needs) read through an uncached
     /// intermediate.

@@ -7,7 +7,7 @@ import Foundation
 /// being edited. Not thread-safe: use it from one actor.
 public final class RAWDecoder {
     private let raw: CIRAWFilter
-    private let context: CIContext
+    private let context: CachingContext
     /// The develop's size limit: a draft decode may come back larger than asked.
     private let longestEdge: CGFloat?
     /// The neutral as the filter reported it before anything set it.
@@ -20,7 +20,7 @@ public final class RAWDecoder {
     public let exposureAnchorStops: Double
 
     /// `raw` is configured for the develop (rendering bypassed, preview scale set) and still as shot.
-    init(_ raw: CIRAWFilter, exposureAnchorStops: Double, longestEdge: CGFloat? = nil, context: CIContext) {
+    init(_ raw: CIRAWFilter, exposureAnchorStops: Double, longestEdge: CGFloat? = nil, context: CachingContext) {
         self.raw = raw
         self.context = context
         self.longestEdge = longestEdge
@@ -36,7 +36,7 @@ public final class RAWDecoder {
         var decoded = try decode(whiteBalance: whiteBalance)
         if let fit = [longestEdge, self.longestEdge].compactMap(\.self).min() { decoded = decoded.resized(longestEdge: fit) }
         return Negative(
-            image: try context.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace), contract: decoded.contract,
+            image: try context.render { try $0.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace) }, contract: decoded.contract,
             exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance, clipLevel: decoded.clipLevel)
     }
 

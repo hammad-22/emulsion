@@ -37,7 +37,6 @@ extension CIContext {
         let created = CVPixelBufferCreate(
             nil, Int(image.extent.width), Int(image.extent.height), kCVPixelFormatType_64RGBAHalf, attributes, &buffer)
         guard created == kCVReturnSuccess, let buffer else { throw EmulsionError.renderFailed }
-        defer { clearCaches() }
         let destination = CIRenderDestination(pixelBuffer: buffer)
         destination.colorSpace = colorSpace
         // A render task reports a failed render, which `render(_:to:bounds:colorSpace:)` doesn't.

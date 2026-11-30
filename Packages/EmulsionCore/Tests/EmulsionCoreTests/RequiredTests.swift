@@ -1,12 +1,13 @@
 import Foundation
 import Testing
 
-/// Tests no cleanup may remove or rename: MOV-147's guards against Apple's lazy RAW decode (docs/ENGINE.md). Each
+/// Tests no cleanup may remove or rename: MOV-147's guards against Apple's lazy RAW decode, and MOV-166's against
+/// concurrent renders on the shared caching context (docs/ENGINE.md). Each
 /// must stay an `@Test` function in this target. CI also checks that this file still declares `requiredTestsExist`.
 struct RequiredTests {
     static let names = [
         "everyRenderCachesIntermediates", "viewfinderRendersOnlyCameraFrames", "developNeverSetsContrastToZero",
-        "everyRAWDevelopIsAnOwnedBuffer", "developIsTheDecodeInHalfFloat",
+        "everyRAWDevelopIsAnOwnedBuffer", "developIsTheDecodeInHalfFloat", "concurrentDevelopsMatchADevelopMadeAlone",
     ]
 
     /// The names in `names` with no `@Test func <name>(` in this target's sources.
@@ -21,12 +22,12 @@ struct RequiredTests {
             .map { try String(contentsOf: $0, encoding: .utf8) }
             .joined(separator: "\n")
         let missing = Self.missing(from: sources)
-        #expect(missing.isEmpty, "required tests missing or renamed (MOV-147): \(missing.joined(separator: ", "))")
+        #expect(missing.isEmpty, "required tests missing or renamed (MOV-147, MOV-166): \(missing.joined(separator: ", "))")
     }
 
     /// Changing the list is a deliberate, reviewed edit (Tests/AGENTS.md), never part of a cleanup.
-    @Test func theListIsMOV147sFiveGuards() {
-        #expect(Set(Self.names).count == 5)
+    @Test func theListIsTheSixGuards() {
+        #expect(Set(Self.names).count == 6)
         #expect(Self.missing(from: "@Test func everyRenderCachesIntermediates() {}") == Array(Self.names.dropFirst()))
     }
 }
