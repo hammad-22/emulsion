@@ -21,11 +21,16 @@
         }
 
         private static func apertureStops(for format: AVCaptureDevice.Format) -> [Float] {
-            guard #available(iOS 27.0, *), format.minLensAperture < format.maxLensAperture else { return [] }
-            return format.recommendedLensApertureStops.filter { stop in
-                format.supportsExposureModeCustom(
-                    lensAperture: stop, duration: AVCaptureDevice.currentExposureDuration, iso: AVCaptureDevice.currentISO)
-            }
+            // Xcode 26 CI uses Swift 6.3 and an SDK without the iOS 27 aperture APIs.
+            #if compiler(>=6.4)
+                if #available(iOS 27.0, *), format.minLensAperture < format.maxLensAperture {
+                    return format.recommendedLensApertureStops.filter { stop in
+                        format.supportsExposureModeCustom(
+                            lensAperture: stop, duration: AVCaptureDevice.currentExposureDuration, iso: AVCaptureDevice.currentISO)
+                    }
+                }
+            #endif
+            return []
         }
 
         func applyExposure(_ change: CameraExposure.Change, to device: AVCaptureDevice) async throws(CameraError) {
@@ -50,20 +55,26 @@
                 guard (format.minISO...format.maxISO).contains(value) else { throw .exposureUnavailable }
                 iso = value
             case .aperture(let value):
-                guard #available(iOS 27.0, *),
-                    format.supportsExposureModeCustom(
-                        lensAperture: value, duration: AVCaptureDevice.currentExposureDuration, iso: AVCaptureDevice.currentISO)
-                else { throw .exposureUnavailable }
-                _ = await device.setExposureModeCustom(
-                    lensAperture: value, duration: AVCaptureDevice.currentExposureDuration, iso: AVCaptureDevice.currentISO)
-                return
-            }
-
-            if #available(iOS 27.0, *),
-                !format.supportsExposureModeCustom(lensAperture: AVCaptureDevice.currentLensAperture, duration: duration, iso: iso)
-            {
+                #if compiler(>=6.4)
+                    if #available(iOS 27.0, *),
+                        format.supportsExposureModeCustom(
+                            lensAperture: value, duration: AVCaptureDevice.currentExposureDuration, iso: AVCaptureDevice.currentISO)
+                    {
+                        _ = await device.setExposureModeCustom(
+                            lensAperture: value, duration: AVCaptureDevice.currentExposureDuration, iso: AVCaptureDevice.currentISO)
+                        return
+                    }
+                #endif
                 throw .exposureUnavailable
             }
+
+            #if compiler(>=6.4)
+                if #available(iOS 27.0, *),
+                    !format.supportsExposureModeCustom(lensAperture: AVCaptureDevice.currentLensAperture, duration: duration, iso: iso)
+                {
+                    throw .exposureUnavailable
+                }
+            #endif
             _ = await device.setExposureModeCustom(duration: duration, iso: iso)
         }
 
