@@ -84,13 +84,22 @@ struct PhotoStoreTests {
     @Test func grainSeedsAreWholeNumbersInTheKernelsRange() {
         // Fixed IDs that differ in their first three bytes, the ones the seed reads: 500 random IDs share one of the
         // 2^23 seeds in about 1.5% of runs (the birthday bound), which failed this test now and then (MOV-166).
-        let ids = (0..<500).map { index in
-            UUID(uuid: (UInt8(index >> 8), UInt8(index & 0xFF), UInt8((index * 37) & 0xFF), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        let ids: [UUID] = (0..<500).map { index in
+            let first = UInt8(index >> 8)
+            let second = UInt8(index & 0xFF)
+            let third = UInt8((index * 37) & 0xFF)
+            let bytes: uuid_t = (first, second, third, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            return UUID(uuid: bytes)
         }
-        let seeds = ids.map { Adjustments.defaults(for: $0).seed }
-        #expect(seeds.allSatisfy { (0..<Double(Adjustments.grainSeedCount)).contains($0) && $0.rounded() == $0 && Double(Float($0)) == $0 })
+        let seeds: [Double] = ids.map { Adjustments.defaults(for: $0).seed }
+        let range: Range<Double> = 0..<Double(Adjustments.grainSeedCount)
+        for seed in seeds {
+            #expect(range.contains(seed))
+            #expect(seed.rounded() == seed)
+            #expect(Double(Float(seed)) == seed)
+        }
         #expect(Set(seeds).count == seeds.count, "500 photos, 500 different grain patterns")
-        let random = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
+        let random: [Double] = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
         #expect(Set(random).count >= random.count - 3, "random IDs collide at most by the birthday bound")
     }
 
