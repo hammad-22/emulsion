@@ -9,7 +9,14 @@ struct CameraExposureControls<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @GestureState private var drag: ExposureDrag?
+    @GestureState private var dragTranslation: CGFloat?
+    @State private var scrubStart: ScrubStart?
+    @State private var scrubIndex: Int?
+
+    private var drag: ExposureDrag? {
+        guard let scrubStart, let scrubIndex, let dragTranslation else { return nil }
+        return scrubbedStop(scrubStart.control, from: scrubIndex, translation: dragTranslation, count: scrubStart.stops.count)
+    }
 
     private let maximumWidth: CGFloat = 360
     private let minimumReadoutWidth: CGFloat = 68
@@ -29,6 +36,9 @@ struct CameraExposureControls<Content: View>: View {
         .onChange(of: model.capabilities?.lens) { _, _ in setActiveControl(nil) }
         .onChange(of: model.focusPoint) { _, point in
             if point != nil { setActiveControl(nil) }
+        }
+        .onChange(of: dragTranslation == nil) { _, ended in
+            if ended { resetScrub() }
         }
         .sensoryFeedback(.selection, trigger: drag?.index) { previous, next in
             guard let next, let drag else { return false }
@@ -84,7 +94,7 @@ struct CameraExposureControls<Content: View>: View {
             ) {
                 apply(control.change(to: $0))
             }
-            .gesture(scrub(control, stops: stops, from: currentIndex))
+            .gesture(scrub(control, stops: stops))
             .padding(.horizontal, FilmLabLayout.minimumControlHeight + FilmLabLayout.compact)
             .padding(.vertical, FilmLabLayout.compact)
             .overlay(alignment: .trailing) { autoButton(isManual: exposure.isManual) }
@@ -114,9 +124,13 @@ struct CameraExposureControls<Content: View>: View {
 
     @ViewBuilder private func controlView(_ control: ExposureControl, exposure: CameraExposure) -> some View {
         let stops = control.stops(in: exposure)
-        if let currentIndex = control.nearestStopIndex(in: exposure, stops: stops) {
+        if !stops.isEmpty {
             let value =
-                drag?.control == control ? Text(control.formatted(stops[drag?.index ?? currentIndex])) : control.readout(in: exposure)
+                if let drag, drag.control == control, stops.indices.contains(drag.index) {
+                    Text(control.formatted(stops[drag.index]))
+                } else {
+                    control.readout(in: exposure)
+                }
             Button {
                 setActiveControl(activeControl == control ? nil : control)
             } label: {
@@ -129,7 +143,7 @@ struct CameraExposureControls<Content: View>: View {
             .accessibilityValue(value)
             .accessibilityAddTraits(activeControl == control ? .isSelected : [])
             .accessibilityShowsLargeContentViewer()
-            .highPriorityGesture(scrub(control, stops: stops, from: currentIndex))
+            .highPriorityGesture(scrub(control, stops: stops))
         } else {
             let value = control.readout(in: exposure)
             readout(control, value: value)
@@ -140,20 +154,46 @@ struct CameraExposureControls<Content: View>: View {
         }
     }
 
-    private func scrub(_ control: ExposureControl, stops: [Double], from index: Int) -> some Gesture {
+    private func scrub(_ control: ExposureControl, stops: [Double]) -> some Gesture {
         DragGesture()
-            .updating($drag) { value, drag, _ in
+            .updating($dragTranslation) { value, translation, _ in
                 guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) else { return }
-                drag = scrubbedStop(control, from: index, translation: value.translation.width, count: stops.count)
+                translation = value.translation.width
             }
             .onChanged { value in
-                if model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) { setActiveControl(control) }
+                guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height),
+                    scrubStart == nil
+                else { return }
+                setActiveControl(control)
+                let id = UUID()
+                let read = Task<Int?, Never> {
+                    let exposure = await model.readExposure()
+                    guard !Task.isCancelled, let exposure, control.stops(in: exposure) == stops else { return nil }
+                    let index = control.nearestStopIndex(in: exposure, stops: stops)
+                    if scrubStart?.id == id { scrubIndex = index }
+                    return index
+                }
+                scrubStart = ScrubStart(id: id, control: control, stops: stops, read: read)
             }
             .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                let next = scrubbedStop(control, from: index, translation: value.translation.width, count: stops.count).index
-                if next != index { apply(control.change(to: stops[next])) }
+                guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height),
+                    let start = scrubStart, start.control == control, activeControl == control
+                else { return }
+                scrubStart = nil
+                scrubIndex = nil
+                let capabilities = model.capabilities
+                Task {
+                    guard let index = await start.read.value, model.capabilities == capabilities, activeControl == control else { return }
+                    let next = scrubbedStop(control, from: index, translation: value.translation.width, count: start.stops.count).index
+                    if next != index { await model.changeExposure(control.change(to: start.stops[next])) }
+                }
             }
+    }
+
+    private func resetScrub() {
+        scrubStart?.read.cancel()
+        scrubStart = nil
+        scrubIndex = nil
     }
 
     private func scrubbedStop(_ control: ExposureControl, from index: Int, translation: CGFloat, count: Int) -> ExposureDrag {
@@ -183,6 +223,13 @@ struct CameraExposureControls<Content: View>: View {
         .minimumScaleFactor(0.75)
         .frame(minWidth: minimumReadoutWidth, minHeight: FilmLabLayout.minimumControlHeight)
         .contentShape(.rect)
+    }
+
+    private struct ScrubStart {
+        let id: UUID
+        let control: ExposureControl
+        let stops: [Double]
+        let read: Task<Int?, Never>
     }
 
     private struct ExposureDrag {

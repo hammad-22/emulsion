@@ -27,6 +27,24 @@ struct CameraExposureTests {
         #expect(model.capabilities?.exposure == automatic)
     }
 
+    @Test func readsMeteredExposureAfterTheCameraStarts() async throws {
+        let library = TestLibrary()
+        let source = MockCameraSource()
+        let model = library.camera(source)
+        await model.start()
+        let initial = try #require(model.capabilities?.exposure)
+
+        await source.simulateMeteredISO(800)
+
+        let baseline = try #require(await model.readExposure())
+        #expect(!baseline.isManual)
+        #expect(baseline.iso == 800)
+        #expect(baseline.isoStops == initial.isoStops)
+        #expect(await model.readExposure()?.iso == 800)
+        await model.stop()
+        #expect(await model.readExposure() == nil)
+    }
+
     @Test func switchingLensesRestoresAutomaticExposure() async throws {
         let library = TestLibrary()
         let model = library.camera()

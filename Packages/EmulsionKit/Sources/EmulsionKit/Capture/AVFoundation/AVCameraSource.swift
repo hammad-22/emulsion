@@ -68,6 +68,11 @@
             return capabilities
         }
 
+        public func readExposure() -> CameraExposure? {
+            guard session.isRunning, let device = input?.device else { return nil }
+            return exposure(on: device)
+        }
+
         public func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities {
             guard session.isRunning, !isCapturingPhoto, !isChangingExposure, let device = input?.device,
                 exposure(on: device)?.accepts(change) == true

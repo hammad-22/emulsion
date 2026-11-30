@@ -19,6 +19,7 @@ public actor MockCameraSource: CameraSource {
     private nonisolated let eventStream = SourceStream.events()
     private var lens = CameraLens.wide
     private var zoomFactor = 1.0
+    private var automaticISO: Float = 100
     private var manualExposure: (shutterSeconds: Double, iso: Float)?
     private var delivery: Task<Void, Never>?
     private var isInterrupted = false
@@ -96,6 +97,10 @@ public actor MockCameraSource: CameraSource {
         return capabilities
     }
 
+    public func readExposure() -> CameraExposure? {
+        isRunning ? simulatedExposure : nil
+    }
+
     public func changeExposure(_ change: CameraExposure.Change) throws(CameraError) -> CameraCapabilities {
         let exposure = simulatedExposure
         guard exposure.accepts(change) else { throw .unavailable }
@@ -106,6 +111,10 @@ public actor MockCameraSource: CameraSource {
         case .aperture: throw .unavailable
         }
         return capabilities
+    }
+
+    func simulateMeteredISO(_ iso: Float) {
+        automaticISO = iso
     }
 
     public func focusAndExpose(at framePoint: CGPoint) {
@@ -141,7 +150,7 @@ public actor MockCameraSource: CameraSource {
             }
         return CameraExposure(
             isManual: manualExposure != nil, shutterSeconds: manualExposure?.shutterSeconds ?? 1.0 / 60,
-            iso: manualExposure?.iso ?? 100, aperture: aperture,
+            iso: manualExposure?.iso ?? automaticISO, aperture: aperture,
             shutterStops: CameraExposure.shutterStops(in: (1.0 / 4_000)...(1.0 / 3)),
             isoStops: CameraExposure.isoStops(in: 50...1_600),
             apertureStops: [])

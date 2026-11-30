@@ -130,6 +130,13 @@ public final class CameraModel {
         }
     }
 
+    public func readExposure() async -> CameraExposure? {
+        guard acceptsInput, let current = capabilities else { return nil }
+        let exposure = await source.readExposure()
+        guard acceptsInput, capabilities == current else { return nil }
+        return exposure
+    }
+
     public func changeExposure(_ change: CameraExposure.Change) async {
         guard acceptsInput, let exposure = capabilities?.exposure, exposure.accepts(change) else { return }
         isChangingExposure = true
