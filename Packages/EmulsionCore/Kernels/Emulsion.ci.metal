@@ -638,7 +638,8 @@ float3 leakLayerExposure(float f, float peak, float4 faint, float4 strong, float
 // exposure). i0..i2: the inverse sensitivity's rows (i0.w the peak exposure, i1.w the variation); faint and strong
 // shares per side (back, front, piped); onset stops; then six rows per record (LightLeak.maximumRecords = 4; a record
 // of strength 0 adds nothing). Frame points are in mm over the frame (x, y, width, height), so every resolution gets
-// the same leak.
+// the same leak. Cost: four record slots; a record takes 2 pcg4d hashes per noise sample (the fog's 5 boundary octaves,
+// its hardness and seam: 14; other records at most 4), at most 26 per pixel (docs/ENGINE.md, "Costs").
 extern "C" float4 lightLeak(coreimage::sample_t sample, float4 frame, float4 i0, float4 i1, float4 i2,
                             float4 backFaint, float4 backStrong, float4 frontFaint, float4 frontStrong,
                             float4 pipedFaint, float4 pipedStrong, float4 onset,
