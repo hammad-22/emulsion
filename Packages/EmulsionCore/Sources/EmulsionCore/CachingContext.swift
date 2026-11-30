@@ -3,8 +3,9 @@ import CoreVideo
 import Synchronization
 
 /// The renderer's caching context (MOV-147), used by one render at a time, each clearing the caches after itself:
-/// clearing them during another thread's render on the same context changed that render's output (MOV-166,
-/// docs/ENGINE.md). The app renders through it from one actor, so the lock never waits there.
+/// Apple documents nothing about a clear during another thread's render, and concurrent develops with clears changed
+/// their output (mechanism unconfirmed: MOV-166, docs/ENGINE.md). The app renders through it from one actor, so the
+/// lock never waits there.
 final class CachingContext: Sendable {
     private let context = CIContext(options: Renderer.contextOptions)
     private let lock = Mutex(())
