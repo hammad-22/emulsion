@@ -166,18 +166,23 @@ extension RenderServiceTests {
         }
     }
 
-    @Test func closingCancelsTheMeasurement() async throws {
+    /// Closing the photo while its measurement is held before the develop: no develop starts after the close and the
+    /// result is dropped; held after the develop: the result is still dropped.
+    @Test(arguments: [RenderService.ClippedLightMeasurementStage.beforeDevelop, .beforeKeeping])
+    func closingCancelsTheMeasurement(heldAt stage: RenderService.ClippedLightMeasurementStage) async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
         let service = library.renderService
+        let gate = MeasurementGate(holding: stage)
+        await service.setClippedLightMeasurementGate { await gate.pass($0) }
         service.open(url)
         let refinement = try #require(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024).refinement)
+        await gate.held()
         let reads = await service.fileReadCount
         await service.close(url).value
+        await gate.release()
         await refinement.value
-        // The measurement is queued on the service: closing cancels it before it starts, unless the service already
-        // began its one develop (a slow machine), whose result is then dropped.
-        #expect(await service.fileReadCount <= reads + 1, "at most the develop already running")
+        #expect(await service.fileReadCount == reads, "no develop after the close")
         #expect(!service.hasMeasuredClippedLight(url))
     }
 
@@ -199,5 +204,34 @@ extension RenderServiceTests {
         #expect(await service.cachedPreviewKeys.isEmpty, "the preview with the measured light is gone")
         _ = try await service.image(url, warmer, maxDimension: 1024)
         #expect(await service.previewBuildCount == built + 1)
+    }
+}
+
+/// Holds the clipped-light measurement at one stage until released.
+private actor MeasurementGate {
+    let stage: RenderService.ClippedLightMeasurementStage
+    private var arrived = false
+    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiter: CheckedContinuation<Void, Never>?
+
+    init(holding stage: RenderService.ClippedLightMeasurementStage) { self.stage = stage }
+
+    func pass(_ reached: RenderService.ClippedLightMeasurementStage) async {
+        guard reached == stage else { return }
+        arrived = true
+        for waiter in arrivalWaiters { waiter.resume() }
+        arrivalWaiters = []
+        await withCheckedContinuation { releaseWaiter = $0 }
+    }
+
+    /// Returns once the measurement waits at the stage.
+    func held() async {
+        guard !arrived else { return }
+        await withCheckedContinuation { arrivalWaiters.append($0) }
+    }
+
+    func release() {
+        releaseWaiter?.resume()
+        releaseWaiter = nil
     }
 }
