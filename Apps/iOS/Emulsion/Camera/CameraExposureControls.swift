@@ -2,30 +2,44 @@ import EmulsionKit
 import EmulsionUI
 import SwiftUI
 
-struct CameraExposureControls<Preview: View>: View {
+struct CameraExposureControls<Content: View>: View {
     let model: CameraModel
     @Binding var activeControl: ExposureControl?
-    @ViewBuilder let preview: Preview
+    @Binding var headerBottom: CGFloat
+    let coordinateSpace: Namespace.ID
+    @ViewBuilder let content: Content
     @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var drag: ExposureDrag?
 
-    private let maximumWidth: CGFloat = 320
+    private let maximumWidth: CGFloat = 360
     private let minimumReadoutWidth: CGFloat = 68
 
     var body: some View {
         VStack(spacing: FilmLabLayout.gap) {
             if let exposure = model.capabilities?.exposure {
                 readouts(exposure)
+                    .onGeometryChange(for: CGFloat.self) { [coordinateSpace] proxy in
+                        proxy.frame(in: .named(coordinateSpace)).maxY
+                    } action: {
+                        headerBottom = $0
+                    }
             }
-            preview
+            if model.pressure >= .critical { CoolingNote() }
+            content
             if let exposure = model.capabilities?.exposure, let activeControl, model.status == .running {
                 adjustment(activeControl, exposure: exposure)
+                    .id(activeControl)
+                    .transition(.opacity)
             }
         }
-        .onChange(of: model.status) { _, _ in activeControl = nil }
-        .onChange(of: model.capabilities?.lens) { _, _ in activeControl = nil }
+        .onChange(of: model.status) { _, _ in setActiveControl(nil) }
+        .onChange(of: model.capabilities?.lens) { _, _ in setActiveControl(nil) }
         .onChange(of: model.focusPoint) { _, point in
-            if point != nil { activeControl = nil }
+            if point != nil { setActiveControl(nil) }
+        }
+        .sensoryFeedback(.selection, trigger: drag?.index) { previous, next in
+            guard let next, let drag else { return false }
+            return next != (previous ?? drag.startIndex)
         }
     }
 
@@ -50,11 +64,13 @@ struct CameraExposureControls<Preview: View>: View {
             }
             .gesture(scrub(control, stops: stops, from: currentIndex))
             .padding(.horizontal, FilmLabLayout.minimumControlHeight + FilmLabLayout.compact)
+            .padding(.vertical, FilmLabLayout.gap)
             .overlay(alignment: .trailing) { autoButton(isManual: exposure.isManual) }
             .frame(maxWidth: maximumWidth)
+            .glassEffect(.regular, in: .rect(cornerRadius: FilmLabLayout.panelCorner))
             .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
             .disabled(!model.acceptsInput)
-            .accessibilityAction(.escape) { activeControl = nil }
+            .accessibilityAction(.escape) { setActiveControl(nil) }
         }
     }
 
@@ -71,6 +87,7 @@ struct CameraExposureControls<Preview: View>: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Auto Exposure")
         .accessibilityAddTraits(isManual ? [] : .isSelected)
+        .padding(.trailing, FilmLabLayout.compact)
     }
 
     @ViewBuilder private func controlView(_ control: ExposureControl, exposure: CameraExposure) -> some View {
@@ -79,7 +96,7 @@ struct CameraExposureControls<Preview: View>: View {
             let value =
                 drag?.control == control ? Text(control.formatted(stops[drag?.index ?? currentIndex])) : control.readout(in: exposure)
             Button {
-                activeControl = activeControl == control ? nil : control
+                setActiveControl(activeControl == control ? nil : control)
             } label: {
                 readout(control, value: value)
                     .foregroundStyle(activeControl == control ? Color.yellow : Color.primary)
@@ -108,7 +125,7 @@ struct CameraExposureControls<Preview: View>: View {
                 drag = scrubbedStop(control, from: index, translation: value.translation.width, count: stops.count)
             }
             .onChanged { value in
-                if model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) { activeControl = control }
+                if model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) { setActiveControl(control) }
             }
             .onEnded { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
@@ -122,11 +139,16 @@ struct CameraExposureControls<Preview: View>: View {
         let position = min(max(CGFloat(index) - translation * direction / ExposureScale.stopSpacing, 0), CGFloat(count - 1))
         let nearest = Int(position.rounded())
         let offset = (CGFloat(nearest) - position) * ExposureScale.stopSpacing * direction
-        return ExposureDrag(control: control, index: nearest, tickOffset: offset)
+        return ExposureDrag(control: control, startIndex: index, index: nearest, tickOffset: offset)
     }
 
     private func apply(_ change: CameraExposure.Change) {
         Task { await model.changeExposure(change) }
+    }
+
+    private func setActiveControl(_ control: ExposureControl?) {
+        guard activeControl != control else { return }
+        withAnimation(FilmLabLayout.cameraControlFade) { activeControl = control }
     }
 
     private func readout(_ control: ExposureControl, value: Text) -> some View {
@@ -143,6 +165,7 @@ struct CameraExposureControls<Preview: View>: View {
 
     private struct ExposureDrag {
         let control: ExposureControl
+        let startIndex: Int
         let index: Int
         let tickOffset: CGFloat
     }

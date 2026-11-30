@@ -2,9 +2,8 @@ import EmulsionKit
 import EmulsionUI
 import SwiftUI
 
-struct ViewfinderView<Accessory: View>: View {
+struct ViewfinderView: View {
     let model: CameraModel
-    @ViewBuilder let accessory: Accessory
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -15,11 +14,17 @@ struct ViewfinderView<Accessory: View>: View {
     private let maxPixels: CGFloat = 1920
 
     var body: some View {
+        image
+            .overlay { paused }
+            .overlay(alignment: .topLeading) { timingOverlay }
+            .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
+            .task(id: pixels) { await showFrames(maxDimension: pixels) }
+    }
+
+    private var image: some View {
         ViewfinderLayerView(display: display)
             .aspectRatio(aspectRatio ?? uprightAspectRatioBeforeFirstFrame, contentMode: .fit)
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-            .overlay { FocusReticle(point: model.focusPoint) }
-            .overlay(alignment: .topLeading) { timingOverlay }
             .modifier(ShutterBlink(captureCount: model.captureCount))
             .contentShape(.rect)
             .onTapGesture { focus(at: $0) }
@@ -28,23 +33,14 @@ struct ViewfinderView<Accessory: View>: View {
             .accessibilityHint("Double-tap to focus and expose on the centre")
             .accessibilityAction { focus(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
-            // Outside the viewfinder's element, so VoiceOver reads why the camera paused.
-            .overlay { paused }
-            .overlay(alignment: .top) { coolingNote }
-            .overlay(alignment: .bottom) { accessory }
+            .overlay { FocusReticle(point: model.focusPoint) }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
-            .task(id: pixels) { await showFrames(maxDimension: pixels) }
     }
 
     @ViewBuilder private var paused: some View {
         if case .interrupted(let interruption) = model.status {
             CameraPausedView(interruption: interruption)
         }
-    }
-
-    @ViewBuilder private var coolingNote: some View {
-        if model.pressure >= .critical { CoolingNote().padding(FilmLabLayout.gap) }
     }
 
     @ViewBuilder private var timingOverlay: some View {

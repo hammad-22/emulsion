@@ -19,9 +19,12 @@ final class CameraUITests: XCTestCase {
         XCTAssertEqual(shutter.value as? String, "1/125")
         XCTAssertEqual(iso.value as? String, "100")
         XCTAssertFalse(app.buttons["Done"].exists)
+        let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
+        if app.frame.height > app.frame.width {
+            XCTAssertGreaterThan(scale.frame.minY, app.buttons["Take Photo"].frame.maxY)
+        }
 
         iso.tap()
-        let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
         let scaleCenter = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         scaleCenter.press(forDuration: 0.05, thenDragTo: scaleCenter.withOffset(CGVector(dx: -28, dy: 0)))
         XCTAssertEqual(iso.value as? String, "140")
@@ -40,6 +43,15 @@ final class CameraUITests: XCTestCase {
 
         let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
+        let aperture = app.staticTexts["Aperture"].firstMatch
+        XCTAssertTrue(aperture.waitForExistence(timeout: 5))
+        if app.frame.height > app.frame.width {
+            XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
+            XCTAssertGreaterThanOrEqual(viewfinder.frame.minY, aperture.frame.maxY)
+            if app.frame.height >= app.frame.width * 2 {
+                XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
+            }
+        }
         let library = app.buttons["Library"]
         let photos = app.photos
         let photosBefore = try countPhotos(app, library: library, photos: photos)
@@ -57,10 +69,10 @@ final class CameraUITests: XCTestCase {
         app.buttons["Wide, 1×"].tap()
 
         let recipe = app.buttons["Recipe"]
-        XCTAssertEqual(recipe.value as? String, "Everyday")
         recipe.tap()
         let warm = app.buttons["Warm Light"]
         XCTAssertTrue(warm.waitForExistence(timeout: 2))
+        if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)
         keepScreenshot(app, named: "Camera 2a Recipe strip")

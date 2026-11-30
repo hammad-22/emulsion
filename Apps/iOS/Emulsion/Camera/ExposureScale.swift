@@ -11,29 +11,38 @@ struct ExposureScale: View {
 
     static let stopSpacing: CGFloat = 28
     private static let visibleStops = -4...4
-    private static let tickWidth: CGFloat = 1
-    private static let centerTickHeight: CGFloat = 15
-    private static let sideTickHeight: CGFloat = 7
+    private static let tickWidth: CGFloat = 1.5
+    private static let centerTickHeight: CGFloat = 20
+    private static let majorTickHeight: CGFloat = 14
+    private static let minorTickHeight: CGFloat = 8
+    private static let majorTickInterval = 4
 
     var body: some View {
         VStack(spacing: FilmLabLayout.hairline) {
-            value.font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(control.title).font(.caption.weight(.medium))
+            value.font(.title2.weight(.medium)).monospacedDigit()
             ZStack(alignment: .bottom) {
-                HStack(spacing: 0) {
+                HStack(alignment: .bottom, spacing: 0) {
                     ForEach(Self.visibleStops, id: \.self) { distance in
-                        Rectangle()
-                            .fill(stops.indices.contains(index + distance) ? Color.secondary : Color.clear)
-                            .frame(width: Self.tickWidth, height: Self.sideTickHeight)
+                        let stop = index + distance
+                        let isMajor = stop.isMultiple(of: Self.majorTickInterval)
+                        Capsule()
+                            .fill(.white.opacity(isMajor ? 0.75 : 0.48))
+                            .frame(width: Self.tickWidth, height: isMajor ? Self.majorTickHeight : Self.minorTickHeight)
                             .frame(width: Self.stopSpacing)
+                            .opacity(stops.indices.contains(stop) ? 1 : 0)
                     }
                 }
                 .offset(x: tickOffset)
-                Rectangle()
+                .mask {
+                    LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                }
+                Capsule()
                     .fill(.yellow)
-                    .frame(width: Self.tickWidth, height: Self.centerTickHeight)
+                    .frame(width: 2, height: Self.centerTickHeight)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: FilmLabLayout.minimumControlHeight)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: FilmLabLayout.minimumControlHeight)
         .clipped()
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)

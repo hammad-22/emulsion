@@ -13,9 +13,7 @@ struct CaptureFormatBar: View {
                 if let capabilities = model.capabilities {
                     Text(capabilities.rawFormat.title)
                         .font(.caption.weight(.bold))
-                        .padding(.horizontal, FilmLabLayout.gap)
-                        .frame(minHeight: 34)
-                        .glassEffect(.regular, in: .capsule)
+                        .padding(.horizontal, FilmLabLayout.compact)
                         .accessibilityLabel("Format: \(capabilities.rawFormat.title)")
                     resolution(capabilities)
                 }

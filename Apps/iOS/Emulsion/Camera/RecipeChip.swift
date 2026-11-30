@@ -4,26 +4,59 @@ import SwiftUI
 
 struct RecipeChip: View {
     let recipe: Recipe
+    let previewURL: URL?
     let isSelected: Bool
     let action: () -> Void
 
+    @ScaledMetric private var preferredWidth = 92.0
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: FilmLabLayout.hairline) {
-                if isSelected { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+            let width = min(preferredWidth, 128)
+            VStack(spacing: FilmLabLayout.hairline) {
+                preview
+                    .frame(width: width, height: width)
+                    .mask { visiblePreviewMask }
                 Text(recipe.name)
-                    .font(isSelected ? .subheadline.weight(.bold) : .subheadline.weight(.medium))
-                    .lineLimit(1)
+                    .font(.caption.weight(isSelected ? .semibold : .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(width: width)
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: FilmLabLayout.minimumControlHeight)
-            .background(.white.opacity(isSelected ? FilmLabLayout.selectedFill : 0), in: .capsule)
-            .contentShape(.capsule)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityLabel(recipe.name)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityShowsLargeContentViewer { Text(recipe.name) }
+    }
+
+    private var preview: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if let previewURL {
+                LookSwatch(url: previewURL, adjustments: recipe.adjustments)
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+            if isSelected {
+                Image(systemName: "checkmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.8))
+                    .padding(FilmLabLayout.hairline)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var visiblePreviewMask: some View {
+        GeometryReader { proxy in
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+            let visible = proxy.bounds(of: .scrollView(axis: .horizontal)).map { bounds.intersection($0) } ?? bounds
+            if !visible.isEmpty {
+                let radius = min(FilmLabLayout.gap, min(visible.width, visible.height) / 2)
+                Path(roundedRect: visible, cornerRadius: radius, style: .continuous)
+                    .fill(.white)
+            }
+        }
     }
 }

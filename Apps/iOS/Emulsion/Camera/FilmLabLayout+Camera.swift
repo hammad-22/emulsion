@@ -6,4 +6,5 @@ extension FilmLabLayout {
     static let selectedFill = 0.25
     /// Camera controls stop growing here, like the system Camera; see Apps/iOS/AGENTS.md.
     static let largestCameraTextSize = DynamicTypeSize.accessibility1
+    static let cameraControlFade = Animation.easeInOut(duration: 0.2)
 }
