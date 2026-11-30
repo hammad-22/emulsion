@@ -2,6 +2,38 @@ import XCTest
 
 final class CameraUITests: XCTestCase {
     @MainActor
+    func testExposureReadoutsOpenIndividualControls() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let shutter = app.buttons["Shutter Speed"]
+        guard shutter.waitForExistence(timeout: 5) else { return XCTFail("Shutter Speed is visible on the camera") }
+        let iso = app.buttons["ISO"]
+        XCTAssertEqual(shutter.value as? String, "Auto")
+        XCTAssertEqual(iso.value as? String, "Auto")
+        XCTAssertTrue(app.staticTexts["Aperture"].exists)
+        XCTAssertFalse(app.buttons["Aperture"].exists, "A fixed aperture is a readout")
+
+        let shutterCenter = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        shutterCenter.press(forDuration: 0.05, thenDragTo: shutterCenter.withOffset(CGVector(dx: 56, dy: 0)))
+        XCTAssertEqual(shutter.value as? String, "1/125")
+        XCTAssertEqual(iso.value as? String, "100")
+        XCTAssertFalse(app.buttons["Done"].exists)
+
+        iso.tap()
+        let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
+        let scaleCenter = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        scaleCenter.press(forDuration: 0.05, thenDragTo: scaleCenter.withOffset(CGVector(dx: -28, dy: 0)))
+        XCTAssertEqual(iso.value as? String, "140")
+        XCTAssertEqual(shutter.value as? String, "1/125")
+        app.buttons["Auto Exposure"].tap()
+        XCTAssertEqual(shutter.value as? String, "Auto")
+        XCTAssertEqual(iso.value as? String, "Auto")
+        iso.tap()
+        XCTAssertFalse(app.buttons["Auto Exposure"].exists)
+    }
+
+    @MainActor
     func testCaptureAppearsInLibrary() throws {
         let app = XCUIApplication()
         app.launch()

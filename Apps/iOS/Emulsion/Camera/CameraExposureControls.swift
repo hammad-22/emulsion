@@ -1,0 +1,149 @@
+import EmulsionKit
+import EmulsionUI
+import SwiftUI
+
+struct CameraExposureControls<Preview: View>: View {
+    let model: CameraModel
+    @Binding var activeControl: ExposureControl?
+    @ViewBuilder let preview: Preview
+    @Environment(\.layoutDirection) private var layoutDirection
+    @GestureState private var drag: ExposureDrag?
+
+    private let maximumWidth: CGFloat = 320
+    private let minimumReadoutWidth: CGFloat = 68
+
+    var body: some View {
+        VStack(spacing: FilmLabLayout.gap) {
+            if let exposure = model.capabilities?.exposure {
+                readouts(exposure)
+            }
+            preview
+            if let exposure = model.capabilities?.exposure, let activeControl, model.status == .running {
+                adjustment(activeControl, exposure: exposure)
+            }
+        }
+        .onChange(of: model.status) { _, _ in activeControl = nil }
+        .onChange(of: model.capabilities?.lens) { _, _ in activeControl = nil }
+        .onChange(of: model.focusPoint) { _, point in
+            if point != nil { activeControl = nil }
+        }
+    }
+
+    private func readouts(_ exposure: CameraExposure) -> some View {
+        HStack(spacing: FilmLabLayout.compact) {
+            ForEach(ExposureControl.allCases) { control in
+                controlView(control, exposure: exposure)
+            }
+        }
+        .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
+    }
+
+    @ViewBuilder private func adjustment(_ control: ExposureControl, exposure: CameraExposure) -> some View {
+        let stops = control.stops(in: exposure)
+        if let currentIndex = control.nearestStopIndex(in: exposure, stops: stops) {
+            let preview = drag?.control == control ? drag : nil
+            ExposureScale(
+                control: control, stops: stops, index: preview?.index ?? currentIndex,
+                tickOffset: preview?.tickOffset ?? 0, isAutomatic: !exposure.isManual && preview == nil
+            ) {
+                apply(control.change(to: $0))
+            }
+            .gesture(scrub(control, stops: stops, from: currentIndex))
+            .padding(.horizontal, FilmLabLayout.minimumControlHeight + FilmLabLayout.compact)
+            .overlay(alignment: .trailing) { autoButton(isManual: exposure.isManual) }
+            .frame(maxWidth: maximumWidth)
+            .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
+            .disabled(!model.acceptsInput)
+            .accessibilityAction(.escape) { activeControl = nil }
+        }
+    }
+
+    private func autoButton(isManual: Bool) -> some View {
+        Button {
+            apply(.automatic)
+        } label: {
+            Text("Auto")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isManual ? Color.primary : Color.yellow)
+                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Auto Exposure")
+        .accessibilityAddTraits(isManual ? [] : .isSelected)
+    }
+
+    @ViewBuilder private func controlView(_ control: ExposureControl, exposure: CameraExposure) -> some View {
+        let stops = control.stops(in: exposure)
+        if let currentIndex = control.nearestStopIndex(in: exposure, stops: stops) {
+            let value =
+                drag?.control == control ? Text(control.formatted(stops[drag?.index ?? currentIndex])) : control.readout(in: exposure)
+            Button {
+                activeControl = activeControl == control ? nil : control
+            } label: {
+                readout(control, value: value)
+                    .foregroundStyle(activeControl == control ? Color.yellow : Color.primary)
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.acceptsInput)
+            .accessibilityLabel(control.title)
+            .accessibilityValue(value)
+            .accessibilityAddTraits(activeControl == control ? .isSelected : [])
+            .accessibilityShowsLargeContentViewer()
+            .highPriorityGesture(scrub(control, stops: stops, from: currentIndex))
+        } else {
+            let value = control.readout(in: exposure)
+            readout(control, value: value)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(control.title)
+                .accessibilityValue(value)
+                .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
+    private func scrub(_ control: ExposureControl, stops: [Double], from index: Int) -> some Gesture {
+        DragGesture()
+            .updating($drag) { value, drag, _ in
+                guard model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) else { return }
+                drag = scrubbedStop(control, from: index, translation: value.translation.width, count: stops.count)
+            }
+            .onChanged { value in
+                if model.acceptsInput, abs(value.translation.width) > abs(value.translation.height) { activeControl = control }
+            }
+            .onEnded { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                let next = scrubbedStop(control, from: index, translation: value.translation.width, count: stops.count).index
+                if next != index { apply(control.change(to: stops[next])) }
+            }
+    }
+
+    private func scrubbedStop(_ control: ExposureControl, from index: Int, translation: CGFloat, count: Int) -> ExposureDrag {
+        let direction: CGFloat = layoutDirection == .rightToLeft ? -1 : 1
+        let position = min(max(CGFloat(index) - translation * direction / ExposureScale.stopSpacing, 0), CGFloat(count - 1))
+        let nearest = Int(position.rounded())
+        let offset = (CGFloat(nearest) - position) * ExposureScale.stopSpacing * direction
+        return ExposureDrag(control: control, index: nearest, tickOffset: offset)
+    }
+
+    private func apply(_ change: CameraExposure.Change) {
+        Task { await model.changeExposure(change) }
+    }
+
+    private func readout(_ control: ExposureControl, value: Text) -> some View {
+        VStack(spacing: FilmLabLayout.hairline) {
+            value.font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(control.shortTitle)
+                .font(.caption2.weight(.medium))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .frame(minWidth: minimumReadoutWidth, minHeight: FilmLabLayout.minimumControlHeight)
+        .contentShape(.rect)
+    }
+
+    private struct ExposureDrag {
+        let control: ExposureControl
+        let index: Int
+        let tickOffset: CGFloat
+    }
+}

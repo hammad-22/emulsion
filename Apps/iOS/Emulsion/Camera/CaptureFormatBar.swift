@@ -18,12 +18,6 @@ struct CaptureFormatBar: View {
                         .glassEffect(.regular, in: .capsule)
                         .accessibilityLabel("Format: \(capabilities.rawFormat.title)")
                     resolution(capabilities)
-                    if let exposure = capabilities.exposure {
-                        ExposureMenu(exposure: exposure) { change in
-                            Task { await model.changeExposure(change) }
-                        }
-                        .disabled(!model.acceptsInput)
-                    }
                 }
             }
         }

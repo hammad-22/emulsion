@@ -13,6 +13,7 @@ struct CameraContent: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsRecipes = false
+    @State private var activeExposureControl: ExposureControl?
 
     private static let recipesAnimation = Animation.snappy(duration: 0.3)
     private static let reducedMotionRecipesAnimation = Animation.easeInOut(duration: 0.2)
@@ -38,7 +39,9 @@ struct CameraContent: View {
 
     private var stage: some View {
         VStack(spacing: FilmLabLayout.gap) {
-            viewfinder(showingRecipes: showsRecipes && !alwaysShowsRecipes)
+            CameraExposureControls(model: model, activeControl: $activeExposureControl) {
+                viewfinder(showingRecipes: showsRecipes && !alwaysShowsRecipes)
+            }
             if alwaysShowsRecipes { recipeStrip }
         }
     }
