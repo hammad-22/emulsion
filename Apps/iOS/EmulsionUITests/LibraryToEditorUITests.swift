@@ -191,7 +191,7 @@ final class LibraryToEditorUITests: XCTestCase {
         app.openFirstPhoto()
         app.buttons["Looks"].tap()
         XCTAssertTrue(app.navigationBars["Looks"].waitForExistence(timeout: 5))
-        let collection = app.collectionViews["looks-collection"]
+        let collection = app.collectionViews[AccessibilityID.looksCollection]
         var seen: Set<String> = []
         var measured: Set<String> = []
         var previous: [LooksText] = []
@@ -200,24 +200,26 @@ final class LibraryToEditorUITests: XCTestCase {
             let texts = try looksTexts(in: collection)
             if page > 0, texts == previous { break }
             keepScreenshot(app, named: page == 0 ? "Looks initial readability" : "Looks text layout \(page)")
-            measured.formUnion(try auditReadableLooks(app, texts))
+            let readable = readableArea(of: collection, in: app)
+            measured.formUnion(try measureContrast(of: texts, in: collection, readable: readable))
+            try auditReadable(app, for: .contrast, readable: readable, texts: texts)
             seen.formUnion(texts.map(\.label))
             previous = texts
             // The clipping audit scrolls the list itself, which would repeat or skip steps mid-way.
-            if page == 0 { try app.performAccessibilityAudit(for: .textClipped) }
+            if page == 0 { try auditReadable(app, for: .textClipped, readable: readable, texts: texts) }
         }
-        try app.performAccessibilityAudit(for: .textClipped)
+        try auditReadable(
+            app, for: .textClipped, readable: readableArea(of: collection, in: app), texts: looksTexts(in: collection))
         XCTAssertEqual(measured, seen, "Every Looks text is measured where it can be read")
     }
 
     // Enough steps to reach the end of the bundled looks at the largest text size on the smallest screen.
     private static let mostLooksPages = 40
     // WCAG 2.2 success criterion 1.4.6 (AAA): look names, descriptions and headings use the primary
-    // color and must keep at least 7:1. The system's secondary color measures about 5:1 here.
+    // color and must keep at least 7:1. The system's secondary color measures 4.72:1 here.
     private static let enhancedTextContrast = 7.0
     // WCAG 2.2 success criterion 1.4.3 (AA), for the section footer, which keeps the system footer style.
     private static let minimumTextContrast = 4.5
-    private static let footerPrefix = "Artistic looks"
 
     /// Scrolls about a third of the list's height without a fling, so no text passes the readable area between audits.
     @MainActor
@@ -230,6 +232,7 @@ final class LibraryToEditorUITests: XCTestCase {
     private struct LooksText: Equatable {
         let label: String
         let frame: CGRect
+        let isFooter: Bool
     }
 
     @MainActor
@@ -237,7 +240,8 @@ final class LibraryToEditorUITests: XCTestCase {
         var texts: [LooksText] = []
         func visit(_ element: any XCUIElementSnapshot) {
             if element.elementType == .staticText, !element.label.isEmpty {
-                texts.append(LooksText(label: element.label, frame: element.frame))
+                let isFooter = element.identifier == AccessibilityID.looksFooter
+                texts.append(LooksText(label: element.label, frame: element.frame, isFooter: isFooter))
             }
             element.children.forEach(visit)
         }
@@ -245,21 +249,21 @@ final class LibraryToEditorUITests: XCTestCase {
         return texts
     }
 
-    /// Audits the Looks list where it stands and returns the labels whose contrast was measured.
-    ///
-    /// The system contrast audit fails text that has scrolled under the sheet's toolbar or past the
-    /// bottom of the screen, where it isn't meant to be read (MOV-136: the remnant under the hard
-    /// scroll edge measures 1.08:1, the same text below the toolbar 13.9:1). So a contrast finding
-    /// counts only for an element that lies wholly in the readable area, and every text at least
-    /// half inside it is also measured from the screenshot.
+    /// The part of the list where text is meant to be read: below a horizontal toolbar, above the screen's edge.
     @MainActor
-    private func auditReadableLooks(_ app: XCUIApplication, _ texts: [LooksText]) throws -> Set<String> {
-        let collection = app.collectionViews["looks-collection"]
+    private func readableArea(of collection: XCUIElement, in app: XCUIApplication) -> CGRect {
         let list = collection.frame.intersection(app.windows.firstMatch.frame)
         let bar = app.navigationBars["Looks"].frame
         // A horizontal toolbar covers the top of the list; on a folded iPhone Duo it stands beside the list.
         let top = bar.width > bar.height ? max(list.minY, bar.maxY) : list.minY
-        let readable = CGRect(x: list.minX, y: top, width: list.width, height: list.maxY - top)
+        return CGRect(x: list.minX, y: top, width: list.width, height: list.maxY - top)
+    }
+
+    /// Measures every text at least half inside the readable area and returns the labels measured.
+    @MainActor
+    private func measureContrast(
+        of texts: [LooksText], in collection: XCUIElement, readable: CGRect
+    ) throws -> Set<String> {
         // The list's own screenshot is upright in every posture; a whole-screen one is turned on an unfolded iPhone Duo.
         let screenshot = collection.screenshot()
         let origin = collection.frame.origin
@@ -269,12 +273,25 @@ final class LibraryToEditorUITests: XCTestCase {
             guard visible.height >= text.frame.height / 2 else { continue }
             let region = visible.offsetBy(dx: -origin.x, dy: -origin.y)
             let contrast = try XCTUnwrap(screenshot.textContrast(in: region), "No pixels for \(text.label)")
-            let required = text.label.hasPrefix(Self.footerPrefix) ? Self.minimumTextContrast : Self.enhancedTextContrast
+            let required = text.isFooter ? Self.minimumTextContrast : Self.enhancedTextContrast
             XCTAssertGreaterThanOrEqual(contrast, required, "\(text.label) measures \(contrast):1")
             print("Measured contrast \(contrast):1 (needs \(required):1) for \"\(text.label)\"")
             measured.insert(text.label)
         }
-        try app.performAccessibilityAudit(for: .contrast) { issue in
+        return measured
+    }
+
+    /// Runs a system audit that counts a finding only for an element wholly in the readable area.
+    ///
+    /// The contrast and text-clipping audits fail text that has scrolled under the sheet's toolbar or
+    /// past the bottom of the screen, where it isn't meant to be read (MOV-136: the remnant under the
+    /// hard scroll edge measures 1.08:1, the same text below the toolbar 13.94:1). Every finding left
+    /// out is printed.
+    @MainActor
+    private func auditReadable(
+        _ app: XCUIApplication, for types: XCUIAccessibilityAuditType, readable: CGRect, texts: [LooksText]
+    ) throws {
+        try app.performAccessibilityAudit(for: types) { issue in
             let ignored: Bool
             let subject: String
             if let element = issue.element {
@@ -287,10 +304,11 @@ final class LibraryToEditorUITests: XCTestCase {
                 ignored = !hidden.isEmpty
                 subject = "no element; not fully readable: \(hidden.map(\.label))"
             }
-            if ignored { print("Ignored contrast finding outside the readable area \(readable): \(subject)") }
+            if ignored {
+                print("Ignored \(issue.compactDescription) outside the readable area \(readable): \(subject)")
+            }
             return ignored
         }
-        return measured
     }
 
     @MainActor
@@ -312,7 +330,7 @@ final class LibraryToEditorUITests: XCTestCase {
         app.buttons["Looks"].tap()
         let warm = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm Light'")).firstMatch
         XCTAssertTrue(warm.waitForExistence(timeout: 5))
-        let collection = app.collectionViews["looks-collection"]
+        let collection = app.collectionViews[AccessibilityID.looksCollection]
         let warmTitle = app.staticTexts["Warm Light"]
         for _ in 0..<5 where warmTitle.exists && !collection.frame.contains(warmTitle.frame) { collection.swipeUp() }
         XCTAssertTrue(warmTitle.isHittable)
@@ -335,7 +353,7 @@ final class LibraryToEditorUITests: XCTestCase {
         app.staticTexts["Readability Test"].tap()
         XCTAssertTrue(app.navigationBars["Looks"].waitForNonExistence(timeout: 5))
         app.buttons["Looks"].tap()
-        for _ in 0..<5 where !saved.isHittable { app.collectionViews["looks-collection"].swipeUp() }
+        for _ in 0..<5 where !saved.isHittable { app.collectionViews[AccessibilityID.looksCollection].swipeUp() }
         XCTAssertTrue(saved.isSelected)
         app.buttons["Options for Readability Test"].tap()
         XCTAssertTrue(app.buttons["Share Look"].waitForExistence(timeout: 5))

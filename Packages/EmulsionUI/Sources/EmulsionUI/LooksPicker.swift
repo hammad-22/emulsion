@@ -71,17 +71,17 @@ struct LooksPicker: View {
                 Text(
                     "Artistic looks made with Emulsion's film and digicam processes. Applying a look replaces the adjustment values and keeps your original photo."
                 )
+                .accessibilityIdentifier("looks-footer")
             }
             Section {
                 sectionTitle("Your Looks")
                 if store.recipes.isEmpty {
                     Text("Save your current edit as a look, or import one to make it yours.")
-                        .foregroundStyle(Color.primary)
                 }
                 ForEach(store.recipes) { recipe in row(recipe, canDelete: true) }
             }
             if let loadError = store.loadError {
-                Section { Text(loadError.localizedDescription).foregroundStyle(Color.primary) }
+                Section { Text(loadError.localizedDescription) }
             }
         }
         .scrollEdgeEffectStyle(.hard, for: .all)
@@ -91,7 +91,6 @@ struct LooksPicker: View {
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .bold()
-            .foregroundStyle(Color.primary)
             .accessibilityAddTraits(.isHeader)
     }
 
