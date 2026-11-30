@@ -34,7 +34,7 @@ struct RecipeChip: View {
 
     private var preview: some View {
         Rectangle()
-            .fill(.quaternary)
+            .fill(.clear)
             .overlay {
                 if let previewImage {
                     Image(decorative: previewImage, scale: 1)

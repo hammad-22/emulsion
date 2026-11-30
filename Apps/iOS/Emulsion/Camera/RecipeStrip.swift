@@ -12,8 +12,12 @@ struct RecipeStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previews: [Recipe.ID: CGImage] = [:]
     @State private var visibleIDs: Set<Recipe.ID> = []
+    @State private var initialWaitExpired = false
 
     private static let minimumVisibleFraction = 0.05
+    private static let initialPreviewTimeout: Duration = .milliseconds(750)
+
+    private var showsCards: Bool { !previews.isEmpty || initialWaitExpired }
 
     private var visibleRecipes: [Recipe] { recipes.filter { visibleIDs.contains($0.id) } }
 
@@ -47,6 +51,14 @@ struct RecipeStrip: View {
         .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recipes")
+        .accessibilityHidden(!showsCards)
+        .allowsHitTesting(showsCards)
+        .opacity(showsCards ? 1 : 0)
+        .animation(reduceMotion ? nil : FilmLabLayout.cameraControlFade, value: showsCards)
+        .task {
+            try? await Task.sleep(for: Self.initialPreviewTimeout)
+            if !Task.isCancelled { initialWaitExpired = true }
+        }
     }
 
     private var chips: some View {

@@ -50,7 +50,7 @@ public final class CameraModel {
     @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
     @ObservationIgnored private var hasReportedViewfinderFailure = false
     @ObservationIgnored private var focusReset: Task<Void, Never>?
-    private static let recipePreviewInterval: Duration = .milliseconds(350)
+    private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
 
     public init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {

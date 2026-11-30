@@ -187,7 +187,7 @@ public actor RenderService {
 
     @concurrent nonisolated func recipePreviews(_ frame: CameraFrame, recipes: [Recipe]) async throws -> [Recipe.ID: CGImage] {
         // Enough pixels for a camera tray tile without rendering a full viewfinder for each look.
-        let thumbnailSize: CGFloat = 192
+        let thumbnailSize: CGFloat = 144
         let renderer = try await preparedViewfinderRenderer()
         let negative = renderer.developer.viewfinderNegative(from: Self.fitted(frame.uprightImage, maxDimension: thumbnailSize))
         var images: [Recipe.ID: CGImage] = [:]

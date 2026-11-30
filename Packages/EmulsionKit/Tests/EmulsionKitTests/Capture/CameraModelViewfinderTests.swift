@@ -38,7 +38,7 @@ struct CameraModelViewfinderTests {
         let batch = try #require(await tray.next())
         let warmPreview = try #require(batch[warm.id])
         let quietPreview = try #require(batch[quiet.id])
-        #expect(max(warmPreview.width, warmPreview.height) == 192)
+        #expect(max(warmPreview.width, warmPreview.height) == 144)
         #expect(TestPixels.redOverBlue(warmPreview) > TestPixels.redOverBlue(quietPreview) + 9)
 
         let frame = try #require(await viewfinder.next())
