@@ -7,6 +7,7 @@ import CoreVideo
 public struct CameraFrame: @unchecked Sendable {
     public let pixelBuffer: CVPixelBuffer
     public let rotationAngle: Double
+    let receivedAt = ContinuousClock.now
 
     init(pixelBuffer: CVPixelBuffer, rotationAngle: Double = 0) {
         self.pixelBuffer = pixelBuffer

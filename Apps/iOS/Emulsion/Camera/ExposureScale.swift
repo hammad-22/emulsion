@@ -8,6 +8,7 @@ struct ExposureScale: View {
     let index: Int
     let tickOffset: CGFloat
     let isAutomatic: Bool
+    let automaticValue: Double?
     let change: (Double) -> Void
 
     static let stopSpacing: CGFloat = 28
@@ -32,7 +33,7 @@ struct ExposureScale: View {
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier(AccessibilityID.exposureScale)
         .accessibilityLabel(control.title)
-        .accessibilityValue(value)
+        .accessibilityValue(isAutomatic && automaticValue != nil ? Text("Auto, \(value)") : value)
         .accessibilityAdjustableAction { direction in
             let next: Int
             switch direction {
@@ -80,6 +81,12 @@ struct ExposureScale: View {
             .frame(width: axis == .vertical ? length : thickness, height: axis == .vertical ? thickness : length)
     }
 
-    private var value: Text { isAutomatic ? Text("Auto") : Text(control.formatted(stops[index])) }
+    private var value: Text {
+        if isAutomatic {
+            if let automaticValue { return Text(control.formatted(automaticValue)) }
+            return Text("Auto")
+        }
+        return Text(control.formatted(stops[index]))
+    }
 
 }

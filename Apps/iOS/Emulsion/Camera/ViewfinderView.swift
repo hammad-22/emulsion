@@ -4,8 +4,10 @@ import SwiftUI
 
 struct ViewfinderView<Accessory: View>: View {
     let model: CameraModel
+    let dismissOverlay: (() -> Void)?
     @ViewBuilder let accessory: Accessory
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var display = ViewfinderDisplay()
@@ -28,11 +30,11 @@ struct ViewfinderView<Accessory: View>: View {
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
             .modifier(ShutterBlink(captureCount: model.captureCount))
             .contentShape(.rect)
-            .onTapGesture { focus(at: $0) }
+            .onTapGesture { activate(at: $0) }
             .accessibilityElement()
             .accessibilityLabel("Viewfinder")
-            .accessibilityHint("Double-tap to focus and expose on the centre")
-            .accessibilityAction { focus(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
+            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the centre" : "Double-tap to dismiss filters")
+            .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
             .overlay { FocusReticle(point: model.focusPoint) }
             .overlay(alignment: .bottom) { accessory }
@@ -57,14 +59,18 @@ struct ViewfinderView<Accessory: View>: View {
 
     private func showFrames(maxDimension: CGFloat) async {
         guard maxDimension > 0 else { return }
-        for await image in model.viewfinderImages(maxDimension: maxDimension) {
-            display.show(image)
-            let aspect = CGFloat(image.width) / CGFloat(image.height)
+        for await frame in model.viewfinderImages(maxDimension: maxDimension) {
+            display.show(frame, animated: !reduceMotion)
+            let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height)
             if aspectRatio != aspect { aspectRatio = aspect }
         }
     }
 
-    private func focus(at location: CGPoint) {
+    private func activate(at location: CGPoint) {
+        if let dismissOverlay {
+            dismissOverlay()
+            return
+        }
         guard size.width > 0, size.height > 0 else { return }
         let point = CGPoint(x: location.x / size.width, y: location.y / size.height)
         Task { await model.focus(at: point) }

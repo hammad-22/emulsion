@@ -58,6 +58,7 @@
             for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
             sessionObservers = []
             if session.isRunning { session.stopRunning() }
+            frameDelivery.discardFrames(before: nil)
         }
 
         public func select(_ lens: CameraLens, zoomFactor: Double) throws(CameraError) -> CameraCapabilities {
@@ -65,6 +66,8 @@
                 capabilities.lenses.contains(where: { $0.lens == lens && $0.zoomFactor == zoomFactor })
             else { throw .unavailable }
             try use(lens, zoomFactor: zoomFactor)
+            // The output queue can still deliver samples captured before the new zoom was configured.
+            frameDelivery.discardFrames(before: session.synchronizationClock?.time)
             return capabilities
         }
 

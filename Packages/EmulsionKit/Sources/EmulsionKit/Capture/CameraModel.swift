@@ -19,6 +19,11 @@ public final class CameraModel {
         }
     }
 
+    public struct ViewfinderImage: Sendable {
+        public let image: CGImage
+        public let zoom: LensOption?
+    }
+
     public var status: Status {
         if lifecycle == .running, let interruption { .interrupted(interruption) } else { lifecycle }
     }
@@ -52,6 +57,7 @@ public final class CameraModel {
     private let store: PhotoStore
     private let settings: AppSettings
     @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
+    @ObservationIgnored private var lastLensSelection: ContinuousClock.Instant?
     @ObservationIgnored private var hasReportedViewfinderFailure = false
     @ObservationIgnored private var focusReset: Task<Void, Never>?
     private static let recipePreviewInterval: Duration = .milliseconds(100)
@@ -131,9 +137,12 @@ public final class CameraModel {
         isSelectingLens = true
         defer { isSelectingLens = false }
         do {
-            capabilities = try await source.select(lens, zoomFactor: zoomFactor)
+            let updated = try await source.select(lens, zoomFactor: zoomFactor)
+            guard lifecycle == .running else { return }
+            lastLensSelection = .now
+            capabilities = updated
         } catch {
-            self.error = error
+            if lifecycle == .running { self.error = error }
         }
     }
 
@@ -196,15 +205,16 @@ public final class CameraModel {
         }
     }
 
-    public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<CGImage> {
+    public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<ViewfinderImage> {
         let frames = source.frames()
         let renderService = store.renderService
-        let (images, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
+        let (images, continuation) = AsyncStream.makeStream(of: ViewfinderImage.self, bufferingPolicy: .bufferingNewest(1))
         let delivery = Task { [weak self] in
             var frameNumber = 0
             var nextRecipeFrame = ContinuousClock.now
             for await frame in frames {
                 guard let self else { break }
+                guard canShow(frame) else { continue }
                 let started = ContinuousClock.now
                 if let recipeFrames, started >= nextRecipeFrame {
                     nextRecipeFrame = started + Self.recipePreviewInterval
@@ -219,16 +229,25 @@ public final class CameraModel {
                     reportViewfinderFailure()
                     continue
                 }
+                guard canShow(frame) else { continue }
                 if recordsViewfinderTiming {
                     let shown = ContinuousClock.now
                     viewfinderTiming.record(render: started.duration(to: shown), shownAt: shown)
                 }
-                continuation.yield(image)
+                let zoom = capabilities.flatMap { settings in
+                    settings.lenses.first { $0.lens == settings.lens && $0.zoomFactor == settings.zoomFactor }
+                }
+                continuation.yield(ViewfinderImage(image: image, zoom: zoom))
             }
             continuation.finish()
         }
         continuation.onTermination = { _ in delivery.cancel() }
         return images
+    }
+
+    private func canShow(_ frame: CameraFrame) -> Bool {
+        // Keep the last displayed frame while swapping inputs or rendering an older buffered frame.
+        !isSelectingLens && (lastLensSelection.map { frame.receivedAt >= $0 } ?? true)
     }
 
     public func recipePreviews(for recipes: [Recipe]) -> AsyncStream<[Recipe.ID: CGImage]> {

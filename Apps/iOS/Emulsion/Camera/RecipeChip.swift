@@ -40,6 +40,7 @@ struct RecipeChip: View {
                 if let previewImage {
                     Image(decorative: previewImage, scale: 1)
                         .resizable()
+                        .interpolation(.high)
                         .scaledToFill()
                 }
             }

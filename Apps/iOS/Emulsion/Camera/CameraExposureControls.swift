@@ -15,6 +15,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     @GestureState private var dragTranslation: CGFloat?
     @State private var scrubStart: ScrubStart?
     @State private var scrubIndex: Int?
+    @State private var meteredISO: Double?
 
     private var drag: ExposureDrag? {
         guard let scrubStart, let scrubIndex, let dragTranslation else { return nil }
@@ -28,6 +29,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     private var rulerAxis: Axis { usesVerticalControls ? .vertical : .horizontal }
     private let maximumWidth: CGFloat = 360
     private let minimumReadoutWidth: CGFloat = 68
+    private var showsAutoISO: Bool { activeControl == .iso && model.capabilities?.exposure?.isManual == false && model.status == .running }
 
     var body: some View {
         VStack(spacing: FilmLabLayout.compact) {
@@ -54,6 +56,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                     .padding(.horizontal, FilmLabLayout.inset)
             }
         }
+        .modifier(CameraISOMeter(model: model, isVisible: showsAutoISO, iso: $meteredISO))
         .onChange(of: model.status) { _, _ in setActiveControl(nil) }
         .onChange(of: model.capabilities?.lens) { _, _ in setActiveControl(nil) }
         .onChange(of: model.focusPoint) { _, point in
@@ -143,11 +146,14 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
 
     @ViewBuilder private func adjustment(_ control: ExposureControl, exposure: CameraExposure) -> some View {
         let stops = control.stops(in: exposure)
-        if let currentIndex = control.nearestStopIndex(in: exposure, stops: stops) {
+        let automaticISO = control == .iso && !exposure.isManual ? meteredISO ?? Double(exposure.iso) : nil
+        let currentValue = automaticISO ?? control.value(in: exposure)
+        if let currentIndex = control.nearestStopIndex(to: currentValue, stops: stops) {
             let preview = drag?.control == control ? drag : nil
             ExposureScale(
                 control: control, axis: rulerAxis, stops: stops, index: preview?.index ?? currentIndex,
-                tickOffset: preview?.tickOffset ?? 0, isAutomatic: !exposure.isManual && preview == nil
+                tickOffset: preview?.tickOffset ?? 0, isAutomatic: !exposure.isManual && preview == nil,
+                automaticValue: automaticISO
             ) {
                 apply(control.change(to: $0))
             }
@@ -228,7 +234,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                 let read = Task<Int?, Never> {
                     let exposure = await model.readExposure()
                     guard !Task.isCancelled, let exposure, control.stops(in: exposure) == stops else { return nil }
-                    let index = control.nearestStopIndex(in: exposure, stops: stops)
+                    let index = control.nearestStopIndex(to: control.value(in: exposure), stops: stops)
                     if scrubStart?.id == id { scrubIndex = index }
                     return index
                 }

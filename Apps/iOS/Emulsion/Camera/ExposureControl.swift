@@ -32,8 +32,7 @@ enum ExposureControl: CaseIterable, Identifiable {
         }
     }
 
-    func nearestStopIndex(in exposure: CameraExposure, stops: [Double]) -> Int? {
-        let reading = value(in: exposure)
+    func nearestStopIndex(to reading: Double, stops: [Double]) -> Int? {
         return stops.indices.min { abs(stops[$0] - reading) < abs(stops[$1] - reading) }
     }
 

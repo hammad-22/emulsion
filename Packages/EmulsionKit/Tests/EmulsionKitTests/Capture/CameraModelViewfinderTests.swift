@@ -4,6 +4,10 @@ import Testing
 
 @testable import EmulsionKit
 
+#if os(iOS)
+    import CoreMedia
+#endif
+
 @MainActor
 struct CameraModelViewfinderTests {
     @Test func modelStreamsRenderedFramesAndTimesThem() async throws {
@@ -18,7 +22,7 @@ struct CameraModelViewfinderTests {
         _ = await iterator.next()
         await model.stop()
 
-        #expect(max(first.width, first.height) == 256)
+        #expect(max(first.image.width, first.image.height) == 256)
         #expect(model.viewfinderTiming.meanRenderMilliseconds > 0)
         #expect(model.viewfinderTiming.framesPerSecond > 0)
     }
@@ -38,11 +42,11 @@ struct CameraModelViewfinderTests {
         let batch = try #require(await tray.next())
         let warmPreview = try #require(batch[warm.id])
         let quietPreview = try #require(batch[quiet.id])
-        #expect(max(warmPreview.width, warmPreview.height) == 96)
+        #expect(max(warmPreview.width, warmPreview.height) == 216)
         #expect(TestPixels.redOverBlue(warmPreview) > TestPixels.redOverBlue(quietPreview) + 9)
 
         let frame = try #require(await viewfinder.next())
-        #expect(max(frame.width, frame.height) == 256)
+        #expect(max(frame.image.width, frame.image.height) == 256)
         await model.select(.ultraWide)
         let previousColor = TestPixels.redOverBlue(warmPreview)
         var colorDifference = 0.0
@@ -61,6 +65,43 @@ struct CameraModelViewfinderTests {
         var resumedTray = resumed.makeAsyncIterator()
         let restartedBatch = try #require(await resumedTray.next())
         #expect(restartedBatch[warm.id] != nil)
+    }
+
+    #if os(iOS)
+        @Test func captureDropsSamplesFromBeforeTheNewZoom() {
+            let delivery = FrameDelivery()
+            let previous = CMTime(value: 19, timescale: 30)
+            let handoff = CMTime(value: 20, timescale: 30)
+            let incoming = CMTime(value: 21, timescale: 30)
+
+            #expect(delivery.acceptsFrame(at: previous))
+            delivery.discardFrames(before: handoff)
+            #expect(!delivery.acceptsFrame(at: previous))
+            #expect(delivery.acceptsFrame(at: incoming))
+            delivery.discardFrames(before: nil)
+            #expect(delivery.acceptsFrame(at: previous))
+        }
+    #endif
+
+    @Test(.timeLimit(.minutes(1))) func switchedViewfinderFrameMatchesTheIncomingLens() async throws {
+        let library = TestLibrary()
+        let model = library.camera()
+        await model.start()
+        defer { Task { await model.stop() } }
+
+        let images = model.viewfinderImages(maxDimension: 128)
+        var iterator = images.makeAsyncIterator()
+        let outgoing = try #require(await iterator.next())
+        #expect(outgoing.zoom?.lens == .wide)
+
+        await model.select(.ultraWide)
+        var incoming = try #require(await iterator.next())
+        for _ in 0..<3 {
+            if incoming.zoom?.lens == .ultraWide { break }
+            incoming = try #require(await iterator.next())
+        }
+        #expect(incoming.zoom?.lens == .ultraWide)
+        #expect(abs(TestPixels.redOverBlue(outgoing.image) - TestPixels.redOverBlue(incoming.image)) > 3)
     }
 
     @Test func viewfinderGrainChangesEveryFrame() throws {
@@ -91,6 +132,6 @@ struct CameraModelViewfinderTests {
         for _ in 0..<3 { after = try #require(await iterator.next()) }
 
         // Measured: red over blue rose by 16.7 codes, Quiet Color to Warm Light.
-        #expect(TestPixels.redOverBlue(after) > TestPixels.redOverBlue(before) + 9, "warmer after the change")
+        #expect(TestPixels.redOverBlue(after.image) > TestPixels.redOverBlue(before.image) + 9, "warmer after the change")
     }
 }

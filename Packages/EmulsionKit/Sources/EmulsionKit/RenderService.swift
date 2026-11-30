@@ -187,7 +187,7 @@ public actor RenderService {
 
     @concurrent nonisolated func recipePreviews(_ frame: CameraFrame, recipes: [Recipe]) async throws -> [Recipe.ID: CGImage] {
         // The recipe tray shows small moving swatches, so render them at a lower resolution.
-        let thumbnailSize: CGFloat = 96
+        let thumbnailSize: CGFloat = 216
         let renderer = try await preparedViewfinderRenderer()
         let negative = renderer.developer.viewfinderNegative(from: Self.fitted(frame.uprightImage, maxDimension: thumbnailSize))
         var images: [Recipe.ID: CGImage] = [:]

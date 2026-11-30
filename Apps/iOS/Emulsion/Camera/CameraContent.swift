@@ -54,7 +54,7 @@ struct CameraContent: View {
         case .unavailable:
             CameraUnavailableView(reason: .unavailable { Task { await model.start() } })
         case .idle, .starting, .running, .interrupted:
-            ViewfinderView(model: model) {
+            ViewfinderView(model: model, dismissOverlay: showsOverlayRecipes ? { setRecipesVisible(false) } : nil) {
                 Group {
                     if showsOverlayRecipes {
                         recipeStrip(axis: .horizontal)
@@ -92,8 +92,10 @@ struct CameraContent: View {
             isShowingRecipes: showsRecipes || alwaysShowsRecipes, toggleRecipes: toggle)
     }
 
-    private func toggleRecipes() {
-        withAnimation(FilmLabLayout.cameraControlFade) { showsRecipes.toggle() }
+    private func toggleRecipes() { setRecipesVisible(!showsRecipes) }
+
+    private func setRecipesVisible(_ isVisible: Bool) {
+        withAnimation(FilmLabLayout.cameraControlFade) { showsRecipes = isVisible }
     }
 
     private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
