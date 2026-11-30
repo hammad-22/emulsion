@@ -352,13 +352,14 @@ struct LightLeakTests {
         }
     }
 
-    /// Two loading bands never overlap, so together they stay under their see-through ceiling.
+    /// Two loading bands never overlap along the film (before their tilts), so together they stay under their
+    /// see-through ceiling.
     @Test func loadingBandsLieSideBySide() {
         let pairs = (0..<20000).map { LightLeak.records(variation: $0, aspect: 0.75).filter { $0.cause == "loading band" } }
             .filter { $0.count == 2 }
         #expect(pairs.count > 20)
         for pair in pairs {
-            let centres = pair.map { $0.offset + $0.width / 2 }
+            let centres = pair.map { $0.start + $0.width / 2 }
             #expect(abs(centres[0] - centres[1]) >= (pair[0].width + pair[1].width) / 2, "\(pair)")
         }
     }
@@ -423,6 +424,23 @@ struct LightLeakTests {
                 #expect(difference > 0.02 * scale, "\(cause): variations differ by \(difference / scale) of the field")
             }
         }
+    }
+
+    /// A preview's rounded size has a slightly different aspect from its export, so which records a variation draws
+    /// must not depend on the aspect (W5): for sizes that occur in practice, the causes drawn are the same.
+    @Test func previewAndExportDrawTheSameCauses() {
+        let sizes: [[(Double, Double)]] = [
+            [(4032, 3024), (2048, 1536), (1600, 1200), (512, 384)], [(6000, 4000), (2048, 1365), (512, 341)],
+        ]
+        var flipped = 0
+        for group in sizes {
+            let aspects = group.map { $0.1 / $0.0 }
+            for v in 0..<20000 {
+                let causes = aspects.map { LightLeak.records(variation: v, aspect: $0).map(\.cause) }
+                if Set(causes.map { $0.joined(separator: "+") }).count > 1 { flipped += 1 }
+            }
+        }
+        #expect(flipped == 0, "\(flipped) variations draw different causes at different sizes")
     }
 
     /// The same variation always draws the same leak.

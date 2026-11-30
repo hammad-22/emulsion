@@ -116,8 +116,10 @@ extension LightLeak {
 
     /// One evaluated cause: `rows` are the kernel's six float4s (docs/ENGINE.md, "Light leak").
     struct Record: Equatable {
-        /// The cause it was drawn from (not a kernel argument).
-        var cause = ""
+        /// The cause it was drawn from, its drawn depth or width (mm) and, for a band, where it starts along the film
+        /// before its tilt (mm): not kernel arguments, and free of the frame's aspect, so a preview and its export
+        /// (whose rounded sizes differ slightly in aspect) make the same choices from them.
+        var cause = "", depth = 0.0, start = 0.0
         /// Unit normal (frame mm), boundary offset `c` (d = n·p − c, lit where d > 0) and the hard edge's penumbra; the
         /// along-boundary coordinate is p·t, t the normal turned a quarter toward +x+y (`tangent`).
         var normal = SIMD2<Double>(0, 1), offset = 0.0, penumbra = minimumPenumbraMillimetres
@@ -186,7 +188,7 @@ extension LightLeak {
         }
         // Different causes only: a second fog would enter from the other end, which one end of a roll cannot do.
         var extras = draw() < extraCauseChance ? (draw() < thirdCauseChance ? 2 : 1) : 0
-        if cause.name == "loading fog", records[0].source > deepFogMillimetres { extras = 0 }
+        if cause.name == "loading fog", records[0].depth > deepFogMillimetres { extras = 0 }
         if extras == 2 { for i in records.indices { records[i].strength *= threeCauseMainStrength } }
         for extra in 0..<extras {
             let present = Set(records.map(\.cause))
@@ -202,9 +204,9 @@ extension LightLeak {
         return Array(records.prefix(maximumRecords))
     }
 
-    /// Whether two bands across the film share any of their width.
+    /// Whether two bands across the film share any of their width, along the film before their tilt.
     private static func overlap(_ a: Record, _ b: Record) -> Bool {
-        abs((a.offset + a.width / 2) - (b.offset + b.width / 2)) < (a.width + b.width) / 2
+        abs((a.start + a.width / 2) - (b.start + b.width / 2)) < (a.width + b.width) / 2
     }
 
     /// `cause` drawn into a record on a frame `frame` mm (long, short); an edge cause enters opposite `opposite` if given.
@@ -225,6 +227,7 @@ extension LightLeak {
         let drawnCeiling = cause.ceilingFollowsDepth ? nil : cause.ceilingStops.map(pick)
         let depthShare = pow(draw(), cause.depthSkew)
         let depth = cause.depth.lowerBound + (cause.depth.upperBound - cause.depth.lowerBound) * depthShare
+        r.depth = depth
         let ceilingStops = drawnCeiling ?? cause.ceilingStops.map { $0.lowerBound + ($0.upperBound - $0.lowerBound) * pow(depthShare, 3) }
         r.ceilingExposure = ceilingStops.map { 0.18 * pow(2, $0) } ?? 0
         // At most half the depth, so a shallow boundary never reaches the entering edge and the body stays whole.
@@ -276,7 +279,8 @@ extension LightLeak {
             r.width = depth
             r.tailPenumbra = max(pick(cause.tailShare) * depth, r.penumbra)
             r.period = cause.rollDiameter.map { Double.pi * pick($0) } ?? 0
-            r.offset = dot(r.normal, SIMD2(pick(0...1) * (frame.x - depth), centre.y))
+            r.start = pick(0...1) * (frame.x - depth)
+            r.offset = dot(r.normal, SIMD2(r.start, centre.y))
             r.source = 0
             alongLength = frame.y
             if let half = cause.alongHalfWidth {
