@@ -1,0 +1,16 @@
+night-glow before lamp 0.15 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+night-glow before lamp 0.50 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+night-glow before tube 0.15 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+night-glow before tube 0.50 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+night-glow after lamp 0.15 mm: peak red excess 77.5 codes, rim half-width 0.300 mm
+night-glow after lamp 0.50 mm: peak red excess 147.5 codes, rim half-width 0.300 mm
+night-glow after tube 0.15 mm: peak red excess 139.5 codes, rim half-width 0.325 mm
+night-glow after tube 0.50 mm: peak red excess 159.0 codes, rim half-width 0.325 mm
+tungsten-800 before lamp 0.15 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+tungsten-800 before lamp 0.50 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+tungsten-800 before tube 0.15 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+tungsten-800 before tube 0.50 mm: peak red excess 0.0 codes, rim half-width none (no rim) mm
+tungsten-800 after lamp 0.15 mm: peak red excess 74.5 codes, rim half-width 0.300 mm
+tungsten-800 after lamp 0.50 mm: peak red excess 154.0 codes, rim half-width 0.275 mm
+tungsten-800 after tube 0.15 mm: peak red excess 146.0 codes, rim half-width 0.325 mm
+tungsten-800 after tube 0.50 mm: peak red excess 167.5 codes, rim half-width 0.300 mm

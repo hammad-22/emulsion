@@ -1,8 +1,11 @@
 # Proof media for MOV-148 (film stack)
 
-All images are renders of one CC0 photo (an iPhone 12 DNG, daylight). No film scans, no third-party photos.
-"before" is the base branch `main`, "after" is the film-stack branch at e098357. Whole-photo images are scaled to half size;
-`crop100` files are 800 × 800 px crops at 100%.
+Renders of one CC0 photo (an iPhone 12 DNG, daylight) and of a synthetic night frame (white lamps and tubes on a dark
+ground, made by the test suite). No film scans, no third-party photos. "before" is the base branch `main`, "after" is
+the film-stack branch at e098357.
 
-- `default.daylight.*`: the default look. The grain changed (print grain); grain RMS on mid-gray at 1600 px: 1.51 → 1.93 luma codes.
-- `night-glow.daylight.*`: the Night Glow look on a daylight scene with no lamps: the new halation adds no red.
+- `default.daylight.*`: the default look on the CC0 photo, whole photo at half size and an 800 px crop at 100%. The grain changed (print grain). Grain RMS on a scene mid-gray frame at 1600 px, grain on minus off: 2.10 → 2.37 luma codes.
+- `night-glow.daylight.*`: Night Glow on the daylight photo: no halo is added where nothing clips.
+- `lamps.night-glow.*`: Night Glow on the synthetic night frame (2400 × 1600; lamps and tubes 0.06, 0.15 and 0.5 mm wide on the film, one stop over the clip level), whole frame and 400 px crops at 100% on the 0.5 mm lamp and tube. On `main` this frame gets no halation at all.
+- `lamps.tungsten-800.*`: the new Tungsten 800 look on the same frame; `main` has no such look, so "before" is `main`'s default look.
+- `rims.txt`: peak red excess (codes) and rim half-width (mm on the film) measured on those renders.
