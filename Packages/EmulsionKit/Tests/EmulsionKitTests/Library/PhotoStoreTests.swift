@@ -82,9 +82,16 @@ struct PhotoStoreTests {
     }
 
     @Test func grainSeedsAreWholeNumbersInTheKernelsRange() {
-        let seeds = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
+        // Fixed IDs that differ in their first three bytes, the ones the seed reads: 500 random IDs share one of the
+        // 2^23 seeds in about 1.5% of runs (the birthday bound), which failed this test now and then (MOV-166).
+        let ids = (0..<500).map { index in
+            UUID(uuid: (UInt8(index >> 8), UInt8(index & 0xFF), UInt8((index * 37) & 0xFF), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        }
+        let seeds = ids.map { Adjustments.defaults(for: $0).seed }
         #expect(seeds.allSatisfy { (0..<Double(Adjustments.grainSeedCount)).contains($0) && $0.rounded() == $0 && Double(Float($0)) == $0 })
         #expect(Set(seeds).count == seeds.count, "500 photos, 500 different grain patterns")
+        let random = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
+        #expect(Set(random).count >= random.count - 3, "random IDs collide at most by the birthday bound")
     }
 
     /// With 1024 seeds two photos in a 100-photo library shared a grain pattern about 99% of the time; IDs that agree in
