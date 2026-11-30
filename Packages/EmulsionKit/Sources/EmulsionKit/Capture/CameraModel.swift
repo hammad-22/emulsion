@@ -47,8 +47,10 @@ public final class CameraModel {
     private let source: any CameraSource
     private let store: PhotoStore
     private let settings: AppSettings
+    @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
     @ObservationIgnored private var hasReportedViewfinderFailure = false
     @ObservationIgnored private var focusReset: Task<Void, Never>?
+    private static let recipePreviewInterval: Duration = .milliseconds(350)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
 
     public init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
@@ -113,6 +115,7 @@ public final class CameraModel {
     public func stop() async {
         guard lifecycle == .starting || lifecycle == .running || lifecycle == .unavailable else { return }
         lifecycle = .idle
+        recipeFrames = nil
         interruption = nil
         await source.stop()
     }
@@ -188,11 +191,16 @@ public final class CameraModel {
         let (images, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
         let delivery = Task { [weak self] in
             var frameNumber = 0
+            var nextRecipeFrame = ContinuousClock.now
             for await frame in frames {
                 guard let self else { break }
+                let started = ContinuousClock.now
+                if let recipeFrames, started >= nextRecipeFrame {
+                    nextRecipeFrame = started + Self.recipePreviewInterval
+                    recipeFrames.yield(frame)
+                }
                 let look = viewfinderLook(frameNumber: frameNumber)
                 frameNumber += 1
-                let started = ContinuousClock.now
                 let image: CGImage
                 do {
                     image = try await renderService.viewfinderImage(frame, look, maxDimension: maxDimension)
@@ -210,6 +218,27 @@ public final class CameraModel {
         }
         continuation.onTermination = { _ in delivery.cancel() }
         return images
+    }
+
+    public func recipePreviews(for recipes: [Recipe]) -> AsyncStream<[Recipe.ID: CGImage]> {
+        let (previews, continuation) = AsyncStream.makeStream(of: [Recipe.ID: CGImage].self, bufferingPolicy: .bufferingNewest(1))
+        let distributor = SourceStream<CameraFrame>.frames()
+        let frames = distributor.makeStream()
+        recipeFrames = distributor
+        let renderService = store.renderService
+        let delivery = Task(priority: .utility) { [weak self, weak distributor] in
+            defer {
+                if let distributor, self?.recipeFrames === distributor { self?.recipeFrames = nil }
+                continuation.finish()
+            }
+            for await frame in frames {
+                let batch = try? await renderService.recipePreviews(frame, recipes: recipes)
+                guard !Task.isCancelled, let distributor, self?.recipeFrames === distributor else { break }
+                if let batch { continuation.yield(batch) }
+            }
+        }
+        continuation.onTermination = { _ in delivery.cancel() }
+        return previews
     }
 
     private func reportViewfinderFailure() {

@@ -23,6 +23,40 @@ struct CameraModelViewfinderTests {
         #expect(model.viewfinderTiming.framesPerSecond > 0)
     }
 
+    @Test(.timeLimit(.minutes(1))) func recipeThumbnailsShareTheRunningViewfinderFeed() async throws {
+        let library = TestLibrary()
+        let model = library.camera()
+        let warm = try TestLooks.curated(1)
+        let quiet = try TestLooks.curated(2)
+        let images = model.viewfinderImages(maxDimension: 256)
+        let previews = model.recipePreviews(for: [warm, quiet])
+        await model.start()
+        defer { Task { await model.stop() } }
+
+        var viewfinder = images.makeAsyncIterator()
+        var tray = previews.makeAsyncIterator()
+        let batch = try #require(await tray.next())
+        let warmPreview = try #require(batch[warm.id])
+        let quietPreview = try #require(batch[quiet.id])
+        #expect(max(warmPreview.width, warmPreview.height) == 192)
+        #expect(TestPixels.redOverBlue(warmPreview) > TestPixels.redOverBlue(quietPreview) + 9)
+
+        let frame = try #require(await viewfinder.next())
+        #expect(max(frame.width, frame.height) == 256)
+        await model.select(.ultraWide)
+        let next = try #require(await tray.next())
+        let updated = try #require(next[warm.id])
+        #expect(abs(TestPixels.redOverBlue(updated) - TestPixels.redOverBlue(warmPreview)) > 3)
+
+        await model.stop()
+        while await tray.next() != nil {}
+        await model.start()
+        let resumed = model.recipePreviews(for: [warm])
+        var resumedTray = resumed.makeAsyncIterator()
+        let restartedBatch = try #require(await resumedTray.next())
+        #expect(restartedBatch[warm.id] != nil)
+    }
+
     @Test func viewfinderGrainChangesEveryFrame() throws {
         let library = TestLibrary()
         library.settings.recipe = try TestLooks.curated(1)

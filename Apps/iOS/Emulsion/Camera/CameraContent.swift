@@ -70,7 +70,7 @@ struct CameraContent: View {
     @ViewBuilder private var viewfinderZoom: some View {
         if let capabilities = model.capabilities, capabilities.lenses.count > 1 {
             LensPicker(capabilities: capabilities) { option in
-                Task { await model.select(option.lens, zoomFactor: option.zoomFactor) }
+                await model.select(option.lens, zoomFactor: option.zoomFactor)
             }
             .disabled(!model.acceptsInput)
             .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
@@ -78,7 +78,7 @@ struct CameraContent: View {
     }
 
     private var recipeStrip: some View {
-        RecipeStrip(recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe) { model.recipe = $0 }
+        RecipeStrip(model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe) { model.recipe = $0 }
     }
 
     private func controls(axis: Axis) -> some View {

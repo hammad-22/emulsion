@@ -4,7 +4,7 @@ import SwiftUI
 
 struct RecipeChip: View {
     let recipe: Recipe
-    let previewURL: URL?
+    let previewImage: CGImage?
     let isSelected: Bool
     let action: () -> Void
 
@@ -16,6 +16,7 @@ struct RecipeChip: View {
             VStack(spacing: FilmLabLayout.hairline) {
                 preview
                     .frame(width: width, height: width)
+                    .clipped()
                     .mask { visiblePreviewMask }
                 Text(recipe.name)
                     .font(.caption.weight(isSelected ? .semibold : .medium))
@@ -32,20 +33,24 @@ struct RecipeChip: View {
     }
 
     private var preview: some View {
-        ZStack(alignment: .bottomTrailing) {
-            if let previewURL {
-                LookSwatch(url: previewURL, adjustments: recipe.adjustments)
-            } else {
-                Rectangle().fill(.quaternary)
+        Rectangle()
+            .fill(.quaternary)
+            .overlay {
+                if let previewImage {
+                    Image(decorative: previewImage, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                }
             }
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.8))
-                    .padding(FilmLabLayout.hairline)
-                    .accessibilityHidden(true)
+            .overlay(alignment: .bottomTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.8))
+                        .padding(FilmLabLayout.hairline)
+                        .accessibilityHidden(true)
+                }
             }
-        }
     }
 
     private var visiblePreviewMask: some View {

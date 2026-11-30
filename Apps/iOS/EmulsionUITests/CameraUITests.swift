@@ -42,6 +42,23 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testZoomCanBeDraggedBetweenLenses() {
+        let app = XCUIApplication()
+        app.launch()
+        let wide = app.buttons["Wide, 1×"]
+        let ultraWide = app.buttons["Ultra Wide, 0.5×"]
+        guard wide.waitForExistence(timeout: 5), ultraWide.waitForExistence(timeout: 5) else {
+            return XCTFail("The zoom control shows the camera lenses")
+        }
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        wide.coordinate(withNormalizedOffset: center).press(
+            forDuration: 0.05, thenDragTo: ultraWide.coordinate(withNormalizedOffset: center))
+        XCTAssertTrue(ultraWide.isSelected)
+        wide.tap()
+        XCTAssertTrue(wide.isSelected)
+    }
+
+    @MainActor
     func testCaptureAppearsInLibrary() throws {
         let app = XCUIApplication()
         app.launch()

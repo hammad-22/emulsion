@@ -185,6 +185,19 @@ public actor RenderService {
         return try renderer.viewfinderImage(negative, adjustments)
     }
 
+    @concurrent nonisolated func recipePreviews(_ frame: CameraFrame, recipes: [Recipe]) async throws -> [Recipe.ID: CGImage] {
+        // Enough pixels for a camera tray tile without rendering a full viewfinder for each look.
+        let thumbnailSize: CGFloat = 192
+        let renderer = try await preparedViewfinderRenderer()
+        let negative = renderer.developer.viewfinderNegative(from: Self.fitted(frame.uprightImage, maxDimension: thumbnailSize))
+        var images: [Recipe.ID: CGImage] = [:]
+        for recipe in recipes {
+            try Task.checkCancellation()
+            images[recipe.id] = try? renderer.viewfinderImage(negative, recipe.adjustments)
+        }
+        return images
+    }
+
     /// Loads the renderer and samples the viewfinder's preview inverse, so the first frame
     /// doesn't wait for either.
     public func prepareViewfinder() throws {

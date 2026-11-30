@@ -7,18 +7,19 @@ struct ShutterButton: View {
 
     /// Artistic: near the system Camera's shutter, well above the 44 pt minimum target.
     static let diameter: CGFloat = 76
-    private static let ring: CGFloat = 4
-    private static let gap: CGFloat = 6
+    private static let centerDiameter: CGFloat = 50
+    private static let centerOpacity = 0.63
+    private static let glassTintOpacity = 0.22
 
     var body: some View {
         Button(action: action) {
             Circle()
-                .fill(.white)
-                .padding(Self.ring + Self.gap)
-                .overlay { Circle().strokeBorder(.white, lineWidth: Self.ring) }
-                .frame(width: Self.diameter, height: Self.diameter)
+                .fill(.white.opacity(Self.centerOpacity))
+                .frame(width: Self.centerDiameter, height: Self.centerDiameter)
         }
-        .buttonStyle(ShutterPressStyle())
+        .buttonStyle(.glass(.regular.tint(.white.opacity(Self.glassTintOpacity))))
+        .buttonBorderShape(.circle)
+        .frame(width: Self.diameter, height: Self.diameter)
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.5)
         .accessibilityLabel("Take Photo")
