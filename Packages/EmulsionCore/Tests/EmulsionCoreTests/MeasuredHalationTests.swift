@@ -100,6 +100,13 @@ struct MeasuredHalationTests {
         #expect(abs(gpu.unmatchedShare - cpu.unmatchedShare) <= 1e-3)
     }
 
+    /// The largest channel difference between `value` and `expected`, relative to `expected`'s brightest channel.
+    static func relativeError(_ value: SIMD3<Double>, _ expected: SIMD3<Double>) -> Double {
+        let difference: SIMD3<Double> = simd_abs(value - expected)
+        let scale: Double = max(expected.max(), 1e-6)
+        return difference.max() / scale
+    }
+
     /// Chromatic light from 0.3 to 4 × the clip, its clipped light, and measured light (up to 2^14 of the clip, past the
     /// cap, carried by a white-balance transform with cross terms) and shares per pixel: the added and true light, its
     /// halation source and the lower bound. Measured: 1e-7.
@@ -109,7 +116,11 @@ struct MeasuredHalationTests {
             let v = Float((0.3 + 3.7 * Double(i) / Double(count - 1)) * Self.clip)
             return [SIMD3(v, v, v), SIMD3(v, 0.4 * v, 0.1 * v), SIMD3(0.2 * v, v, 0.6 * v)][i % 3]
         }
-        let stops = (0..<count).map { i in SIMD3<Float>(Float(i % 7), Float(i % 5) * 1.5, Float(i % 11) * 0.9) + (i % 13 == 0 ? 8 : 0) }
+        let stops = (0..<count).map { i -> SIMD3<Float> in
+            let base = SIMD3<Float>(Float(i % 7), Float(i % 5) * 1.5, Float(i % 11) * 0.9)
+            let extra: Float = i % 13 == 0 ? 8 : 0
+            return base + SIMD3<Float>(repeating: extra)
+        }
         let lights = stops.map { SIMD3(exp2($0.x), exp2($0.y), exp2($0.z)) }
         let transform = Self.clip * simd_double3x3(rows: [SIMD3(0.42, 0.05, -0.02), SIMD3(0.03, 0.97, 0.01), SIMD3(-0.04, 0.12, 2.6)])
         let shares = (0..<count).map { Float($0 % 4) / 3 }
@@ -131,11 +142,11 @@ struct MeasuredHalationTests {
                 energy: Self.energy)
             let light = Halation.trueLight(s, added: addedLight)
             if light.max() >= Halation.maxTrueLight * 0.999 { capped += 1 }
-            worstTrue = max(worstTrue, simd_reduce_max(simd_abs(t[i] - light)) / max(light.max(), 1e-6))
+            worstTrue = max(worstTrue, Self.relativeError(t[i], light))
             let expected = Self.layerExposure(light, model: FilmLook.tungstenStock)
-            worstMeasured = max(worstMeasured, simd_reduce_max(simd_abs(m[i] - expected)) / max(expected.max(), 1e-6))
+            worstMeasured = max(worstMeasured, Self.relativeError(m[i], expected))
             let lower = Halation.lowerBoundSource(measured: m[i], estimated: SIMD3(colors[i] * 7), lowerBoundShare: Double(shares[i]))
-            worstCombined = max(worstCombined, simd_reduce_max(simd_abs(c[i] - lower)) / max(lower.max(), 1e-6))
+            worstCombined = max(worstCombined, Self.relativeError(c[i], lower))
         }
         print(
             String(
@@ -176,7 +187,7 @@ struct MeasuredHalationTests {
                     lightTransform: Self.clip * matrix_identity_double3x3, energy: Self.energy)
                 let expected = Self.layerExposure(Halation.trueLight(s, added: added), model: FilmLook.tungstenStock)
                 if Halation.clippedWeight(s, energy: Self.energy) > 0 { lampPixels += 1 }
-                worst = max(worst, simd_reduce_max(simd_abs(read[j * 25 + i] - expected)) / max(expected.max(), 1e-6))
+                worst = max(worst, Self.relativeError(read[j * 25 + i], expected))
             }
         }
         let centre = map.sampled(atPixelX: cx, y: cy)
@@ -213,7 +224,7 @@ struct MeasuredHalationTests {
                 let i = (scene.height - 1 - y) * scene.width + x
                 let share = map.sampled(atPixelX: x, y: y).w
                 let expected = Halation.lowerBoundSource(measured: m[i], estimated: e[i], lowerBoundShare: share)
-                worst = max(worst, simd_reduce_max(simd_abs(combined[i] - expected)) / max(expected.max(), 1e-6))
+                worst = max(worst, Self.relativeError(combined[i], expected))
                 if share > 0.999 {
                     flagged += 1
                     #expect(simd_reduce_max(simd_abs(combined[i] - simd_max(m[i], e[i]))) <= 1e-5 * max(m[i].max(), e[i].max()))
