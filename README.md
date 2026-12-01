@@ -9,3 +9,4 @@ the film-stack branch at e098357.
 - `lamps.night-glow.*`: Night Glow on the synthetic night frame (2400 × 1600; lamps and tubes 0.06, 0.15 and 0.5 mm wide on the film, one stop over the clip level), whole frame and 400 px crops at 100% on the 0.5 mm lamp and tube. On `main` this frame gets no halation at all.
 - `lamps.tungsten-800.*`: the new Tungsten 800 look on the same frame; `main` has no such look, so "before" is `main`'s default look.
 - `rims.txt`: peak red excess (codes) and rim half-width (mm on the film) measured on those renders.
+- `tungsten-800.daylight.*`: the new Tungsten 800 look on the CC0 daylight photo (developed at the stock's 3200 K balance, so daylight comes out blue); `main` has no such look, so "before" is `main`'s default look.
