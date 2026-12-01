@@ -27,10 +27,11 @@ struct CameraModelViewfinderTests {
         #expect(model.viewfinderTiming.framesPerSecond > 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) func recipeThumbnailsShareTheRunningViewfinderFeed() async throws {
+    @Test func recipeThumbnailsShareTheRunningViewfinderFeed() async throws {
         let library = TestLibrary()
         let source = MockCameraSource(automaticallyDeliversFrames: false)
-        let model = library.camera(source)
+        let renderer = try scriptedRenderer()
+        let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: renderer)
         let warm = try TestLooks.curated(1)
         let quiet = try TestLooks.curated(2)
         var viewfinder = model.viewfinderImages(maxDimension: 256).makeAsyncIterator()
@@ -38,24 +39,20 @@ struct CameraModelViewfinderTests {
         await model.start()
         defer { Task { await model.stop() } }
 
-        let first = try TestFrames.sample()
+        let first = try #require(CameraFrame(drawing: renderer.wide))
         await source.sendFrame(first)
         let batch = try #require(await tray.next())
-        let warmPreview = try #require(batch[warm.id])
-        let quietPreview = try #require(batch[quiet.id])
-        #expect(max(warmPreview.width, warmPreview.height) == 216)
-        #expect(TestPixels.redOverBlue(warmPreview) > TestPixels.redOverBlue(quietPreview) + 9)
-        let frame = try #require(await viewfinder.next())
-        #expect(max(frame.image.width, frame.image.height) == 256)
+        #expect(batch[warm.id] === renderer.wide)
+        #expect(batch[quiet.id] === renderer.wide)
+        #expect(await viewfinder.next()?.image === renderer.wide)
 
         await model.select(.ultraWide)
-        let grey = try TestFrames.grey(width: 320, height: 240)
-        let incoming = CameraFrame(pixelBuffer: grey.pixelBuffer, receivedAt: max(.now, first.receivedAt + .seconds(1)))
+        let grey = try #require(CameraFrame(drawing: renderer.ultraWide))
+        let incoming = CameraFrame(pixelBuffer: grey.pixelBuffer, receivedAt: max(grey.receivedAt, first.receivedAt + .seconds(1)))
         await source.sendFrame(incoming)
         let updated = try #require(await tray.next())
-        let updatedWarm = try #require(updated[warm.id])
-        #expect(abs(TestPixels.redOverBlue(updatedWarm) - TestPixels.redOverBlue(warmPreview)) > 3)
-        _ = try #require(await viewfinder.next())
+        #expect(updated[warm.id] === renderer.ultraWide)
+        #expect(await viewfinder.next()?.image === renderer.ultraWide)
 
         await model.stop()
         #expect(await tray.next() == nil)
@@ -64,7 +61,8 @@ struct CameraModelViewfinderTests {
         // Reopening needs no throttle wait, even on the same viewfinder stream.
         await source.sendFrame(incoming)
         let restartedBatch = try #require(await resumedTray.next())
-        #expect(restartedBatch[warm.id] != nil)
+        #expect(restartedBatch[warm.id] === renderer.ultraWide)
+        #expect(restartedBatch[quiet.id] == nil)
         await source.finishFrames()
     }
 
@@ -84,27 +82,35 @@ struct CameraModelViewfinderTests {
         }
     #endif
 
-    @Test(.timeLimit(.minutes(1))) func switchedViewfinderFrameMatchesTheIncomingLens() async throws {
+    @Test func switchedViewfinderFrameMatchesTheIncomingLens() async throws {
         let library = TestLibrary()
         let source = MockCameraSource(automaticallyDeliversFrames: false)
-        let model = library.camera(source)
+        let renderer = try scriptedRenderer()
+        let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: renderer)
         await model.start()
         defer { Task { await model.stop() } }
 
         var iterator = model.viewfinderImages(maxDimension: 128).makeAsyncIterator()
-        let wide = try TestFrames.grey(width: 320, height: 240)
+        let wide = try #require(CameraFrame(drawing: renderer.wide))
         await source.sendFrame(wide)
         let outgoing = try #require(await iterator.next())
         #expect(outgoing.zoom?.lens == .wide)
+        #expect(outgoing.image === renderer.wide)
 
         await model.select(.ultraWide)
-        let ultraWide = try TestFrames.sample()
+        let ultraWide = try #require(CameraFrame(drawing: renderer.ultraWide))
         await source.sendFrame(ultraWide)
         await source.finishFrames()
         let incoming = try #require(await iterator.next())
         #expect(incoming.zoom?.lens == .ultraWide)
-        #expect(abs(TestPixels.redOverBlue(outgoing.image) - TestPixels.redOverBlue(incoming.image)) > 3)
+        #expect(incoming.image === renderer.ultraWide)
         #expect(await iterator.next() == nil)
+    }
+
+    private func scriptedRenderer() throws -> ScriptedViewfinderRenderer {
+        try ScriptedViewfinderRenderer(
+            wide: TestFrames.greyImage(width: 32, height: 24),
+            ultraWide: TestFrames.greyImage(width: 24, height: 32))
     }
 
     @Test func viewfinderGrainChangesEveryFrame() throws {

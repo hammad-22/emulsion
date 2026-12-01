@@ -55,6 +55,7 @@ public final class CameraModel {
     private var interruption: CameraInterruption?
     private let source: any CameraSource
     private let store: PhotoStore
+    private let viewfinderRenderer: any CameraViewfinderRendering
     private let settings: AppSettings
     @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
     @ObservationIgnored private var nextRecipeFrame: ContinuousClock.Instant?
@@ -64,10 +65,15 @@ public final class CameraModel {
     private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
 
-    public init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
+    public convenience init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
+        self.init(source: source, store: store, settings: settings, viewfinderRenderer: store.renderService)
+    }
+
+    init(source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering) {
         self.source = source
         self.store = store
         self.settings = settings
+        self.viewfinderRenderer = viewfinderRenderer
         followEvents()
     }
 
@@ -99,9 +105,9 @@ public final class CameraModel {
     public func start() async {
         guard lifecycle != .starting, lifecycle != .running else { return }
         lifecycle = .starting
-        let renderService = store.renderService
+        let renderer = viewfinderRenderer
         // A renderer that can't be prepared fails on the first frame instead; the camera still starts.
-        async let prepared: Void? = try? renderService.prepareViewfinder()
+        async let prepared: Void? = try? renderer.prepareViewfinder()
         let result: Result<CameraCapabilities, CameraError>
         do {
             result = .success(try await source.start(lens: capabilities?.lens ?? .wide))
@@ -209,7 +215,7 @@ public final class CameraModel {
 
     public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<ViewfinderImage> {
         let frames = source.frames()
-        let renderService = store.renderService
+        let renderer = viewfinderRenderer
         let (images, continuation) = AsyncStream.makeStream(of: ViewfinderImage.self, bufferingPolicy: .bufferingNewest(1))
         let delivery = Task { [weak self] in
             var frameNumber = 0
@@ -225,7 +231,7 @@ public final class CameraModel {
                 frameNumber += 1
                 let image: CGImage
                 do {
-                    image = try await renderService.viewfinderImage(frame, look, maxDimension: maxDimension)
+                    image = try await renderer.viewfinderImage(frame, look, maxDimension: maxDimension)
                 } catch {
                     reportViewfinderFailure()
                     continue
@@ -258,14 +264,14 @@ public final class CameraModel {
         recipeFrames?.finish()
         recipeFrames = distributor
         nextRecipeFrame = nil
-        let renderService = store.renderService
+        let renderer = viewfinderRenderer
         let delivery = Task(priority: .utility) { [weak self, weak distributor] in
             defer {
                 if let distributor, self?.recipeFrames === distributor { self?.recipeFrames = nil }
                 continuation.finish()
             }
             for await frame in frames {
-                let batch = try? await renderService.recipePreviews(frame, recipes: recipes)
+                let batch = try? await renderer.recipePreviews(frame, recipes: recipes)
                 guard !Task.isCancelled, let distributor, self?.recipeFrames === distributor else { break }
                 if let batch { continuation.yield(batch) }
             }
