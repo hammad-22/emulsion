@@ -12,7 +12,7 @@ struct LibraryPreview: View {
     var body: some View {
         if let photoID, let photo = store.photo(photoID) {
             VStack(spacing: FilmLabLayout.inset) {
-                RenderedPhoto(url: store.url(for: photo), adjustments: photo.adjustments)
+                RenderedPhoto(url: store.url(for: photo), adjustments: photo.adjustments, allowsZoom: true)
                     .accessibilityLabel("Selected photo")
                     .accessibilityAddTraits(.isImage)
                     // A new photo starts fresh rather than keeping the last one's image.

@@ -22,20 +22,22 @@ extension XCUIApplication {
     static func launchEmptyLibrary(_ presentation: [String] = []) throws -> XCUIApplication {
         let app = launchLibrary(presentation)
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5), "--library opens the library")
-        let samples = app.buttons["Try Sample Photos"]
-        guard samples.waitForExistence(timeout: 5) else {
+        let importButton = app.buttons["Import"]
+        guard importButton.waitForExistence(timeout: 5) && app.staticTexts["No Photos"].exists else {
             // Skip only for a library that already has photos; a missing action is a failure.
-            XCTAssertTrue(app.photos.firstMatch.exists, "An empty library offers Try Sample Photos")
+            XCTAssertTrue(app.photos.firstMatch.exists, "An empty library offers Import")
             throw XCTSkip("Needs an empty library; uninstall the isolated proof app first.")
         }
-        for _ in 0..<3 where !samples.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !importButton.isHittable { app.swipeUp() }
         return app
     }
 
     @MainActor
     static func launchSampleLibrary(_ presentation: [String] = []) throws -> XCUIApplication {
         let app = try launchEmptyLibrary(presentation)
-        app.buttons["Try Sample Photos"].tap()
+        app.terminate()
+        app.launchArguments.append(LaunchArgument.sampleLibraryArgument)
+        app.launch()
         XCTAssertTrue(app.photos.firstMatch.waitForExistence(timeout: 10))
         return app
     }
@@ -50,7 +52,7 @@ extension XCUIApplication {
         for index in 0..<count { photos.element(boundBy: index).tap() }
         buttons["Delete"].tap()
         buttons[count == 1 ? "Delete 1 Photo" : "Delete \(count) Photos"].tap()
-        XCTAssertTrue(buttons["Try Sample Photos"].waitForExistence(timeout: 5))
+        XCTAssertTrue(staticTexts["No Photos"].waitForExistence(timeout: 5))
     }
 
     /// Skips contrast on a folded iPhone Duo, where that audit is unreliable (MOV-140).
