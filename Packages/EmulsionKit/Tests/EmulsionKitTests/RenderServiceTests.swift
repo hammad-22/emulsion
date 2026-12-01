@@ -383,8 +383,13 @@ extension RenderServiceTests {
 
         service.open(url)
         _ = try await service.image(url, .neutral, maxDimension: 900)
+        // Hold the close's release until the photo is open again: without the hold the release sometimes ran first,
+        // which is the other order, not the one under test (MOV-166).
+        let (reopened, signalReopened) = AsyncStream<Void>.makeStream()
+        await service.setReleaseGate { for await _ in reopened { break } }
         let closing = service.close(url)
         service.open(url)
+        signalReopened.yield()
         await closing.value
         #expect(await service.keptDecoderURL == url)
     }
