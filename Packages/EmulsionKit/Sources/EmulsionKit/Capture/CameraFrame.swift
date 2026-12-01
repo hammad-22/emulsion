@@ -7,11 +7,12 @@ import CoreVideo
 public struct CameraFrame: @unchecked Sendable {
     public let pixelBuffer: CVPixelBuffer
     public let rotationAngle: Double
-    let receivedAt = ContinuousClock.now
+    let receivedAt: ContinuousClock.Instant
 
-    init(pixelBuffer: CVPixelBuffer, rotationAngle: Double = 0) {
+    init(pixelBuffer: CVPixelBuffer, rotationAngle: Double = 0, receivedAt: ContinuousClock.Instant = .now) {
         self.pixelBuffer = pixelBuffer
         self.rotationAngle = rotationAngle
+        self.receivedAt = receivedAt
     }
 
     /// Drawn on the CPU, so no GPU context is made (MOV-127).

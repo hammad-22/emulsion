@@ -57,6 +57,7 @@ public final class CameraModel {
     private let store: PhotoStore
     private let settings: AppSettings
     @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
+    @ObservationIgnored private var nextRecipeFrame: ContinuousClock.Instant?
     @ObservationIgnored private var lastLensSelection: ContinuousClock.Instant?
     @ObservationIgnored private var hasReportedViewfinderFailure = false
     @ObservationIgnored private var focusReset: Task<Void, Never>?
@@ -125,6 +126,7 @@ public final class CameraModel {
     public func stop() async {
         guard lifecycle == .starting || lifecycle == .running || lifecycle == .unavailable else { return }
         lifecycle = .idle
+        recipeFrames?.finish()
         recipeFrames = nil
         interruption = nil
         await source.stop()
@@ -211,13 +213,12 @@ public final class CameraModel {
         let (images, continuation) = AsyncStream.makeStream(of: ViewfinderImage.self, bufferingPolicy: .bufferingNewest(1))
         let delivery = Task { [weak self] in
             var frameNumber = 0
-            var nextRecipeFrame = ContinuousClock.now
             for await frame in frames {
                 guard let self else { break }
                 guard canShow(frame) else { continue }
                 let started = ContinuousClock.now
-                if let recipeFrames, started >= nextRecipeFrame {
-                    nextRecipeFrame = started + Self.recipePreviewInterval
+                if let recipeFrames, nextRecipeFrame.map({ frame.receivedAt >= $0 }) ?? true {
+                    nextRecipeFrame = frame.receivedAt + Self.recipePreviewInterval
                     recipeFrames.yield(frame)
                 }
                 let look = viewfinderLook(frameNumber: frameNumber)
@@ -254,7 +255,9 @@ public final class CameraModel {
         let (previews, continuation) = AsyncStream.makeStream(of: [Recipe.ID: CGImage].self, bufferingPolicy: .bufferingNewest(1))
         let distributor = SourceStream<CameraFrame>.frames()
         let frames = distributor.makeStream()
+        recipeFrames?.finish()
         recipeFrames = distributor
+        nextRecipeFrame = nil
         let renderService = store.renderService
         let delivery = Task(priority: .utility) { [weak self, weak distributor] in
             defer {
