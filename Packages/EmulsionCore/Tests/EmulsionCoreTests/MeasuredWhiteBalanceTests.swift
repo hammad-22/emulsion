@@ -210,8 +210,11 @@ struct MeasuredWhiteBalanceTests {
 
     /// An editor-sized preview (1024 px, a draft decode with the full-size develop's clipped light, as the editor makes
     /// it) against the full-size render of a 2048 px DNG (nightLamps × 4), as shot and at 3200 K tint 10, both with the
-    /// map carried by the same transform: the light the map adds (times each pixel's area) and Night Glow's glow (the
-    /// render less the same at halation 0, Display P3 codes; the export scaled to the preview's size).
+    /// map carried by the same transform: the light the map adds (times each pixel's area), asserted, and per light Night
+    /// Glow's rim (the red the render adds over the same at halation 0, Display P3 codes; the export averaged 2 × 2 to
+    /// the preview's grid) as `MeasuredPreviewRimProbe` profiles it: peak, integral over 0–0.5 mm and half-width, printed.
+    /// Lamps were within 0.8% (peak) and 1.2% (integral) at both balances; the 16 px tube's peak 8.3% under as shot,
+    /// which local tone makes (the film kernels' rim is within 0.1%: the probe's stages).
     @Test func editorPreviewAddsTheExportsLight() throws {
         let scene = HighlightTruthScenes.nightLamps().upsampled(by: 4)
         let main = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
@@ -244,38 +247,33 @@ struct MeasuredWhiteBalanceTests {
                 let exposed = MeasuredPreviewConservationTests.sum(Kernels.floats(try renderer.exposedScene(negative, look)))
                 return (exposed - MeasuredPreviewConservationTests.sum(Kernels.floats(negative.image))) * area
             }
-            func glow(_ negative: Negative, scale: CGFloat) throws -> (total: Double, rim: Double) {
-                func codes(_ a: Adjustments) throws -> [SIMD3<Double>] {
-                    var image = try renderer.render(negative, a)
-                    if scale < 1 { image = image.lanczosScaled(by: scale).cropped(to: preview.image.extent) }
-                    return EmulsionTestCase.codes(image)
-                }
-                var (total, rim) = (0.0, 0.0)
-                for (with, without) in zip(try codes(look), try codes(plainLook)) {
-                    let change = with - without
-                    total += simd_max(change, .zero).sum()
-                    rim += max(change.x - (change.y + change.z) / 2 - Self.rimNoiseCodes, 0)
-                }
-                return (total, rim)
+            func rimRed(_ negative: Negative) throws -> [Double] {
+                let width = Int(negative.size.width)
+                let with = EmulsionTestCase.codes(try renderer.render(negative, look))
+                let without = EmulsionTestCase.codes(try renderer.render(negative, plainLook))
+                let red = zip(with, without).map { SIMD3(repeating: $0.x - $1.x) }
+                return MeasuredPreviewRimProbe.topRowFirst(red, width: width).map(\.x)
             }
             let (previewAdded, fullAdded) = (try added(preview), try added(full))
-            let (previewGlow, fullGlow) = (try glow(preview, scale: 1), try glow(full, scale: preview.size.width / full.size.width))
             let addedError = (previewAdded - fullAdded) / fullAdded
             lines.append(
                 String(
-                    format: "  %@ (%@): added light full %.4g preview %+.2f%% %+.2f%% %+.2f%%; glow full %.0f preview %+.1f%%;"
-                        + " rim red excess full %.0f preview %+.1f%%", name, transform.form.rawValue, fullAdded.sum(),
-                    100 * addedError.x, 100 * addedError.y, 100 * addedError.z, fullGlow.total,
-                    100 * (previewGlow.total / fullGlow.total - 1), fullGlow.rim, 100 * (previewGlow.rim / fullGlow.rim - 1)))
+                    format: "  %@ (%@): added light full %.4g preview %+.2f%% %+.2f%% %+.2f%%", name, transform.form.rawValue,
+                    fullAdded.sum(), 100 * addedError.x, 100 * addedError.y, 100 * addedError.z))
             #expect(simd_reduce_max(simd_abs(addedError)) < Self.editorAddedTolerance, "\(name): \(addedError)")
+            let previewRim = try rimRed(preview)
+            let fullRim = MeasuredPreviewRimProbe.averaged(try rimRed(full), width: scene.width, height: scene.height)
+            for region in scene.regions {
+                let p = MeasuredPreviewRimProbe.profile(previewRim, width: scene.width / 2, scale: 2, region: region, scene: scene)
+                let f = MeasuredPreviewRimProbe.profile(fullRim, width: scene.width / 2, scale: 2, region: region, scene: scene)
+                lines.append("    rim codes, \(region.name): " + MeasuredPreviewRimProbe.compare(p, f))
+            }
         }
         print(lines.joined(separator: "\n"))
     }
 
     /// Added light against the truth with linear dark frames, per lamp.
     private static let linearDarkFrameTolerance = 0.001
-    /// Red excess under this many codes is rounding, not a rim.
-    private static let rimNoiseCodes = 1.0
     /// The editor preview's added light within this share of the full size's per channel (a draft decode, not a resize
     /// of the full develop, so not the conservation tests' 0.01%).
     private static let editorAddedTolerance = 0.02
