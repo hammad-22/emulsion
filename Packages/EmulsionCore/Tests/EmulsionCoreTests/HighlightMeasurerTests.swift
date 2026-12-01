@@ -78,6 +78,22 @@ struct HighlightMeasurerTests {
         #expect(abs(shift.dx + 7) <= 1 && abs(shift.dy + 4) <= 1)
     }
 
+    /// adjacentLamps with dark frames {5, 10}, nothing moved: in the 10-stop frame only the two small lamps rise above
+    /// the read noise (× 1024 in the registration rendition), and Vision moved that frame 204 px, so the +10 lamp read
+    /// the night ground and took 5.6× the clip instead of 90.5×. Each frame stays within 1 px and the lamp within
+    /// 0.05 stops of the truth.
+    @Test func noiseDominatedFramesKeepTheirRegistration() throws {
+        let frames = SimulatedFrames(HighlightTruthScenes.adjacentLamps(), darkFrames: [.init(nominalStops: 5), .init(nominalStops: 10)])
+        let result = try frames.measure(.measuredBest)
+        let truth = try frames.truthMap()
+        let measured = result.map.cell(atPixelX: 261, y: 192).light.max()
+        let expected = truth.cell(atPixelX: 261, y: 192).light.max()
+        let shifts = result.darkFrames.map { String(format: "(%.2f, %.2f)", $0.registrationShiftX, $0.registrationShiftY) }
+        print("Registration, adjacentLamps: shifts \(shifts.joined(separator: ", ")); +10 lamp \(measured) against truth \(expected)")
+        for frame in result.darkFrames { #expect(hypot(frame.registrationShiftX, frame.registrationShiftY) <= 1) }
+        #expect(abs(log2(measured / expected)) < 0.05)
+    }
+
     @Test func mergePicksTheLeastDarkUnsaturatedFrame() {
         let clip = 2.0
         // Pixels: unsaturated in both; saturated in the first only; saturated in both.

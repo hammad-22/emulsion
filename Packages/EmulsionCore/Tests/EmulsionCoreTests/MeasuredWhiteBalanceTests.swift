@@ -30,8 +30,13 @@ struct MeasuredWhiteBalanceTests {
         let carriedFree: Double
         /// The map measured at this balance (identity transform).
         let there: Double
-        /// T′ − S′ where the develop clipped.
+        /// max(T′ − S′, 0) per channel where the develop clipped: the light the map is built to add. A channel whose
+        /// true light is under the light developed now (Apple's rebuilt clipped level, or a saturated colour negative in
+        /// the working space: the green lamp's red at 3200 K, −2.9× the clip at its centre) is neither added nor removed,
+        /// so it counts 0 here; the signed sum put the green lamp at +35% (+8.5% against this).
         let truth: Double
+        /// T′ − S′ summed with its sign, for the table.
+        let signedTruth: Double
         /// Where the scene's true light is under the clip (a soft lamp's edge): added by the carried map, and where
         /// nothing clipped in this develop (must be 0).
         let underClip: Double
@@ -49,11 +54,12 @@ struct MeasuredWhiteBalanceTests {
 
     /// The table for `scene` at `balances`.
     static func table(
-        _ scene: HighlightTruthScenes.Scene, balances: [(name: String, whiteBalance: CameraWhiteBalance?)] = balances
+        _ scene: HighlightTruthScenes.Scene, balances: [(name: String, whiteBalance: CameraWhiteBalance?)] = balances,
+        darkFrameMosaic: SyntheticDNG.Mosaic = .bayerRGGB
     ) throws -> [Balance] {
         let main = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
         let darkFrames = [5.0, 10].map {
-            DarkFrame(data: HighlightMeasurementFileTests.dng(scene, .bayerRGGB, stops: $0), exposureStops: $0)
+            DarkFrame(data: HighlightMeasurementFileTests.dng(scene, darkFrameMosaic, stops: $0), exposureStops: $0)
         }
         let unclipped = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: truthStops)
         let asShotMeasurement = try #require(try developer.measureHighlights(main: main, darkFrames: darkFrames))
@@ -107,9 +113,14 @@ struct MeasuredWhiteBalanceTests {
                 try added(mapThere, matrix_identity_double3x3)
             )
             func sum(_ values: [Float], _ i: Int) -> Double { Double(values[i * 4] + values[i * 4 + 1] + values[i * 4 + 2]) }
+            func added(_ truth: [Float], _ plain: [Float], _ i: Int) -> Double {
+                var total = 0.0
+                for c in 0..<3 { total += Double(max(truth[i * 4 + c] - plain[i * 4 + c], 0)) }
+                return total
+            }
             var lamps = [Lamp]()
             for region in scene.regions {
-                var totals = [Double](repeating: 0, count: 7)
+                var totals = [Double](repeating: 0, count: 8)
                 for y in max(region.y.lowerBound - boxMargin, 0)..<min(region.y.upperBound + boxMargin, scene.height) {
                     for x in max(region.x.lowerBound - boxMargin, 0)..<min(region.x.upperBound + boxMargin, width) {
                         let i = y * width + x
@@ -118,7 +129,10 @@ struct MeasuredWhiteBalanceTests {
                         totals[2] += sum(carriedFree, i)
                         totals[3] += sum(there, i)
                         let developClipped = max(clipped[i * 4], clipped[i * 4 + 1], clipped[i * 4 + 2]) > 0
-                        if developClipped { totals[4] += sum(truth, i) - sum(plain, i) }
+                        if developClipped {
+                            totals[4] += added(truth, plain, i)
+                            totals[7] += sum(truth, i) - sum(plain, i)
+                        }
                         if scene.truth[i].max() <= lampClip { totals[5] += sum(carried, i) }
                         if !developClipped { totals[6] += sum(carried, i) }
                     }
@@ -126,7 +140,7 @@ struct MeasuredWhiteBalanceTests {
                 lamps.append(
                     Lamp(
                         name: region.name, carried: totals[0], carriedCone: totals[1], carriedFree: totals[2], there: totals[3],
-                        truth: totals[4], underClip: totals[5], unclipped: totals[6]))
+                        truth: totals[4], signedTruth: totals[7], underClip: totals[5], unclipped: totals[6]))
             }
             results.append(Balance(name: name, transform: transform, cat16Residual: cat16Residual, lamps: lamps))
         }
@@ -147,11 +161,12 @@ struct MeasuredWhiteBalanceTests {
             for lamp in balance.lamps {
                 lines.append(
                     String(
-                        format: "    %@: carried %.1f (%@ vs there; cone %@, free %@) | there %.1f | truth %.1f (carried %@, there %@)"
+                        format:
+                            "    %@: carried %.1f (%@ vs there; cone %@, free %@) | there %.1f | truth %.1f (carried %@, there %@; signed %.1f)"
                             + " | under the clip %.2f, unclipped %.2f",
                         lamp.name, lamp.carried, percent(lamp.carried, lamp.there), percent(lamp.carriedCone, lamp.there),
                         percent(lamp.carriedFree, lamp.there), lamp.there, lamp.truth, percent(lamp.carried, lamp.truth),
-                        percent(lamp.there, lamp.truth), lamp.underClip, lamp.unclipped))
+                        percent(lamp.there, lamp.truth), lamp.signedTruth, lamp.underClip, lamp.unclipped))
             }
         }
         return lines.joined(separator: "\n")
@@ -165,6 +180,19 @@ struct MeasuredWhiteBalanceTests {
             for lamp in balance.lamps {
                 #expect(abs(lamp.error) <= Self.acceptance, "\(balance.name) \(lamp.name): \(lamp.error)")
                 #expect(lamp.unclipped == 0)
+            }
+        }
+    }
+
+    /// With linear (not Bayer) dark frames every lamp of the chart, the saturated green included, adds its true light
+    /// within 0.1% at every balance (measured ≤ 0.03%): the map, tent, calibration and carrying are exact here, and the
+    /// Bayer table's −4% to +8.5% per lamp on this chart (−16% to +10.5% on nightLamps' r3 lamp and tube) is the dark
+    /// frames' demosaicing of small, saturated lights.
+    @Test func linearDarkFramesAddTheTrueLight() throws {
+        let results = try Self.table(HighlightTruthScenes.colorChartLamps(), darkFrameMosaic: .linearRGB)
+        for balance in results {
+            for lamp in balance.lamps {
+                #expect(abs(lamp.carried / lamp.truth - 1) <= Self.linearDarkFrameTolerance, "\(balance.name) \(lamp.name)")
             }
         }
     }
@@ -244,6 +272,8 @@ struct MeasuredWhiteBalanceTests {
         print(lines.joined(separator: "\n"))
     }
 
+    /// Added light against the truth with linear dark frames, per lamp.
+    private static let linearDarkFrameTolerance = 0.001
     /// Red excess under this many codes is rounding, not a rim.
     private static let rimNoiseCodes = 1.0
     /// The editor preview's added light within this share of the full size's per channel (a draft decode, not a resize

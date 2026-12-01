@@ -14,7 +14,8 @@ public struct HighlightMeasurementReport: Codable, Sendable, Equatable {
         /// The shift applied to register the frame to the main one, in main-frame pixels at full size (x right, y up).
         public let registrationShiftX: Double
         public let registrationShiftY: Double
-        /// False when registration failed and the frame was used unshifted.
+        /// False when Vision found no shift, or one that lines the frames' light up worse than none, and the frame was used
+        /// unshifted.
         public let isRegistered: Bool
 
         public var calibrationErrorStops: Double { calibratedStops - nominalStops }
