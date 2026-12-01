@@ -151,11 +151,13 @@ public actor RenderService {
 
     /// Measures `url`'s clipped light from a full-size develop and holds it while the photo is open (a nil value when
     /// it has none, or the develop failed).
-    private func measureClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) {
+    private func measureClippedLight(_ url: URL, whiteBalance: CameraWhiteBalance?) async {
+        await clippedLightMeasurementGate?(.beforeDevelop)
         // Closing the photo cancels it: no full-size develop for a photo the editor already left.
         guard !Task.isCancelled else { return }
         let start = ContinuousClock.now
         let full = try? develop(url, maxDimension: nil, whiteBalance: whiteBalance)
+        await clippedLightMeasurementGate?(.beforeKeeping)
         guard !Task.isCancelled else { return }
         let light = try? full.flatMap { try engine().measureClippedLight(of: $0) }
         lastClippedLightMeasurement = ContinuousClock.now - start
@@ -464,6 +466,13 @@ public actor RenderService {
     private(set) var previewBuildCount = 0
     /// Clipped-light measurements started; for tests.
     private(set) var clippedLightMeasurementCount = 0
+    /// Where a measurement waits for `clippedLightMeasurementGate`; for tests.
+    enum ClippedLightMeasurementStage: Sendable { case beforeDevelop, beforeKeeping }
+    /// Awaited by every clipped-light measurement at each stage, so a test can hold it there; nil (no wait) in the app.
+    private(set) var clippedLightMeasurementGate: (@Sendable (ClippedLightMeasurementStage) async -> Void)?
+    func setClippedLightMeasurementGate(_ gate: (@Sendable (ClippedLightMeasurementStage) async -> Void)?) {
+        clippedLightMeasurementGate = gate
+    }
     /// How long the last clipped-light measurement took; for the slider probe.
     private(set) var lastClippedLightMeasurement: Duration = .zero
     /// Cache keys, least recently used first; for tests.
