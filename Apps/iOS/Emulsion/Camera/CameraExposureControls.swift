@@ -32,7 +32,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     private var showsAutoISO: Bool { activeControl == .iso && model.capabilities?.exposure?.isManual == false && model.status == .running }
 
     var body: some View {
-        VStack(spacing: FilmLabLayout.compact) {
+        VStack(spacing: isWide ? FilmLabLayout.compact : 0) {
             if !usesVerticalControls {
                 header.padding(.trailing, isWide ? minimumRailWidth + FilmLabLayout.inset * 2 : 0)
             }

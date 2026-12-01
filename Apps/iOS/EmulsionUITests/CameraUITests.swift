@@ -2,6 +2,22 @@ import XCTest
 
 final class CameraUITests: XCTestCase {
     @MainActor
+    func testCompactViewfinderReachesTheLeftEdge() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        guard shutter.frame.minY >= viewfinder.frame.maxY else { throw XCTSkip("The compact camera uses its capture row below the image.") }
+
+        XCTAssertEqual(viewfinder.frame.minX, app.frame.minX, accuracy: 1)
+        XCTAssertEqual(viewfinder.frame.midX, shutter.frame.midX, accuracy: 1)
+        XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
+        keepScreenshot(app, named: "Camera viewfinder across the compact canvas")
+    }
+
+    @MainActor
     func testExposureReadoutsOpenIndividualControls() {
         let app = XCUIApplication()
         app.launch()

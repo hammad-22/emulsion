@@ -38,7 +38,7 @@ struct CameraContent: View {
                 .allowsHitTesting(!showsOverlayRecipes)
                 .accessibilityHidden(showsOverlayRecipes)
         }
-        .padding(.bottom, FilmLabLayout.hairline)
+        .padding(.bottom, isWide ? FilmLabLayout.hairline : 0)
         .onChange(of: activeExposureControl) { _, control in
             if control != nil { showsRecipes = false }
         }
