@@ -7,6 +7,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     @Binding var activeControl: ExposureControl?
     let isWide: Bool
     let usesVerticalControls: Bool
+    let usesCompactVerticalRuler: Bool
     @ViewBuilder let content: Content
     @ViewBuilder let captureControls: CaptureControls
     @ViewBuilder let railZoom: RailZoom
@@ -26,7 +27,8 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     private let accessibleCaptureHeight: CGFloat = 104
     private let verticalRulerWidth: CGFloat = 132
     private let verticalActionWidth: CGFloat = 156
-    private var rulerAxis: Axis { usesVerticalControls ? .vertical : .horizontal }
+    private var rulerAxis: Axis { usesVerticalControls || usesCompactVerticalRuler ? .vertical : .horizontal }
+    private var stopSpacing: CGFloat { usesCompactVerticalRuler ? ExposureScale.compactStopSpacing : ExposureScale.stopSpacing }
     private let maximumWidth: CGFloat = 360
     private let minimumReadoutWidth: CGFloat = 68
     private var showsAutoISO: Bool { activeControl == .iso && model.capabilities?.exposure?.isManual == false && model.status == .running }
@@ -151,7 +153,8 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         if let currentIndex = control.nearestStopIndex(to: currentValue, stops: stops) {
             let preview = drag?.control == control ? drag : nil
             ExposureScale(
-                control: control, axis: rulerAxis, stops: stops, index: preview?.index ?? currentIndex,
+                control: control, axis: rulerAxis, isCompactVertical: usesCompactVerticalRuler, stops: stops,
+                index: preview?.index ?? currentIndex,
                 tickOffset: preview?.tickOffset ?? 0, isAutomatic: !exposure.isManual && preview == nil,
                 automaticValue: automaticISO
             ) {
@@ -262,10 +265,10 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     }
 
     private func scrubbedStop(_ control: ExposureControl, from index: Int, translation: CGFloat, count: Int) -> ExposureDrag {
-        let direction: CGFloat = !usesVerticalControls && layoutDirection == .rightToLeft ? -1 : 1
-        let position = min(max(CGFloat(index) - translation / ExposureScale.stopSpacing, 0), CGFloat(count - 1))
+        let direction: CGFloat = rulerAxis == .horizontal && layoutDirection == .rightToLeft ? -1 : 1
+        let position = min(max(CGFloat(index) - translation / stopSpacing, 0), CGFloat(count - 1))
         let nearest = Int(position.rounded())
-        let offset = (CGFloat(nearest) - position) * ExposureScale.stopSpacing * direction
+        let offset = (CGFloat(nearest) - position) * stopSpacing * direction
         return ExposureDrag(control: control, startIndex: index, index: nearest, tickOffset: offset)
     }
 

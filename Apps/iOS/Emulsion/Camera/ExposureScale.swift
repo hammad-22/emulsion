@@ -4,6 +4,7 @@ import SwiftUI
 struct ExposureScale: View {
     let control: ExposureControl
     let axis: Axis
+    let isCompactVertical: Bool
     let stops: [Double]
     let index: Int
     let tickOffset: CGFloat
@@ -12,6 +13,8 @@ struct ExposureScale: View {
     let change: (Double) -> Void
 
     static let stopSpacing: CGFloat = 28
+    static let compactStopSpacing: CGFloat = 14
+    private static let compactRulerLength: CGFloat = 72
     private static let horizontalStops = -4...4
     private static let verticalStops = -6...6
     private static let verticalRulerLength = stopSpacing * 11
@@ -22,9 +25,16 @@ struct ExposureScale: View {
     private static let majorTickInterval = 4
 
     var body: some View {
-        VStack(spacing: FilmLabLayout.hairline) {
-            Text(control.title).font(.caption.weight(.medium))
-            value.font(.title2.weight(.medium)).monospacedDigit()
+        let layout =
+            isCompactVertical
+            ? AnyLayout(HStackLayout(spacing: FilmLabLayout.inset))
+            : AnyLayout(VStackLayout(spacing: FilmLabLayout.hairline))
+        layout {
+            if isCompactVertical {
+                VStack(spacing: FilmLabLayout.hairline) { readout }
+            } else {
+                readout
+            }
             ruler
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: FilmLabLayout.minimumControlHeight)
@@ -45,8 +55,15 @@ struct ExposureScale: View {
         }
     }
 
+    @ViewBuilder private var readout: some View {
+        Text(control.title).font(.caption.weight(.medium))
+        value.font(.title2.weight(.medium)).monospacedDigit()
+    }
+
     private var ruler: some View {
         let vertical = axis == .vertical
+        let spacing = isCompactVertical ? Self.compactStopSpacing : Self.stopSpacing
+        let length = isCompactVertical ? Self.compactRulerLength : Self.verticalRulerLength
         let layout =
             vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
         return ZStack(alignment: vertical ? .leading : .bottom) {
@@ -58,12 +75,12 @@ struct ExposureScale: View {
                         length: isMajor ? Self.majorTickHeight : Self.minorTickHeight, thickness: Self.tickWidth,
                         color: .white.opacity(isMajor ? 0.75 : 0.48)
                     )
-                    .frame(width: vertical ? nil : Self.stopSpacing, height: vertical ? Self.stopSpacing : nil)
+                    .frame(width: vertical ? nil : spacing, height: vertical ? spacing : nil)
                     .opacity(stops.indices.contains(stop) ? 1 : 0)
                 }
             }
             .offset(x: vertical ? 0 : tickOffset, y: vertical ? tickOffset : 0)
-            .frame(height: vertical ? Self.verticalRulerLength : nil)
+            .frame(height: vertical ? length : nil)
             .mask {
                 LinearGradient(
                     colors: [.clear, .black, .black, .clear],
@@ -71,7 +88,7 @@ struct ExposureScale: View {
             }
             tick(length: Self.centerTickHeight, thickness: 2, color: .yellow)
         }
-        .frame(height: vertical ? Self.verticalRulerLength : nil)
+        .frame(height: vertical ? length : nil)
         .clipped()
     }
 
