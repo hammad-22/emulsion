@@ -76,6 +76,19 @@ struct ViewfinderRenderTests {
         #expect(difference.max <= 1, "max \(difference.max), mean \(difference.mean)")
     }
 
+    @Test func recipePreviewsAreSharpAndApplyTheirOwnLooks() async throws {
+        let library = TestLibrary()
+        let frame = try TestFrames.sample()
+        let warm = try TestLooks.curated(1)
+        let quiet = try TestLooks.curated(2)
+        let batch = try await library.renderService.recipePreviews(frame, recipes: [warm, quiet])
+        let warmPreview = try #require(batch[warm.id])
+        let quietPreview = try #require(batch[quiet.id])
+
+        #expect(max(warmPreview.width, warmPreview.height) == 216)
+        #expect(TestPixels.redOverBlue(warmPreview) > TestPixels.redOverBlue(quietPreview) + 9)
+    }
+
     @Test func recipesLookDifferentAndTheSameRecipeRepeats() async throws {
         let library = TestLibrary()
         let frame = try TestFrames.sample()

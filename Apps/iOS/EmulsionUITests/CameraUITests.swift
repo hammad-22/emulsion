@@ -2,12 +2,127 @@ import XCTest
 
 final class CameraUITests: XCTestCase {
     @MainActor
+    func testExposureReadoutsOpenIndividualControls() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let shutter = app.buttons["Shutter Speed"]
+        guard shutter.waitForExistence(timeout: 5) else { return XCTFail("Shutter Speed is visible on the camera") }
+        let iso = app.buttons["ISO"]
+        XCTAssertEqual(shutter.value as? String, "Auto")
+        XCTAssertEqual(iso.value as? String, "Auto")
+        XCTAssertTrue(app.staticTexts["Aperture"].exists)
+        XCTAssertFalse(app.buttons["Aperture"].exists, "A fixed aperture is a readout")
+
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        XCTAssertTrue(viewfinder.waitForExistence(timeout: 5))
+        let originalFrame = viewfinder.frame
+        let captureButton = app.buttons["Take Photo"]
+        XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(originalFrame.intersection(captureButton.frame).isEmpty)
+
+        let wideLens = app.buttons["Wide, 1×"]
+        let ultraWideLens = app.buttons["Ultra Wide, 0.5×"]
+        XCTAssertTrue(wideLens.waitForExistence(timeout: 5))
+        let zoomIsVertical = abs(wideLens.frame.midY - ultraWideLens.frame.midY) > abs(wideLens.frame.midX - ultraWideLens.frame.midX)
+
+        let shutterCenter = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        shutterCenter.press(
+            forDuration: 0.05, thenDragTo: shutterCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -56) : CGVector(dx: -56, dy: 0)))
+        XCTAssertEqual(shutter.value as? String, "1/125")
+        XCTAssertEqual(iso.value as? String, "100")
+        XCTAssertFalse(app.buttons["Done"].exists)
+        let scale = app.descendants(matching: .any)[AccessibilityID.exposureScale]
+        XCTAssertTrue(scale.waitForExistence(timeout: 5))
+        XCTAssertFalse(captureButton.exists)
+        XCTAssertFalse(app.buttons["Library"].exists)
+        XCTAssertFalse(app.buttons["Recipe"].exists)
+        XCTAssertEqual(viewfinder.frame, originalFrame)
+        XCTAssertTrue(scale.frame.intersection(viewfinder.frame).isEmpty)
+        if zoomIsVertical {
+            XCTAssertGreaterThan(scale.frame.height, scale.frame.width)
+            XCTAssertEqual(shutter.frame.midX, iso.frame.midX, accuracy: 1)
+            XCTAssertLessThan(shutter.frame.midY, iso.frame.midY)
+        }
+        if app.frame.height >= app.frame.width * 2 {
+            XCTAssertGreaterThanOrEqual(scale.frame.minY, originalFrame.maxY)
+            XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
+        }
+
+        iso.tap()
+        let scaleCenter = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        scaleCenter.press(
+            forDuration: 0.05, thenDragTo: scaleCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -28) : CGVector(dx: -28, dy: 0)))
+        XCTAssertEqual(iso.value as? String, "140")
+        XCTAssertEqual(shutter.value as? String, "1/125")
+        app.buttons["Auto Exposure"].tap()
+        XCTAssertEqual(shutter.value as? String, "Auto")
+        XCTAssertEqual(iso.value as? String, "Auto")
+        let automaticISO = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Auto, 100"), object: scale)
+        XCTAssertEqual(XCTWaiter.wait(for: [automaticISO], timeout: 5), .completed)
+        iso.tap()
+        XCTAssertFalse(app.buttons["Auto Exposure"].exists)
+        XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testZoomCanBeDraggedBetweenLenses() {
+        let app = XCUIApplication()
+        app.launch()
+        let wide = app.buttons["Wide, 1×"]
+        let ultraWide = app.buttons["Ultra Wide, 0.5×"]
+        guard wide.waitForExistence(timeout: 5), ultraWide.waitForExistence(timeout: 5) else {
+            return XCTFail("The zoom control shows the camera lenses")
+        }
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        wide.coordinate(withNormalizedOffset: center).press(
+            forDuration: 0.05, thenDragTo: ultraWide.coordinate(withNormalizedOffset: center))
+        XCTAssertTrue(ultraWide.isSelected)
+        wide.tap()
+        XCTAssertTrue(wide.isSelected)
+    }
+
+    @MainActor
+    func testFlashCyclesThroughAvailableModes() {
+        let app = XCUIApplication()
+        app.launch()
+        let flash = app.buttons["Flash"]
+        guard flash.waitForExistence(timeout: 5) else { return XCTFail("Flash is visible on the camera") }
+        let resolution = app.buttons["Resolution"]
+        let initiallyStandard = resolution.value as? String == "12 MP"
+        if initiallyStandard { resolution.tap() }
+        XCTAssertEqual(resolution.value as? String, "48 MP")
+        XCTAssertEqual(flash.value as? String, "Off")
+
+        flash.tap()
+        XCTAssertEqual(flash.value as? String, "On")
+        XCTAssertEqual(resolution.value as? String, "12 MP")
+        XCTAssertFalse(resolution.isEnabled)
+        flash.tap()
+        XCTAssertEqual(flash.value as? String, "Auto")
+        XCTAssertEqual(resolution.value as? String, "48 MP")
+        flash.tap()
+        XCTAssertEqual(flash.value as? String, "Off")
+        if initiallyStandard { resolution.tap() }
+    }
+
+    @MainActor
     func testCaptureAppearsInLibrary() throws {
         let app = XCUIApplication()
         app.launch()
 
         let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
+        let aperture = app.staticTexts["Aperture"].firstMatch
+        XCTAssertTrue(aperture.waitForExistence(timeout: 5))
+        if app.frame.height > app.frame.width {
+            XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
+            XCTAssertGreaterThanOrEqual(viewfinder.frame.minY, aperture.frame.maxY)
+            XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
+            if app.frame.height >= app.frame.width * 2 {
+                XCTAssertEqual(viewfinder.frame.width, app.frame.width, accuracy: 1)
+            }
+        }
         let library = app.buttons["Library"]
         let photos = app.photos
         let photosBefore = try countPhotos(app, library: library, photos: photos)
@@ -25,10 +140,13 @@ final class CameraUITests: XCTestCase {
         app.buttons["Wide, 1×"].tap()
 
         let recipe = app.buttons["Recipe"]
-        XCTAssertEqual(recipe.value as? String, "Everyday")
+        let frameBeforeRecipes = viewfinder.frame
         recipe.tap()
         let warm = app.buttons["Warm Light"]
         XCTAssertTrue(warm.waitForExistence(timeout: 2))
+        XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
+        XCTAssertFalse(app.buttons["Wide, 1×"].exists, "Opening filters replaces the zoom buttons")
+        if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)
         keepScreenshot(app, named: "Camera 2a Recipe strip")
@@ -37,8 +155,12 @@ final class CameraUITests: XCTestCase {
         XCTAssertEqual(recipe.value as? String, "Warm Light")
         sleep(1)
         keepScreenshot(app, named: "Camera 2b Warm Light")
-
-        viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        let focusPoint = viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
+        focusPoint.tap()
+        XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 2))
+        XCTAssertFalse(warm.exists)
+        XCTAssertFalse(app.descendants(matching: .any)[AccessibilityID.focusReticle].exists)
+        focusPoint.tap()
         XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.focusReticle].waitForExistence(timeout: 1))
         keepScreenshot(app, named: "Camera 3 Focus")
 
