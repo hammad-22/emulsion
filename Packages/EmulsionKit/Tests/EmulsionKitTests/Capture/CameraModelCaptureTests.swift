@@ -73,6 +73,41 @@ struct CameraModelCaptureTests {
         #expect(model.error == nil)
     }
 
+    @Test func flashCyclesAndReachesTheStillCapture() async {
+        let library = TestLibrary()
+        let source = MockCameraSource()
+        let model = library.camera(source)
+        await model.start()
+        library.settings.resolution = .full
+
+        #expect(model.flashMode == .off)
+        model.cycleFlashMode()
+        #expect(model.flashMode == .on)
+        await model.capture()
+        #expect(await source.lastCaptureFlashMode == .on)
+        #expect(await source.lastCaptureResolution == .standard)
+        model.cycleFlashMode()
+        #expect(model.flashMode == .auto)
+        await model.capture()
+        #expect(await source.lastCaptureFlashMode == .auto)
+        #expect(await source.lastCaptureResolution == .full)
+        #expect(library.settings.resolution == .full)
+        model.cycleFlashMode()
+        #expect(model.flashMode == .off)
+    }
+
+    @Test func flashStaysOffWhenItIsUnsupported() async {
+        let library = TestLibrary()
+        let source = MockCameraSource(flashModes: [.off])
+        let model = library.camera(source)
+        await model.start()
+
+        model.cycleFlashMode()
+        #expect(model.flashMode == .off)
+        await model.capture()
+        #expect(await source.lastCaptureFlashMode == .off)
+    }
+
     @Test func captureStartsWithTheRecipeAsItsEdit() async throws {
         let library = TestLibrary()
         let recipe = try TestLooks.curated(1)

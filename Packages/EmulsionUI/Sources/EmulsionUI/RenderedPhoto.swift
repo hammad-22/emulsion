@@ -16,18 +16,22 @@ public struct RenderedPhoto: View {
     private let adjustments: Adjustments
     private let contentMode: ContentMode
     private let showsOriginal: Bool
+    private let allowsZoom: Bool
 
     @Environment(\.renderService) private var renderService
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
     @State private var failed = false
+    @State private var renderScale: CGFloat = 1
     @State private var order = RenderOrder()
 
-    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false) {
+    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, allowsZoom: Bool = false)
+    {
         self.url = url
         self.adjustments = adjustments
         self.contentMode = contentMode
         self.showsOriginal = showsOriginal
+        self.allowsZoom = allowsZoom
     }
 
     public var body: some View {
@@ -47,9 +51,7 @@ public struct RenderedPhoto: View {
         if let image = Self.shownImage(
             rendered: image, thumbnail: cachedThumbnail(request), latestEdit: latestEdit(request), failed: failed)
         {
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .aspectRatio(contentMode: contentMode)
+            photo(image)
         } else if failed {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
@@ -59,6 +61,26 @@ public struct RenderedPhoto: View {
         } else {
             ProgressView()
         }
+    }
+
+    @ViewBuilder private func photo(_ image: CGImage) -> some View {
+        #if os(iOS)
+            if allowsZoom, contentMode == .fit {
+                ZoomablePhoto(image: image) { scale in
+                    if scale > 1, renderScale == 1 { renderScale = PhotoScrollView.detailScale }
+                }
+            } else {
+                fittedImage(image)
+            }
+        #else
+            fittedImage(image)
+        #endif
+    }
+
+    private func fittedImage(_ image: CGImage) -> some View {
+        Image(decorative: image, scale: 1)
+            .resizable()
+            .aspectRatio(contentMode: contentMode)
     }
 
     /// What to show before falling back to a placeholder: a failed render shows its failure
@@ -79,7 +101,7 @@ public struct RenderedPhoto: View {
 
     /// Longest side of the frame in pixels, so the preview is sharp but no larger than shown.
     private func pixels(for size: CGSize) -> CGFloat {
-        max(size.width, size.height) * displayScale
+        max(size.width, size.height) * displayScale * renderScale
     }
 
     private func render(_ request: Request) async {

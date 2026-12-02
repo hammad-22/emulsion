@@ -15,6 +15,8 @@ struct CameraScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 CameraContent(model: model, showsLibrary: $showsLibrary, transition: libraryTransition)
+                    .allowsHitTesting(!showsLibrary)
+                    .accessibilityHidden(showsLibrary)
             }
         }
         // Presenting from here while the library covers the camera would dismiss the cover.

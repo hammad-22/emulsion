@@ -15,10 +15,10 @@ struct ComparablePhoto: View {
     private var showsOriginal: Bool { isComparing || isPressed }
 
     var body: some View {
-        RenderedPhoto(url: url, adjustments: adjustments, showsOriginal: showsOriginal)
+        RenderedPhoto(url: url, adjustments: adjustments, showsOriginal: showsOriginal, allowsZoom: true)
             .accessibilityLabel(showsOriginal ? "Original photo" : "Edited photo")
             .accessibilityAddTraits(.isImage)
-            .gesture(hold)
+            .simultaneousGesture(hold)
             .onChange(of: isPressed) { _, isPressed in isHolding = isPressed }
             .sensoryFeedback(.impact(weight: .light), trigger: isPressed) { _, isPressed in isPressed }
     }

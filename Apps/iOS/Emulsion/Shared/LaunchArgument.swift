@@ -4,6 +4,8 @@ import Foundation
 enum LaunchArgument {
     static let componentGallery = "--component-gallery"
     static let library = "--library"
+    static let sampleLibrary = "--sample-library"
+    static let sampleGrid = "--sample-grid"
     static let viewfinderTiming = "--viewfinder-timing"
     /// Read as a `UserDefaults` key: launch with `-camera-scenario <name>`.
     static let cameraScenario = "camera-scenario"
