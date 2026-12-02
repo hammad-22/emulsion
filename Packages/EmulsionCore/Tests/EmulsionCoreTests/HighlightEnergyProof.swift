@@ -9,7 +9,8 @@ import simd
 /// Stops are energy-weighted over a region's clipped pixels: log2(Σ w·T / Σ w·S), summed over channels; the map is
 /// sampled as the halation kernel samples it (`HighlightEnergyMap.sampled`).
 struct HighlightEnergyProof {
-    private static let darkFrameStops: [Double] = [3, 4, 5, 6, 7, 8]
+    /// Every single-frame depth with `EMULSION_MOV158_PROOF`; on CI only the two the outcome checks.
+    private static let darkFrameStops: [Double] = TestEnvironment.highlightProof.isSet ? [3, 4, 5, 6, 7, 8] : [6, 8]
     /// Single dark frames held to the outcome below, and the two-frame set held to the full tolerance.
     private static let checkedSingleFrames: [Double] = [6, 8]
     private static let pairedFrames: [Double] = [5, 10]
@@ -39,21 +40,25 @@ struct HighlightEnergyProof {
         var lines = [
             "Highlight energy map vs truth (clip \(HighlightTruthScenes.clipStops) stops over mid-gray; noise on, SNR 100 at the clip;"
                 + " error = recovered - true stops; * = region mostly a lower bound; {5,10} = two dark frames merged)",
-            "scene / region                          true |  N=3     N=4     N=5     N=6     N=7     N=8   | {5,10}  | {5,10} 1px | b@N6 | const 8.8",
+            "scene / region                          true | "
+                + Self.darkFrameStops.map { "N=\(Int($0))".padding(toLength: 7, withPad: " ", startingAt: 0) }.joined(separator: " ")
+                + " | {5,10}  | {5,10} 1px | b@N6 | const 8.8",
         ]
         let noiseless = scene.capture(darkFrameStops: 8, addsNoise: false).main
         let captures = Self.darkFrameStops.map { scene.capture(darkFrameStops: $0, addsNoise: true) }
         let paired = scene.capture(darkFrames: Self.pairedFrames, addsNoise: true)
-        let shifted = scene.capture(darkFrames: Self.pairedFrames, addsNoise: true, shift: Self.cellShift)
+        let shifted =
+            TestEnvironment.highlightProof.isSet
+            ? scene.capture(darkFrames: Self.pairedFrames, addsNoise: true, shift: Self.cellShift) : nil
         for region in scene.regions {
             let results = captures.map { Self.measure(region, scene: scene, noiseless: noiseless, capture: $0) }
             let pairedResult = Self.measure(region, scene: scene, noiseless: noiseless, capture: paired)
-            let shiftedResult = Self.measure(region, scene: scene, noiseless: noiseless, capture: shifted)
+            let shiftedCell = shifted.map { Self.cell(Self.measure(region, scene: scene, noiseless: noiseless, capture: $0)) } ?? "   –   "
             let atSix = try #require(zip(Self.darkFrameStops, results).first { $0.0 == 6 }?.1)
             let label = "\(scene.name) / \(region.name)".padding(toLength: 38, withPad: " ", startingAt: 0)
             let cells = results.map(Self.cell).joined(separator: " ")
             lines.append(
-                "\(label) \(Self.format(atSix.trueStops)) | \(cells) | \(Self.cell(pairedResult)) | \(Self.cell(shiftedResult))    | "
+                "\(label) \(Self.format(atSix.trueStops)) | \(cells) | \(Self.cell(pairedResult)) | \(shiftedCell)    | "
                     + String(format: "%.2f", atSix.lowerBoundShare) + " | \(Self.format(atSix.constantErrorStops))")
             Self.expectOutcome(region, pairedResult, singleFrame: nil)
             for stops in Self.checkedSingleFrames {

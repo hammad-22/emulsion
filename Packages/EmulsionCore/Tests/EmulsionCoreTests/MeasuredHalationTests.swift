@@ -155,10 +155,10 @@ struct MeasuredHalationTests {
         #expect(capped > 0 && worstTrue < 1e-5 && worstMeasured < 1e-5 && worstCombined < 1e-5)
     }
 
-    /// An off-centre lamp near the top-left of a 2046 × 1201 frame (block 2, a partial top row of cells): its measured
+    /// An off-centre lamp near the top-left of a 1030 × 601 frame (block 2, a partial top row of cells): its measured
     /// source equals the mirror's, which samples the map top row first; a flipped map would give it nothing.
     @Test func measuredSourceFollowsTheMapsOrientation() throws {
-        let (width, height, radius) = (2046, 1201, 6)
+        let (width, height, radius) = (1030, 601, 6)
         let (cx, cy) = (300, 150)
         let truth = (0..<width * height).map { i -> SIMD3<Float> in
             let (dx, dy) = (i % width - cx, i / width - cy)
@@ -168,7 +168,7 @@ struct MeasuredHalationTests {
         let map = HighlightEnergyMap.measured(
             scene: scene, trueLight: truth, saturated: Array(repeating: false, count: truth.count), width: width, height: height,
             clipLevel: Self.clip, source: .darkFrame, ceilingStops: 8)
-        #expect(map.block == 2 && map.height == 601)
+        #expect(map.block == 2 && map.height == 301)
         let image = Self.image(scene, width: width, height: height, space: Fixtures.linearSRGB)
         let measured = Self.measured(map, light: try Self.kernels.clippedLight(of: image, clipLevel: Self.clip), image: image)
         let source = try Self.kernels.measuredHalationSource(
