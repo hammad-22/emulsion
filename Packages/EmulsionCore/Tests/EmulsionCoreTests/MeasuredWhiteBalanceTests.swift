@@ -215,8 +215,13 @@ struct MeasuredWhiteBalanceTests {
     /// the preview's grid) as `MeasuredPreviewRimProbe` profiles it: peak, integral over 0–0.5 mm and half-width, printed.
     /// Lamps were within 0.8% (peak) and 1.2% (integral) at both balances; the 16 px tube's peak 8.3% under as shot,
     /// which local tone makes (the film kernels' rim is within 0.1%: the probe's stages).
-    @Test func editorPreviewAddsTheExportsLight() throws {
-        let scene = HighlightTruthScenes.nightLamps().upsampled(by: 4)
+    /// Also at thumbnail scale, a 256 px preview of the 512 px scene: the added light still agrees exactly, but a preview
+    /// pixel there is 0.14 mm, twice the rim's half-width, so the rim figures compare sampling, not the rim (measured:
+    /// the preview's rim 1% weaker to 47% stronger than the averaged export, half-widths one pixel).
+    @Test(arguments: [(upsampling: 4, previewEdge: 1024), (upsampling: 1, previewEdge: 256)])
+    func editorPreviewAddsTheExportsLight(upsampling: Int, previewEdge: Int) throws {
+        let scene = upsampling > 1 ? HighlightTruthScenes.nightLamps().upsampled(by: upsampling) : HighlightTruthScenes.nightLamps()
+        let edge = CGFloat(previewEdge)
         let main = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
         let darkFrames = [5.0, 10].map {
             DarkFrame(data: HighlightMeasurementFileTests.dng(scene, .bayerRGGB, stops: $0), exposureStops: $0)
@@ -225,7 +230,7 @@ struct MeasuredWhiteBalanceTests {
         let renderer = EmulsionTestCase.sharedRenderer
         let fullDecoder = try #require(Self.developer.rawDecoder(main))
         let anchor = fullDecoder.exposureAnchorStops
-        let previewDecoder = try #require(Self.developer.rawDecoder(main, maxDimension: 1024, exposureAnchorStops: anchor))
+        let previewDecoder = try #require(Self.developer.rawDecoder(main, maxDimension: edge, exposureAnchorStops: anchor))
         let sampleDecoder = try #require(
             Self.developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
         let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
@@ -233,14 +238,14 @@ struct MeasuredWhiteBalanceTests {
         look.grain = 0
         var plainLook = look
         plainLook.halation = 0
-        var lines = ["MOV-158 editor preview (1024 px) vs full size (2048 px), nightLamps×4, measured map, Night Glow"]
+        var lines = ["MOV-158 preview (\(previewEdge) px) vs full size (\(scene.width) px), nightLamps, measured map, Night Glow"]
         for (name, balance) in [Self.balances[0], Self.balances[2]] {
             let transform = try WhiteBalanceTransform(from: asShotSample, to: try sampleDecoder.whiteBalanceSample(balance))
             let developed = try fullDecoder.negative(whiteBalance: balance)
             let light = try #require(try renderer.measureClippedLight(of: developed))
             let full = developed.withHighlightEnergy(map, whiteBalanceTransform: transform)
             let preview = try renderer.preview(
-                try previewDecoder.negative(whiteBalance: balance), longestEdge: 1024, clippedLight: light
+                try previewDecoder.negative(whiteBalance: balance), longestEdge: edge, clippedLight: light
             ).withHighlightEnergy(map, whiteBalanceTransform: transform)
             func added(_ negative: Negative) throws -> SIMD3<Double> {
                 let area = pow(Double(scene.width) / negative.size.width, 2)

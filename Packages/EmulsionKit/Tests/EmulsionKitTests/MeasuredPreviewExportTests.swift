@@ -67,6 +67,9 @@ struct MeasuredPreviewExportTests {
             // and glow (`MeasuredPreviewConservationTests`, within 0.1%); the rim is lost in the print, on dark ground
             // beside the lamps, and more so as the glow weakens (unverified cause: the print's toe over the glow's
             // steep fall-off, averaged before the print in a preview and after it in the export). Printed, not asserted.
+            // This red sum is not a rim measure at this size: per lamp, peak and integral (`MeasuredWhiteBalanceTests.
+            // editorPreviewAddsTheExportsLight`) show the 256 px preview's rim 1% weaker to 47% stronger than the export,
+            // where a pixel (0.14 mm) is twice the rim's half-width.
             if !measured { #expect(abs(rimGap) < 0.05, "editor \(editorGlow.redExcess), export \(exportGlow.redExcess)") }
         }
         print(lines.joined(separator: "\n"))
