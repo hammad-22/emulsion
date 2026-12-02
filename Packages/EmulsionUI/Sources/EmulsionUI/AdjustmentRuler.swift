@@ -2,15 +2,23 @@ import EmulsionCore
 import EmulsionKit
 import SwiftUI
 
-/// A fixed indicator over a moving scale; dragging left increases the adjustment.
-struct AdjustmentRuler: View {
-    let control: AdjustmentControl
-    @Binding var adjustments: Adjustments
+/// A fixed indicator over a moving scale; dragging left increases the adjustment. Draws any `EditControl`: the
+/// editor's adjustments, and the lab build's controls (MOV-189).
+public struct AdjustmentRuler<Control: EditControl>: View {
+    let control: Control
+    @Binding var adjustments: Control.Edit
     /// One of several rulers in the inspector: a smaller readout over the minimum touch height.
     var isCompact = false
     var axis: Axis = .horizontal
     @State private var drag = RulerDrag()
     @GestureState private var isScrubbingVertically = false
+
+    public init(control: Control, adjustments: Binding<Control.Edit>, isCompact: Bool = false, axis: Axis = .horizontal) {
+        self.control = control
+        _adjustments = adjustments
+        self.isCompact = isCompact
+        self.axis = axis
+    }
 
     private let tickSpacing: CGFloat = 10
     /// Every fifth tick is major: taller and a level brighter, like a printed scale.
@@ -25,7 +33,7 @@ struct AdjustmentRuler: View {
     private var tickCount: Int { Int(((control.range.upperBound - control.range.lowerBound) / control.increment).rounded()) }
     private var side: Int { value < neutral ? -1 : value > neutral ? 1 : 0 }
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: FilmLabLayout.compact) {
             if axis == .vertical {
                 title.multilineTextAlignment(.center)
@@ -36,7 +44,7 @@ struct AdjustmentRuler: View {
             scale
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(control.accessibilityLabel(for: adjustments.process))
+        .accessibilityLabel(control.accessibilityLabel(in: adjustments))
         .accessibilityValue(control.accessibilityValue(value))
         .accessibilityIdentifier("adjustment-ruler")
         .accessibilityAdjustableAction { direction in
@@ -66,7 +74,7 @@ struct AdjustmentRuler: View {
         }
     }
 
-    private var title: some View { Text(control.title(for: adjustments.process)).font(.subheadline.weight(.medium)) }
+    private var title: some View { Text(control.title(in: adjustments)).font(.subheadline.weight(.medium)) }
 
     private var readout: some View {
         Text(control.formatted(value)).font((isCompact ? Font.body : .title2).weight(.medium)).monospacedDigit()
