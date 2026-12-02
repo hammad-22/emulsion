@@ -11,3 +11,4 @@ the film-stack branch at e098357.
 - `rims.txt`: peak red excess (codes) and rim half-width (mm on the film) measured on those renders.
 - `tungsten-800.daylight.*`: the new Tungsten 800 look on the CC0 daylight photo (developed at the stock's 3200 K balance, so daylight comes out blue); `main` has no such look, so "before" is `main`'s default look.
 - `sim/`: iOS Simulator captures of the app built from the branch, with a bundled synthetic sample photo: the Grain and Halation rulers being dragged (GIFs), and the Looks tray and list showing Tungsten 800 on iPhone 17 Pro and iPhone Duo.
+- `grain-off.crop100.jpg`, `grain-default.crop100.jpg`: the default look on the CC0 photo at full size with Grain at 0 and at its default (0.35), same seed, 800 × 800 px at 100% on the water.
