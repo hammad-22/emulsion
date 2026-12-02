@@ -25,7 +25,9 @@ struct DarkFrameSafetyTests {
 
         let photo = try await source.capture(.standard, highlightBracket: .twoFrames)
 
-        #expect(start.duration(to: .now) < .seconds(3))
+        // The hang lasts an hour; any bound far below it proves the deadline fired. A tight bound failed on a loaded CI
+        // runner (3.5 s: the main capture and the mock's develop, not the wait).
+        #expect(start.duration(to: .now) < .seconds(60))
         #expect(photo.data == HighlightCaptures.nightLamps.main)
         #expect(photo.darkFrames.isEmpty)
         #expect(photo.highlightReport?.issue == .darkFramesTimedOut && photo.highlightReport?.modeUsed == .off)
