@@ -2,10 +2,53 @@ import XCTest
 
 final class LibraryToEditorUITests: XCTestCase {
     @MainActor
+    func testOpenedPhotoZoomsAndReturnsToFit() throws {
+        let app = try launchSampleLibrary()
+        defer { removeSamples(app) }
+        app.photos.firstMatch.tap()
+
+        let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Edited photo' OR label == 'Selected photo'"))
+            .firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        XCTAssertEqual(photo.value as? String, "100%")
+        photo.pinch(withScale: 2, velocity: 2)
+        let zoom = try XCTUnwrap(photo.value as? String)
+        XCTAssertGreaterThan(try XCTUnwrap(Int(zoom.dropLast())), 100)
+        keepScreenshot(app, named: "Photo zoomed")
+        photo.doubleTap()
+        let fit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "100%"), object: photo)
+        XCTAssertEqual(XCTWaiter.wait(for: [fit], timeout: 3), .completed)
+    }
+
+    @MainActor
+    func testVerticalDragSelectsPhotosAcrossRows() throws {
+        let app = try XCUIApplication.launchSampleLibrary([LaunchArgument.sampleGrid])
+        defer { removeSamples(app) }
+        let first = app.photos.firstMatch
+        XCTAssertTrue(app.staticTexts["21 photos"].waitForExistence(timeout: 10))
+        let nextRow = try XCTUnwrap((1..<9).first { app.photos.element(boundBy: $0).frame.midY > first.frame.midY })
+        let last = app.photos.element(boundBy: nextRow)
+
+        app.buttons["Select"].tap()
+        first.press(forDuration: 0.05, thenDragTo: last)
+        XCTAssertTrue(app.navigationBars["\(nextRow + 1) Selected"].waitForExistence(timeout: 3))
+        for index in 0...nextRow { XCTAssertTrue(app.photos.element(boundBy: index).isSelected) }
+        keepScreenshot(app, named: "Photos selected by dragging down")
+
+        let viewport = app.scrollViews.firstMatch.frame
+        let screen = app.frame
+        let topLeft = app.coordinate(withNormalizedOffset: .zero)
+        let firstY = first.frame.minY
+        let bottom = topLeft.withOffset(CGVector(dx: first.frame.midX - screen.minX, dy: viewport.maxY - screen.minY - 44))
+        last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .default, thenHoldForDuration: 1)
+        XCTAssertLessThan(first.frame.minY, firstY, "Dragging to the edge follows the selection into later rows")
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
     func testEmptyLibraryContrast() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
-        // The sample prints fade in as they render; the audit reads pixels.
-        sleep(3)
         try app.audit(.contrast)
     }
 
@@ -75,13 +118,10 @@ final class LibraryToEditorUITests: XCTestCase {
 
     @MainActor
     func testSamplesEditCompareAndSave() throws {
-        let app = XCUIApplication.launchLibrary()
-        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
-
-        let samples = app.buttons["Try Sample Photos"]
-        guard samples.waitForExistence(timeout: 2) else { throw XCTSkip("Needs an empty library; uninstall the app first.") }
-        keepScreenshot(app, named: "1 Empty library")
-        samples.tap()
+        let empty = try XCUIApplication.launchEmptyLibrary()
+        keepScreenshot(empty, named: "1 Empty library")
+        empty.terminate()
+        let app = try launchSampleLibrary()
 
         let firstPhoto = app.photos.firstMatch
         XCTAssertTrue(firstPhoto.waitForExistence(timeout: 5))
@@ -170,7 +210,9 @@ final class LibraryToEditorUITests: XCTestCase {
 
         deleteCurrentPhoto(app)
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
-        XCTAssertTrue(samples.waitForExistence(timeout: 5), "Deleting the remaining photo returns to the empty library")
+        XCTAssertTrue(
+            app.staticTexts["No Photos"].waitForExistence(timeout: 5), "Deleting the remaining photo returns to the empty library"
+        )
     }
 
     @MainActor

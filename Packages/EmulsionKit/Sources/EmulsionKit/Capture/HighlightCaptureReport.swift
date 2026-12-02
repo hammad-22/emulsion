@@ -22,6 +22,8 @@ public struct HighlightCaptureReport: Codable, Equatable, Sendable {
         case incompleteDelivery
         /// The dark frames didn't finish within `DarkFrameDeadline.timeout`; the main photo was kept without them.
         case darkFramesTimedOut
+        /// The main shot used the flash, which lights only that frame, so dark frames would not measure the same light.
+        case flashUsed
     }
 
     public struct Frame: Codable, Equatable, Sendable {

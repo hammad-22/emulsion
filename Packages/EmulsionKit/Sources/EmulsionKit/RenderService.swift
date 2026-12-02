@@ -312,6 +312,23 @@ public actor RenderService {
         return try renderer.viewfinderImage(negative, adjustments)
     }
 
+    @concurrent nonisolated func recipePreviews(_ frame: CameraFrame, recipes: [Recipe]) async throws -> [Recipe.ID: CGImage] {
+        // The recipe tray shows small moving swatches, so render them at a lower resolution.
+        let thumbnailSize: CGFloat = 216
+        let renderer = try await preparedViewfinderRenderer()
+        let negative = renderer.developer.viewfinderNegative(from: Self.fitted(frame.uprightImage, maxDimension: thumbnailSize))
+        var images: [Recipe.ID: CGImage] = [:]
+        for recipe in recipes {
+            try Task.checkCancellation()
+            var look = recipe.adjustments
+            // Small swatches show the color and tone of the look without the full-resolution texture passes.
+            look.grain = 0
+            if look.process == .film { look.halation = 0 }
+            images[recipe.id] = try? renderer.viewfinderImage(negative, look)
+        }
+        return images
+    }
+
     /// Loads the renderer and samples the viewfinder's preview inverse, so the first frame
     /// doesn't wait for either.
     public func prepareViewfinder() throws {
@@ -473,6 +490,10 @@ public actor RenderService {
     func setClippedLightMeasurementGate(_ gate: (@Sendable (ClippedLightMeasurementStage) async -> Void)?) {
         clippedLightMeasurementGate = gate
     }
+    /// Awaited by a queued white balance fit in place of the rest delay, so a test decides when the control has rested
+    /// instead of racing the clock; nil (the delay) in the app.
+    private(set) var whiteBalanceFitGate: (@Sendable () async -> Void)?
+    func setWhiteBalanceFitGate(_ gate: (@Sendable () async -> Void)?) { whiteBalanceFitGate = gate }
     /// How long the last clipped-light measurement took; for the slider probe.
     private(set) var lastClippedLightMeasurement: Duration = .zero
     /// Cache keys, least recently used first; for tests.

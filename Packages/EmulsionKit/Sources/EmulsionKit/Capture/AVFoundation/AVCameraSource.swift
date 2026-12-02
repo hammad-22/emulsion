@@ -17,6 +17,7 @@
         var devices: [CameraLens: AVCaptureDevice] = [:]
         private var verifiedNativeZoom: [CameraLens: [CGFloat]] = [:]
         private var isCapturingPhoto = false
+        var isChangingExposure = false
         var input: AVCaptureDeviceInput?
         var lens = CameraLens.wide
         var rawFormat = RAWFormat.proRAW
@@ -57,24 +58,49 @@
             for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
             sessionObservers = []
             if session.isRunning { session.stopRunning() }
+            frameDelivery.discardFrames(before: nil)
         }
 
         public func select(_ lens: CameraLens, zoomFactor: Double) throws(CameraError) -> CameraCapabilities {
-            guard !isCapturingPhoto, capabilities.lenses.contains(where: { $0.lens == lens && $0.zoomFactor == zoomFactor })
+            guard !isCapturingPhoto, !isChangingExposure,
+                capabilities.lenses.contains(where: { $0.lens == lens && $0.zoomFactor == zoomFactor })
             else { throw .unavailable }
             try use(lens, zoomFactor: zoomFactor)
+            // The output queue can still deliver samples captured before the new zoom was configured.
+            frameDelivery.discardFrames(before: session.synchronizationClock?.time)
+            return capabilities
+        }
+
+        public func readExposure() -> CameraExposure? {
+            guard session.isRunning, let device = input?.device else { return nil }
+            return exposure(on: device)
+        }
+
+        public func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities {
+            guard session.isRunning, !isCapturingPhoto, !isChangingExposure, let device = input?.device,
+                exposure(on: device)?.accepts(change) == true
+            else { throw .exposureUnavailable }
+            isChangingExposure = true
+            defer {
+                isChangingExposure = false
+                if session.isRunning {
+                    respond(to: CameraPressure(device.systemPressureState.level), ofDevice: ObjectIdentifier(device))
+                }
+            }
+            try await applyExposure(change, to: device)
+            guard session.isRunning else { throw .exposureUnavailable }
             return capabilities
         }
 
         public func focusAndExpose(at framePoint: CGPoint) {
-            guard let device = input?.device else { return }
+            guard !isChangingExposure, let device = input?.device else { return }
             let point = FrameGeometry.devicePoint(forFramePoint: framePoint, rotationAngle: frameDelivery.rotationAngle)
             configure(device) {
                 if $0.isFocusPointOfInterestSupported, $0.isFocusModeSupported(.autoFocus) {
                     $0.focusPointOfInterest = point
                     $0.focusMode = .autoFocus
                 }
-                if $0.isExposurePointOfInterestSupported, $0.isExposureModeSupported(.autoExpose) {
+                if $0.exposureMode != .custom, $0.isExposurePointOfInterestSupported, $0.isExposureModeSupported(.autoExpose) {
                     $0.exposurePointOfInterest = point
                     $0.exposureMode = .autoExpose
                 }
@@ -83,9 +109,9 @@
         }
 
         public func capture(
-            _ resolution: AppSettings.Resolution, highlightBracket: HighlightBracket
+            _ resolution: AppSettings.Resolution, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
         ) async throws(CameraError) -> CapturedPhoto {
-            guard !isCapturingPhoto, session.isRunning, let rawPixelFormat, let device = input?.device,
+            guard !isCapturingPhoto, !isChangingExposure, session.isRunning, let rawPixelFormat, let device = input?.device,
                 photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
             else { throw .captureFailed }
             let isZoomed = device.videoZoomFactor != 1
@@ -95,12 +121,15 @@
             }
             isCapturingPhoto = true
             defer { isCapturingPhoto = false }
-            let request = PhotoRequest.main(isZoomed ? .standard : resolution, rawFormat: rawFormat, supported: photoDimensions)
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)
-            if let size = request.dimensions {
+            if flashMode != .off, supportedFlashModes(on: device).contains(flashMode) {
+                settings.flashMode = flashMode.avMode
+            }
+            if let size = PhotoDimensions.choose(isZoomed || settings.flashMode == .on ? .standard : resolution, from: photoDimensions) {
                 settings.maxPhotoDimensions = CMVideoDimensions(width: size.width, height: size.height)
             }
-            settings.photoQualityPrioritization = request.prioritizesSpeed ? .speed : .quality
+            // Speed preserves custom exposure and is mandatory for Bayer RAW (AVCapturePhotoOutput.h).
+            settings.photoQualityPrioritization = rawFormat == .bayer || device.exposureMode == .custom ? .speed : .quality
             if let codec = Self.preferredThumbnailCodec(settings.availableRawEmbeddedThumbnailPhotoCodecTypes) {
                 settings.rawEmbeddedThumbnailPhotoFormat = [
                     AVVideoCodecKey: codec, AVVideoWidthKey: Self.thumbnailSize, AVVideoHeightKey: Self.thumbnailSize,
@@ -113,6 +142,10 @@
             }
             guard let main = try await take(settings).get().last, let data = main.data else { throw .captureFailed }
             guard highlightBracket.isOn else { return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure) }
+            guard settings.flashMode == .off else {
+                let report = HighlightCaptureReport.unavailable(.flashUsed, requested: highlightBracket, main: main.exposure)
+                return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure, highlightReport: report)
+            }
             let previousExposure = exposureToRestore(for: highlightBracket)
             let outcome = await DarkFrameDeadline.result(within: DarkFrameDeadline.timeout) {
                 await self.captureDarkFrames(highlightBracket, after: main.exposure)
@@ -159,11 +192,28 @@
                 lenses: LensOption.options(for: devices, nativeZoom: verifiedNativeZoom),
                 lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat,
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
+                exposure: input.flatMap { exposure(on: $0.device) },
+                flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off],
                 darkFrames: darkFrameCapabilities())
+        }
+
+        private func supportedFlashModes(on device: AVCaptureDevice) -> [CameraFlashMode] {
+            guard device.hasFlash else { return [.off] }
+            let supported = photoOutput.supportedFlashModes
+            return CameraFlashMode.allCases.filter { $0 == .off || supported.contains($0.avMode) }
         }
 
         private static func preferredThumbnailCodec(_ available: [AVVideoCodecType]) -> AVVideoCodecType? {
             available.contains(.jpeg) ? .jpeg : available.first
+        }
+    }
+    extension CameraFlashMode {
+        fileprivate var avMode: AVCaptureDevice.FlashMode {
+            switch self {
+            case .off: .off
+            case .on: .on
+            case .auto: .auto
+            }
         }
     }
 #endif

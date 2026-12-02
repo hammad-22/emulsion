@@ -9,8 +9,13 @@ final class SourceStream<Element: Sendable>: Sendable {
         self.bufferingPolicy = bufferingPolicy
     }
 
-    deinit {
-        continuation.withLock { $0?.finish() }
+    deinit { finish() }
+
+    func finish() {
+        continuation.withLock {
+            $0?.finish()
+            $0 = nil
+        }
     }
 
     func makeStream() -> AsyncStream<Element> {

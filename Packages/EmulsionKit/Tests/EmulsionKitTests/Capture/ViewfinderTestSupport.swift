@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreVideo
+import EmulsionCore
 import Foundation
 import ImageIO
 import Synchronization
@@ -9,13 +11,18 @@ import Testing
 enum TestFrames {
     /// A mid grey frame, tagged sRGB like the mock camera's.
     static func grey(width: Int, height: Int) throws -> CameraFrame {
+        let image = try greyImage(width: width, height: height)
+        return try #require(CameraFrame(drawing: image))
+    }
+
+    static func greyImage(width: Int, height: Int) throws -> CGImage {
         let context = try #require(
             CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CameraFrame.sRGB,
                 bitmapInfo: CameraFrame.bgra))
         context.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        return try #require(context.makeImage().flatMap(CameraFrame.init(drawing:)))
+        return try #require(context.makeImage())
     }
 
     /// The first bundled sample at its own size (1800 × 1200).
@@ -64,5 +71,25 @@ final class ActorHold: Sendable {
         signalOccupied.yield()
         released.wait()
         occupying.withLock { $0 = false }
+    }
+}
+
+struct ScriptedViewfinderRenderer: CameraViewfinderRendering {
+    let wide: CGImage
+    let ultraWide: CGImage
+
+    func prepareViewfinder() async throws {}
+
+    func viewfinderImage(_ frame: CameraFrame, _ adjustments: Adjustments, maxDimension: CGFloat) async throws -> CGImage {
+        image(for: frame)
+    }
+
+    func recipePreviews(_ frame: CameraFrame, recipes: [Recipe]) async throws -> [Recipe.ID: CGImage] {
+        let image = image(for: frame)
+        return Dictionary(uniqueKeysWithValues: recipes.map { ($0.id, image) })
+    }
+
+    private func image(for frame: CameraFrame) -> CGImage {
+        CVPixelBufferGetWidth(frame.pixelBuffer) == wide.width ? wide : ultraWide
     }
 }

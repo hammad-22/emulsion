@@ -102,9 +102,12 @@ struct RenderServiceHighlightEnergyTests {
         var look = try Self.nightLook()
         look.grain = 0
         look.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 10)
+        let rest = RestGate()
+        await service.setWhiteBalanceFitGate { await rest.wait() }
         service.open(url)
         _ = try await service.image(url, look, maxDimension: 600)
-        #expect(await service.whiteBalanceFitCount == 1, "the first render fits at once")
+        let first = await service.whiteBalanceFitCount
+        #expect(first == 1, "the first render fits at once: \(first)")
 
         let steps = stride(from: 3400.0, through: 4200, by: 200).map { kelvin in
             var step = look
@@ -117,12 +120,15 @@ struct RenderServiceHighlightEnergyTests {
             refinements += render.refinement.map { [$0] } ?? []
             #expect(service.cachedThumbnail(url, step, maxDimension: 600) == nil)
         }
-        #expect(await service.whiteBalanceFitCount == 1, "no fit per step")
+        let during = await service.whiteBalanceFitCount
+        #expect(during == 1, "no fit per step: \(during)")
+        await rest.release()
         for refinement in refinements { await refinement.value }
-        #expect(await service.whiteBalanceFitCount == 2, "one fit after the drag rests")
+        let rested = await service.whiteBalanceFitCount
+        #expect(rested == 2, "one fit after the drag rests: \(rested)")
         let last = try #require(steps.last)
-        let rested = try await service.refinableImage(url, last, maxDimension: 600)
-        #expect(rested.refinement == nil)
+        let settled = try await service.refinableImage(url, last, maxDimension: 600)
+        #expect(settled.refinement == nil)
         let report = try await service.highlightEnergyReport(url, last)
         let fits = await service.whiteBalanceFitCount
         print("MOV-158 drag: \(steps.count) steps, \(fits) fits; transform \(String(describing: report?.whiteBalanceTransform))")
@@ -141,5 +147,22 @@ struct RenderServiceHighlightEnergyTests {
         _ = try await service.image(url, look, maxDimension: 600)
         _ = try await service.export(url, look, format: .jpeg)
         #expect(await service.whiteBalanceFitCount == 1)
+    }
+}
+
+/// Holds every queued white balance fit until the test says the drag has rested.
+private actor RestGate {
+    private var released = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !released else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func release() {
+        released = true
+        for continuation in waiting { continuation.resume() }
+        waiting = []
     }
 }

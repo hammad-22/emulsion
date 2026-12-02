@@ -54,7 +54,11 @@ extension RenderService {
         if let queued = queuedWhiteBalanceFit, queued.url == url, queued.whiteBalance == whiteBalance { return queued.task }
         queuedWhiteBalanceFit?.task.cancel()
         let task = Task { [weak self] in
-            try? await Task.sleep(for: Self.clippedLightRemeasureDelay)
+            if let gate = await self?.whiteBalanceFitGate {
+                await gate()
+            } else {
+                try? await Task.sleep(for: Self.clippedLightRemeasureDelay)
+            }
             await self?.fitQueued(url, whiteBalance)
         }
         queuedWhiteBalanceFit = (url, whiteBalance, task)

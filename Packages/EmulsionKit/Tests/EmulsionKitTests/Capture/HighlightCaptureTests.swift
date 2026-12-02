@@ -33,7 +33,7 @@ struct HighlightCaptureTests {
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
         _ = try await source.start(lens: .wide)
 
-        let photo = try await source.capture(.standard, highlightBracket: .twoFrames)
+        let photo = try await source.capture(.standard, flashMode: .off, highlightBracket: .twoFrames)
 
         let report = try #require(photo.highlightReport)
         #expect(photo.darkFrames.count == 2 && photo.exposure != nil)
