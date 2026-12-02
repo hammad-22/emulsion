@@ -5,18 +5,25 @@ public struct CameraCapabilities: Sendable, Equatable {
     public let lens: CameraLens
     public let zoomFactor: Double
     public let rawFormat: RAWFormat
+    public let flashModes: [CameraFlashMode]
+    public let exposure: CameraExposure?
     /// 48 MP as well as 12 MP.
     public let supportsFullResolution: Bool
 
-    init(lenses: [LensOption], lens: CameraLens, zoomFactor: Double = 1, rawFormat: RAWFormat, supportsFullResolution: Bool) {
+    init(
+        lenses: [LensOption], lens: CameraLens, zoomFactor: Double = 1, rawFormat: RAWFormat,
+        supportsFullResolution: Bool, exposure: CameraExposure? = nil, flashModes: [CameraFlashMode] = [.off]
+    ) {
         self.lenses = lenses
         self.lens = lens
         self.zoomFactor = zoomFactor
         self.rawFormat = rawFormat
+        self.exposure = exposure
+        self.flashModes = flashModes
         self.supportsFullResolution = supportsFullResolution
     }
 
-    public func resolution(for requested: AppSettings.Resolution) -> AppSettings.Resolution {
-        supportsFullResolution ? requested : .standard
+    public func resolution(for requested: AppSettings.Resolution, flashMode: CameraFlashMode = .off) -> AppSettings.Resolution {
+        supportsFullResolution && flashMode != .on ? requested : .standard
     }
 }

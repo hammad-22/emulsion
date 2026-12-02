@@ -1,6 +1,7 @@
 import EmulsionKit
 import EmulsionUI
 import SwiftUI
+import UIKit
 
 struct PhotoGrid: View {
     @Binding var selection: LibrarySelection
@@ -11,7 +12,9 @@ struct PhotoGrid: View {
     let activate: (PhotoRecord.ID) -> Void
 
     @Environment(PhotoStore.self) private var store
-
+    @Namespace private var gridSpace
+    @State private var cellFrames: [PhotoRecord.ID: CGRect] = [:]
+    @State private var selectionDrag: SelectionDrag?
     /// Three columns on a 402 pt wide iPhone; more as the canvas widens.
     private static let minimumCellWidth: CGFloat = 110
     private var adaptiveColumn: GridItem { GridItem(.adaptive(minimum: Self.minimumCellWidth), spacing: FilmLabLayout.gridSpacing) }
@@ -27,8 +30,203 @@ struct PhotoGrid: View {
                 ForEach(store.photos) { photo in
                     PhotoCell(photo: photo, isPreviewed: previewID == photo.id, selection: $selection, edit: edit, activate: activate)
                         .matchedTransitionSource(id: photo.id, in: transition)
+                        .background {
+                            if selection.isActive {
+                                GeometryReader { geometry in
+                                    Color.clear.preference(
+                                        key: CellFrames.self, value: [photo.id: geometry.frame(in: .named(gridSpace))])
+                                }
+                            }
+                        }
                 }
             }
+            .coordinateSpace(name: gridSpace)
+            .onPreferenceChange(CellFrames.self) { cellFrames = $0 }
+            .gesture(selectionPan)
+        }
+        .onChange(of: selection.isActive) { _, _ in endSelectionDrag() }
+    }
+
+    private var selectionPan: GridSelectionPan {
+        GridSelectionPan(
+            isEnabled: selection.isActive,
+            canStartAt: { photo(at: $0) != nil },
+            onChange: updateSelection,
+            onEnd: endSelectionDrag)
+    }
+
+    private func photo(at point: CGPoint) -> PhotoRecord.ID? {
+        cellFrames.first(where: { $0.value.contains(point) })?.key
+    }
+
+    private func updateSelection(from start: CGPoint, to current: CGPoint) {
+        if selectionDrag == nil, let first = photo(at: start) {
+            selectionDrag = SelectionDrag(first: first, initial: selection.photos, ordered: store.photos.map(\.id))
+        }
+        guard var drag = selectionDrag, let last = photo(at: current), last != drag.last,
+            let start = drag.indices[drag.first], let end = drag.indices[last]
+        else { return }
+        drag.last = last
+        selectionDrag = drag
+        let range = drag.ordered[min(start, end)...max(start, end)]
+        selection.photos = drag.initial.contains(drag.first) ? drag.initial.subtracting(range) : drag.initial.union(range)
+    }
+
+    private func endSelectionDrag() {
+        selectionDrag = nil
+    }
+
+}
+
+private struct SelectionDrag {
+    let first: PhotoRecord.ID
+    let initial: Set<PhotoRecord.ID>
+    let ordered: [PhotoRecord.ID]
+    let indices: [PhotoRecord.ID: Int]
+    var last: PhotoRecord.ID?
+
+    init(first: PhotoRecord.ID, initial: Set<PhotoRecord.ID>, ordered: [PhotoRecord.ID]) {
+        self.first = first
+        self.initial = initial
+        self.ordered = ordered
+        indices = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, $0.offset) })
+    }
+}
+
+private enum CellFrames: PreferenceKey {
+    static let defaultValue: [PhotoRecord.ID: CGRect] = [:]
+
+    static func reduce(value: inout [PhotoRecord.ID: CGRect], nextValue: () -> [PhotoRecord.ID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, current in current })
+    }
+}
+
+private struct GridSelectionPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let canStartAt: (CGPoint) -> Bool
+    let onChange: (CGPoint, CGPoint) -> Void
+    let onEnd: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(converter: converter) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        context.coordinator.canStartAt = canStartAt
+        context.coordinator.onChange = onChange
+        pan.isEnabled = isEnabled
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.canStartAt = canStartAt
+        context.coordinator.onChange = onChange
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let coordinator = context.coordinator
+        switch recognizer.state {
+        case .began, .changed:
+            coordinator.update(recognizer)
+        case .ended, .failed, .cancelled:
+            coordinator.stopScrolling()
+            onEnd()
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let converter: CoordinateSpaceConverter
+        var canStartAt: ((CGPoint) -> Bool)?
+        var onChange: ((CGPoint, CGPoint) -> Void)?
+        private var start: CGPoint?
+        private var lastLocation: CGPoint?
+        private weak var scrollView: UIScrollView?
+        private var scrolling: Task<Void, Never>?
+
+        private static let edgeDistance: CGFloat = 60
+        private static let scrollStep: CGFloat = 9
+        private static let scrollInterval: Duration = .milliseconds(17)
+
+        init(converter: CoordinateSpaceConverter) { self.converter = converter }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let location = converter.localLocation
+            let translation = converter.localTranslation ?? .zero
+            let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+            self.start = start
+            return canStartAt?(start) == true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            guard let scrollView = otherGestureRecognizer.view as? UIScrollView,
+                otherGestureRecognizer === scrollView.panGestureRecognizer
+            else { return false }
+            self.scrollView = scrollView
+            return true
+        }
+
+        func update(_ pan: UIPanGestureRecognizer) {
+            guard let start else { return }
+            let location = converter.localLocation
+            lastLocation = location
+            onChange?(start, location)
+            if scrolling == nil, let scrollView = scrollView ?? enclosingScrollView(for: pan) {
+                self.scrollView = scrollView
+                scrolling = Task { [weak self, weak pan] in
+                    while !Task.isCancelled, let pan {
+                        guard self != nil else { break }
+                        self?.advanceScroll(for: pan)
+                        try? await Task.sleep(for: Self.scrollInterval)
+                    }
+                }
+            }
+        }
+
+        func stopScrolling() {
+            scrolling?.cancel()
+            scrolling = nil
+        }
+
+        private func advanceScroll(for pan: UIPanGestureRecognizer) {
+            guard let scrollView, let start, let lastLocation else { return }
+            let insets = scrollView.adjustedContentInset
+            let minimum = -insets.top
+            let maximum = max(minimum, scrollView.contentSize.height - scrollView.bounds.height + insets.bottom)
+            let y = pan.location(in: scrollView).y - scrollView.bounds.minY
+            let lowerEdge = scrollView.bounds.height - insets.bottom - Self.edgeDistance
+            let upperEdge = insets.top + Self.edgeDistance
+            let step: CGFloat
+            if y >= lowerEdge {
+                step = Self.scrollStep
+            } else if y <= upperEdge {
+                step = -Self.scrollStep
+            } else {
+                return
+            }
+
+            let offset = scrollView.contentOffset
+            let nextY = min(max(offset.y + step, minimum), maximum)
+            guard nextY != offset.y else { return }
+            scrollView.setContentOffset(CGPoint(x: offset.x, y: nextY), animated: false)
+            let location = CGPoint(x: lastLocation.x, y: lastLocation.y + nextY - offset.y)
+            self.lastLocation = location
+            onChange?(start, location)
+        }
+
+        private func enclosingScrollView(for pan: UIPanGestureRecognizer) -> UIScrollView? {
+            guard let view = pan.view else { return nil }
+            var candidate: UIView? = view.hitTest(pan.location(in: view), with: nil) ?? view
+            while let current = candidate {
+                if let scrollView = current as? UIScrollView { return scrollView }
+                candidate = current.superview
+            }
+            return nil
         }
     }
 }

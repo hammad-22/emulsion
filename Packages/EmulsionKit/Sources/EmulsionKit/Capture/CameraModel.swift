@@ -19,14 +19,24 @@ public final class CameraModel {
         }
     }
 
+    public struct ViewfinderImage: Sendable {
+        public let image: CGImage
+        public let zoom: LensOption?
+    }
+
     public var status: Status {
         if lifecycle == .running, let interruption { .interrupted(interruption) } else { lifecycle }
     }
     public private(set) var pressure = CameraPressure.nominal
     public private(set) var capabilities: CameraCapabilities?
     public private(set) var isCapturing = false
+    private var requestedFlashMode = CameraFlashMode.off
+    public var flashMode: CameraFlashMode {
+        capabilities?.flashModes.contains(requestedFlashMode) == true ? requestedFlashMode : .off
+    }
     private var isSelectingLens = false
-    public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens }
+    private var isChangingExposure = false
+    public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
     public private(set) var lastCapture: PhotoRecord?
     /// 0…1 of the upright frame, until the reticle fades.
     public private(set) var focusPoint: CGPoint?
@@ -45,15 +55,25 @@ public final class CameraModel {
     private var interruption: CameraInterruption?
     private let source: any CameraSource
     private let store: PhotoStore
+    private let viewfinderRenderer: any CameraViewfinderRendering
     private let settings: AppSettings
+    @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
+    @ObservationIgnored private var nextRecipeFrame: ContinuousClock.Instant?
+    @ObservationIgnored private var lastLensSelection: ContinuousClock.Instant?
     @ObservationIgnored private var hasReportedViewfinderFailure = false
     @ObservationIgnored private var focusReset: Task<Void, Never>?
+    private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
 
-    public init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
+    public convenience init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
+        self.init(source: source, store: store, settings: settings, viewfinderRenderer: store.renderService)
+    }
+
+    init(source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering) {
         self.source = source
         self.store = store
         self.settings = settings
+        self.viewfinderRenderer = viewfinderRenderer
         followEvents()
     }
 
@@ -85,9 +105,9 @@ public final class CameraModel {
     public func start() async {
         guard lifecycle != .starting, lifecycle != .running else { return }
         lifecycle = .starting
-        let renderService = store.renderService
+        let renderer = viewfinderRenderer
         // A renderer that can't be prepared fails on the first frame instead; the camera still starts.
-        async let prepared: Void? = try? renderService.prepareViewfinder()
+        async let prepared: Void? = try? renderer.prepareViewfinder()
         let result: Result<CameraCapabilities, CameraError>
         do {
             result = .success(try await source.start(lens: capabilities?.lens ?? .wide))
@@ -112,6 +132,8 @@ public final class CameraModel {
     public func stop() async {
         guard lifecycle == .starting || lifecycle == .running || lifecycle == .unavailable else { return }
         lifecycle = .idle
+        recipeFrames?.finish()
+        recipeFrames = nil
         interruption = nil
         await source.stop()
     }
@@ -123,15 +145,37 @@ public final class CameraModel {
         isSelectingLens = true
         defer { isSelectingLens = false }
         do {
-            capabilities = try await source.select(lens, zoomFactor: zoomFactor)
+            let updated = try await source.select(lens, zoomFactor: zoomFactor)
+            guard lifecycle == .running else { return }
+            lastLensSelection = .now
+            capabilities = updated
         } catch {
-            self.error = error
+            if lifecycle == .running { self.error = error }
+        }
+    }
+
+    public func readExposure() async -> CameraExposure? {
+        guard acceptsInput, let current = capabilities else { return nil }
+        let exposure = await source.readExposure()
+        guard acceptsInput, capabilities == current else { return nil }
+        return exposure
+    }
+
+    public func changeExposure(_ change: CameraExposure.Change) async {
+        guard acceptsInput, let exposure = capabilities?.exposure, exposure.accepts(change) else { return }
+        isChangingExposure = true
+        defer { isChangingExposure = false }
+        do {
+            let updated = try await source.changeExposure(change)
+            if lifecycle == .running { capabilities = updated }
+        } catch {
+            if lifecycle == .running { self.error = error }
         }
     }
 
     /// `point` is 0…1 of the upright frame, top-left origin.
     public func focus(at point: CGPoint) async {
-        guard status == .running else { return }
+        guard acceptsInput else { return }
         focusPoint = point
         focusReset?.cancel()
         focusReset = Task { [focusIndicatorDuration] in
@@ -141,16 +185,23 @@ public final class CameraModel {
         await source.focusAndExpose(at: point)
     }
 
+    public func cycleFlashMode() {
+        guard acceptsInput, let modes = capabilities?.flashModes, modes.count > 1,
+            let current = modes.firstIndex(of: flashMode)
+        else { return }
+        requestedFlashMode = modes[(current + 1) % modes.count]
+    }
+
     public func capture() async {
         guard acceptsInput, let capabilities else { return }
         isCapturing = true
         captureCount += 1
         defer { isCapturing = false }
         let look = recipe.adjustments
-        let resolution = capabilities.resolution(for: settings.resolution)
+        let resolution = capabilities.resolution(for: settings.resolution, flashMode: flashMode)
         let photo: CapturedPhoto
         do {
-            photo = try await source.capture(resolution)
+            photo = try await source.capture(resolution, flashMode: flashMode)
         } catch {
             self.error = error
             return
@@ -162,34 +213,71 @@ public final class CameraModel {
         }
     }
 
-    public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<CGImage> {
+    public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<ViewfinderImage> {
         let frames = source.frames()
-        let renderService = store.renderService
-        let (images, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
+        let renderer = viewfinderRenderer
+        let (images, continuation) = AsyncStream.makeStream(of: ViewfinderImage.self, bufferingPolicy: .bufferingNewest(1))
         let delivery = Task { [weak self] in
             var frameNumber = 0
             for await frame in frames {
                 guard let self else { break }
+                guard canShow(frame) else { continue }
+                let started = ContinuousClock.now
+                if let recipeFrames, nextRecipeFrame.map({ frame.receivedAt >= $0 }) ?? true {
+                    nextRecipeFrame = frame.receivedAt + Self.recipePreviewInterval
+                    recipeFrames.yield(frame)
+                }
                 let look = viewfinderLook(frameNumber: frameNumber)
                 frameNumber += 1
-                let started = ContinuousClock.now
                 let image: CGImage
                 do {
-                    image = try await renderService.viewfinderImage(frame, look, maxDimension: maxDimension)
+                    image = try await renderer.viewfinderImage(frame, look, maxDimension: maxDimension)
                 } catch {
                     reportViewfinderFailure()
                     continue
                 }
+                guard canShow(frame) else { continue }
                 if recordsViewfinderTiming {
                     let shown = ContinuousClock.now
                     viewfinderTiming.record(render: started.duration(to: shown), shownAt: shown)
                 }
-                continuation.yield(image)
+                let zoom = capabilities.flatMap { settings in
+                    settings.lenses.first { $0.lens == settings.lens && $0.zoomFactor == settings.zoomFactor }
+                }
+                continuation.yield(ViewfinderImage(image: image, zoom: zoom))
             }
             continuation.finish()
         }
         continuation.onTermination = { _ in delivery.cancel() }
         return images
+    }
+
+    private func canShow(_ frame: CameraFrame) -> Bool {
+        // Keep the last displayed frame while swapping inputs or rendering an older buffered frame.
+        !isSelectingLens && (lastLensSelection.map { frame.receivedAt >= $0 } ?? true)
+    }
+
+    public func recipePreviews(for recipes: [Recipe]) -> AsyncStream<[Recipe.ID: CGImage]> {
+        let (previews, continuation) = AsyncStream.makeStream(of: [Recipe.ID: CGImage].self, bufferingPolicy: .bufferingNewest(1))
+        let distributor = SourceStream<CameraFrame>.frames()
+        let frames = distributor.makeStream()
+        recipeFrames?.finish()
+        recipeFrames = distributor
+        nextRecipeFrame = nil
+        let renderer = viewfinderRenderer
+        let delivery = Task(priority: .utility) { [weak self, weak distributor] in
+            defer {
+                if let distributor, self?.recipeFrames === distributor { self?.recipeFrames = nil }
+                continuation.finish()
+            }
+            for await frame in frames {
+                let batch = try? await renderer.recipePreviews(frame, recipes: recipes)
+                guard !Task.isCancelled, let distributor, self?.recipeFrames === distributor else { break }
+                if let batch { continuation.yield(batch) }
+            }
+        }
+        continuation.onTermination = { _ in delivery.cancel() }
+        return previews
     }
 
     private func reportViewfinderFailure() {

@@ -22,7 +22,13 @@ struct EmulsionApp: App {
             if LaunchArgument.isPresent(LaunchArgument.componentGallery) {
                 ComponentGallery()
             } else if LaunchArgument.isPresent(LaunchArgument.library) {
-                LibraryScreen().libraryErrorAlert(store)
+                LibraryScreen()
+                    .libraryErrorAlert(store)
+                    .task {
+                        guard LaunchArgument.isPresent(LaunchArgument.sampleLibrary), store.photos.isEmpty else { return }
+                        let sets = LaunchArgument.isPresent(LaunchArgument.sampleGrid) ? 7 : 1
+                        for _ in 0..<sets { try? await store.addSamples() }
+                    }
             } else {
                 CameraScreen()
             }
