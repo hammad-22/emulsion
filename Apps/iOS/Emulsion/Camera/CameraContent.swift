@@ -12,13 +12,16 @@ struct CameraContent: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showsRecipes = false
+    @State private var hasSideSafeArea = false
     @State private var activeExposureControl: ExposureControl?
 
     private let verticalRecipeWidth: CGFloat = 144
+    private let foldedRecipeHeight: CGFloat = 360
 
     var body: some View {
         CameraExposureControls(
-            model: model, activeControl: $activeExposureControl, isWide: isWide, usesVerticalControls: alwaysShowsRecipes
+            model: model, activeControl: $activeExposureControl, isWide: isWide, usesVerticalControls: alwaysShowsRecipes,
+            usesCompactVerticalRuler: usesFoldedControls
         ) {
             if alwaysShowsRecipes {
                 HStack(spacing: FilmLabLayout.compact) {
@@ -38,7 +41,12 @@ struct CameraContent: View {
                 .allowsHitTesting(!showsOverlayRecipes)
                 .accessibilityHidden(showsOverlayRecipes)
         }
-        .padding(.bottom, FilmLabLayout.hairline)
+        .padding(.bottom, isWide ? FilmLabLayout.hairline : 0)
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.safeAreaInsets.leading > 0 || geometry.safeAreaInsets.trailing > 0
+        } action: {
+            hasSideSafeArea = $0
+        }
         .onChange(of: activeExposureControl) { _, control in
             if control != nil { showsRecipes = false }
         }
@@ -57,11 +65,22 @@ struct CameraContent: View {
             ViewfinderView(model: model, dismissOverlay: showsOverlayRecipes ? { setRecipesVisible(false) } : nil) {
                 Group {
                     if showsOverlayRecipes {
-                        recipeStrip(axis: .horizontal)
-                            .padding(.horizontal, FilmLabLayout.inset)
-                            .transition(.opacity)
+                        if usesFoldedControls {
+                            recipeStrip(axis: .vertical)
+                                .frame(width: verticalRecipeWidth, height: foldedRecipeHeight)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .padding(.horizontal, FilmLabLayout.inset)
+                                .transition(.opacity)
+                        } else {
+                            recipeStrip(axis: .horizontal)
+                                .padding(.horizontal, FilmLabLayout.inset)
+                                .transition(.opacity)
+                        }
                     } else if !isWide {
-                        zoomPicker.transition(.opacity)
+                        zoomPicker
+                            .frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
+                            .padding(.horizontal, usesFoldedControls ? FilmLabLayout.inset : 0)
+                            .transition(.opacity)
                     }
                 }
                 .padding(.bottom, FilmLabLayout.gap)
@@ -71,7 +90,7 @@ struct CameraContent: View {
 
     @ViewBuilder private var zoomPicker: some View {
         if let capabilities = model.capabilities, capabilities.lenses.count > 1 {
-            LensPicker(capabilities: capabilities, axis: alwaysShowsRecipes ? .vertical : .horizontal) { option in
+            LensPicker(capabilities: capabilities, axis: alwaysShowsRecipes || usesFoldedControls ? .vertical : .horizontal) { option in
                 await model.select(option.lens, zoomFactor: option.zoomFactor)
             }
             .disabled(!model.acceptsInput)
@@ -99,6 +118,9 @@ struct CameraContent: View {
     }
 
     private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
+
+    // The cover display's side safe area belongs to the system status and camera area.
+    private var usesFoldedControls: Bool { !isWide && hasSideSafeArea }
 
     private var isWide: Bool { horizontalSizeClass == .regular || verticalSizeClass == .compact }
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }

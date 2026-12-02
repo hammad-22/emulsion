@@ -2,6 +2,22 @@ import XCTest
 
 final class CameraUITests: XCTestCase {
     @MainActor
+    func testCompactViewfinderReachesTheLeftEdge() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        guard shutter.frame.minY >= viewfinder.frame.maxY else { throw XCTSkip("The compact camera uses its capture row below the image.") }
+
+        XCTAssertEqual(viewfinder.frame.minX, app.frame.minX, accuracy: 1)
+        XCTAssertEqual(viewfinder.frame.midX, shutter.frame.midX, accuracy: 1)
+        XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
+        keepScreenshot(app, named: "Camera viewfinder across the compact canvas")
+    }
+
+    @MainActor
     func testExposureReadoutsOpenIndividualControls() {
         let app = XCUIApplication()
         app.launch()
@@ -25,10 +41,13 @@ final class CameraUITests: XCTestCase {
         let ultraWideLens = app.buttons["Ultra Wide, 0.5×"]
         XCTAssertTrue(wideLens.waitForExistence(timeout: 5))
         let zoomIsVertical = abs(wideLens.frame.midY - ultraWideLens.frame.midY) > abs(wideLens.frame.midX - ultraWideLens.frame.midX)
+        let isFoldedVertical = zoomIsVertical && captureButton.frame.minY >= originalFrame.maxY
+        let stop: CGFloat = isFoldedVertical ? 14 : 28
 
         let shutterCenter = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         shutterCenter.press(
-            forDuration: 0.05, thenDragTo: shutterCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -56) : CGVector(dx: -56, dy: 0)))
+            forDuration: 0.05,
+            thenDragTo: shutterCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -2 * stop) : CGVector(dx: -2 * stop, dy: 0)))
         XCTAssertEqual(shutter.value as? String, "1/125")
         XCTAssertEqual(iso.value as? String, "100")
         XCTAssertFalse(app.buttons["Done"].exists)
@@ -39,7 +58,7 @@ final class CameraUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Recipe"].exists)
         XCTAssertEqual(viewfinder.frame, originalFrame)
         XCTAssertTrue(scale.frame.intersection(viewfinder.frame).isEmpty)
-        if zoomIsVertical {
+        if zoomIsVertical && !isFoldedVertical {
             XCTAssertGreaterThan(scale.frame.height, scale.frame.width)
             XCTAssertEqual(shutter.frame.midX, iso.frame.midX, accuracy: 1)
             XCTAssertLessThan(shutter.frame.midY, iso.frame.midY)
@@ -52,7 +71,7 @@ final class CameraUITests: XCTestCase {
         iso.tap()
         let scaleCenter = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         scaleCenter.press(
-            forDuration: 0.05, thenDragTo: scaleCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -28) : CGVector(dx: -28, dy: 0)))
+            forDuration: 0.05, thenDragTo: scaleCenter.withOffset(zoomIsVertical ? CGVector(dx: 0, dy: -stop) : CGVector(dx: -stop, dy: 0)))
         XCTAssertEqual(iso.value as? String, "140")
         XCTAssertEqual(shutter.value as? String, "1/125")
         app.buttons["Auto Exposure"].tap()
@@ -63,6 +82,17 @@ final class CameraUITests: XCTestCase {
         iso.tap()
         XCTAssertFalse(app.buttons["Auto Exposure"].exists)
         XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
+
+        let recipe = app.buttons["Recipe"]
+        if recipe.exists {
+            recipe.tap()
+            let everyday = app.buttons["Everyday"]
+            let warmLight = app.buttons["Warm Light"]
+            XCTAssertTrue(warmLight.waitForExistence(timeout: 5))
+            let isVertical = abs(everyday.frame.midY - warmLight.frame.midY) > abs(everyday.frame.midX - warmLight.frame.midX)
+            XCTAssertEqual(isVertical, isFoldedVertical)
+            XCTAssertEqual(viewfinder.frame, originalFrame)
+        }
     }
 
     @MainActor
