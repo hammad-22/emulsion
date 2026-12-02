@@ -391,6 +391,7 @@ extension RenderServiceTests {
         service.open(url)
         signalReopened.yield()
         await closing.value
+        await service.setReleaseGate(nil)
         #expect(await service.keptDecoderURL == url)
     }
 

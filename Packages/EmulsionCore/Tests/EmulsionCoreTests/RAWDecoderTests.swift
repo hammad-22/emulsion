@@ -56,7 +56,9 @@ struct RAWDecoderTests {
             let fresh = try Self.developer.develop(data, maxDimension: maxDimension, whiteBalance: whiteBalance)
             let difference = RAWDevelopSupport.worstRelativeDifference(
                 Fixtures.linear(kept.image), Fixtures.linear(fresh.image), floor: RAWDevelopSupport.halfFloatFloor)
-            #expect(difference <= Self.sameDevelopTolerance, "white balance \(String(describing: whiteBalance)): \(difference)")
+            #expect(
+                difference <= Self.sameDevelopTolerance,
+                "white balance \(String(describing: whiteBalance)): \(difference), \(difference * 1024) half-float steps")
             #expect(kept.exposureAnchorStops == fresh.exposureAnchorStops)
             #expect(kept.asShotWhiteBalance == fresh.asShotWhiteBalance)
             #expect(kept.contract == .sceneReferred)
