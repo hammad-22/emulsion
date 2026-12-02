@@ -48,7 +48,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public static let grainSeedCount = 1 << 23
 
     /// The grain seed for a name (a file's or a bundled sample's): FNV-1a 32-bit of its UTF-8, mod `grainSeedCount`.
-    public static func grainSeed(forName name: String) -> Double {
+    static func grainSeed(forName name: String) -> Double {
         let hash = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
         return Double(Int(hash) % grainSeedCount)
     }
