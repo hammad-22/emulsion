@@ -1,9 +1,12 @@
+import EmulsionKit
 import SwiftUI
 import UIKit
 
 @MainActor
 final class ViewfinderDisplay {
     let view = UIView()
+    private var zoom: LensOption?
+    private static let lensDissolveDuration = 0.22
 
     init() {
         view.backgroundColor = .black
@@ -12,8 +15,17 @@ final class ViewfinderDisplay {
         view.isUserInteractionEnabled = false
     }
 
-    func show(_ image: CGImage) {
-        view.layer.contents = image
+    func show(_ frame: CameraModel.ViewfinderImage, animated: Bool) {
+        let layer = view.layer
+        if animated, let zoom, let nextZoom = frame.zoom, zoom != nextZoom {
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = Self.lensDissolveDuration
+            transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(transition, forKey: "lensDissolve")
+        }
+        zoom = frame.zoom
+        layer.contents = frame.image
     }
 }
 

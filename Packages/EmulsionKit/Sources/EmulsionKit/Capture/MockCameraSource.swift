@@ -14,17 +14,22 @@ public actor MockCameraSource: CameraSource {
     private let startError: CameraError?
     private let captureError: CameraError?
     private let lenses: [LensOption]
+    private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
+    private let automaticallyDeliversFrames: Bool
     private nonisolated let stream = SourceStream.frames()
     private nonisolated let eventStream = SourceStream.events()
     private var lens = CameraLens.wide
     private var zoomFactor = 1.0
+    private var automaticISO: Float = 100
+    private var manualExposure: (shutterSeconds: Double, iso: Float)?
     private var delivery: Task<Void, Never>?
     private var isInterrupted = false
     private var samples: [CGImage] = []
 
-    var isRunning: Bool { delivery != nil }
+    private(set) var isRunning = false
     private(set) var lastFocusPoint: CGPoint?
+    private(set) var lastCaptureFlashMode: CameraFlashMode?
     private(set) var lastCaptureResolution: AppSettings.Resolution?
 
     private static let defaultLenses = [
@@ -42,12 +47,15 @@ public actor MockCameraSource: CameraSource {
 
     init(
         startError: CameraError? = nil, captureError: CameraError? = nil, lenses: [LensOption] = defaultLenses,
-        captureGate: CaptureGate? = nil
+        captureGate: CaptureGate? = nil, flashModes: [CameraFlashMode] = CameraFlashMode.allCases,
+        automaticallyDeliversFrames: Bool = true
     ) {
         self.startError = startError
         self.captureError = captureError
         self.lenses = lenses
         self.captureGate = captureGate
+        self.flashModes = flashModes
+        self.automaticallyDeliversFrames = automaticallyDeliversFrames
     }
 
     struct CaptureGate {
@@ -71,12 +79,14 @@ public actor MockCameraSource: CameraSource {
     public func start(lens: CameraLens) throws(CameraError) -> CameraCapabilities {
         if let startError { throw startError }
         guard !lenses.isEmpty else { throw .unavailable }
-        if samples.isEmpty { samples = PhotoStore.sampleURLs.compactMap(Self.panningSample) }
+        if automaticallyDeliversFrames, samples.isEmpty { samples = PhotoStore.sampleURLs.compactMap(Self.panningSample) }
         if self.lens != lens || !lenses.contains(where: { $0.lens == lens }) {
             self.lens = lenses.contains { $0.lens == lens } ? lens : lenses[0].lens
             zoomFactor = 1
+            manualExposure = nil
         }
-        if delivery == nil { delivery = Task { await deliverFrames() } }
+        isRunning = true
+        if automaticallyDeliversFrames, delivery == nil { delivery = Task { await deliverFrames() } }
         return capabilities
     }
 
@@ -84,21 +94,48 @@ public actor MockCameraSource: CameraSource {
         delivery?.cancel()
         delivery = nil
         isInterrupted = false
+        isRunning = false
     }
+
+    func sendFrame(_ frame: CameraFrame) { stream.yield(frame) }
+
+    func finishFrames() { stream.finish() }
 
     public func select(_ lens: CameraLens, zoomFactor: Double) throws(CameraError) -> CameraCapabilities {
         guard lenses.contains(where: { $0.lens == lens && $0.zoomFactor == zoomFactor }) else { throw .unavailable }
+        if self.lens != lens { manualExposure = nil }
         self.lens = lens
         self.zoomFactor = zoomFactor
         return capabilities
+    }
+
+    public func readExposure() -> CameraExposure? {
+        isRunning ? simulatedExposure : nil
+    }
+
+    public func changeExposure(_ change: CameraExposure.Change) throws(CameraError) -> CameraCapabilities {
+        let exposure = simulatedExposure
+        guard exposure.accepts(change) else { throw .unavailable }
+        switch change {
+        case .automatic: manualExposure = nil
+        case .shutter(let seconds): manualExposure = (seconds, exposure.iso)
+        case .iso(let iso): manualExposure = (exposure.shutterSeconds, iso)
+        case .aperture: throw .unavailable
+        }
+        return capabilities
+    }
+
+    func simulateMeteredISO(_ iso: Float) {
+        automaticISO = iso
     }
 
     public func focusAndExpose(at framePoint: CGPoint) {
         lastFocusPoint = framePoint
     }
 
-    public func capture(_ resolution: AppSettings.Resolution) async throws(CameraError) -> CapturedPhoto {
+    public func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto {
         lastCaptureResolution = resolution
+        lastCaptureFlashMode = flashMode
         if let captureGate {
             captureGate.started.yield()
             for await _ in captureGate.release { break }
@@ -113,7 +150,24 @@ public actor MockCameraSource: CameraSource {
     private var capabilities: CameraCapabilities {
         CameraCapabilities(
             lenses: lenses, lens: lens, zoomFactor: zoomFactor, rawFormat: .proRAW,
-            supportsFullResolution: lens != .ultraWide && zoomFactor == 1)
+            supportsFullResolution: lens != .ultraWide && zoomFactor == 1, exposure: simulatedExposure,
+            flashModes: flashModes)
+    }
+
+    private var simulatedExposure: CameraExposure {
+        // A deterministic fixed-aperture camera fixture.
+        let aperture: Float =
+            switch lens {
+            case .ultraWide: 2.2
+            case .wide: 1.8
+            case .telephoto: 2.8
+            }
+        return CameraExposure(
+            isManual: manualExposure != nil, shutterSeconds: manualExposure?.shutterSeconds ?? 1.0 / 60,
+            iso: manualExposure?.iso ?? automaticISO, aperture: aperture,
+            shutterStops: CameraExposure.shutterStops(in: (1.0 / 4_000)...(1.0 / 3)),
+            isoStops: CameraExposure.isoStops(in: 50...1_600),
+            apertureStops: [])
     }
 
     private var sampleIndex: Int { lenses.filter { $0.zoomFactor == 1 }.firstIndex { $0.lens == lens } ?? 0 }
