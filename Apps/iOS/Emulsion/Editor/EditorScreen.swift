@@ -12,6 +12,9 @@ struct EditorScreen: View {
         Group {
             if let session {
                 EditorContent(session: session)
+                    #if LAB
+                        .labEditor(session: session)
+                    #endif
             } else if store.photo(photoID) == nil {
                 ContentUnavailableView("Photo Deleted", systemImage: "photo")
             }
