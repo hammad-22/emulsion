@@ -5,7 +5,7 @@ final class AccessibilityUITests: XCTestCase {
     @MainActor
     func testEmptyLibraryActionsAtLargestText() throws {
         let app = try XCUIApplication.launchEmptyLibrary(XCUIApplication.Presentation.largestText)
-        XCTAssertTrue(app.buttons["Try Sample Photos"].isHittable)
+        XCTAssertFalse(app.buttons["Try Sample Photos"].exists)
         XCTAssertTrue(app.buttons["Import"].isHittable)
         try keepProof(app, named: "Empty library AX5")
         try app.audit([.textClipped, .sufficientElementDescription, .trait])
