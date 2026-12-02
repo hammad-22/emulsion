@@ -446,7 +446,8 @@ public actor RenderService {
     }
 
     /// Releases a closed photo's decoder, and its previews that carry the measured clipped light it no longer holds.
-    private func release(_ url: URL) {
+    private func release(_ url: URL) async {
+        await releaseGate?()
         if openDecoder?.url != openPhoto.withLock({ $0 }) { openDecoder = nil }
         guard openPhoto.withLock({ $0 }) != url else { return }
         if queuedWhiteBalanceFit?.url == url { queuedWhiteBalanceFit?.task.cancel() }
@@ -487,6 +488,10 @@ public actor RenderService {
     enum ClippedLightMeasurementStage: Sendable { case beforeDevelop, beforeKeeping }
     /// Awaited by every clipped-light measurement at each stage, so a test can hold it there; nil (no wait) in the app.
     private(set) var clippedLightMeasurementGate: (@Sendable (ClippedLightMeasurementStage) async -> Void)?
+    /// Awaited by a closed photo's release before it looks at what is open, so a test can reopen the photo first; nil
+    /// (no wait) in the app.
+    private(set) var releaseGate: (@Sendable () async -> Void)?
+    func setReleaseGate(_ gate: (@Sendable () async -> Void)?) { releaseGate = gate }
     func setClippedLightMeasurementGate(_ gate: (@Sendable (ClippedLightMeasurementStage) async -> Void)?) {
         clippedLightMeasurementGate = gate
     }
