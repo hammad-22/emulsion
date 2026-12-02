@@ -121,10 +121,14 @@ struct PhotoStoreTests {
         #expect(Adjustments.defaults(for: record.id).seed == 0x12_3400)
     }
 
-    @Test func samplePrintsEachHaveTheirOwnGrain() {
-        let seeds = PhotoStore.sampleURLs.map { Adjustments.sample(named: $0.lastPathComponent).seed }
+    /// Samples now appear only as library photos (the empty library's prints are gone, #79), so each gets its photo's
+    /// own grain seed.
+    @Test func importedSamplesEachHaveTheirOwnGrain() async throws {
+        let library = TestLibrary()
+        try await library.store.addSamples()
+        let seeds: [Double] = library.store.photos.map(\.adjustments.seed)
+        #expect(seeds.count == PhotoStore.sampleURLs.count)
         #expect(Set(seeds).count == seeds.count)
-        #expect(seeds.allSatisfy { $0 >= 0 && $0 < Double(Adjustments.grainSeedCount) && $0.rounded() == $0 })
     }
 
     @Test func samplesImportAndRender() async throws {

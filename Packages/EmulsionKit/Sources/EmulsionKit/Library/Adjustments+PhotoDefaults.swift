@@ -16,12 +16,4 @@ extension Adjustments {
         rest.seed = seed
         return rest
     }
-
-    /// A look for a bundled sample shown outside the library (the empty library's prints), seeded from its file name
-    /// so each sample shows its own grain.
-    public static func sample(named name: String) -> Adjustments {
-        var adjustments = Adjustments()
-        adjustments.seed = grainSeed(forName: name)
-        return adjustments
-    }
 }
