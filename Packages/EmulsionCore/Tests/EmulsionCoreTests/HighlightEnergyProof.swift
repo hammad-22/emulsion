@@ -33,7 +33,7 @@ struct HighlightEnergyProof {
         var measuredStops: Double? { trueStops.flatMap { t in errorStops.map { t + $0 } } }
     }
 
-    @Test(arguments: HighlightTruthScenes.all().map(\.name))
+    @Test(arguments: TestEnvironment.highlightScenes(HighlightTruthScenes.all().map(\.name)))
     func recoveredStopsAgainstTruth(sceneName: String) throws {
         let scene = try #require(HighlightTruthScenes.all().first { $0.name == sceneName })
         var lines = [

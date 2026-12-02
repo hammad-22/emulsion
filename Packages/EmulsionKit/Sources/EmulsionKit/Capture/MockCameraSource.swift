@@ -18,9 +18,10 @@ public actor MockCameraSource: CameraSource {
     private let captureGate: CaptureGate?
     private let canned: CannedCapture?
     private let darkFramesFail: Bool
-    /// Dark frames that never arrive in time, as a capture whose completion never fires; and the wait for them.
+    /// Dark frames that never arrive in time, as a capture whose completion never fires; and the wait for them: nil waits
+    /// for the frames however long they take, so a slow test machine can't turn a delivery into a timeout.
     private let darkFramesHang: Bool
-    private let darkFrameTimeout: Duration
+    private let darkFrameTimeout: Duration?
     private let automaticallyDeliversFrames: Bool
     private nonisolated let stream = SourceStream.frames()
     private nonisolated let eventStream = SourceStream.events()
@@ -57,7 +58,7 @@ public actor MockCameraSource: CameraSource {
         startError: CameraError? = nil, captureError: CameraError? = nil, lenses: [LensOption] = defaultLenses,
         captureGate: CaptureGate? = nil, flashModes: [CameraFlashMode] = CameraFlashMode.allCases,
         automaticallyDeliversFrames: Bool = true, canned: CannedCapture? = nil, darkFramesFail: Bool = false,
-        darkFramesHang: Bool = false, darkFrameTimeout: Duration = DarkFrameDeadline.timeout
+        darkFramesHang: Bool = false, darkFrameTimeout: Duration? = nil
     ) {
         self.startError = startError
         self.captureError = captureError
@@ -173,8 +174,13 @@ public actor MockCameraSource: CameraSource {
             return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main, highlightReport: report)
         }
         darkFrameRequests.append(highlightBracket)
-        let outcome = await DarkFrameDeadline.result(within: darkFrameTimeout) {
-            await self.darkFrames(highlightBracket, after: main, fallback: data)
+        let outcome: ([CapturedDarkFrame], HighlightCaptureReport)?
+        if let darkFrameTimeout {
+            outcome = await DarkFrameDeadline.result(within: darkFrameTimeout) {
+                await self.darkFrames(highlightBracket, after: main, fallback: data)
+            }
+        } else {
+            outcome = await darkFrames(highlightBracket, after: main, fallback: data)
         }
         let (frames, report) = outcome ?? ([], .unavailable(.darkFramesTimedOut, requested: highlightBracket, main: main))
         return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main, darkFrames: frames, highlightReport: report)

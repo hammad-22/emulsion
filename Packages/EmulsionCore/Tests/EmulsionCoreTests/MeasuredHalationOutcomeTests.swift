@@ -35,7 +35,7 @@ struct MeasuredHalationOutcomeTests {
     /// Red excess (halation on minus off, display codes) at most `rimRadiusMillimetres` outside each region's bright
     /// light (truth over half the clip), largest value; with the measured map from dark frames {5, 10} and with the look's
     /// estimate, for Night Glow and Tungsten 800 without grain. Not the glints: their whole surface is that bright.
-    @Test(arguments: HighlightTruthScenes.all().map(\.name).filter { $0 != "specularGlints" })
+    @Test(arguments: TestEnvironment.highlightScenes(HighlightTruthScenes.all().map(\.name).filter { $0 != "specularGlints" }))
     func rimsWithTheMeasuredMap(sceneName: String) throws {
         let scene = try #require(HighlightTruthScenes.all().first { $0.name == sceneName })
         let capture = scene.capture(darkFrames: [5, 10], addsNoise: true)

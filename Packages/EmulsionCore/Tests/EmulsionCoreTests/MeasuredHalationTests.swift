@@ -67,7 +67,7 @@ struct MeasuredHalationTests {
     }
 
     /// Measured: light within 2e-6 relative, shares within 1e-7.
-    @Test(arguments: HighlightTruthScenes.all().map(\.name) + ["nightLamps×3"])
+    @Test(arguments: TestEnvironment.highlightScenes(HighlightTruthScenes.all().map(\.name) + ["nightLamps×3"]))
     func gpuMapMatchesItsMirror(sceneName: String) throws {
         let scene =
             sceneName == "nightLamps×3"

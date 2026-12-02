@@ -16,7 +16,7 @@ struct MeasuredPreviewConservationTests {
     /// The added light of a preview within this share of full size's, per channel.
     static let tolerance = 0.02
 
-    @Test(arguments: scenes, [false, true])
+    @Test(arguments: TestEnvironment.highlightScenes(scenes, ci: ["nightLamps", "adjacentLamps"]), [false, true])
     func previewsAddTheFullSizeLight(_ name: String, measuredMap: Bool) throws {
         let scene =
             switch name {

@@ -11,5 +11,9 @@ enum TestEnvironment: String {
     case highlightProof = "EMULSION_MOV158_PROOF"
 
     var value: String? { ProcessInfo.processInfo.environment[rawValue] }
+    /// `all`, or with `highlightProof` off (CI) only the names in `ci`: the slow scenes' cases are proofs, not guards.
+    static func highlightScenes(_ all: [String], ci: Set<String> = ["nightLamps", "daylightSmallBulbs"]) -> [String] {
+        highlightProof.isSet ? all : all.filter(ci.contains)
+    }
     var isSet: Bool { value != nil }
 }
