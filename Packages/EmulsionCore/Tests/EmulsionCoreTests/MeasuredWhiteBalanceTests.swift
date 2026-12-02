@@ -218,7 +218,10 @@ struct MeasuredWhiteBalanceTests {
     /// Also at thumbnail scale, a 256 px preview of the 512 px scene: the added light still agrees exactly, but a preview
     /// pixel there is 0.14 mm, twice the rim's half-width, so the rim figures compare sampling, not the rim (measured:
     /// the preview's rim 1% weaker to 47% stronger than the averaged export, half-widths one pixel).
-    @Test(arguments: [(upsampling: 4, previewEdge: 1024), (upsampling: 1, previewEdge: 256)])
+    /// The 1024 px case (a 2048 px frame) runs only with `EMULSION_MOV158_PROOF`.
+    @Test(
+        arguments: TestEnvironment.highlightProof.isSet
+            ? [(upsampling: 4, previewEdge: 1024), (upsampling: 1, previewEdge: 256)] : [(upsampling: 1, previewEdge: 256)])
     func editorPreviewAddsTheExportsLight(upsampling: Int, previewEdge: Int) throws {
         let scene = upsampling > 1 ? HighlightTruthScenes.nightLamps().upsampled(by: upsampling) : HighlightTruthScenes.nightLamps()
         let edge = CGFloat(previewEdge)

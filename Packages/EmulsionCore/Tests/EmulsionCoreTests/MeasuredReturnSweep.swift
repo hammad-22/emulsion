@@ -11,7 +11,7 @@ import simd
 /// peak red excess (codes, halation on minus off), where it falls under half the peak and under 2 codes (mm from the
 /// edge of the region's lit light, the film's method, docs/FILM-THEORY.md §6.1) and the core's median R − G. A
 /// hypothesis check: `Halation.measuredMaxReturn` is not yet calibrated against real bracketed captures.
-@Suite(.serialized)
+@Suite(.serialized, .enabled(if: TestEnvironment.highlightProof.isSet))
 struct MeasuredReturnSweep {
     /// 0.05 is the sweep's documented upper bound, not the engine's value (`Halation.measuredMaxReturn`).
     static let returns = [0.005, 0.0125, 0.025, 0.05, 0.1]

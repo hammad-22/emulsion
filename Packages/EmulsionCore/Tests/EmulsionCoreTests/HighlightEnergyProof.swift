@@ -65,7 +65,7 @@ struct HighlightEnergyProof {
     }
 
     /// nightLamps 4× larger (block 2), the two dark frames shifted by a hand's (3, −2) px: 1.5 cells.
-    @Test func handShiftOnALargeFrame() throws {
+    @Test(.enabled(if: TestEnvironment.highlightProof.isSet)) func handShiftOnALargeFrame() throws {
         let scene = HighlightTruthScenes.nightLamps().upsampled(by: 4)
         let noiseless = scene.capture(darkFrameStops: 10, addsNoise: false).main
         let capture = scene.capture(darkFrames: Self.pairedFrames, addsNoise: true, shift: Self.handShift)

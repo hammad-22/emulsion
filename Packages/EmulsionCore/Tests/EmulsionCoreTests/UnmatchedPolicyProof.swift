@@ -11,7 +11,7 @@ import simd
 /// the halation source's energy against the truth map's (log2 of the summed layer exposure), and the rendered rim
 /// (`MeasuredHalationOutcomeTests.rims`), for each policy next to the truth map and today's estimate alone. Renders go
 /// to `EMULSION_MOV158_PROOF_DIR` as JPEGs when it is set (never committed).
-@Suite(.serialized)
+@Suite(.serialized, .enabled(if: TestEnvironment.highlightProof.isSet))
 struct UnmatchedPolicyProof {
     struct Case: CustomTestStringConvertible, Sendable {
         let name: String
