@@ -177,7 +177,7 @@ extension RenderServiceTests {
         await service.setClippedLightMeasurementGate { await gate.pass($0) }
         service.open(url)
         let refinement = try #require(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024).refinement)
-        await gate.held()
+        try await gate.held()
         let reads = await service.fileReadCount
         await service.close(url).value
         await gate.release()
@@ -211,7 +211,6 @@ extension RenderServiceTests {
 private actor MeasurementGate {
     let stage: RenderService.ClippedLightMeasurementStage
     private var arrived = false
-    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
     private var releaseWaiter: CheckedContinuation<Void, Never>?
 
     init(holding stage: RenderService.ClippedLightMeasurementStage) { self.stage = stage }
@@ -219,16 +218,20 @@ private actor MeasurementGate {
     func pass(_ reached: RenderService.ClippedLightMeasurementStage) async {
         guard reached == stage else { return }
         arrived = true
-        for waiter in arrivalWaiters { waiter.resume() }
-        arrivalWaiters = []
         await withCheckedContinuation { releaseWaiter = $0 }
     }
 
-    /// Returns once the measurement waits at the stage.
-    func held() async {
-        guard !arrived else { return }
-        await withCheckedContinuation { arrivalWaiters.append($0) }
+    /// Returns once the measurement waits at the stage; throws if it hasn't arrived within `limit`, so a measurement that
+    /// never reaches the stage fails the test instead of hanging it.
+    func held(within limit: Duration = .seconds(60)) async throws {
+        let deadline = ContinuousClock.now + limit
+        while !arrived {
+            guard ContinuousClock.now < deadline else { throw StageNotReached(stage: stage) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
+
+    struct StageNotReached: Error { let stage: RenderService.ClippedLightMeasurementStage }
 
     func release() {
         releaseWaiter?.resume()
