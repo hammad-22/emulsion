@@ -26,7 +26,20 @@ struct FullSizeRenderTests {
         return look
     }()
 
-    @Test(arguments: [("halation", look), ("tungsten800", tungsten800)])
+    /// Tungsten 800 with a light leak (MOV-150): the regression cases' band and deep fog
+    /// (`LightLeakTests.theRegressionLeaksAreABandAndAFog`).
+    static let band = RegressionCase.tungsten800Bands.lightLeakVariation
+    static let fog = RegressionCase.tungsten800Fog.lightLeakVariation
+
+    static func leaked(_ amount: Double, _ variation: Int) -> (String, Adjustments) {
+        var look = tungsten800
+        (look.lightLeak, look.lightLeakVariation) = (amount, variation)
+        return ("tungsten800 leak \(amount) variation \(variation)", look)
+    }
+
+    @Test(arguments: [
+        ("halation", look), ("tungsten800", tungsten800), leaked(0.6, band), leaked(1, band), leaked(0.6, fog), leaked(1, fog),
+    ])
     func fullSizeRendersMatchAnIndependentDecode(_ lookName: String, _ look: Adjustments) throws {
         let urls = try RAWDevelopSupport.sampleURLs()
         try #require(!urls.isEmpty, "EMULSION_RAW_SAMPLES lists no .dng files")
@@ -51,6 +64,10 @@ struct FullSizeRenderTests {
                 let uncached = TileComparison.pixels(try Self.renderUncached(renderer.render(Self.uncachedRead(developed), look)))
                 for (label, pixels) in [("render", rendered), ("uncached read", uncached)] {
                     let bad = TileComparison.badTiles(pixels, against: reference)
+                    if let worst = TileComparison.tiles(pixels, against: reference)?.max(by: { $0.codes < $1.codes }) {
+                        print(
+                            String(format: "%@ %@ %d: worst tile %.2f codes at (%d, %d)", name, label, run, worst.codes, worst.x, worst.y))
+                    }
                     #expect(bad.isEmpty, "\(name) \(label) \(run): \(bad.count) tiles off, first \(bad.first.map { "\($0)" } ?? "")")
                     outputs[label, default: []].insert(Data(pixels.bytes))
                 }

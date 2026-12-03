@@ -37,6 +37,9 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public var highlightEnergyStops: Double = 0
     /// Scan toning amount (0…1; 0 off); artistic (`ScanToning`).
     public var scanToning: Double = 0
+    /// Light leak amount (0…1; 0 off) and which leak (`lightLeakVariationRange`); artistic (`LightLeak`).
+    public var lightLeak: Double = 0
+    public var lightLeakVariation = 0
 
     public init() {}
 
@@ -56,6 +59,8 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public static let amountRange = 0.0...1.0
     static let ratingRange = -2.0...2.0
     static let highlightEnergyRange = 0.0...10.0
+    /// The light leak's variations: whole numbers the kernel holds exactly.
+    static let lightLeakVariationRange = 0...(LightLeak.variationCount - 1)
 
     /// The default edit in `process`, where Reset returns a control: the digicam process has its own Noise and Processing.
     public static func defaults(for process: RenderProcess) -> Adjustments {
@@ -83,6 +88,8 @@ public struct Adjustments: Codable, Hashable, Sendable {
         a.ratingStops = ratingStops.clamped(to: Self.ratingRange)
         a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
         a.scanToning = scanToning.clamped(to: Self.amountRange)
+        a.lightLeak = lightLeak.clamped(to: Self.amountRange)
+        a.lightLeakVariation = lightLeakVariation.clamped(to: Self.lightLeakVariationRange)
         return a
     }
 
@@ -90,6 +97,18 @@ public struct Adjustments: Codable, Hashable, Sendable {
     /// change these tests: both ranges start at 0.
     public var usesClippedHighlightEstimate: Bool {
         process == .film && halation > 0 && highlightEnergyStops > 0
+    }
+
+    /// A different light leak variation, picked at random (the editor's Shuffle).
+    mutating func shuffleLightLeak<Generator: RandomNumberGenerator>(using generator: inout Generator) {
+        var next = lightLeakVariation
+        while next == lightLeakVariation { next = Int.random(in: Self.lightLeakVariationRange, using: &generator) }
+        lightLeakVariation = next
+    }
+
+    public mutating func shuffleLightLeak() {
+        var generator = SystemRandomNumberGenerator()
+        shuffleLightLeak(using: &generator)
     }
 }
 
@@ -116,6 +135,8 @@ extension Adjustments {
         try decode(.ratingStops, into: &ratingStops)
         try decode(.highlightEnergyStops, into: &highlightEnergyStops)
         try decode(.scanToning, into: &scanToning)
+        try decode(.lightLeak, into: &lightLeak)
+        try decode(.lightLeakVariation, into: &lightLeakVariation)
         // A backing, stock or process a later version added is unknown here: keep the default (rem-jet, the standard
         // stock, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
         func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {

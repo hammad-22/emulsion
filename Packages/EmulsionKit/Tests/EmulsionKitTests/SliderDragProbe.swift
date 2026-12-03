@@ -63,6 +63,13 @@ struct SliderDragProbe {
         var halation = estimate
         halation.highlightEnergyStops = 0
         let halationWhiteBalance = try await drag(halation, whiteBalance)
+        // The Tungsten 800 look with a light leak (MOV-150): dragging the leak itself, and Warmth with the leak at 0.6.
+        let tungsten800 = try #require(CuratedLooks.recipes.first { $0.adjustments.stock == .tungsten }).adjustments
+        var leaked = tungsten800
+        (leaked.lightLeak, leaked.lightLeakVariation) = (0.6, 4)
+        let tungstenWarmth = try await drag(tungsten800, warmth)
+        let leakedWarmth = try await drag(leaked, warmth)
+        let leakDrag = try await drag(leaked) { a, amount in a.lightLeak = amount }
         print(
             String(
                 format:
@@ -74,5 +81,9 @@ struct SliderDragProbe {
                 format:
                     "  clipped-highlight estimate on: first render %.0f ms, full-size measurement %.0f ms; Warmth drag %.0f updates/s; white balance drag %.0f updates/s (%.0f without the estimate)",
                 estimateOn / .milliseconds(1), measurement / .milliseconds(1), estimateWarmth, estimateWhiteBalance, halationWhiteBalance))
+        print(
+            String(
+                format: "  Tungsten 800: Warmth drag %.0f updates/s; with light leak 0.6 %.0f; light leak drag %.0f",
+                tungstenWarmth, leakedWarmth, leakDrag))
     }
 }

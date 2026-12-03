@@ -8,7 +8,7 @@ struct Kernels {
     let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain: CIColorKernel
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
-    let printGrain, scanToning, lightnessGuide, localTone: CIColorKernel
+    let printGrain, scanToning, lightLeak, lightnessGuide, localTone: CIColorKernel
     let mirroredEdges: CIWarpKernel
     let gaussianPass, halationTentAverage, halationConvolution: CIKernel
 
@@ -27,6 +27,7 @@ struct Kernels {
         halationSourceClipped = try load("halationSourceClipped")
         printGrain = try load("printGrain")
         scanToning = try load("scanToning")
+        lightLeak = try load("lightLeak")
         lightnessGuide = try load("lightnessGuide")
         localTone = try load("localTone")
         mirroredEdges = try CIWarpKernel(functionName: "mirroredEdges", fromMetalLibraryData: data)

@@ -78,8 +78,9 @@ float3 fitP3(float3 rgb) {
 // Each extern "C" kernel packs these, once, into a FilmArgs (rows as float3) for the functions below.
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
-// filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone.
-// Halation (filmSystem, filmSystemRelative): the scene sampler is followed by `glow` (halationConvolution: rgb = the glow G
+// filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone; its scene sampler (the light
+// as exposed) is followed by `original` (the photo's scene estimate without a leak).
+// Halation (filmSystem, filmSystemRelative): the scene sampler (and `original`) is followed by `glow` (halationConvolution: rgb = the glow G
 // per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
 // baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
 // packed by Halation.swift). filmSystemPlain and filmSystemRelativePlain (halation off) take the same arguments
@@ -149,6 +150,11 @@ float3 filmRender(float3 logE, FilmArgs f) {
     return exp10(-(dPrint-paper));
 }
 
+// Highlight chroma retention rises over retentionOnsetStops; over retentionWhiteStops its target turns to the neutral
+// print's white and its weight to 1 (brightest channel's stops over mid-gray; FilmModel.retentionWeight); artistic.
+constant float2 retentionOnsetStops=float2(1.5,4.0);
+constant float2 retentionWhiteStops=float2(6.0,9.0);
+
 // q (the light the layers see) and logE (their log exposure, see exposeLayers) → displayed print
 // (display-linear P3) before the gamut fit: filmRender plus highlight chroma retention (misc.w),
 // which blends bright saturated light toward a ratio-preserving rendering through the same neutral
@@ -156,10 +162,14 @@ float3 filmRender(float3 logE, FilmArgs f) {
 float3 filmPrint(float3 q, float3 logE, FilmArgs f) {
     float3 o=filmRender(logE,f);
     float m=max(max(q.x,q.y),max(q.z,layerExposureFloor));
-    float w=f.misc.w*smoothstep(1.5,4.0,log2(m/0.18));
+    float stops=log2(m/0.18);
+    float white=smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,stops);
+    float onset=f.misc.w*smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops);
+    float w=onset+(1.0-onset)*white;
     if(w>0.0) {
         float g=filmRender(logExposure(layerExposure(float3(m),f)),f).y;
-        o=mix(o,q*(g/m),w);
+        float3 ratio=q*(g/m);
+        o=mix(o,ratio+(float3(g)-ratio)*white,w);
     }
     return o;
 }
@@ -270,13 +280,13 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     return e*g+select(float3(0.0),lift,g<1.0);
 }
 
-// Scene estimate of a display-referred photo (linear working space, premultiplied) and the halation
-// glow → displayed print (working space), soft-mapped into P3. The edited print's
-// change from the zero-edit print is applied to the original display value, so zero edits
-// reproduce the photo up to fitP3 (chroma above 85% of the P3 boundary is compressed); edit
-// arguments as filmSystem, plus ends and the calibrated printer lights (baseLights). Halation
-// enters the edited print only.
-extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t glow,
+// Scene estimate of a display-referred photo as exposed (linear working space, premultiplied: with a light leak, if
+// any), the estimate itself (`original`, without it) and the halation glow → displayed print (working space),
+// soft-mapped into P3. The edited print of the exposed light, change from the zero-edit print of the original, is
+// applied to the original display value, so zero edits reproduce the photo up to fitP3 (chroma above 85% of the P3
+// boundary is compressed) and a leak gets the film's response; edit arguments as filmSystem, plus ends and the
+// calibrated printer lights (baseLights). Halation enters the edited print only.
+extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t glow,
                                      float4 m0, float4 m1, float4 m2,
                                      float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                      float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
@@ -286,10 +296,10 @@ extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::samp
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
-    return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
+    return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 // filmSystemRelative with halation off (as filmSystemPlain).
-extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                           float4 ends, float4 baseLights) {
@@ -299,7 +309,7 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0,
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
-    return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
+    return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 
 // ---- Input transforms: camera log / display encodings → working-space light ----
@@ -547,6 +557,134 @@ float3 scanToned(float3 c, float amount) {
 extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
     float a=s.a;
     return float4(fromP3(scanToned(toP3(s.rgb/max(a,1e-6)),amount))*a,a);
+}
+
+// ---- Light leak (LightLeak.swift; names match); see docs/ENGINE.md, "Light leak" ----
+// pcg4d (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020): integer arithmetic only, so every
+// device draws the same leak (LightLeak.pcg4d).
+uint4 pcg4d(uint4 v) {
+    v=v*1664525u+1013904223u;
+    v.x+=v.y*v.w; v.y+=v.z*v.x; v.z+=v.x*v.y; v.w+=v.y*v.z;
+    v^=v>>16u;
+    v.x+=v.y*v.w; v.y+=v.z*v.x; v.z+=v.x*v.y; v.w+=v.y*v.z;
+    return v;
+}
+constant uint lightLeakHashKey=0x4C65616Bu;
+constant float frameWidthMillimetres=36.0;  // FilmLook.frameWidthMillimetres
+constant float midGrayExposure=0.18;  // LightLeak.midGrayExposure
+constant float raggedWavelengths[5]={16.0,6.0,2.5,1.0,0.4};
+constant float raggedWeights[5]={0.35,0.3,0.12,0.08,0.06};
+constant float hardnessWavelength=8.0;
+constant float seamCellsPerMillimetre=0.12;
+constant uint seamLane=16u;
+constant uint hardnessLane=24u;
+constant uint boundaryLane=32u;
+// Uniform 0…1 of lattice point i in a lane, for the variation (pcg4d, integer exact).
+float lightLeakHash(int i, uint lane, uint variation) {
+    return float(pcg4d(uint4(as_type<uint>(i),variation,lane,lightLeakHashKey)).x)*(1.0/4294967296.0);
+}
+// Value noise: smoothstep between hashed lattice values.
+float lightLeakNoise(float x, uint lane, uint variation) {
+    float i=floor(x);
+    return mix(lightLeakHash(int(i),lane,variation),lightLeakHash(int(i)+1,lane,variation),smoothstep(0.0,1.0,x-i));
+}
+// How far a ragged record's boundary moves at `along` (mm): 1D octaves at the wavelengths times `scale`, a function of
+// along only, so a line across the boundary crosses it once: one fog body, no holes, no islands
+// (LightLeak.boundaryDisplacement).
+float lightLeakBoundary(float along, float ragged, float scale, uint lane, uint variation) {
+    float b=0.0;
+    for(uint o=0;o<5;o++) b+=ragged*raggedWeights[o]*2.0*(lightLeakNoise(along/(raggedWavelengths[o]*scale),boundaryLane+8u*lane+o,variation)-0.5);
+    return b;
+}
+// The along-boundary direction for normal n: turned a quarter toward +x+y (LightLeak.tangent).
+float2 lightLeakTangent(float2 n) {
+    float2 t=float2(-n.y,n.x);
+    return t.x+t.y<0.0 ? -t : t;
+}
+// One cause record (LightLeak.Record.rows) at frame point p (mm): its share of the peak, soft-limited against its
+// ceiling at the peak exposure `peak`. r0 = (normal, offset c, penumbra); r1 = (band width, fall stops per mm away
+// from the source, source d, strength); r2 = (along centre, along half width, fan, ragged amplitude); r3 = (period,
+// seam variation, side, lane); r4 = (tail penumbra, penumbra variation, fall along the seam, its start); r5 =
+// (ceiling exposure, ragged scale, window softness, 1 for a round spot). d = n·p − c is lit where d > 0.
+float lightLeakRecord(float2 p, float4 r0, float4 r1, float4 r2, float4 r3, float4 r4, float4 r5, float peak, uint variation) {
+    float along=dot(p,lightLeakTangent(r0.xy));
+    float d=dot(p,r0.xy)-r0.z;
+    float undisplaced=d;
+    uint lane=uint(r3.w+0.5);
+    if(r2.w>0.0) d+=lightLeakBoundary(along,r2.w,r5.y,lane,variation);
+    if(r3.x>0.0) d-=r3.x*floor((d-r1.x*0.5)/r3.x+0.5);  // wrapped opposite the band's middle
+    float penumbra=r0.w;
+    if(r4.y>0.0) penumbra*=1.0+r4.y*2.0*(lightLeakNoise(along/hardnessWavelength,hardnessLane+lane,variation)-0.5);
+    float e;
+    if(r5.w>0.0) {  // a round spot
+        float radius=length(float2(undisplaced-r1.x*0.5,along-r2.x));
+        e=1.0-smoothstep(r1.x*0.5-r4.x*0.5,r1.x*0.5+r4.x*0.5,radius);
+    } else {
+        e=smoothstep(-penumbra*0.5,penumbra*0.5,d);
+        if(r1.x>0.0) e*=1.0-smoothstep(r1.x-r4.x*0.5,r1.x+r4.x*0.5,d);
+    }
+    float body=r3.x>0.0 ? d : undisplaced;  // the ragged displacement moves the hard edge only
+    e*=exp2(-r1.y*abs(r1.z-body));
+    if(r2.y>0.0) {
+        float half_=r2.y+r2.z*max(r1.z-body,0.0);
+        e*=1.0-smoothstep(half_-r5.z*0.5,half_+r5.z*0.5,abs(along-r2.x));
+    }
+    if(r4.z!=0.0) e*=exp2(-abs(r4.z)*max(0.0,(along-r4.w)*sign(r4.z)));
+    if(r3.y>0.0) e*=1.0-r3.y*lightLeakNoise(along*seamCellsPerMillimetre,seamLane+lane,variation);
+    float v=r1.w*e;
+    if(r5.x>0.0) v/=1.0+peak*v/r5.x;
+    return v;
+}
+// Layer exposure of one side's field f: red the peak's share, green and blue shares from faint to strong over the
+// onset stops of its own log exposure (LightLeak.layerExposure).
+float3 leakLayerExposure(float f, float peak, float4 faint, float4 strong, float4 onset) {
+    float E=peak*f;
+    if(E<=0.0) return float3(0.0);
+    float t=smoothstep(onset.x,onset.y,log2(E/midGrayExposure));
+    return E*mix(faint.rgb,strong.rgb,t);
+}
+// Scene light (working space, premultiplied) → the same plus the leak's light (linear P3 = sensitivity⁻¹ · layer
+// exposure). i0..i2: the inverse sensitivity's rows (i0.w the peak exposure, i1.w the variation); faint and strong
+// shares per side (back, front, piped); onset stops; then six rows per record (LightLeak.maximumRecords = 4; a record
+// of strength 0 adds nothing). Frame points are in mm over the frame (x, y, width, height), so every resolution gets
+// the same leak. Cost: four record slots; a record takes 2 pcg4d hashes per noise sample (the fog's 5 boundary octaves,
+// its hardness and seam: 14; other records at most 4), at most 26 per pixel (docs/ENGINE.md, "Costs").
+extern "C" float4 lightLeak(coreimage::sample_t sample, float4 frame, float4 i0, float4 i1, float4 i2,
+                            float4 backFaint, float4 backStrong, float4 frontFaint, float4 frontStrong,
+                            float4 pipedFaint, float4 pipedStrong, float4 onset,
+                            float4 a0, float4 a1, float4 a2, float4 a3, float4 a4, float4 a5,
+                            float4 b0, float4 b1, float4 b2, float4 b3, float4 b4, float4 b5,
+                            float4 c0, float4 c1, float4 c2, float4 c3, float4 c4, float4 c5,
+                            float4 d0, float4 d1, float4 d2, float4 d3, float4 d4, float4 d5,
+                            coreimage::destination dest) {
+    float2 u=(dest.coord()-frame.xy)/frame.zw;
+    float aspect=min(frame.z,frame.w)/max(frame.z,frame.w);
+    float2 t=frame.z>=frame.w ? u : u.yx;
+    float2 p=float2(t.x*frameWidthMillimetres,t.y*frameWidthMillimetres*aspect);
+    uint variation=uint(i1.w);
+    float4 rows[24]={a0,a1,a2,a3,a4,a5,b0,b1,b2,b3,b4,b5,c0,c1,c2,c3,c4,c5,d0,d1,d2,d3,d4,d5};
+    // Records with a ceiling combine as a union under their side's highest ceiling C, C·(1 − Π(1 − E_i/C)), so the sum
+    // stays see-through; the rest add (LightLeak.field).
+    float3 ceiling=float3(0.0);
+    for(uint k=0;k<4;k++) {
+        if(rows[6*k+1].w<=0.0) continue;
+        uint side=min(uint(rows[6*k+3].z+0.5),2u);
+        ceiling[side]=max(ceiling[side],rows[6*k+5].x);
+    }
+    float3 added=float3(0.0), unlit=float3(1.0);
+    for(uint k=0;k<4;k++) {
+        float4 r1=rows[6*k+1];
+        if(r1.w<=0.0) continue;
+        float v=lightLeakRecord(p,rows[6*k],r1,rows[6*k+2],rows[6*k+3],rows[6*k+4],rows[6*k+5],i0.w,variation);
+        uint side=min(uint(rows[6*k+3].z+0.5),2u);
+        if(rows[6*k+5].x>0.0 && i0.w>0.0) unlit[side]*=1.0-i0.w*v/ceiling[side];
+        else added[side]+=v;
+    }
+    float3 f=added+ceiling*(1.0-unlit)/max(i0.w,1e-30);
+    float3 E=leakLayerExposure(f.x,i0.w,backFaint,backStrong,onset)+leakLayerExposure(f.y,i0.w,frontFaint,frontStrong,onset)
+            +leakLayerExposure(f.z,i0.w,pipedFaint,pipedStrong,onset);
+    float3 light=float3(dot(i0.xyz,E),dot(i1.xyz,E),dot(i2.xyz,E));
+    return float4(sample.rgb+fromP3(light)*sample.a,sample.a);
 }
 
 // ---- Local tone (Highlights / Shadows), carried over from the GradingCore study ----

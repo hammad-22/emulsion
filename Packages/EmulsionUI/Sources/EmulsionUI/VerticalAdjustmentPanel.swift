@@ -21,13 +21,13 @@ public struct VerticalAdjustmentPanel: View {
     public var body: some View {
         let groups = AdjustmentGroup.available(whiteBalanceAsShot: whiteBalanceAsShot)
         let group = groups.contains(selectedGroup) ? selectedGroup : .light
-        let controls = group.controls(whiteBalanceAsShot: whiteBalanceAsShot)
+        let controls = group.controls(whiteBalanceAsShot: whiteBalanceAsShot, process: adjustments.process)
         let control = controls.first { $0.id == selection[group] } ?? controls[0]
         VStack(spacing: FilmLabLayout.hairline) {
             Menu {
                 ForEach(groups) { section in
                     Section(section.title) {
-                        ForEach(section.controls(whiteBalanceAsShot: whiteBalanceAsShot)) { option in
+                        ForEach(section.controls(whiteBalanceAsShot: whiteBalanceAsShot, process: adjustments.process)) { option in
                             Button {
                                 selectedGroup = section
                                 selection[section] = option.id
@@ -45,6 +45,9 @@ public struct VerticalAdjustmentPanel: View {
             }
             .accessibilityValue(group.title)
             AdjustmentRuler(control: control, adjustments: $adjustments, axis: .vertical)
+            if control.shuffleAccessibilityLabel != nil {
+                ShuffleButton(control: control, adjustments: $adjustments).labelStyle(.iconOnly)
+            }
             Button {
                 adjustments[keyPath: control.keyPath] = control.neutral(in: adjustments)
             } label: {

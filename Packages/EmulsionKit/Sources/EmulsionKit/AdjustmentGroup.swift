@@ -39,14 +39,15 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
         from old: Adjustments, to new: Adjustments, whiteBalanceAsShot asShot: CameraWhiteBalance?
     ) -> (group: AdjustmentGroup, control: AdjustmentControl.ID)? {
         let changed = allCases.flatMap { group in
-            group.controls(whiteBalanceAsShot: asShot)
+            group.controls(whiteBalanceAsShot: asShot, process: new.process)
                 .filter { old[keyPath: $0.keyPath] != new[keyPath: $0.keyPath] }.map { (group: group, control: $0.id) }
         }
         return changed.count == 1 ? changed[0] : nil
     }
 
-    /// The group's controls. White balance has none without the photo's as-shot white balance.
-    public func controls(whiteBalanceAsShot asShot: CameraWhiteBalance?) -> [AdjustmentControl] {
+    /// The group's controls in `process`. White balance has none without the photo's as-shot white balance; the light
+    /// leak is film only.
+    public func controls(whiteBalanceAsShot asShot: CameraWhiteBalance?, process: RenderProcess = .film) -> [AdjustmentControl] {
         switch self {
         case .whiteBalance:
             guard let asShot = asShot?.clamped() else { return [] }
@@ -72,6 +73,9 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
                 .init(title: String(localized: "Color", bundle: .module), keyPath: \.color, range: Self.balanceRange),
             ]
         case .texture:
+            let lightLeak = AdjustmentControl(
+                title: String(localized: "Light Leak", bundle: .module), keyPath: \.lightLeak, range: Self.amountRange,
+                shuffleAccessibilityLabel: String(localized: "Shuffle Light Leak", bundle: .module))
             return [
                 .init(
                     title: String(localized: "Grain", bundle: .module), digicamTitle: String(localized: "Noise", bundle: .module),
@@ -79,7 +83,7 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
                 .init(
                     title: String(localized: "Halation", bundle: .module), digicamTitle: String(localized: "Processing", bundle: .module),
                     keyPath: \.halation, range: Self.amountRange),
-            ]
+            ] + (process == .film ? [lightLeak] : [])
         }
     }
 }
@@ -98,6 +102,9 @@ public struct AdjustmentControl: Identifiable {
     public let keyPath: WritableKeyPath<Adjustments, Double>
     public let range: ClosedRange<Double>
     let unit: Unit
+    /// VoiceOver's name for the control's Shuffle, which picks another variation of what it adds (the light leak's);
+    /// nil when it has none.
+    public let shuffleAccessibilityLabel: String?
 
     /// Unique across groups, which the title isn't (both tints are titled "Tint"), and the same in
     /// every process, so a selection survives switching process.
@@ -114,7 +121,7 @@ public struct AdjustmentControl: Identifiable {
 
     init(
         title: String, accessibilityLabel: String? = nil, digicamTitle: String? = nil, keyPath: WritableKeyPath<Adjustments, Double>,
-        range: ClosedRange<Double>, unit: Unit = .amount
+        range: ClosedRange<Double>, unit: Unit = .amount, shuffleAccessibilityLabel: String? = nil
     ) {
         self.filmTitle = title
         self.filmAccessibilityLabel = accessibilityLabel ?? title
@@ -122,6 +129,20 @@ public struct AdjustmentControl: Identifiable {
         self.keyPath = keyPath
         self.range = range
         self.unit = unit
+        self.shuffleAccessibilityLabel = shuffleAccessibilityLabel
+    }
+
+    /// Whether Shuffle would change the picture: the control has one and is away from its resting value.
+    public func canShuffle(_ adjustments: Adjustments) -> Bool {
+        shuffleAccessibilityLabel != nil && adjustments[keyPath: keyPath] != neutral(in: adjustments)
+    }
+
+    /// `adjustments` with another variation of what the control adds.
+    public func shuffled(_ adjustments: Adjustments) -> Adjustments {
+        guard shuffleAccessibilityLabel != nil else { return adjustments }
+        var shuffled = adjustments
+        shuffled.shuffleLightLeak()
+        return shuffled
     }
 
     /// What the control is called in `process`.
