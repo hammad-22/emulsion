@@ -142,7 +142,7 @@
             }
             guard let main = try await take(settings).get().last, let data = main.data else { throw .captureFailed }
             guard highlightBracket.isOn else { return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure) }
-            guard settings.flashMode == .off else {
+            guard !main.flashFired else {
                 let report = HighlightCaptureReport.unavailable(.flashUsed, requested: highlightBracket, main: main.exposure)
                 return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure, highlightReport: report)
             }

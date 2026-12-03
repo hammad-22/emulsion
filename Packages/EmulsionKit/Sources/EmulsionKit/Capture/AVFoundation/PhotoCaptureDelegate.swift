@@ -10,6 +10,8 @@
             let exposure: CapturedExposure
             /// 1-based position in the request (`AVCapturePhoto.photoCount`).
             let photoCount: Int
+            /// Whether the flash fired for it (`AVCaptureResolvedPhotoSettings.isFlashEnabled`).
+            let flashFired: Bool
         }
 
         private struct State {
@@ -26,7 +28,8 @@
             let timestamp = photo.timestamp.isValid ? photo.timestamp.seconds : nil
             let delivered = Delivered(
                 data: error == nil ? photo.fileDataRepresentation() : nil,
-                exposure: CapturedExposure(metadata: photo.metadata, timestampSeconds: timestamp), photoCount: photo.photoCount)
+                exposure: CapturedExposure(metadata: photo.metadata, timestampSeconds: timestamp), photoCount: photo.photoCount,
+                flashFired: photo.resolvedSettings.isFlashEnabled)
             state.withLock { $0.photos.append(delivered) }
         }
 
