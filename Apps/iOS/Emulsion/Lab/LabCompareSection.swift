@@ -52,8 +52,12 @@
                         .disabled(session.slots.a == nil || session.slots.b == nil)
                         .accessibilityIdentifier(AccessibilityID.labSwitchSlot)
                 }
-                LabeledContent("Showing", value: session.slots.active?.title ?? "Unsaved")
-                    .accessibilityIdentifier(AccessibilityID.labActiveSlot)
+                let showing = session.showingSlot?.title ?? "Current edit"
+                LabeledContent("Showing", value: showing)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Showing")
+                    .accessibilityValue(showing)
+                    .accessibilityIdentifier(AccessibilityID.labShowingSlot)
             }
             Section("Settings") {
                 Text(session.readoutText)

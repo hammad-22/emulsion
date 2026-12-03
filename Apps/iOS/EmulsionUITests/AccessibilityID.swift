@@ -12,7 +12,7 @@ enum AccessibilityID {
     static let labNumbersToggle = "lab-numbers-toggle"
     static let labShuffle = "lab-shuffle"
     static let labSwitchSlot = "lab-switch-slot"
-    static let labActiveSlot = "lab-active-slot"
+    static let labShowingSlot = "lab-showing-slot"
     static let labCopy = "lab-copy"
     static let adjustmentRuler = "adjustment-ruler"
 }

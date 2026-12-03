@@ -113,14 +113,15 @@
 
             showTab("Compare", in: app)
             reveal(app.buttons["Save A"], in: app).tap()
+            XCTAssertEqual(shownSlot(in: app), "A")
             showTab("Grain", in: app)
             drag(ruler(titled: "Grain", in: app))
             showTab("Compare", in: app)
+            XCTAssertEqual(shownSlot(in: app), "Current edit", "An edit after Save A no longer shows A")
             reveal(app.buttons["Save B"], in: app).tap()
-            let showing = reveal(app.descendants(matching: .any)[AccessibilityID.labActiveSlot], in: app)
-            let before = showing.label
+            XCTAssertEqual(shownSlot(in: app), "B")
             reveal(app.buttons[AccessibilityID.labSwitchSlot], in: app).tap()
-            XCTAssertNotEqual(showing.label, before, "Switch changes the slot shown")
+            XCTAssertEqual(shownSlot(in: app), "A", "Switch shows the other slot")
             reveal(app.buttons[AccessibilityID.labCopy], in: app).tap()
             keepScreenshot(app, named: "Lab 7 Compare")
 
@@ -210,6 +211,13 @@
                 last = next
             }
             return last
+        }
+
+        /// What the Compare tab's Showing row says: a slot's title, or "Current edit".
+        @MainActor
+        private func shownSlot(in app: XCUIApplication) -> String? {
+            let row = reveal(app.descendants(matching: .any)[AccessibilityID.labShowingSlot], in: app)
+            return row.value as? String
         }
 
         /// A menu choice by its title; iOS 27 reads a choice with a subtitle as "Title, subtitle".
