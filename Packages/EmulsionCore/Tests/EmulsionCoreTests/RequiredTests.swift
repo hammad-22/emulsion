@@ -14,14 +14,29 @@ struct RequiredTests {
         names.filter { sources.range(of: #"@Test[^{}]{0,300}?\bfunc \#($0)\("#, options: .regularExpression) == nil }
     }
 
+    /// This file, whose own examples are strings, not guards.
+    static let checker = URL(fileURLWithPath: #filePath)
+
+    /// This target's test sources that count: every Swift file beside this one, but not this one.
+    static func scannedSources() throws -> [(url: URL, text: String)] {
+        try FileManager.default.contentsOfDirectory(at: checker.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" && $0.lastPathComponent != checker.lastPathComponent }
+            .map { ($0, try String(contentsOf: $0, encoding: .utf8)) }
+    }
+
     @Test func requiredTestsExist() throws {
-        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        let sources = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "swift" }
-            .map { try String(contentsOf: $0, encoding: .utf8) }
-            .joined(separator: "\n")
-        let missing = Self.missing(from: sources)
+        let missing = Self.missing(from: try Self.scannedSources().map(\.text).joined(separator: "\n"))
         #expect(missing.isEmpty, "required tests missing or renamed (MOV-147): \(missing.joined(separator: ", "))")
+    }
+
+    /// A cleanup renaming any one guard is caught. This file's own example once counted as the first guard, so deleting
+    /// the real one passed (Capy review of #74); were it scanned again, its unrenamed example would fail this.
+    @Test(arguments: names)
+    func renamingAGuardIsCaught(_ name: String) throws {
+        let sources = try Self.scannedSources().map { file in
+            file.url == Self.checker ? file.text : file.text.replacingOccurrences(of: "func \(name)(", with: "func \(name)Renamed(")
+        }
+        #expect(Self.missing(from: sources.joined(separator: "\n")) == [name])
     }
 
     /// Changing the list is a deliberate, reviewed edit (Tests/AGENTS.md), never part of a cleanup.
