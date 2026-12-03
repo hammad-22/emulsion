@@ -81,10 +81,13 @@ struct DarkFrameSafetyTests {
     }
 
     /// When the deadline wins, the work is cancelled before the caller goes on (to restore the exposure, on a device), so
-    /// it can never act after that; its cancellation handler has run by the time the result comes back.
+    /// it can never act after that: at the moment the caller is resumed, the work's cancellation handler has run.
     @Test func theWorkIsCancelledBeforeTheCallerResumes() async {
         let cancelled = Mutex(false)
-        let result = await DarkFrameDeadline.result(within: .milliseconds(20)) { () async -> Int in
+        let cancelledAtResume = Mutex<Bool?>(nil)
+        let result = await DarkFrameDeadline.result(
+            within: .milliseconds(20), beforeResumingAfterDeadline: { cancelledAtResume.withLock { $0 = cancelled.withLock { $0 } } }
+        ) { () async -> Int in
             await withTaskCancellationHandler {
                 try? await Task.sleep(for: .seconds(3600))
                 return 7
@@ -93,7 +96,7 @@ struct DarkFrameSafetyTests {
             }
         }
         #expect(result == nil)
-        #expect(cancelled.withLock { $0 })
+        #expect(cancelledAtResume.withLock { $0 } == true)
     }
 
     @Test func workWithinTheDeadlineReturnsItsResult() async {

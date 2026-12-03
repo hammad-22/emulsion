@@ -9,7 +9,11 @@ enum DarkFrameDeadline {
     /// The work's result, or nil once `limit` passes first. The work isn't awaited after that: it is cancelled before the
     /// caller resumes (so it never acts after the caller has, e.g., restored the exposure), may finish later (a late
     /// camera callback), and its result is dropped.
-    static func result<T: Sendable>(within limit: Duration, of work: @escaping @Sendable () async -> T) async -> T? {
+    /// `beforeResumingAfterDeadline` runs just before the caller resumes with nil; for tests, nil in the app.
+    static func result<T: Sendable>(
+        within limit: Duration, beforeResumingAfterDeadline: (@Sendable () -> Void)? = nil,
+        of work: @escaping @Sendable () async -> T
+    ) async -> T? {
         await withCheckedContinuation { continuation in
             let once = ResumeOnce(continuation)
             let worker = Task {
@@ -20,6 +24,7 @@ enum DarkFrameDeadline {
                 try? await Task.sleep(for: limit)
                 guard once.claim() else { return }
                 worker.cancel()
+                beforeResumingAfterDeadline?()
                 once.resume(returning: nil)
             }
         }
