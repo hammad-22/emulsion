@@ -4,12 +4,17 @@ import Foundation
 extension Kernels {
     /// The halation glow over `scene`: its layer exposure, boosted by the clipped-highlight `estimate`, convolved with
     /// the profile (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are
-    /// coarser) and returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation").
+    /// coarser) and returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation"). `tuning`: the lab build's
+    /// (`Halation+Tuning`).
     func halationGlow(
         of scene: CIImage, model: FilmModel, saturation: Double,
         estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil,
-        pitch: Double = Halation.workingPitchMillimetres
+        pitch: Double = Halation.workingPitchMillimetres, tuning: HalationTuning = .approved
     ) throws -> CIImage {
+        guard tuning == .approved else {
+            return try tunedHalationGlow(
+                of: scene, model: model, saturation: saturation, estimate: estimate, pitch: pitch, tuning: tuning)
+        }
         let extent = scene.extent
         let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
         let source: CIImage
@@ -65,7 +70,7 @@ extension Kernels {
     }
 
     /// `grid` convolved with `weights` (kernel `halationConvolution`), reflected at its edges, over its extent.
-    private func convolved(_ grid: CIImage, _ weights: Halation.KernelWeights) throws -> CIImage {
+    func convolved(_ grid: CIImage, _ weights: Halation.KernelWeights) throws -> CIImage {
         let taps = weights.taps
         let mirrored = try mirroredToInfinity(grid, about: grid.extent)
         let reach = CGFloat(weights.radius)

@@ -75,7 +75,7 @@ enum Halation {
     }
 
     /// Sub-samples per cell side when integrating the profile over a tap's cell.
-    private static let cellSamples = 8
+    static let cellSamples = 8
     /// Pitches kept, most recently used last: the 40 µm grid and a few image pitches coarser than it (thumbnails).
     private static let cachedPitches = 8
     /// Keyed by the exact pitch, so a render's weights never depend on which pitch was cached first.
@@ -128,9 +128,13 @@ enum Halation {
     }
 
     /// The film kernels' `k` and the rows of `model`'s inverse sensitivity, which carry the change of
-    /// layer exposure back to the light highlight chroma retention sees.
-    static func kernelArguments(for model: FilmModel, amount: Double, backing: AntihalationBacking) -> [CIVector] {
-        [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)] + model.inverseSensitivityRows
+    /// layer exposure back to the light highlight chroma retention sees. `tuning`: the lab build's (`Halation+Tuning`).
+    static func kernelArguments(
+        for model: FilmModel, amount: Double, backing: AntihalationBacking, tuning: HalationTuning = .approved
+    ) -> [CIVector] {
+        guard tuning == .approved else { return tunedKernelArguments(for: model, amount: amount, backing: backing, tuning: tuning) }
+        return [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)]
+            + model.inverseSensitivityRows
     }
 
     /// The pixels of `extent` (rounded out to whole pixels) that the reflection at its edges (kernel
