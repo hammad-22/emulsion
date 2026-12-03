@@ -28,10 +28,11 @@ extension Halation {
     /// map's light relative to the clip level and L the clip level × the white-balance transform (kernel
     /// `highlightAddedLight`). The measured light replaces Apple's rebuilt clipped light, which moves with white balance
     /// by one factor for every channel (MOV-158), instead of scaling it.
+    /// `clippedLight` as the kernel reads it: rgb the light, alpha its soft-clip share (not used here).
     static func addedLight(
-        clippedLight: SIMD3<Double>, measuredLight q: SIMD3<Double>, lightTransform: simd_double3x3, energy: SIMD4<Double>
+        clippedLight: SIMD4<Double>, measuredLight q: SIMD3<Double>, lightTransform: simd_double3x3, energy: SIMD4<Double>
     ) -> SIMD3<Double> {
-        let c = simd_max(clippedLight, .zero)
+        let c = simd_max(clippedLight[SIMD3(0, 1, 2)], .zero)
         return simd_max(clippedWeight(c, energy: energy) * (lightTransform * q) - c, .zero)
     }
 

@@ -32,8 +32,8 @@ extension HighlightEnergyMap {
                 let s = SIMD3<Double>(scene[i])
                 let t = SIMD3<Double>(trueLight[i])
                 let wT = Halation.clippedWeight(t, energy: energy)
-                sceneSums[j] = Halation.clippedLight(s, energy: energy)
-                trueSums[j] = Halation.clippedLight(t, energy: energy)
+                sceneSums[j] = Halation.clippedLight(s, energy: energy)[SIMD3(0, 1, 2)]
+                trueSums[j] = Halation.clippedLight(t, energy: energy)[SIMD3(0, 1, 2)]
                 weights[j] = SIMD3(wT, saturated[i] ? wT : 0, Halation.clippedWeight(s, energy: energy) * s.max())
             }
         }

@@ -90,8 +90,11 @@ extension Kernels {
 
     /// The clipped light of `scene`, as an intermediate so no later downscale runs before its clip test (ENGINE.md).
     func clippedLight(of scene: CIImage, clipLevel: Double) throws -> CIImage {
-        try run(highlightClippedLight, scene.extent, [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel))])
-            .insertingIntermediate(cache: true)
+        try run(
+            highlightClippedLight, scene.extent,
+            [scene, CIVector(Halation.clippedRange(clipLevel: clipLevel)), CIVector(Halation.softClipArgument)]
+        )
+        .insertingIntermediate(cache: true)
     }
 
     /// The clipped highlights of `scene`: `light` if given, else its own; `keep` may render the tiny parts into buffers.

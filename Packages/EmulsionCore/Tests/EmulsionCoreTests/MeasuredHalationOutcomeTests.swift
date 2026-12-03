@@ -9,11 +9,12 @@ import simd
 /// What a measured map does to the rendered rim (MOV-158), and that photos without one render exactly as before.
 @Suite(.serialized)
 struct MeasuredHalationOutcomeTests {
-    /// SHA-256 of `NightSceneRenders`' 8-bit renders at the MOV-148 base (6724bc3), stable across runs and processes.
+    /// SHA-256 of `NightSceneRenders`' 8-bit renders at the base, PR #74 at 9dc1472 (its soft-clip change moved the two
+    /// night looks), stable across runs and processes. Record them again from the base whenever it changes the look.
     private static let baseHashes = [
         "default": "0707d9c219a3d5931b9f3b6a01353bf1896eba8f9331b13fa78ef3ae4f68e630",
-        "night-glow": "5f0696cdc449fcdcbf029ed9fbd69fddb87b9ffe5d08346d9da69d71f45e43a1",
-        "tungsten-800": "623f1ca90cc0fdc98ba66059e8ddc6b7a0ff2d2eff001e7a47cb5226d07261aa",
+        "night-glow": "b1a9478937637100bad8403658c889373a51ea3f9ebb008f7ab982d46444c952",
+        "tungsten-800": "1388234747b1497edd345703987178d8e6943d5d8b580e1ff97c46f5a84f6b20",
     ]
 
     @Test(arguments: NightSceneRenders.looks.map(\.name))

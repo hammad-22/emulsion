@@ -77,8 +77,8 @@ extension Kernels {
         func cells(_ perPixel: CIImage) throws -> CIImage {
             try cellTent(factor > 1 ? tentAveraged(perPixel, factor: factor) : perPixel)
         }
-        let trueSums = try cells(run(highlightClippedLight, frame, [t, energy]))
-        let sceneSums = try cells(run(highlightClippedLight, frame, [s, energy]))
+        let trueSums = try cells(run(highlightClippedLight, frame, [t, energy, CIVector(Halation.softClipArgument)]))
+        let sceneSums = try cells(run(highlightClippedLight, frame, [s, energy, CIVector(Halation.softClipArgument)]))
         let weights = try cells(run(highlightMeasureWeights, frame, [s, t, mask, energy]))
         let limits = CIVector(x: HighlightEnergyMap.maxLight, y: HighlightEnergyMap.emptyEnergy, z: 1 / clipLevel, w: 0)
         let cellValues = try run(highlightEnergyCells, sceneSums.extent, [trueSums, weights, limits])
@@ -172,7 +172,7 @@ extension Kernels {
         try run(
             halationSourceClipped, scene.extent,
             [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
-                + [CIVector(estimate.energy)] + Halation.evidenceArguments.map(CIVector.init))
+                + [CIVector(estimate.energy), CIVector(Halation.litArgument)])
     }
 
     /// `image` (at the origin) read back as float RGBA, top row first, through the float context.
