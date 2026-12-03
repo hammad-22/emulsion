@@ -85,9 +85,7 @@ struct DarkFrameSafetyTests {
     @Test func theWorkIsCancelledBeforeTheCallerResumes() async {
         let cancelled = Mutex(false)
         let cancelledAtResume = Mutex<Bool?>(nil)
-        let result = await DarkFrameDeadline.result(
-            within: .milliseconds(20), beforeResumingAfterDeadline: { cancelledAtResume.withLock { $0 = cancelled.withLock { $0 } } }
-        ) { () async -> Int in
+        let work: @Sendable () async -> Int = {
             await withTaskCancellationHandler {
                 try? await Task.sleep(for: .seconds(3600))
                 return 7
@@ -95,6 +93,9 @@ struct DarkFrameSafetyTests {
                 cancelled.withLock { $0 = true }
             }
         }
+        let result = await DarkFrameDeadline.result(
+            within: .milliseconds(20), beforeResumingAfterDeadline: { cancelledAtResume.withLock { $0 = cancelled.withLock { $0 } } },
+            of: work)
         #expect(result == nil)
         #expect(cancelledAtResume.withLock { $0 } == true)
     }
