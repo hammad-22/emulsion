@@ -4,7 +4,8 @@ import Testing
 
 @testable import EmulsionKit
 
-@MainActor @Suite(.timeLimit(.minutes(10)))
+/// Serialized for the same reason as `RenderServiceHighlightEnergyTests`: its captures and measurements are heavy.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(10)))
 struct HighlightMapStorageTests {
     #if os(macOS)
         nonisolated static let isMac = true

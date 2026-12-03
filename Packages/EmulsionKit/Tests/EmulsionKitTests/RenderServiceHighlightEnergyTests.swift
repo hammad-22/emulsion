@@ -5,8 +5,10 @@ import Testing
 
 @testable import EmulsionKit
 
-/// Renders with stored highlight energy maps (MOV-158), on the night lamps captured with two dark frames.
-@MainActor @Suite(.timeLimit(.minutes(10)))
+/// Renders with stored highlight energy maps (MOV-158), on the night lamps captured with two dark frames. Serialized:
+/// each test captures, measures and renders full size, and run side by side on CI's iOS Simulator (no GPU) they kept
+/// the shared renderer busy long enough for `ViewfinderRenderTests` to hit its time limit.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(10)))
 struct RenderServiceHighlightEnergyTests {
     /// Night Glow: halation with the clipped-highlight estimate.
     private static func nightLook() throws -> Adjustments { try TestLooks.curated(3).adjustments }
