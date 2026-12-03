@@ -153,6 +153,13 @@ public final class LabSession {
         slots.save(edit, to: slot)
     }
 
+    /// The saved slot the photo shows now: the one whose edit, applied to this photo, is the current edit; nil once the
+    /// edit has moved away from both. `slots.active` is only the slot last saved or switched to.
+    public var showingSlot: LabSlots.Slot? {
+        let current = edit
+        return LabSlots.Slot.allCases.first { slots.applying($0, to: current) == current }
+    }
+
     /// Switches to the other saved slot, keeping the photo's seed and white balance.
     public func toggleSlot() {
         var changed = slots

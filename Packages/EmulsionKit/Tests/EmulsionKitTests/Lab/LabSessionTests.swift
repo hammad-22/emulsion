@@ -105,6 +105,24 @@ import Testing
         session.close()
     }
 
+    @Test func theShowingSlotFollowsTheEditNotTheLastSave() async throws {
+        let library = TestLibrary()
+        let (session, _) = try await session(library)
+        #expect(session.showingSlot == nil)
+        session.save(to: .a)
+        #expect(session.showingSlot == .a)
+        var edit = session.edit
+        edit.adjustments.grain = 0.9
+        session.edit = edit
+        #expect(session.slots.active == .a, "the last slot saved")
+        #expect(session.showingSlot == nil, "the edit has moved away from A")
+        session.save(to: .b)
+        #expect(session.showingSlot == .b)
+        session.toggleSlot()
+        #expect(session.showingSlot == .a)
+        session.close()
+    }
+
     @Test func aDigicamEditHasNoGroups() async throws {
         let library = TestLibrary()
         let (session, _) = try await session(library)
