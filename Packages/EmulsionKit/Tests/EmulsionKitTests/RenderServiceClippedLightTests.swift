@@ -92,7 +92,8 @@ extension RenderServiceTests {
         return try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
     }
 
-    /// A white balance drag measures the clipped light once, after it rests, not at every step.
+    /// A white balance drag measures the clipped light once, after it rests, not at every step, and its steps share one
+    /// decoder.
     @Test func aWhiteBalanceDragMeasuresOnceItRests() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
@@ -108,7 +109,8 @@ extension RenderServiceTests {
             return Task { try await service.refinableImage(url, step, maxDimension: 1024).refinement }
         }
         for step in steps { await (try await step.value)?.value }
-        #expect(await service.fileReadCount == reads + 1, "one full-size develop")
+        // The first step makes the preview's decoder again (the last measurement released it: one decoder at a time).
+        #expect(await service.fileReadCount == reads + 2, "the preview's decoder, then one full-size develop")
     }
 
     @Test func thumbnailsKeyOnTheClippedLightTheyUsed() async throws {
@@ -184,6 +186,58 @@ extension RenderServiceTests {
         await refinement.value
         #expect(await service.fileReadCount == reads, "no develop after the close")
         #expect(!service.hasMeasuredClippedLight(url))
+    }
+
+    /// The measurement's full-size develop never runs beside the open photo's kept decoder: one decoder at a time, as
+    /// export does (Capy review of #74).
+    @Test func theMeasurementReleasesTheKeptDecoderBeforeItsDevelop() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        let gate = MeasurementGate(holding: .beforeKeeping)
+        await service.setClippedLightMeasurementGate { await gate.pass($0) }
+        service.open(url)
+        let refinement = try #require(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 1024).refinement)
+        try await gate.held()
+        #expect(await service.keptDecoderURL == nil, "the full-size develop ran with the preview's decoder kept")
+        await gate.release()
+        await refinement.value
+        await service.setClippedLightMeasurementGate(nil)
+        // Without the estimate, so no new measurement is queued to release it again.
+        var warm = Adjustments()
+        warm.whiteBalance = CameraWhiteBalance(temperature: 3000, tint: 0)
+        _ = try await service.image(url, warm, maxDimension: 1024)
+        #expect(await service.keptDecoderURL == url, "the next preview develop keeps one again")
+    }
+
+    /// A photo that isn't RAW keeps its marker through the measurement: its next preview develop reads the file once.
+    @Test func theMeasurementKeepsANonRAWPhotosMarker() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let service = library.renderService
+        service.open(url)
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        await service.clippedLightMeasurement(for: url)?.value
+        let reads = await service.fileReadCount
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 512)
+        #expect(await service.fileReadCount == reads + 1, "read again to learn it isn't RAW")
+    }
+
+    /// A thumbnail cached before the photo opened, at the editor's size, still queues the open photo's measurement
+    /// (Capy review of #74: the cache hit returned no refinement, so the photo was never measured).
+    @Test func aCachedThumbnailOfTheOpenPhotoQueuesItsMeasurement() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 512)
+        #expect(service.cachedThumbnail(url, .clippedHighlightEstimate, maxDimension: 512) != nil)
+
+        service.open(url)
+        let refinement = try #require(
+            try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 512).refinement, "no measurement queued")
+        await refinement.value
+        #expect(service.hasMeasuredClippedLight(url))
+        #expect(try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: 512).refinement == nil)
     }
 
     @Test func theMeasurementAttachesToTheCachedPreviewAndLeavesWithThePhoto() async throws {

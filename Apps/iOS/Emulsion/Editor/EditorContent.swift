@@ -12,6 +12,8 @@ struct EditorContent: View {
     @State private var isComparing = false
     @State private var isHolding = false
     @State private var showsLookTray = false
+    // Presented from here, above the layout branches, so a change of text size or posture keeps the sheet open.
+    @State private var showsLooks = false
     /// Nil until the user taps Adjust; until then the canvas decides.
     @State private var adjustmentsPreference: Bool?
 
@@ -28,13 +30,14 @@ struct EditorContent: View {
                 .toolbar {
                     EditorToolbar(
                         session: session, isComparing: $isComparing, showsAdjustments: showsAdjustments,
-                        showsLookTray: showsLookTray, toggleLookTray: toggleLookTray,
+                        showsLookTray: showsLookTray, showsLooks: $showsLooks, toggleLookTray: toggleLookTray,
                         toggleAdjustments: {
                             closeLookTray()
                             adjustmentsPreference = !showsAdjustments
                         })
                 }
         }
+        .looksSheet(isPresented: $showsLooks, session: session)
         .background(.black)
         .preferredColorScheme(.dark)
         .tint(.white)
