@@ -28,6 +28,9 @@ struct PhotoCell: View {
                 .overlay(alignment: .bottomTrailing) {
                     if selection.isActive { SelectionBadge(isSelected: isSelected) }
                 }
+                #if LAB
+                    .labCaptureTag(photo.id)
+                #endif
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Photo from \(photo.created, format: .dateTime.day().month().year().hour().minute())"))
