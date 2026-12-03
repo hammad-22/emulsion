@@ -133,8 +133,8 @@ struct HighlightMapStorageTests {
         let next = try await library.store.add(TestPhoto.detailedJPEG, fileExtension: "jpg")
         let deleted = try await library.store.add(TestPhoto.large, fileExtension: "jpg")
         library.settings.rendersMeasuredHighlights = true
-        let gate = RestGate()
-        library.store.highlightMeasurementGate = { await gate.wait() }
+        let turns = MeasurementTurns()
+        library.store.highlightMeasurementGate = { await turns.wait() }
 
         library.store.measureGainMapHighlightsIfNeeded(of: first.id)
         let running = try #require(library.store.highlightMeasurement(of: first.id))
@@ -142,13 +142,14 @@ struct HighlightMapStorageTests {
         library.store.measureGainMapHighlightsIfNeeded(of: next.id)
         #expect(library.store.highlightMeasurement(of: next.id) == nil, "one at a time")
         await library.store.delete(deleted.id)
-        await gate.release()
+        await turns.letOneThrough()
         await running.value
 
-        // Started when the first finished: it may already have finished too, so its start is what is checked.
-        #expect(library.store.gainMapsLookedFor.contains(next.id), "measured once the first finishes")
+        // The second measurement is held by its own turn, so it is still running here whatever the machine's load.
+        let queued = try #require(library.store.highlightMeasurement(of: next.id), "measured once the first finishes")
         #expect(!library.store.gainMapsLookedFor.contains(deleted.id), "not a deleted photo")
-        await library.store.highlightMeasurement(of: next.id)?.value
+        await turns.letOneThrough()
+        await queued.value
         #expect(library.store.highlightMeasurements.isEmpty)
     }
 
@@ -217,5 +218,26 @@ struct HighlightMapStorageTests {
         data[5] = 0
         try data.write(to: file)
         #expect(throws: EmulsionError.outdatedHighlightEnergyMap) { try HighlightEnergyMap(encoded: data) }
+    }
+}
+
+/// Holds each measurement at its start until the test lets exactly one more through, in the order they arrived.
+private actor MeasurementTurns {
+    private var allowed = 0
+    private var arrived = 0
+    private var waiting: [(turn: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    func wait() async {
+        arrived += 1
+        let turn = arrived
+        guard turn > allowed else { return }
+        await withCheckedContinuation { waiting.append((turn, $0)) }
+    }
+
+    func letOneThrough() {
+        allowed += 1
+        let ready = waiting.filter { $0.turn <= allowed }
+        waiting.removeAll { $0.turn <= allowed }
+        for waiter in ready { waiter.continuation.resume() }
     }
 }
