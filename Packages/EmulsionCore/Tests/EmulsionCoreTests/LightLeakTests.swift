@@ -510,15 +510,19 @@ struct LightLeakTests {
     /// lies near the scene's own leaked print. The relative print once rebuilt the photo from the leaked light, so the
     /// leak skipped the film's dye mixing and highlight fade and came out bright and yellow (Capy review of #76). Mean
     /// gap inside the leak, codes (largest channel): 44.9 before, 23.5 now; without a leak 1.7. The rest of the gap,
-    /// 9–23 codes across causes, is MOV-191.
-    @Test func aDisplayReferredDeepFogPrintsLikeTheSceneItCameFrom() throws {
+    /// 9–23 codes across causes, is MOV-191. With halation off and at the default amount, so both relative kernels are
+    /// covered: without a leak their two samplers hold the same image, so nothing else tells them apart.
+    @Test(arguments: [0, Adjustments().halation])
+    func aDisplayReferredDeepFogPrintsLikeTheSceneItCameFrom(halation: Double) throws {
         let renderer = EmulsionTestCase.sharedRenderer
         let scene = Negative(image: SceneFixtures.patches(cell: 64), contract: .sceneReferred)
         let photo = try renderer.materialize(Negative(image: try renderer.render(scene, .neutral), contract: .sceneReferred)).image
         let display = try renderer.materialize(try renderer.developer.sceneFromDisplay(photo))
-        var leaked = Adjustments.neutral
+        var base = Adjustments.neutral
+        base.halation = halation
+        var leaked = base
         (leaked.lightLeak, leaked.lightLeakVariation) = (1, 156)
-        let plain = EmulsionTestCase.codes(try renderer.render(scene, .neutral))
+        let plain = EmulsionTestCase.codes(try renderer.render(scene, base))
         let film = EmulsionTestCase.codes(try renderer.render(scene, leaked))
         let inLeak = zip(plain, film).map { ($1 - $0).max() > 20 }
         let codes = EmulsionTestCase.codes(try renderer.render(display, leaked))
