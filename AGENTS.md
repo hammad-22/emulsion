@@ -82,7 +82,7 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
   3. Run a bug review: `/code-review high` on the branch diff (or Codex's code review). For risky engine or color-pipeline changes, note in the PR that `/code-review ultra` is recommended; only the owner can launch it.
   4. Investigate every finding and mark it ACCEPT or REFUTE, with proof (a reproduction, file:line or a test). Fix what's accepted, adding a regression test for each real bug.
   5. Open the PR as a **draft** (`gh pr create --draft`, or `gh stack submit --draft`) with the verdicts in a PR comment.
-  6. Mark it ready (`gh pr ready`) once CI is green.
+  6. The parent session marks it ready (`gh pr ready`) once it has checked the PR itself: CI green on the latest commit and a verdict on every finding, ours and review bots'. A stacked PR can be ready before the PRs under it merge; it is re-checked if they change it.
 - **Risk level, and who approves the merge** (owner, 27 Nov 2026; modeled on how AI review tools gate automatic approval). Every PR description states **Risk: low, medium, high or critical** with one line of why. The level comes from what the change does, not from its size.
   - **Low:** docs and agent instructions, tests, comments, styling with no layout change, small behavior-neutral code changes (tests and goldens unchanged), and code compiled only into the Lab research build.
   - **Medium:** ordinary app changes: screens, app logic, new features and settings.
