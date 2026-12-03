@@ -9,3 +9,5 @@ Each file is one side-by-side image, labelled in the image.
 - `changed-draw-s6.whole.jpg`, `changed-draw-s1380.whole.jpg`: two variations the preview/export fix (a53b71a) changed, before and after at amount 0.6, Tungsten 800, CC0 photo at 2400 px. Variation 6 loses its gate-seal glow along the left edge and keeps the corner fog; 1380 loses its band and edge glow and keeps the fog.
 - `sim/shuffle.iphone17pro.gif`: the app on the iPhone 17 Pro simulator, a bundled synthetic sample, Light Leak at +48, Shuffle tapped five times: each tap draws another leak.
 - `sim/light-leak-vertical-panel.duo.jpg`: the Light Leak control with its Shuffle button in the iPhone Duo's vertical panel, after one Shuffle.
+
+- `raw-vs-jpeg.fog-156-1.0.before.jpg` / `.after.jpg`: the iPhone 12 Pro ProRAW CC0 sample at 1600 px, default look without grain, fog 156 at full strength; RAW left, a JPEG of its print right. Before: the relative print took its baseline from the leaked estimate. After: from the unleaked one (04fd873).
