@@ -11,7 +11,8 @@ public final class EditSession {
     public var adjustments: Adjustments {
         didSet { scheduleSave() }
     }
-    /// The white balance a RAW photo was shot at, where its Temperature and Tint rulers rest;
+    /// The white balance a RAW photo was shot at, where its Temperature and Tint rulers rest unless
+    /// the stock has a film balance (`Adjustments.filmWhiteBalance`);
     /// nil until `editorAppeared()` has read it, and for photos that aren't RAW.
     public private(set) var asShotWhiteBalance: CameraWhiteBalance?
 
@@ -43,11 +44,11 @@ public final class EditSession {
     public var url: URL { store.url(for: photo) }
 
     /// True while there is something for `reset()` to undo.
-    public var isEdited: Bool { adjustments != .defaults(for: photo.id) }
+    public var isEdited: Bool { adjustments != adjustments.defaultLookKeepingTheSeed }
 
     /// Back to the default look, with the RAW white balance as shot; the photo keeps its grain pattern.
     public func reset() {
-        adjustments = .defaults(for: photo.id)
+        adjustments = adjustments.defaultLookKeepingTheSeed
     }
 
     /// Replaces adjustment values only. Originals and this photo's grain pattern stay intact.

@@ -19,13 +19,33 @@ public struct Negative: @unchecked Sendable {
     /// The white balance the RAW file reports (DNG AsShotNeutral), whatever it was developed at;
     /// nil when the photo isn't RAW, so white balance doesn't apply to it.
     public let asShotWhiteBalance: CameraWhiteBalance?
+    /// The scene-linear value (working space, brightest channel) at which the input clipped, or nil when it has no
+    /// known clip (camera log and video): RAW, the decoder's white 2^(BaselineExposure + anchor); display-referred,
+    /// the scene estimate of display white. Light at or above it lost its true radiance; the halation estimate of
+    /// clipped energy (`Adjustments.highlightEnergyStops`) starts below it.
+    let clipLevel: Double?
+    /// The clipped-highlight estimate's inputs for a materialized preview; nil means read them from `image`.
+    let clippedHighlights: ClippedHighlights?
     public var size: CGSize { image.extent.size }
 
-    init(image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil) {
+    init(
+        image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
+        clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil
+    ) {
         self.image = image
         self.contract = contract
         self.exposureAnchorStops = exposureAnchorStops
         self.asShotWhiteBalance = asShotWhiteBalance
+        self.clipLevel = clipLevel
+        self.clippedHighlights = clippedHighlights
+    }
+
+    /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
+    /// highlights at that image's size.
+    func with(image: CIImage, clippedHighlights: ClippedHighlights?) -> Negative {
+        Negative(
+            image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
+            clipLevel: clipLevel, clippedHighlights: clippedHighlights)
     }
 
     /// Scaled down (Lanczos) to `longestEdge` on its long side; unchanged when it already fits.
@@ -33,9 +53,7 @@ public struct Negative: @unchecked Sendable {
         let scale = min(1, longestEdge / max(size.width, size.height))
         guard scale < 1 else { return self }
         let fitted = CGRect(x: 0, y: 0, width: floor(size.width * scale), height: floor(size.height * scale))
-        return Negative(
-            image: image.lanczosScaled(by: scale).cropped(to: fitted), contract: contract, exposureAnchorStops: exposureAnchorStops,
-            asShotWhiteBalance: asShotWhiteBalance)
+        return with(image: image.lanczosScaled(by: scale).cropped(to: fitted), clippedHighlights: nil)
     }
 }
 
@@ -201,7 +219,9 @@ public struct Developer {
     /// (`FilmModel.sceneEstimate(fromDisplay:)`). Not a recovery of the scene.
     public func sceneFromDisplay(_ image: CIImage) throws -> Negative {
         let args: [Any] = [image] + FilmLook.stock.displayToSceneArguments()
-        return Negative(image: try kernels.run(kernels.displayToScene, image.extent, args), contract: .displayReferred)
+        return Negative(
+            image: try kernels.run(kernels.displayToScene, image.extent, args), contract: .displayReferred,
+            clipLevel: FilmLook.displayWhiteScene)
     }
 
     /// Decode R′G′B′ code values (an image created without color matching, sample = code / 1023)

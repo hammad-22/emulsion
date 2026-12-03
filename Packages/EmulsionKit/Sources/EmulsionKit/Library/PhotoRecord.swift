@@ -10,7 +10,7 @@ public struct PhotoRecord: Identifiable, Codable, Equatable, Sendable {
     /// RAW only, saved after the first develop.
     var exposureAnchor: StoredExposureAnchor?
 
-    public var isEdited: Bool { adjustments != .defaults(for: id) }
+    public var isEdited: Bool { adjustments != adjustments.defaultLookKeepingTheSeed }
 }
 
 extension PhotoRecord {

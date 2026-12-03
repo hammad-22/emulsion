@@ -20,15 +20,27 @@ public enum SceneFixtures {
         }
         return (image, stops)
     }
-    /// Flat scene patch of one value, any size (grain statistics, preview/export).
-    public static func flat(_ value: Float, width: Int = 256, height: Int = 256) -> CIImage {
-        Fixtures.image(width: width, height: height, space: linear) { _, _ in SIMD3(repeating: value) }
+    /// Flat neutral scene patch of one value, any size (grain statistics, preview/export).
+    public static func flat(_ value: Double, width: Int = 256, height: Int = 256) -> CIImage {
+        // Non-nil: the initializer fails only for a colour space that is not RGB, and `linear` is RGB.
+        let color = CIColor(red: value, green: value, blue: value, alpha: 1, colorSpace: linear)!
+        return CIImage(color: color).cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     }
     /// A small, very bright source on a dark scene (halation).
     public static func highlightPoint(size: Int = 400, radius: Float = 6, level: Float = 40) -> CIImage {
         Fixtures.image(width: size, height: size, space: linear) { x, y in
             hypot(Float(x - size / 2), Float(y - size / 2)) < radius * Float(size) / 400 ? SIMD3(repeating: level) : SIMD3(repeating: 0.02)
         }
+    }
+    /// A disc of `light` (linear Display P3) on a neutral background, centred in a square frame.
+    public static func disc(size: Int, radius: Float, light: SIMD3<Float>, background: Float = 0.02) -> CIImage {
+        Fixtures.image(width: size, height: size, space: linearP3) { x, y in
+            hypot(Float(x - size / 2), Float(y - size / 2)) < radius ? light : SIMD3(repeating: background)
+        }
+    }
+    /// A hard vertical edge: the left half `bright`, the right half `dark` (neutral scene light).
+    public static func edge(width: Int = 800, height: Int = 400, bright: Float = 16, dark: Float = 0.02) -> CIImage {
+        Fixtures.image(width: width, height: height, space: linear) { x, _ in SIMD3(repeating: x < width / 2 ? bright : dark) }
     }
     /// Colored scene patches (linear Display P3 → working space), incl. saturated neon.
     public static let patchesP3: [SIMD3<Float>] = [

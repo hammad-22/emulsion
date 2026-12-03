@@ -28,16 +28,22 @@ struct EditSessionTests {
         #expect(library.store.photo(photo.id)?.adjustments.warmth == 0.5)
     }
 
+    /// A photo keeps its stored seed, including one from before 23-bit seeds (below 1024).
     @Test func resetKeepsTheGrainPattern() async throws {
         let library = TestLibrary()
-        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let added = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        var older = added.adjustments
+        older.seed = 72
+        library.store.update(added.id, adjustments: older)
+        let photo = try #require(library.store.photo(added.id))
         let session = EditSession(photo: photo, store: library.store)
+        #expect(!session.isEdited)
         session.adjustments.grain = 1
-        session.adjustments.seed = 0
 
         session.reset()
 
         #expect(session.adjustments == photo.adjustments)
+        #expect(!session.isEdited)
     }
 
     @Test func resetReturnsTheWhiteBalanceToAsShot() async throws {

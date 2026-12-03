@@ -88,6 +88,11 @@ struct BandingTests {
         ("exposure −2", RegressionCase.adjust { $0.exposure = -2 }), ("shadows +1", RegressionCase.adjust { $0.shadows = 1 }),
         ("exposure +2, shadows +1", RegressionCase.adjust { ($0.exposure, $0.shadows) = (2, 1) }),
         ("highlights −1", RegressionCase.adjust { $0.highlights = -1 }), ("color +0.7", RegressionCase.adjust { $0.color = 0.7 }),
+        ("tungsten rated −2/3", RegressionCase.adjust { ($0.stock, $0.ratingStops) = (.tungsten, -2.0 / 3.0) }),
+        (
+            "tungsten rated −2/3, scan toning",
+            RegressionCase.adjust { ($0.stock, $0.ratingStops, $0.scanToning) = (.tungsten, -2.0 / 3.0, 1) }
+        ),
     ]
 
     /// Scene-referred ramps: 1,024 samples evenly spaced in stops around mid-gray.

@@ -37,7 +37,7 @@ public final class RAWDecoder {
         if let fit = [longestEdge, self.longestEdge].compactMap(\.self).min() { decoded = decoded.resized(longestEdge: fit) }
         return Negative(
             image: try context.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace), contract: decoded.contract,
-            exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance)
+            exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance, clipLevel: decoded.clipLevel)
     }
 
     /// Apple's lazy decode at `whiteBalance`, for `negative` only; tests read it to measure the decoder in float.
@@ -57,9 +57,13 @@ public final class RAWDecoder {
         if exposureAnchorStops != 0 {
             output = output.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: exposureAnchorStops])
         }
+        // The decoder's white is 1.0 scaled by the file's BaselineExposure, then the anchor's multiply. Measured
+        // with BaselineExposure set to 0 on two iPhone 15 Pro Max night DNGs and an iPhone 12 Pro file: per-channel
+        // maxima 0.91–1.09, one channel up to 1.47 where white-balance gains lift clipped light.
+        let clipLevel = pow(2, Double(raw.baselineExposure) + exposureAnchorStops)
         return Negative(
             image: Developer.normalized(output), contract: .sceneReferred, exposureAnchorStops: exposureAnchorStops,
-            asShotWhiteBalance: asShotWhiteBalance)
+            asShotWhiteBalance: asShotWhiteBalance, clipLevel: clipLevel)
     }
 
     /// The temperature and tint the decoder is set to: as shot on a filter nothing has changed.

@@ -120,7 +120,7 @@ struct CameraModelViewfinderTests {
         let seeds = (0..<1025).map { model.viewfinderLook(frameNumber: $0).seed }
 
         #expect(Set(seeds[..<1024]).count == 1024)
-        #expect(seeds.allSatisfy { $0 >= 0 && $0 <= 1023 && $0 == $0.rounded() })
+        #expect(seeds.allSatisfy { $0 >= 0 && $0 < Double(Adjustments.grainSeedCount) && $0 == $0.rounded() })
         var withoutSeed = model.viewfinderLook(frameNumber: 7)
         withoutSeed.seed = 0
         #expect(withoutSeed == model.recipe.adjustments, "everything else is the recipe")

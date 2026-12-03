@@ -515,6 +515,7 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | Constant | Value | Source |
 | --- | --- | --- |
 | `backToAsShotTolerance` | 2e-6 | Back at as shot after another white balance, against the file's own untouched neutral: measured 6.0e-7 on the linear file and 9.5e-7 on the Bayer one (about 2× the worst). |
+| `sameDevelopTolerance` | 2 × 2^-10 (relative) | A kept decoder's develop against a fresh develop of the same file at the same white balance: two half-float steps. Usually bit-identical; under system load the two land one or two steps apart (measured 6.1e-5 and 1.2e-4 near 0.06–0.25, MOV-166). |
 
 ### RAWDevelopRealFileTests
 
@@ -573,11 +574,12 @@ highlights and no gamut mapping, for Bayer and linear (ProRAW-container) files.
 - The pre-MOV-79 configuration (`applyPreMOV79Develop`) is frozen for before/after comparisons:
   Apple's look processing off, gamut mapping, shadow bias and highlight recovery at the file's
   defaults. Real files are decoded at a 1024 px long edge to keep 48 MP files fast.
-- `RAWDecoderTests` (MOV-137): a decoder kept alive for interactive white balance develops exactly
-  what a develop from the file does. `Developer.develop` is itself one negative of a decoder, so the
-  reference for as shot is a `CIRAWFilter` nothing has set a neutral on. It is exact at every white
-  balance; back at as shot it is within the return tolerance, which the exposure anchor scales with
-  every value.
+- `RAWDecoderTests` (MOV-137): a decoder kept alive for interactive white balance develops what a
+  develop from the file does, within two half-float steps (`sameDevelopTolerance`): usually
+  bit-identical, but under system load the two land a step or two apart (MOV-166).
+  `Developer.develop` is itself one negative of a decoder, so the reference for as shot is a
+  `CIRAWFilter` nothing has set a neutral on; back at as shot the decode is within the return
+  tolerance.
 - `ExposureAnchorRealFileTests` (MOV-134): anchored develops land near Apple's default render (every
   `CIRAWFilter` default) in median luminance, whatever the file's megapixels.
 

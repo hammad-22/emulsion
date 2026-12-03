@@ -21,7 +21,7 @@ struct AdjustmentRuler: View {
     private let indicatorSize = CGSize(width: 2, height: 36)
     private var scaleHeight: CGFloat { isCompact ? FilmLabLayout.minimumControlHeight : 56 }
     private var value: Double { adjustments[keyPath: control.keyPath] }
-    private var neutral: Double { Adjustments()[keyPath: control.keyPath] }
+    private var neutral: Double { control.neutral(in: adjustments) }
     private var tickCount: Int { Int(((control.range.upperBound - control.range.lowerBound) / control.increment).rounded()) }
     private var side: Int { value < neutral ? -1 : value > neutral ? 1 : 0 }
 

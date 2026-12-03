@@ -27,6 +27,10 @@ struct RAWDecoderTests {
 
     // Measured tolerances, about 2× the worst on macOS 27.2: docs/CONSTANTS.md, "Test tolerances".
     static let backToAsShotTolerance = 2e-6
+    /// Two developments of one file at one white balance, relative to the value: two half-float steps (2 × 2^-10).
+    /// They are usually bit-identical, but under system load Apple's decode lands one or two steps apart (measured
+    /// 6.1e-5 and 1.2e-4 near 0.06–0.25, MOV-166), so exact equality is not something the system guarantees.
+    static let sameDevelopTolerance = 2.0 / 1024
 
     @Test(arguments: SyntheticDNG.Mosaic.allCases)
     func asShotIsTheUntouchedFilesNeutral(mosaic: SyntheticDNG.Mosaic) throws {
@@ -50,10 +54,11 @@ struct RAWDecoderTests {
         for whiteBalance in Self.whiteBalances {
             let kept = try decoder.negative(whiteBalance: whiteBalance)
             let fresh = try Self.developer.develop(data, maxDimension: maxDimension, whiteBalance: whiteBalance)
-            let difference = Self.worstDifference(kept.image, fresh.image)
-            let tolerance = Self.backToAsShotTolerance * pow(2, kept.exposureAnchorStops)
-            #expect(difference <= tolerance, "white balance \(String(describing: whiteBalance)): \(difference)")
-            if whiteBalance != nil { #expect(difference == 0, "white balance \(String(describing: whiteBalance))") }
+            let difference = RAWDevelopSupport.worstRelativeDifference(
+                Fixtures.linear(kept.image), Fixtures.linear(fresh.image), floor: RAWDevelopSupport.halfFloatFloor)
+            #expect(
+                difference <= Self.sameDevelopTolerance,
+                "white balance \(String(describing: whiteBalance)): \(difference), \(difference * 1024) half-float steps")
             #expect(kept.exposureAnchorStops == fresh.exposureAnchorStops)
             #expect(kept.asShotWhiteBalance == fresh.asShotWhiteBalance)
             #expect(kept.contract == .sceneReferred)

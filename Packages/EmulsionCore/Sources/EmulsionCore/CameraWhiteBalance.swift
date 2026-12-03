@@ -18,7 +18,6 @@ public struct CameraWhiteBalance: Codable, Hashable, Sendable {
 
     public func clamped() -> CameraWhiteBalance {
         CameraWhiteBalance(
-            temperature: min(max(temperature, Self.temperatureRange.lowerBound), Self.temperatureRange.upperBound),
-            tint: min(max(tint, Self.tintRange.lowerBound), Self.tintRange.upperBound))
+            temperature: temperature.clamped(to: Self.temperatureRange), tint: tint.clamped(to: Self.tintRange))
     }
 }

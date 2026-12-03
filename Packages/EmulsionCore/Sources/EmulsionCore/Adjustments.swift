@@ -18,17 +18,52 @@ public struct Adjustments: Codable, Hashable, Sendable {
     /// Local tone (−1 … 1). Positive highlights recover, positive shadows lift.
     public var highlights: Double = 0
     public var shadows: Double = 0
-    /// Texture (0 … 1).
-    public var grain: Double = 0.35
+    /// Texture (0 … 1): grain (the printed grain, `Kernels.printGrain`) and halation.
+    public var grain: Double = FilmLook.grainAmount
     public var halation: Double = 0.35
+    /// What stops halation at the back of the negative.
+    public var backing: AntihalationBacking = .remJet
     public var process: RenderProcess = .film
     /// Grain pattern seed, fixed per photo so re-renders and exports match.
     public var seed: Double = 0
     /// RAW white balance, applied when the photo is developed (nil: as shot); the printer lights
     /// above act at print.
     public var whiteBalance: CameraWhiteBalance?
+    /// The negative the photo is printed with.
+    public var stock: FilmStockChoice = .standard
+    /// Exposure index relative to the stock's box speed, in stops (−2…2); see docs/ENGINE.md, "Night film".
+    public var ratingStops: Double = 0
+    /// Clipped-highlight estimate for the halation glow, in stops (0…10; 0 off); artistic.
+    public var highlightEnergyStops: Double = 0
+    /// Scan toning amount (0…1; 0 off); artistic (`ScanToning`).
+    public var scanToning: Double = 0
 
     public init() {}
+
+    /// Seeds are whole numbers below 2^23: exact in the kernels' floats, and the seeded hash (SeededHash.h) keeps
+    /// neighbours apart there.
+    public static let grainSeedCount = 1 << 23
+
+    /// The grain seed for a name (a file's or a bundled sample's): FNV-1a 32-bit of its UTF-8, mod `grainSeedCount`.
+    static func grainSeed(forName name: String) -> Double {
+        let hash = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        return Double(Int(hash) % grainSeedCount)
+    }
+
+    /// The ranges `clamped()` enforces, which the editor's controls share.
+    public static let exposureRange = -3.0...3.0
+    public static let balanceRange = -1.0...1.0
+    public static let amountRange = 0.0...1.0
+    static let ratingRange = -2.0...2.0
+    static let highlightEnergyRange = 0.0...10.0
+
+    /// The default edit in `process`, where Reset returns a control: the digicam process has its own Noise and Processing.
+    public static func defaults(for process: RenderProcess) -> Adjustments {
+        var a = Adjustments()
+        a.process = process
+        if process == .digicam { (a.grain, a.halation) = (DigicamLook.defaultNoise, DigicamLook.defaultProcessing) }
+        return a
+    }
     public static let neutral: Adjustments = {
         var a = Adjustments()
         a.grain = 0
@@ -38,12 +73,23 @@ public struct Adjustments: Codable, Hashable, Sendable {
 
     public func clamped() -> Adjustments {
         var a = self
-        a.exposure = min(3, max(-3, exposure))
-        for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] { a[keyPath: k] = min(1, max(-1, a[keyPath: k])) }
-        a.grain = min(1, max(0, grain))
-        a.halation = min(1, max(0, halation))
+        a.exposure = exposure.clamped(to: Self.exposureRange)
+        for k in [\Adjustments.warmth, \.tint, \.color, \.highlights, \.shadows] {
+            a[keyPath: k] = a[keyPath: k].clamped(to: Self.balanceRange)
+        }
+        a.grain = grain.clamped(to: Self.amountRange)
+        a.halation = halation.clamped(to: Self.amountRange)
         a.whiteBalance = whiteBalance?.clamped()
+        a.ratingStops = ratingStops.clamped(to: Self.ratingRange)
+        a.highlightEnergyStops = highlightEnergyStops.clamped(to: Self.highlightEnergyRange)
+        a.scanToning = scanToning.clamped(to: Self.amountRange)
         return a
+    }
+
+    /// Whether the edit uses the clipped-highlight estimate (film process only; needs a clip level too). Clamping can't
+    /// change these tests: both ranges start at 0.
+    public var usesClippedHighlightEstimate: Bool {
+        process == .film && halation > 0 && highlightEnergyStops > 0
     }
 }
 
@@ -67,9 +113,17 @@ extension Adjustments {
         try decode(.halation, into: &halation)
         try decode(.seed, into: &seed)
         try decode(.whiteBalance, into: &whiteBalance)
-        // A process this version doesn't know (saved by a newer app) renders as film rather than
-        // making the whole library index unreadable.
-        process = (try? saved.decodeIfPresent(RenderProcess.self, forKey: .process)) ?? .film
+        try decode(.ratingStops, into: &ratingStops)
+        try decode(.highlightEnergyStops, into: &highlightEnergyStops)
+        try decode(.scanToning, into: &scanToning)
+        // A backing, stock or process a later version added is unknown here: keep the default (rem-jet, the standard
+        // stock, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
+        func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
+            value = (try? saved.decodeIfPresent(Value.self, forKey: key)) ?? value
+        }
+        decodeIfKnown(.backing, into: &backing)
+        decodeIfKnown(.stock, into: &stock)
+        decodeIfKnown(.process, into: &process)
     }
 }
 
@@ -80,4 +134,21 @@ extension Adjustments {
     var printerLights: SIMD3<Double> { SIMD3(-warmth, tint, warmth) * FilmLook.printerPoint }
     /// Saturation the film system applies to the scene, from the Color control.
     var printSaturation: Double { 1 + color * (color >= 0 ? FilmLook.colorBoost : FilmLook.colorCut) }
+
+    /// The film system this edit prints with.
+    var model: FilmModel { stock.model }
+
+    /// The white balance a RAW photo is developed at: the user's, else the stock's colour balance (a tungsten stock
+    /// develops at 3200 K, so tungsten light renders near neutral and daylight blue), else nil (as shot). Approximated:
+    /// a von Kries-style adaptation in the RAW decoder's camera space, not the film's spectral response. Photos that
+    /// aren't RAW keep the balance baked into them.
+    public var developWhiteBalance: CameraWhiteBalance? { whiteBalance ?? filmWhiteBalance }
+
+    /// The stock's colour balance as a RAW white balance (tint 0), or nil when the stock has none, or the process isn't
+    /// film (the digicam process has no stock), and RAW develops as shot: where the editor's white balance rests while
+    /// the user has set none.
+    public var filmWhiteBalance: CameraWhiteBalance? {
+        guard process == .film else { return nil }
+        return model.colorBalanceKelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
+    }
 }

@@ -11,18 +11,6 @@ import Testing
 struct GrainStatisticsTests {
     // MARK: The measurements
 
-    /// SplitMix64 (Steele, Lea & Flood 2014): deterministic noise for the metric checks.
-    private struct SplitMix: RandomNumberGenerator {
-        var state: UInt64
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-    }
-
     /// Uniform noise of standard deviation `sigma` around density 1.
     private static func whiteNoise(width: Int, height: Int, sigma: Double, seed: UInt64) -> [Double] {
         var generator = SplitMix(state: seed)
@@ -74,7 +62,7 @@ struct GrainStatisticsTests {
     /// Patches at `stops` of scene exposure, before the adjustments' own exposure edit.
     private static func measure(_ adjustments: Adjustments, at stops: [Double] = exposures) throws -> [GrainStatistics.Patch] {
         try stops.map { stops in
-            let scene = SceneFixtures.flat(Float(0.18 * pow(2, stops)), width: patchWidth, height: patchHeight)
+            let scene = SceneFixtures.flat(0.18 * pow(2, stops), width: patchWidth, height: patchHeight)
             let rendered = try VisualRegression.renderer.render(Negative(image: scene, contract: .sceneReferred), adjustments)
             return GrainStatistics.patch(RegressionImage(rendering: rendered))
         }

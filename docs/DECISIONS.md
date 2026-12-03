@@ -1,5 +1,44 @@
 # Decisions
 
+## 16 November 2026: the night looks' lamp energy is the stronger option (owner, MOV-148)
+
+The owner judged night-glow-v3 good and picked its "stronger" option as the default: lamp energy Night Glow 8.8 stops,
+Tungsten 800 9.25 (one stop over the calibrated 7.8 / 8.25). The halation slider still makes it weaker or stronger.
+With it, two fixes to the clipped-highlight estimate's evidence terms (artistic): a lit surround now takes the whole
+boost away (a clipped cloud inside bright sky got a pink blob), and a soft clip costs up to 6 stops over hardness
+0.95–0.7 (a daylight café's tiny warm bulbs got red discs). No per-frame gate.
+
+## 15 November 2026: halation redesigned to match the owner's film (MOV-148; parent approved)
+
+The owner rejected every halo option as "too fuzzy"; measured against 51 lamps of the owner's 800T, our halos were 3–4×
+weaker at the lamp, started from nothing at its edge and spread red over 14–45% of the frame. The redesign: one compact
+kernel, R(θ)·cos^(4+m)θ with t 0.127 mm and m 3.3 calibrated to the film and cut at 0.5 mm, convolved on a fixed 40 µm grid
+on a 36 mm frame (the Gaussian fit, the pyramids, `halationSpread` and the tungsten stock's green share 0.03 are removed;
+the green share is one engine value for every stock); k = amount × 0.005; no per-frame bright-scene gate; the
+clipped-highlight estimate judges the surround by its clipped share and gives extended clipped areas +2 stops instead of
+nothing (artistic). Revised the same day after the lead's review of the renders (amber, hollow rims): the green share is
+0.03 (rims red, hue 46° against the film tubes' 35–48°), a pixel counts as fully clipped at 0.9 of the clip level (what
+night DNGs reach), and the lamp energy is Night Glow 7.8 / Tungsten 800 8.25 stops. Halo strength follows each source's
+clipped area, lowered by two artistic evidence terms (soft clip, lit surround; learned energy is MOV-158), so a handful
+of lanterns and windows get clear rims and pinpoints none (a first try with 4 extra stops for small sources lit about 50
+sources equally on one night frame and was removed). This replaces the scatter share, spread and lamp energy of the entry below. Numbers:
+docs/FILM-THEORY.md §6.1.
+
+## Superseded 15 Nov 2026 (see above): 15 November 2026: Tungsten 800 halation (owner)
+
+Tungsten 800 halation (owner): lamp energy 5.25 stops, i.e. slightly less than the 5.5 between A=5 and B=6; scatter share 0.05; spread 0.4 (MOV-148). The halation amount now means the share of exposing light that scatters into the base, 0…0.1 (`Halation.maxScatterShare`): the owner rejected a red veil over the whole photo, and their film shows no ordinary-light halation at edges. This makes every look's halation much subtler, deliberately; Night Glow (0.65, unbacked, no lamp estimate) is now far weaker and is flagged for the owner, not retuned.
+
+## 15 November 2026: the looks' grain is main's grain with four film-like changes (owner, MOV-162)
+
+After grain v2 (datasheet density grain, MOV-30) and a grain fitted to the owner's scans (MOV-162, v3), the owner judged
+whole-photo renders and preferred main's original grain ("at least it looks like proper grain, but not too much"), then
+picked option 6 of the research candidates built on it: film tone (strongest in dark mids, fading in highlights),
+softer specks, uneven speck brightness and a hint of color (12%) — "I like this version for the grain". Every film look
+uses it (`Kernels.printGrain`), matched to main's strength: default 0.35, curated 0.25 / 0.15 / 0.405 (Night Glow), film
+grain 0…1. Above 0.45 only the fine octaves grow, so the slider's top stays fine on smooth sky. Grain v2, its datasheet
+tables and tools, and grain size/color are removed; the research is summarised on MOV-162. This replaces the 14 November
+grain defaults below.
+
 ## 15 November 2026: AGPL-3.0-only, one repository (owner)
 
 - **Licence:** the whole repository (engine, app logic, UI, apps, tools) moves from Apache-2.0 to **AGPL-3.0-only**. Why: the owner doesn't want a closed commercial product built on this work; AGPL requires anyone who distributes Emulsion or a modified version to publish their source under the same licence, while the owner, who holds all the copyright, keeps every option (App Store, closed Pro features, commercial licences).
@@ -9,9 +48,30 @@
 - **Open for counsel (MOV-94):** the App Store position and a trademark for the name and icon.
 - **Commits:** no tool-attribution lines in commit messages or PR descriptions.
 
+## 14 November 2026: the night tungsten look is named Tungsten 800 (owner)
+
+The night tungsten look is named Tungsten 800 (MOV-148). Counsel review of the name is still open (MOV-92).
+
+## Superseded 15 Nov 2026 (see above): 14 November 2026: subtler halation for Tungsten 800 (owner)
+
+The owner found the halation "too overpowered" and asked for it to be more subtle while keeping its colour, which the parent session took as a yes to the bright-scene gate. Tungsten 800's clipped-highlight estimate drops from 4 to 2 stops, the tungsten stock's halos narrow to 0.4 of the derived widths (calibrated to the owner's 800T scans, FILM-THEORY §6.1), and the estimate is gated off in bright frames (docs/ENGINE.md, "Night film").
+
+## 14 November 2026: film grain amount 1, size ×1.75, color 30% (owner, MOV-30)
+
+Judged on 2400 px whole-photo renders at grain 1.0: the measured, fine, full-color grain was too plain ("fine feels like it's whatever"), size ×2 at 30% color too much ("medium feels a little too much"), and strongly colored grain looks bad. From ×1.25, ×1.5 and ×1.75 the owner picked ×1.75 ("slightly bigger"). Defaults: grain amount 1 (the datasheet granularity), size ×1.75 and color 30% (`FilmLook.grainAmount`, `grainSize`, `grainColor`; size and color are artistic). Size s gives the granularity of a frame s times narrower (Selwyn) at apertures wider than a clump; the clump width is artistic. Color keeps the grain's P3-luminance part and scales the rest.
+
+- The film Grain control now spans 0…2 (`FilmLook.maximumGrainAmount`) so the default has headroom; the digicam process's Noise keeps 0…1 and its default 0.75 (owner: its top end stays capped).
+- Curated film looks keep their relation to the default: their grain was scaled ÷0.35 (0.25 → 0.71, 0.15 → 0.43, 0.45 → 1.29).
+- No migration: saved edits and recipes keep their stored grain amount (a recipe saved at 0.35 still prints at 0.35, now with size ×1.75 and color 30%).
+- Recipes store size and color from format 2, with the film's backing (MOV-32); the digicam process still adds no fields of its own. Editor sliders for size and color are MOV-157.
+
 ## 14 November 2026: the digicam process reuses Grain and Halation (MOV-149)
 
 The digicam process (Digicam 2004) stores its sensor noise in `Adjustments.grain` (shown as "Noise") and its in-camera processing in `Adjustments.halation` (shown as "Processing"), so recipe files keep format version 1; only the engine model (`emulsion-digicam-v1`) tells the processes apart. Renaming these fields later needs a recipe format bump. The look is owner-directed to be stronger and more washed out than the period measurements in places; `DigicamLook` and `docs/ENGINE.md` say where.
+
+## 12 November 2026: fitted default negative (delegated, pending owner review)
+
+The default stock's negative is fitted to the H-1-5207 (VISION3 250D) datasheet: a toe-and-shoulder curve per layer in dye amount, and an APD printing-density matrix from the reconstructed dye set (MOV-25, MOV-88). The print contrast is rebalanced per channel so print × printing-density gamma is 1.33 on every channel, the old default's overall level; that level stays artistic (MOV-5). Made under the owner's delegated continuation, pending owner review of the look: blacks lift slightly (≈500:1 instead of ≈900:1), system gamma at mid-gray rises from 1.24 to 1.27, and saturated colors print a little less saturated through the matrix's cross terms. Measured against the previous goldens (CIEDE2000, neutral edits): gray wedge mean 0.55 / max 1.8, 24-patch chart mean 2.5 / max 6.3, skin-like patches 1.4, the two frozen photos 1.4–1.7 mean, and P3 primaries mean 3.9 / max 9.7, the largest change; the visual regression goldens were regenerated with it. The shipped default file names no film brand (MOV-92): its provenance says only that the negative is fitted to a published daylight-balanced ECN-2 camera-negative datasheet and points, by `sourceSHA256`, to the committed (unshipped) fit in `EmulsionFit/Resources/StockData/`, which keeps the datasheet's publisher, title, revision and URL. `emulsion-fit negative --bundled-default` writes it.
 
 ## 12 November 2026: traced datasheet curves stay local (owner)
 
