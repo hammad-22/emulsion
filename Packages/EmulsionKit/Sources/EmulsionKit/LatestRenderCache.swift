@@ -17,23 +17,32 @@ final class LatestRenderCache: @unchecked Sendable {
         images.countLimit = Self.countLimit
     }
 
-    func image(_ url: URL) -> CGImage? {
-        purgesUnderMemoryPressure ? images.object(forKey: key(url)) : lock.withLock { unpurged[key(url)] }
+    /// Kept apart by whether the render used the photo's measured highlight map (MOV-158), so turning the setting
+    /// off never shows a render made with it.
+    func image(_ url: URL, measuredHighlights: Bool) -> CGImage? {
+        let key = key(url, measuredHighlights: measuredHighlights)
+        return purgesUnderMemoryPressure ? images.object(forKey: key) : lock.withLock { unpurged[key] }
     }
 
-    func keep(_ image: CGImage, _ url: URL, maxDimension: CGFloat) {
+    func keep(_ image: CGImage, _ url: URL, maxDimension: CGFloat, measuredHighlights: Bool) {
         guard maxDimension > ThumbnailCache.maxDimension else { return }
+        let key = key(url, measuredHighlights: measuredHighlights)
         if purgesUnderMemoryPressure {
-            images.setObject(image, forKey: key(url))
+            images.setObject(image, forKey: key)
         } else {
-            lock.withLock { unpurged[key(url)] = image }
+            lock.withLock { unpurged[key] = image }
         }
     }
 
     func remove(_ url: URL) {
-        images.removeObject(forKey: key(url))
-        lock.withLock { unpurged[key(url)] = nil }
+        for measuredHighlights in [false, true] {
+            let key = key(url, measuredHighlights: measuredHighlights)
+            images.removeObject(forKey: key)
+            lock.withLock { unpurged[key] = nil }
+        }
     }
 
-    private func key(_ url: URL) -> NSString { url.absoluteString as NSString }
+    private func key(_ url: URL, measuredHighlights: Bool) -> NSString {
+        (measuredHighlights ? "measured:" + url.absoluteString : url.absoluteString) as NSString
+    }
 }

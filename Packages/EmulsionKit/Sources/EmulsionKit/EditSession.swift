@@ -26,6 +26,7 @@ public final class EditSession {
         self.store = store
         adjustments = photo.adjustments
         store.renderService.open(store.url(for: photo))
+        store.measureGainMapHighlightsIfNeeded(of: photo.id)
     }
 
     /// Call from the editor's `.task`. Marks the photo open again (an editor that disappeared

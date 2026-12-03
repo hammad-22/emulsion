@@ -21,6 +21,14 @@ public final class PhotoStore {
     /// Callers waiting for the next anchor save; for tests, so they never wait on the clock.
     private var exposureAnchorSaveWaiters: [CheckedContinuation<Void, Never>] = []
     static let exposureAnchorSaveDelay = Duration.seconds(1)
+    /// Highlight energy measurements in flight (MOV-158), by photo.
+    var highlightMeasurements: [UUID: Task<Void, Never>] = [:]
+    /// Photos whose gain map was looked for this launch, so opening one again doesn't measure it again.
+    @ObservationIgnored var gainMapsLookedFor: Set<UUID> = []
+    /// Photos opened while another measurement ran, measured next, in order.
+    @ObservationIgnored var queuedGainMapMeasurements: [UUID] = []
+    /// Awaited by every highlight measurement before it starts, so a test can hold one; nil (no wait) in the app.
+    @ObservationIgnored var highlightMeasurementGate: (@Sendable () async -> Void)?
 
     public convenience init() {
         self.init(folder: StoredFileName.appFolderURL, renderService: .shared)
@@ -33,6 +41,7 @@ public final class PhotoStore {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         loadIndex()
         restoreExposureAnchors()
+        restoreHighlightMaps()
         Task { [weak self, anchors = renderService.measuredExposureAnchors] in
             for await (file, anchor) in anchors { self?.keepExposureAnchor(anchor, for: file) }
         }
@@ -73,6 +82,16 @@ public final class PhotoStore {
         try await insert([.data(data, fileExtension: fileExtension)], look: look)[0]
     }
 
+    /// A photo from the in-app camera; its dark frames, if any, are measured in the background (MOV-158) and only the
+    /// resulting map is stored. The photo is usable at once.
+    @discardableResult
+    public func add(_ photo: CapturedPhoto, look: Adjustments = Adjustments()) async throws -> PhotoRecord {
+        let original = OriginalImporter.Original.data(photo.data, fileExtension: photo.fileExtension)
+        let record = try await insert([original], look: look, capture: photo.highlightReport)[0]
+        if !photo.darkFrames.isEmpty { measureHighlights(of: record, darkFrames: photo.measurableDarkFrames) }
+        return record
+    }
+
     public func addSamples() async throws {
         try await insert(Self.sampleURLs.map { .file($0) })
     }
@@ -85,7 +104,8 @@ public final class PhotoStore {
 
     public func delete(_ ids: some Sequence<UUID>) async {
         let selected = Set(ids)
-        let files = photos.filter { selected.contains($0.id) }.map { url(for: $0) }
+        let removed = photos.filter { selected.contains($0.id) }
+        let files = removed.map { url(for: $0) }
         guard !files.isEmpty else { return }
         do { try commit { $0.removeAll { selected.contains($0.id) } } } catch {
             report(error)
@@ -100,6 +120,7 @@ public final class PhotoStore {
             }
             await renderService.forget(file)
         }
+        for photo in removed { forgetHighlights(of: photo) }
     }
 
     public func update(_ id: UUID, adjustments: Adjustments) {
@@ -112,14 +133,22 @@ public final class PhotoStore {
     }
 
     @discardableResult
-    private func insert(_ originals: [OriginalImporter.Original], look: Adjustments = Adjustments()) async throws -> [PhotoRecord] {
+    private func insert(
+        _ originals: [OriginalImporter.Original], look: Adjustments = Adjustments(), capture: HighlightCaptureReport? = nil
+    ) async throws -> [PhotoRecord] {
         guard canWriteIndex else { throw EmulsionError.librarySaveFailed }
         var added = try await importer.prepare(originals, in: folder)
-        for index in added.indices { added[index].adjustments = .defaults(for: added[index].id, look: look) }
+        for index in added.indices {
+            added[index].adjustments = .defaults(for: added[index].id, look: look)
+            added[index].highlightCapture = capture
+        }
         do {
             try Task.checkCancellation()
             // No suspension until published, so an import can't undo a delete or an edit.
             try commit { $0.insert(contentsOf: added, at: 0) }
+            if renderService.rendersMeasuredHighlights {
+                for photo in added where !photo.isRAW { measureGainMapHighlights(of: photo) }
+            }
             return added
         } catch {
             await importer.remove(added, from: folder)
@@ -127,7 +156,7 @@ public final class PhotoStore {
         }
     }
 
-    private func commit(_ change: (inout [PhotoRecord]) -> Void) throws(EmulsionError) {
+    func commit(_ change: (inout [PhotoRecord]) -> Void) throws(EmulsionError) {
         guard canWriteIndex else { throw .librarySaveFailed }
         var updated = photos
         change(&updated)
@@ -180,7 +209,7 @@ public final class PhotoStore {
         await withCheckedContinuation { exposureAnchorSaveWaiters.append($0) }
     }
 
-    private func report(_ error: EmulsionError) {
+    func report(_ error: EmulsionError) {
         if error == .librarySaveFailed {
             guard !hasReportedSaveFailure else { return }
             hasReportedSaveFailure = true
@@ -215,7 +244,13 @@ public final class PhotoStore {
             if let record = saved[file.lastPathComponent] { return record }
             let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
             let isRAW = (try? Data(contentsOf: file, options: .mappedIfSafe)).map(Developer.isRAW) ?? false
-            return PhotoRecord(id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
+            var record = PhotoRecord(
+                id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
+            let map = StoredFileName.highlightMap(forOriginal: record.fileName)
+            if FileManager.default.fileExists(atPath: folder.appending(path: map).path(percentEncoded: false)) {
+                record.highlightMapFileName = map
+            }
+            return record
         }
         let newestFirst = recovered.sorted { $0.created > $1.created }
         do { try commit { $0 = newestFirst } } catch { photos = newestFirst }

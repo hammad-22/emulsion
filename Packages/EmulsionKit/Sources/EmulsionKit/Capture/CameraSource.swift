@@ -12,7 +12,14 @@ public protocol CameraSource: Sendable {
     func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities
     /// `framePoint` is 0…1 of the upright frame as displayed, top-left origin.
     func focusAndExpose(at framePoint: CGPoint) async
-    func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto
+    /// The main shot exactly as without dark frames; then `highlightBracket`'s dark frames when the camera can take
+    /// them (never with flash: it lights only the main frame). A dark frame that fails never fails the photo: the report
+    /// says why.
+    func capture(
+        _ resolution: AppSettings.Resolution, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+    ) async throws(CameraError) -> CapturedPhoto
+    /// Read now; nil while the camera has no lens.
+    func darkFrameCapabilities() async -> DarkFrameCapabilities?
     func attachViewfinder(_ layer: ViewfinderLayer) async
 }
 

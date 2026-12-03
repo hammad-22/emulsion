@@ -18,6 +18,9 @@ public final class Renderer: @unchecked Sendable {
     let kernels: Kernels
     let digicamKernels: DigicamKernels
     public let developer: Developer
+    /// `Halation.maxReturn` of renders with a measured highlight energy map: `Halation.measuredMaxReturn`, another value
+    /// only to sweep it in tests (MOV-158).
+    let measuredMaxReturn: Double
     /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
     /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
     /// docs/ENGINE.md). Each render clears the caches after itself.
@@ -32,7 +35,10 @@ public final class Renderer: @unchecked Sendable {
         ]
     }
 
-    public init() throws {
+    public convenience init() throws { try self.init(measuredMaxReturn: Halation.measuredMaxReturn) }
+
+    init(measuredMaxReturn: Double) throws {
+        self.measuredMaxReturn = measuredMaxReturn
         let library = try Kernels.library()
         kernels = try Kernels(library: library)
         digicamKernels = try DigicamKernels(library: library)
@@ -55,20 +61,26 @@ public final class Renderer: @unchecked Sendable {
 
     private func renderFilm(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
         let extent = negative.image.extent
-        let scene = exposedScene(negative, a)
-        // The estimate reads a preview's attached clipped highlights, else the scene's own.
+        // A measured map gives the film the true light and replaces the estimate, which then only raises the map's lower
+        // bounds (MOV-158). The estimate reads a preview's attached clipped highlights, else the clipped scene's own.
+        let measured = try measuredHighlights(of: negative, a)
+        let scene = try exposedScene(negative, measured: measured)
         var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
-        if a.usesClippedHighlightEstimate, let clipLevel = negative.clipLevel,
+        if a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         {
-            let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: scene, clipLevel: clipLevel)
+            let highlights =
+                try negative.clippedHighlights
+                ?? kernels.clippedHighlights(of: measured?.clippedScene ?? scene, clipLevel: clipLevel, light: measured?.light)
             estimate = (energy, highlights)
         }
         // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
         // (`Kernels.printGrain`).
         let glow =
-            a.halation > 0 ? try kernels.halationGlow(of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate) : nil
-        var image = try filmPrint(negative, glow: glow, a)
+            a.halation > 0
+            ? try kernels.halationGlow(
+                of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate, measured: measured) : nil
+        var image = try filmPrint(negative, scene: scene, glow: glow, a)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
@@ -79,17 +91,22 @@ public final class Renderer: @unchecked Sendable {
         return image.cropped(to: extent)
     }
 
-    /// The scene light the negative is exposed to; the MOV-150 hook, see docs/ENGINE.md, "Exposed scene".
-    func exposedScene(_ negative: Negative, _ a: Adjustments) -> CIImage {
-        negative.image
+    /// The scene light the negative is exposed to: with a measured highlight energy map, its true light (MOV-158); the
+    /// MOV-150 hook, see docs/ENGINE.md, "Exposed scene".
+    func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
+        try exposedScene(negative, measured: measuredHighlights(of: negative, a))
+    }
+
+    private func exposedScene(_ negative: Negative, measured: MeasuredHighlights?) throws -> CIImage {
+        try measured.map(kernels.trueLight) ?? negative.image
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
     /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
-    /// into the exposure and printer-light arguments.
-    func filmPrint(_ negative: Negative, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
-        let scene = exposedScene(negative, a)
+    /// into the exposure and printer-light arguments. `scene` is `exposedScene(negative, a)` when the caller has it.
+    func filmPrint(_ negative: Negative, scene: CIImage? = nil, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
+        let scene = try scene ?? exposedScene(negative, a)
         let extent = scene.extent
         let model = a.model
         let film = model.kernelArguments(
@@ -106,7 +123,8 @@ public final class Renderer: @unchecked Sendable {
         }
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [scene, glow] + film + ends + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing))
+            [scene, glow] + film + ends
+                + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing, maxReturn: maxReturn(for: negative, a)))
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is
@@ -129,8 +147,10 @@ public final class Renderer: @unchecked Sendable {
     public func attaching(_ clippedLight: ClippedLight, to preview: Negative) throws -> Negative {
         guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
         let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
-            try kernels.clippedHighlights(
-                of: preview.image, clipLevel: clipLevel, light: try fitting(clippedLight.image, to: extent), keep: materialized)
+            var highlights = try kernels.clippedHighlights(
+                of: preview.image, clipLevel: clipLevel, light: try kernels.fitted(clippedLight.image, to: extent), keep: materialized)
+            highlights.fullSizeLight = clippedLight.image
+            return highlights
         }
         return preview.with(image: preview.image, clippedHighlights: highlights)
     }
@@ -141,21 +161,12 @@ public final class Renderer: @unchecked Sendable {
         let light = try kernels.clippedLight(of: full.image, clipLevel: clipLevel)
         let scale = min(1, ClippedLight.longEdge / max(full.size.width, full.size.height))
         let kept = full.image.extent.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
-        return ClippedLight(image: try materialized(try fitting(light, to: kept)))
+        return ClippedLight(image: try materialized(try kernels.fitted(light, to: kept)))
     }
 
     /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
     public func resized(_ negative: Negative, longestEdge: CGFloat) -> Negative {
         negative.resized(longestEdge: longestEdge)
-    }
-
-    /// Clipped light resized to fill `extent`, keeping its energy: smaller by a tent-weighted average (positive weights,
-    /// so a small lamp's light never rings below 0), larger by Lanczos.
-    private func fitting(_ light: CIImage, to extent: CGRect) throws -> CIImage {
-        let scale = max(extent.width, extent.height) / max(light.extent.width, light.extent.height)
-        guard scale < 1 else { return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent) }
-        let fitted = try kernels.tentAveraged(light, factor: Double(1 / scale))
-        return fitted.transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY)).cropped(to: extent)
     }
 
     /// `image` rendered into a half-float buffer of its size, at its own origin.

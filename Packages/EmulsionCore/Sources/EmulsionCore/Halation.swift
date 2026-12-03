@@ -114,9 +114,12 @@ enum Halation {
         return weights
     }
 
-    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to 0…`maxReturn`;
-    /// blue is 0, the yellow filter layer stops blue above the green and red layers.
-    static func layerReturn(amount: Double, backing: AntihalationBacking, greenShare: Double) -> SIMD3<Double> {
+    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to 0…`maxReturn`
+    /// (`Halation.maxReturn`, or `measuredMaxReturn` for a render with a measured map); blue is 0, the yellow filter
+    /// layer stops blue above the green and red layers.
+    static func layerReturn(
+        amount: Double, backing: AntihalationBacking, greenShare: Double, maxReturn: Double = Halation.maxReturn
+    ) -> SIMD3<Double> {
         let red = amount * maxReturn * backing.returnFraction
         return SIMD3(red, red * greenShare, 0)
     }
@@ -129,8 +132,11 @@ enum Halation {
 
     /// The film kernels' `k` and the rows of `model`'s inverse sensitivity, which carry the change of
     /// layer exposure back to the light highlight chroma retention sees.
-    static func kernelArguments(for model: FilmModel, amount: Double, backing: AntihalationBacking) -> [CIVector] {
-        [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)] + model.inverseSensitivityRows
+    static func kernelArguments(
+        for model: FilmModel, amount: Double, backing: AntihalationBacking, maxReturn: Double = Halation.maxReturn
+    ) -> [CIVector] {
+        [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare, maxReturn: maxReturn), w: 0)]
+            + model.inverseSensitivityRows
     }
 
     /// The pixels of `extent` (rounded out to whole pixels) that the reflection at its edges (kernel

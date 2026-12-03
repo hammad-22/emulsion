@@ -4,4 +4,6 @@ import CoreImage
 struct ClippedHighlights {
     let light: CIImage
     let surround: CIImage
+    /// A preview's full-size clipped light (`ClippedLight`), which `light` was averaged down from; nil at full size.
+    var fullSizeLight: CIImage? = nil
 }

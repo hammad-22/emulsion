@@ -23,3 +23,34 @@ struct AppSettingsTests {
         #expect(library.reopenedSettings().recipe == CuratedLooks.recipes.first)
     }
 }
+
+@MainActor
+struct HighlightSettingsTests {
+    @Test func darkFramesAndMeasuredRendersStartOff() {
+        let library = TestLibrary()
+
+        #expect(library.settings.highlightBracket == .off)
+        #expect(!library.settings.rendersMeasuredHighlights)
+        #expect(!library.renderService.rendersMeasuredHighlights)
+    }
+
+    @Test func bothSettingsReadBackAndReachTheRenderService() {
+        let library = TestLibrary()
+        var bracket = HighlightBracket.twoFrames
+        bracket.mode = .singleShots
+
+        library.settings.highlightBracket = bracket
+        library.settings.rendersMeasuredHighlights = true
+
+        #expect(library.renderService.rendersMeasuredHighlights)
+        let reopened = library.reopenedSettings()
+        #expect(reopened.highlightBracket == bracket && reopened.rendersMeasuredHighlights)
+    }
+
+    @Test func anUnreadableBracketReadsAsOff() {
+        let library = TestLibrary()
+        library.settingsDefaults.set(Data("no".utf8), forKey: "highlightBracket")
+
+        #expect(library.reopenedSettings().highlightBracket == .off)
+    }
+}

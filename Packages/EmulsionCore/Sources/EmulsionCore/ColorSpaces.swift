@@ -130,8 +130,17 @@ enum ColorMath {
         return simd_double3x3(columns: (m.columns.0 * s.x, m.columns.1 * s.y, m.columns.2 * s.z))
     }
 
+    /// Bradford's cone response from XYZ (Lam 1985).
+    static let bradfordConeFromXYZ = simd_double3x3(rows: [
+        SIMD3(0.8951, 0.2664, -0.1614), SIMD3(-0.7502, 1.7135, 0.0367), SIMD3(0.0389, -0.0685, 1.0296),
+    ])
+    /// CAT16's cone response from XYZ (Li et al. 2017, "Comprehensive color solutions: CAM16, CAT16, and CAM16-UCS").
+    static let cat16ConeFromXYZ = simd_double3x3(rows: [
+        SIMD3(0.401288, 0.650173, -0.051461), SIMD3(-0.250268, 1.204414, 0.045854), SIMD3(-0.002079, 0.048952, 0.953127),
+    ])
+
     static func bradford(from source: SIMD2<Double>, to target: SIMD2<Double>) -> simd_double3x3 {
-        let m = simd_double3x3(rows: [SIMD3(0.8951, 0.2664, -0.1614), SIMD3(-0.7502, 1.7135, 0.0367), SIMD3(0.0389, -0.0685, 1.0296)])
+        let m = bradfordConeFromXYZ
         let s = m * xyz(source)
         let d = m * xyz(target)
         let scale = simd_double3x3(diagonal: d / s)
@@ -209,10 +218,12 @@ enum ColorMath {
         return SIMD2(x, y)
     }
 
-    static let xyzToLinearSRGB: simd_double3x3 = {
+    static let xyzFromLinearSRGB: simd_double3x3 = {
         let p = InputColorSpace.rec709.primaries
-        return rgbToXYZ(p.r, p.g, p.b, white: p.white).inverse
+        return rgbToXYZ(p.r, p.g, p.b, white: p.white)
     }()
+
+    static let xyzToLinearSRGB = xyzFromLinearSRGB.inverse
 
     enum HLG { static let a = 0.17883277, b = 0.28466892, c = 0.55991073, sceneScale = 0.18 / (0.38 * 0.38 / 3) }
     /// ARRI LogC4 specification constants.

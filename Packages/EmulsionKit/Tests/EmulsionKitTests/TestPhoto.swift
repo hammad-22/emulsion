@@ -59,10 +59,10 @@ final class TestLibrary {
     /// Settings in their own defaults suite, removed with the library.
     private let settingsSuite = "EmulsionKitTests-\(UUID().uuidString)"
     lazy var settingsDefaults = UserDefaults(suiteName: settingsSuite)!
-    lazy var settings = AppSettings(defaults: settingsDefaults)
+    lazy var settings = AppSettings(defaults: settingsDefaults, renderService: renderService)
 
     /// The settings read again from the same suite, as on the next launch.
-    func reopenedSettings() -> AppSettings { AppSettings(defaults: settingsDefaults) }
+    func reopenedSettings() -> AppSettings { AppSettings(defaults: settingsDefaults, renderService: makeRenderService()) }
 
     /// The same folder opened again, as on the next launch.
     func reopened() -> PhotoStore {

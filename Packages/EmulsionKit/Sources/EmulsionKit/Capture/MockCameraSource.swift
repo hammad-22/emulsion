@@ -16,6 +16,12 @@ public actor MockCameraSource: CameraSource {
     private let lenses: [LensOption]
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
+    private let canned: CannedCapture?
+    private let darkFramesFail: Bool
+    /// Dark frames that never arrive in time, as a capture whose completion never fires; and the wait for them: nil waits
+    /// for the frames however long they take, so a slow test machine can't turn a delivery into a timeout.
+    private let darkFramesHang: Bool
+    private let darkFrameTimeout: Duration?
     private let automaticallyDeliversFrames: Bool
     private nonisolated let stream = SourceStream.frames()
     private nonisolated let eventStream = SourceStream.events()
@@ -31,6 +37,9 @@ public actor MockCameraSource: CameraSource {
     private(set) var lastFocusPoint: CGPoint?
     private(set) var lastCaptureFlashMode: CameraFlashMode?
     private(set) var lastCaptureResolution: AppSettings.Resolution?
+    /// Every main shot asked for, and every dark-frame bracket, in order; for tests.
+    private(set) var mainRequests: [PhotoRequest] = []
+    private(set) var darkFrameRequests: [HighlightBracket] = []
 
     private static let defaultLenses = [
         LensOption(lens: .ultraWide, magnification: 0.5), LensOption(lens: .wide, magnification: 1),
@@ -48,7 +57,8 @@ public actor MockCameraSource: CameraSource {
     init(
         startError: CameraError? = nil, captureError: CameraError? = nil, lenses: [LensOption] = defaultLenses,
         captureGate: CaptureGate? = nil, flashModes: [CameraFlashMode] = CameraFlashMode.allCases,
-        automaticallyDeliversFrames: Bool = true
+        automaticallyDeliversFrames: Bool = true, canned: CannedCapture? = nil, darkFramesFail: Bool = false,
+        darkFramesHang: Bool = false, darkFrameTimeout: Duration? = nil
     ) {
         self.startError = startError
         self.captureError = captureError
@@ -56,6 +66,17 @@ public actor MockCameraSource: CameraSource {
         self.captureGate = captureGate
         self.flashModes = flashModes
         self.automaticallyDeliversFrames = automaticallyDeliversFrames
+        self.canned = canned
+        self.darkFramesFail = darkFramesFail
+        self.darkFramesHang = darkFramesHang
+        self.darkFrameTimeout = darkFrameTimeout
+    }
+
+    /// A main frame and a dark frame for any stop count (nil: that frame never arrives), in place of the samples.
+    struct CannedCapture: Sendable {
+        let main: Data
+        let fileExtension: String
+        let darkFrame: @Sendable (_ stops: Double) -> Data?
     }
 
     struct CaptureGate {
@@ -133,16 +154,88 @@ public actor MockCameraSource: CameraSource {
         lastFocusPoint = framePoint
     }
 
-    public func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto {
+    public func capture(
+        _ resolution: AppSettings.Resolution, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+    ) async throws(CameraError) -> CapturedPhoto {
         lastCaptureResolution = resolution
         lastCaptureFlashMode = flashMode
+        mainRequests.append(.main(resolution, rawFormat: capabilities.rawFormat, supported: []))
         if let captureGate {
             captureGate.started.yield()
             for await _ in captureGate.release { break }
         }
         if let captureError { throw captureError }
-        guard let url = sampleURL, let data = try? Data(contentsOf: url) else { throw .captureFailed }
-        return CapturedPhoto(data: data, fileExtension: url.pathExtension)
+        guard let frame = mainFrame else { throw .captureFailed }
+        let (data, fileExtension) = frame
+        let main = Self.exposure(Self.mainExposure, timestampSeconds: 0)
+        guard highlightBracket.isOn else { return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main) }
+        // As on a device, what counts is whether the flash fired: the mock's auto never fires (it has no dark scene).
+        guard flashMode != .on else {
+            let report = HighlightCaptureReport.unavailable(.flashUsed, requested: highlightBracket, main: main)
+            return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main, highlightReport: report)
+        }
+        darkFrameRequests.append(highlightBracket)
+        let outcome: ([CapturedDarkFrame], HighlightCaptureReport)?
+        if let darkFrameTimeout {
+            outcome = await DarkFrameDeadline.result(within: darkFrameTimeout) {
+                await self.darkFrames(highlightBracket, after: main, fallback: data)
+            }
+        } else {
+            outcome = await darkFrames(highlightBracket, after: main, fallback: data)
+        }
+        let (frames, report) = outcome ?? ([], .unavailable(.darkFramesTimedOut, requested: highlightBracket, main: main))
+        return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main, darkFrames: frames, highlightReport: report)
+    }
+
+    public func darkFrameCapabilities() -> DarkFrameCapabilities? { Self.darkFrameCapabilities }
+
+    /// Without canned frames the stand-in's dark frames are the sample itself: not RAW, so nothing is measured, but
+    /// the Simulator runs the whole path.
+    private func darkFrames(
+        _ bracket: HighlightBracket, after main: CapturedExposure, fallback: Data
+    ) async -> ([CapturedDarkFrame], HighlightCaptureReport) {
+        // An unstructured task ignores the deadline's cancellation, as a camera callback that never fires.
+        if darkFramesHang { await Task { try? await Task.sleep(for: .seconds(3600)) }.value }
+        let plan = DarkFramePlan(current: Self.mainExposure, limits: Self.limits, requestedStops: bracket.requestedStops)
+        let device = (Self.mainExposure, Self.fNumber)
+        if darkFramesFail {
+            return (
+                [],
+                HighlightCaptureReport(
+                    requested: bracket, modeUsed: .off, issue: .captureFailed, failure: "stand-in dark frame failure",
+                    device: device, main: main, planned: plan.frames)
+            )
+        }
+        var frames: [CapturedDarkFrame] = []
+        for (i, planned) in plan.frames.enumerated() {
+            guard let data = canned.map({ $0.darkFrame(planned.plannedStops) }) ?? fallback else { break }
+            let taken = Self.exposure(planned.exposure, timestampSeconds: Self.frameSeconds * Double(i + 1))
+            frames.append(CapturedDarkFrame(data: data, exposure: taken, plannedStops: planned.plannedStops))
+        }
+        let report = HighlightCaptureReport(
+            requested: bracket, modeUsed: bracket.mode, issue: frames.count < plan.frames.count ? .incompleteDelivery : nil,
+            device: device, main: main, planned: plan.frames, delivered: frames.map(\.exposure),
+            addedCaptureMilliseconds: Self.frameSeconds * Double(frames.count) * 1000)
+        return (frames, report)
+    }
+
+    private var mainFrame: (data: Data, fileExtension: String)? {
+        if let canned { return (canned.main, canned.fileExtension) }
+        guard let url = sampleURL, let data = try? Data(contentsOf: url) else { return nil }
+        return (data, url.pathExtension)
+    }
+
+    /// Stand-in values, not a device's: 1/60 s at ISO 400 and f/1.78, within limits like a phone's main camera.
+    static let mainExposure = DarkFramePlan.Exposure(seconds: 1.0 / 60, iso: 400)
+    static let fNumber = 1.78
+    private static let frameSeconds = frameInterval / .seconds(1)
+    static let limits = DarkFramePlan.Limits(minSeconds: 1e-5, maxSeconds: 1, minISO: 50, maxISO: 6400)
+    private static let darkFrameCapabilities = DarkFrameCapabilities(
+        bayerRAWAvailable: true, maxBracketedPhotoCount: 3, supportsCustomExposure: true, minExposureSeconds: limits.minSeconds,
+        minISO: limits.minISO, exposureSeconds: mainExposure.seconds, iso: mainExposure.iso, lensAperture: fNumber, zoomFactor: 1)
+
+    private static func exposure(_ exposure: DarkFramePlan.Exposure, timestampSeconds: Double) -> CapturedExposure {
+        CapturedExposure(exposureSeconds: exposure.seconds, iso: exposure.iso, fNumber: fNumber, timestampSeconds: timestampSeconds)
     }
 
     public func attachViewfinder(_ layer: ViewfinderLayer) {}
@@ -151,7 +244,7 @@ public actor MockCameraSource: CameraSource {
         CameraCapabilities(
             lenses: lenses, lens: lens, zoomFactor: zoomFactor, rawFormat: .proRAW,
             supportsFullResolution: lens != .ultraWide && zoomFactor == 1, exposure: simulatedExposure,
-            flashModes: flashModes)
+            flashModes: flashModes, darkFrames: Self.darkFrameCapabilities)
     }
 
     private var simulatedExposure: CameraExposure {
