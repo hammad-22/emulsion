@@ -375,16 +375,22 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
 constant float2 highlightEnergySurround=float2(0.08,0.3);
 // Largest boosted layer exposure: 2^15, half of half float's largest value, keeps the glow finite.
 constant float halationMaxSourceExposure=32768.0;
-// Scene light → clipped light c = rgb·smoothstep(start, full, brightest channel), opaque.
-extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energy) {
+// Scene light → clipped light c = rgb·smoothstep(start, full, brightest channel), and in alpha (not an opacity) its
+// soft-clip share k·Σmax(c, 0). k = 2^(−soft.x·(1 − h)), the hardness h = smoothstep(soft.y, soft.z, min(c)/max(c)): 1
+// when every channel clips. Linear in light, so a resampled light keeps each pixel's k, weighted by its light, where
+// mixing the colours first would not (a white core beside a coloured fringe).
+extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energy, float4 soft) {
     float3 rgb=sample.rgb/max(sample.a,1e-6);
-    return float4(rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z))),1.0);
+    float3 c=rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z)));
+    float3 positive=max(c,0.0);
+    float hard=smoothstep(soft.y,soft.z,min(positive.x,min(positive.y,positive.z))/max(max(positive.x,max(positive.y,positive.z)),1e-6));
+    return float4(c,exp2(-soft.x*(1.0-hard))*(positive.x+positive.y+positive.z));
 }
 // Clipped light c (highlightClippedLight, maybe resampled) and the scene → r = the clipped share w = min(max(brightest
 // channel of c / full, 0), 1), g = the unclipped brightness min(brightest scene channel / full, 1)·(1 − w); opaque.
 // Blurred into the surround: how much of it is clipped (a lamp's little, a clipped sky's much) and how lit the rest is.
 extern "C" float4 highlightSurroundSource(coreimage::sample_t light, coreimage::sample_t scene, float4 energy) {
-    float3 c=light.rgb/max(light.a,1e-6), p=scene.rgb/max(scene.a,1e-6);
+    float3 c=light.rgb, p=scene.rgb/max(scene.a,1e-6);
     float w=clamp(max(c.x,max(c.y,c.z))/energy.z,0.0,1.0);
     float u=clamp(max(p.x,max(p.y,p.z))/energy.z,0.0,1.0)*(1.0-w);
     return float4(w,u,0.0,1.0);
@@ -399,17 +405,18 @@ extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m
     return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
 }
 // halationSource boosted by p + gain·max(c, 0) (Halation.highlightEnergySource), capped (Halation.cappedSourceExposure). energy = (lamp stops, start,
-// full, extended stops); soft = (stops lost by a soft clip, hardness range); lit = (0, the surround brightness range
-// over which the boost goes). Hardness h = smoothstep(soft.y, soft.z, min(c)/max(c)): 1 when every channel clips. The
-// stops lose soft.x·(1 − h); the gain is a lamp's, 2^stops − 1, moving to an extended area's, 2^min(energy.w, stops) − 1,
-// as the surround's clipped share (surround.r) rises over highlightEnergySurround, and fades to none as the surround's
-// unclipped brightness (surround.g) rises over lit.yz: a clipped patch inside a bright area is not a lamp.
+// full, extended stops); lit = (0, the surround brightness range over which the boost goes). The soft-clip share k =
+// clippedLight.a / Σc (highlightClippedLight) takes log2 k off the stops, never below 0, so a soft clip is never
+// darkened: 2^stops = max(2^energy.x·k, 1). The gain is a lamp's, 2^stops − 1, moving to an extended area's,
+// 2^min(energy.w, stops) − 1, as the surround's clipped share (surround.r) rises over highlightEnergySurround, and fades
+// to none as the surround's unclipped brightness (surround.g) rises over lit.yz: a clipped patch inside a bright area is
+// not a lamp.
 extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
-                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy, float4 soft, float4 lit) {
+                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy, float4 lit) {
     float3 c=max(clippedLight.rgb,0.0);
-    float hard=smoothstep(soft.y,soft.z,min(c.x,min(c.y,c.z))/max(max(c.x,max(c.y,c.z)),1e-6));
-    float stops=energy.x-soft.x*(1.0-hard);
-    float gain=mix(exp2(stops)-1.0,exp2(min(energy.w,stops))-1.0,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r))
+    float k=clamp(clippedLight.a/max(c.x+c.y+c.z,1e-6),0.0,1.0);
+    float scale=max(exp2(energy.x)*k,1.0);
+    float gain=mix(scale-1.0,min(exp2(energy.w),scale)-1.0,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r))
                *(1.0-smoothstep(lit.y,lit.z,surround.g));
     float3 p=toP3(sample.rgb/max(sample.a,1e-6)+gain*max(clippedLight.rgb,0.0));
     return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
@@ -438,24 +445,25 @@ extern "C" float4 gaussianPass(coreimage::sampler image, float2 step, float sigm
     }
     return sum/total;
 }
-// Sampler kernel: one axis (`axis` (1, 0) or (0, 1)) of the tent-weighted resampling of `image` (opaque; its extent
-// `frame`: x, y, width, height) to cells of `factor` pixels counted from the frame's origin: output cell X averages the
-// pixels within `factor` of its centre (X + 0.5)·factor with weights 1 − |distance|/factor, normalized (edges included).
-// Across the axis the output pixel reads the frame's pixel at the same index. Opaque. Halation's working grid.
+// Sampler kernel: one axis (`axis` (1, 0) or (0, 1)) of the tent-weighted resampling of `image` (its extent `frame`: x,
+// y, width, height) to cells of `factor` pixels counted from the frame's origin: output cell X averages the pixels,
+// all four channels, within `factor` of its centre (X + 0.5)·factor with weights 1 − |distance|/factor, normalized
+// (edges included). Across the axis the output pixel reads the frame's pixel at the same index. Halation's working grid
+// (opaque) and the clipped light (alpha: its soft-clip share, highlightClippedLight).
 extern "C" float4 halationTentAverage(coreimage::sampler image, float4 frame, float factor, float2 axis, coreimage::destination dest) {
     float2 d=dest.coord();
     float centre=(floor(dot(d,axis))+0.5)*factor;
     int first=max(int(floor(centre-factor)),0), last=min(int(ceil(centre+factor)),int(dot(frame.zw,axis))-1);
     float2 across=(frame.xy+d)*(float2(1.0)-axis);
     float start=dot(frame.xy,axis);
-    float3 sum=float3(0.0);
+    float4 sum=float4(0.0);
     float total=0.0;
     for(int x=first;x<=last;x++) {
         float w=max(1.0-abs(float(x)+0.5-centre)/factor,0.0);
-        sum+=w*image.sample(image.transform(across+axis*(start+float(x)+0.5))).rgb;
+        sum+=w*image.sample(image.transform(across+axis*(start+float(x)+0.5)));
         total+=w;
     }
-    return float4(sum/max(total,1e-6),1.0);
+    return sum/max(total,1e-6);
 }
 // Sampler kernel: the glow G (rgb per layer, opaque), `image` (the layer exposure on the working grid, reflected at its
 // edges) convolved with the (2·radius + 1)² taps in `weights` (r = weight, unit sum; Halation.kernelWeights).
