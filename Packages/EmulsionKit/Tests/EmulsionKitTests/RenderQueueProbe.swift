@@ -58,9 +58,9 @@ struct RenderQueueProbe {
         let raw48 = RAWDevelopChart.dng(.bayerRGGB, chart: RAWDevelopChart.chart(cell: 1008))
         let url = library.store.url(for: try await library.store.add(raw48, fileExtension: "dng"))
         _ = try await service.image(url, .init(), maxDimension: Self.previewPixels)
-        let baseline = Footprint.current
+        let baseline = MemoryProbe.footprintBytes()
 
-        let peak = Footprint.Peak()
+        let peak = MemoryProbe.Sampler(interval: .milliseconds(5))
         let start = Self.clock.now
         let export = Task { () throws -> ContinuousClock.Instant in
             _ = try await service.export(url, .init(), format: .jpeg)
@@ -101,40 +101,5 @@ struct RenderQueueProbe {
             for pixels in [5120, 4608, 4096] as [CGFloat] { _ = try await service.image(url, .init(), maxDimension: pixels) }
         }
         print(String(format: "Preview cache after 12 editor sizes at a 5K window: %.0f MB", Double(await service.cachedPreviewBytes) / 1e6))
-    }
-}
-
-/// The process's physical footprint, as Xcode's memory gauge and the system's limits count it.
-enum Footprint {
-    static var current: Int {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? Int(info.phys_footprint) : 0
-    }
-
-    /// The largest footprint seen every 5 ms until `stop`.
-    final class Peak: Sendable {
-        private let sampler: Task<Int, Never>
-
-        init() {
-            sampler = Task.detached {
-                var peak = Footprint.current
-                while !Task.isCancelled {
-                    peak = max(peak, Footprint.current)
-                    try? await Task.sleep(for: .milliseconds(5))
-                }
-                return peak
-            }
-        }
-
-        func stop() async -> Int {
-            sampler.cancel()
-            return await sampler.value
-        }
     }
 }

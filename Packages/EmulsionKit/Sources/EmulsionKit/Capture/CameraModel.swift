@@ -37,7 +37,9 @@ public final class CameraModel {
     private var isSelectingLens = false
     private var isChangingExposure = false
     public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
-    public private(set) var lastCapture: PhotoRecord?
+    /// The photos the latest shutter press stored, in capture order; kept when a press stores none.
+    public private(set) var lastCaptures: [CaptureResult] = []
+    public var lastCapture: PhotoRecord? { lastCaptures.last?.photo }
     /// 0…1 of the upright frame, until the reticle fades.
     public private(set) var focusPoint: CGPoint?
     public private(set) var captureCount = 0
@@ -46,6 +48,8 @@ public final class CameraModel {
     /// Filled only while `recordsViewfinderTiming` is on, sparing release builds 30 changes a second.
     public private(set) var viewfinderTiming = ViewfinderTiming()
     @ObservationIgnored public var recordsViewfinderTiming = false
+    /// Told about every stored capture; nil stores nothing beyond the photo itself.
+    @ObservationIgnored public var captureRecorder: (@MainActor (PhotoRecord.ID, CaptureInfo) -> Void)?
     public var recipe: Recipe {
         get { settings.recipe }
         set { settings.recipe = newValue }
@@ -198,18 +202,41 @@ public final class CameraModel {
         captureCount += 1
         defer { isCapturing = false }
         let look = recipe.adjustments
+        let flashMode = flashMode
         let resolution = capabilities.resolution(for: settings.resolution, flashMode: flashMode)
-        let photo: CapturedPhoto
-        do {
-            photo = try await source.capture(resolution, flashMode: flashMode)
-        } catch {
-            self.error = error
-            return
+        let formats = capabilities.formats(for: settings.captureFormat, flashMode: flashMode)
+        let pairID = formats.count > 1 ? UUID() : nil
+        // Every frame first, so storing one is neither inside a pair's measured gap nor delaying the next frame.
+        var captured: [CapturedPhoto] = []
+        var captureError: CameraError?
+        for (index, format) in formats.enumerated() {
+            var photo: CapturedPhoto
+            do {
+                // Auto may fire on the first frame only: a second flash would light a different scene.
+                photo = try await source.capture(resolution, format: format, flashMode: index == 0 ? flashMode : .off)
+            } catch {
+                captureError = error
+                break
+            }
+            if let pairID {
+                let gap = captured.first.flatMap { photo.moment.pairGap(since: $0.moment) }
+                photo.info.pair = CaptureInfo.Pair(id: pairID, index: index, count: formats.count, gapSeconds: gap)
+            }
+            captured.append(photo)
         }
-        do {
-            lastCapture = try await store.add(photo.data, fileExtension: photo.fileExtension, look: look)
-        } catch {
-            self.error = .saveFailed
+        if let captureError { self.error = captureError }
+        var results: [CaptureResult] = []
+        for photo in captured {
+            let record: PhotoRecord
+            do {
+                record = try await store.add(photo.data, fileExtension: photo.fileExtension, look: look)
+            } catch {
+                self.error = .saveFailed
+                return
+            }
+            results.append(CaptureResult(photo: record, info: photo.info))
+            lastCaptures = results
+            captureRecorder?(record.id, photo.info)
         }
     }
 

@@ -78,6 +78,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = E10000000000000000000C02 /* Build configuration list for PBXNativeTarget "Emulsion" */;
 			buildPhases = (
+				E10000000000000000000A04 /* Check the Lab object file */,
 				E10000000000000000000A01 /* Sources */,
 				E10000000000000000000A02 /* Frameworks */,
 				E10000000000000000000A03 /* Resources */,
@@ -181,6 +182,29 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		E10000000000000000000A04 /* Check the Lab object file */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(LAB_OBJECT_FILE)",
+			);
+			name = "Check the Lab object file";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Lab configurations link EmulsionLab.o, which only the \"Emulsion Lab\" scheme builds (Apps/iOS/AGENTS.md, \"Lab build\").\n[ -z \"$LAB_OBJECT_FILE\" ] && exit 0\nif [ ! -f \"$LAB_OBJECT_FILE\" ]; then\n    echo \"error: Build Lab configurations with the \\\"Emulsion Lab\\\" scheme (it builds the EmulsionLab target first).\"\n    exit 1\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		E10000000000000000000A01 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -233,6 +257,32 @@
 			};
 			name = Debug;
 		};
+		E10000000000000000000E07 /* Debug Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = "Debug Lab";
+		};
 		E10000000000000000000E02 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -252,6 +302,26 @@
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
+		};
+		E10000000000000000000E08 /* Release Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = "Release Lab";
 		};
 		E10000000000000000000E03 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -285,6 +355,41 @@
 			};
 			name = Debug;
 		};
+		E10000000000000000000E09 /* Debug Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Emulsion Lab";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Emulsion captures RAW photos with your camera.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Emulsion saves your developed photos to your library.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				LAB_OBJECT_FILE = "$(BUILT_PRODUCTS_DIR)/EmulsionLab.o";
+				OTHER_LDFLAGS = "$(inherited) $(LAB_OBJECT_FILE)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "LAB $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Debug Lab";
+		};
 		E10000000000000000000E04 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -317,6 +422,41 @@
 			};
 			name = Release;
 		};
+		E10000000000000000000E0A /* Release Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Emulsion Lab";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Emulsion captures RAW photos with your camera.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Emulsion saves your developed photos to your library.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				LAB_OBJECT_FILE = "$(BUILT_PRODUCTS_DIR)/EmulsionLab.o";
+				OTHER_LDFLAGS = "$(inherited) $(LAB_OBJECT_FILE)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "LAB $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Release Lab";
+		};
 		E10000000000000000000E05 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -332,6 +472,23 @@
 				TEST_TARGET_NAME = Emulsion;
 			};
 			name = Debug;
+		};
+		E10000000000000000000E0B /* Debug Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "LAB $(inherited)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Emulsion;
+			};
+			name = "Debug Lab";
 		};
 		E10000000000000000000E06 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -349,6 +506,23 @@
 			};
 			name = Release;
 		};
+		E10000000000000000000E0C /* Release Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "LAB $(inherited)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Emulsion;
+			};
+			name = "Release Lab";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -357,6 +531,8 @@
 			buildConfigurations = (
 				E10000000000000000000E01 /* Debug */,
 				E10000000000000000000E02 /* Release */,
+				E10000000000000000000E07 /* Debug Lab */,
+				E10000000000000000000E08 /* Release Lab */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -366,6 +542,8 @@
 			buildConfigurations = (
 				E10000000000000000000E03 /* Debug */,
 				E10000000000000000000E04 /* Release */,
+				E10000000000000000000E09 /* Debug Lab */,
+				E10000000000000000000E0A /* Release Lab */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -375,6 +553,8 @@
 			buildConfigurations = (
 				E10000000000000000000E05 /* Debug */,
 				E10000000000000000000E06 /* Release */,
+				E10000000000000000000E0B /* Debug Lab */,
+				E10000000000000000000E0C /* Release Lab */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
