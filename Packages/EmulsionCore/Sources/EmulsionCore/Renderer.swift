@@ -111,11 +111,13 @@ public final class Renderer: @unchecked Sendable {
         let ends = relative ? model.relativeArguments : []
         guard let glow else {
             return try kernels.run(
-                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [scene] + film + ends)
+                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent,
+                (relative ? [scene, negative.image] : [scene]) + film + ends)
         }
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [scene, glow] + film + ends + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing, tuning: tuning))
+            (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
+                + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing, tuning: tuning))
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is
