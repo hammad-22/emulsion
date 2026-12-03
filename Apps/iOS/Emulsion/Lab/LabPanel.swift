@@ -197,10 +197,15 @@
         private func measure() async {
             isMeasuring = true
             defer { isMeasuring = false }
-            for _ in 0..<Self.measuredRenders {
-                _ = try? await session.measurements.measurePreview(
-                    renderService, url: session.url, adjustments: session.edit.adjustments, maxDimension: Self.measuredDimension,
-                    render: session.render)
+            do {
+                for _ in 0..<Self.measuredRenders {
+                    _ = try await session.measurements.measurePreview(
+                        renderService, url: session.url, adjustments: session.edit.adjustments,
+                        maxDimension: Self.measuredDimension, render: session.render)
+                }
+                logNote = nil
+            } catch {
+                logNote = error.localizedDescription
             }
         }
 
