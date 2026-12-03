@@ -203,7 +203,8 @@ extension RenderServiceTests {
         await gate.release()
         await refinement.value
         await service.setClippedLightMeasurementGate(nil)
-        var warm = Adjustments.clippedHighlightEstimate
+        // Without the estimate, so no new measurement is queued to release it again.
+        var warm = Adjustments()
         warm.whiteBalance = CameraWhiteBalance(temperature: 3000, tint: 0)
         _ = try await service.image(url, warm, maxDimension: 1024)
         #expect(await service.keptDecoderURL == url, "the next preview develop keeps one again")
