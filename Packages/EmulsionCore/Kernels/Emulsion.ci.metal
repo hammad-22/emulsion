@@ -78,8 +78,9 @@ float3 fitP3(float3 rgb) {
 // Each extern "C" kernel packs these, once, into a FilmArgs (rows as float3) for the functions below.
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
-// filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone.
-// Halation (filmSystem, filmSystemRelative): the scene sampler is followed by `glow` (halationConvolution: rgb = the glow G
+// filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone; its scene sampler (the light
+// as exposed) is followed by `original` (the photo's scene estimate without a leak).
+// Halation (filmSystem, filmSystemRelative): the scene sampler (and `original`) is followed by `glow` (halationConvolution: rgb = the glow G
 // per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
 // baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
 // packed by Halation.swift). filmSystemPlain and filmSystemRelativePlain (halation off) take the same arguments
@@ -279,13 +280,13 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     return e*g+select(float3(0.0),lift,g<1.0);
 }
 
-// Scene estimate of a display-referred photo (linear working space, premultiplied) and the halation
-// glow → displayed print (working space), soft-mapped into P3. The edited print's
-// change from the zero-edit print is applied to the original display value, so zero edits
-// reproduce the photo up to fitP3 (chroma above 85% of the P3 boundary is compressed); edit
-// arguments as filmSystem, plus ends and the calibrated printer lights (baseLights). Halation
-// enters the edited print only.
-extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t glow,
+// Scene estimate of a display-referred photo as exposed (linear working space, premultiplied: with a light leak, if
+// any), the estimate itself (`original`, without it) and the halation glow → displayed print (working space),
+// soft-mapped into P3. The edited print of the exposed light, change from the zero-edit print of the original, is
+// applied to the original display value, so zero edits reproduce the photo up to fitP3 (chroma above 85% of the P3
+// boundary is compressed) and a leak gets the film's response; edit arguments as filmSystem, plus ends and the
+// calibrated printer lights (baseLights). Halation enters the edited print only.
+extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t glow,
                                      float4 m0, float4 m1, float4 m2,
                                      float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                      float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
@@ -295,10 +296,10 @@ extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::samp
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
-    return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
+    return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 // filmSystemRelative with halation off (as filmSystemPlain).
-extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                           float4 ends, float4 baseLights) {
@@ -308,7 +309,7 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0,
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
-    return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
+    return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 
 // ---- Input transforms: camera log / display encodings → working-space light ----
