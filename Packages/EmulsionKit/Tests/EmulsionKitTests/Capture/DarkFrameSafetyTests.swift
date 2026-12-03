@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import EmulsionKit
@@ -67,6 +68,33 @@ struct DarkFrameSafetyTests {
     }
 
     private static let singleShots = HighlightBracket(mode: .singleShots, darkFrameStops: [5, 10])
+
+    /// Flash on auto that doesn't fire leaves the dark frames to be taken: the decision is the delivered photo's.
+    @Test func flashOnAutoThatDoesNotFireKeepsTheDarkFrames() async throws {
+        let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
+        _ = try await source.start(lens: .wide)
+
+        let photo = try await source.capture(.standard, flashMode: .auto, highlightBracket: .twoFrames)
+
+        #expect(photo.darkFrames.count == 2)
+        #expect(photo.highlightReport?.issue == nil)
+    }
+
+    /// When the deadline wins, the work is cancelled before the caller goes on (to restore the exposure, on a device), so
+    /// it can never act after that; its cancellation handler has run by the time the result comes back.
+    @Test func theWorkIsCancelledBeforeTheCallerResumes() async {
+        let cancelled = Mutex(false)
+        let result = await DarkFrameDeadline.result(within: .milliseconds(20)) { () async -> Int in
+            await withTaskCancellationHandler {
+                try? await Task.sleep(for: .seconds(3600))
+                return 7
+            } onCancel: {
+                cancelled.withLock { $0 = true }
+            }
+        }
+        #expect(result == nil)
+        #expect(cancelled.withLock { $0 })
+    }
 
     @Test func workWithinTheDeadlineReturnsItsResult() async {
         #expect(await DarkFrameDeadline.result(within: .seconds(5)) { 7 } == 7)

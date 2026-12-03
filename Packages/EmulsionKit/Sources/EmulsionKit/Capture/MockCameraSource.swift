@@ -169,7 +169,8 @@ public actor MockCameraSource: CameraSource {
         let (data, fileExtension) = frame
         let main = Self.exposure(Self.mainExposure, timestampSeconds: 0)
         guard highlightBracket.isOn else { return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main) }
-        guard flashMode == .off else {
+        // As on a device, what counts is whether the flash fired: the mock's auto never fires (it has no dark scene).
+        guard flashMode != .on else {
             let report = HighlightCaptureReport.unavailable(.flashUsed, requested: highlightBracket, main: main)
             return CapturedPhoto(data: data, fileExtension: fileExtension, exposure: main, highlightReport: report)
         }
