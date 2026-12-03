@@ -96,13 +96,22 @@ extension Halation {
         SIMD4(energy.x, energy.y, energy.z, min(tuning.extendedAreaStops, energy.x))
     }
 
-    /// `evidenceArguments` under `tuning`: (soft-clip stops, hard-clip range, 0) and (0, lit-surround range, 0), each
-    /// range at least `minimumEdgeSeparation` wide.
-    static func tunedEvidenceArguments(_ tuning: HalationTuning) -> [SIMD4<Double>] {
+    /// `softClipArgument` under `tuning`: (soft-clip stops, hard-clip range, 0), the range at least
+    /// `minimumEdgeSeparation` wide.
+    static func tunedSoftClipArgument(_ tuning: HalationTuning) -> SIMD4<Double> {
         let hard = separated(tuning.hardClipLower, tuning.hardClipUpper)
-        let lit = separated(tuning.litSurroundLower, tuning.litSurroundUpper)
-        return [SIMD4(tuning.softClipStops, hard.lower, hard.upper, 0), SIMD4(0, lit.lower, lit.upper, 0)]
+        return SIMD4(tuning.softClipStops, hard.lower, hard.upper, 0)
     }
+
+    /// `litArgument` under `tuning`: (0, lit-surround range, 0), the range at least `minimumEdgeSeparation` wide.
+    static func tunedLitArgument(_ tuning: HalationTuning) -> SIMD4<Double> {
+        let lit = separated(tuning.litSurroundLower, tuning.litSurroundUpper)
+        return SIMD4(0, lit.lower, lit.upper, 0)
+    }
+
+    /// `highlightClippedLight`'s `energy` that keeps its input whole: smoothstep(−2, −1, brightest channel) is 1, since
+    /// clipped light's brightest channel is never below 0.
+    static let wholeClippedLight = SIMD4(0.0, -2, -1, 0)
 
     /// The edges with the lower one moved down to `minimumEdgeSeparation` below the upper one when they are closer:
     /// a step at the upper edge, as the equal edges mean.
@@ -124,9 +133,12 @@ extension Kernels {
         if let estimate {
             source = try run(
                 halationSourceClipped, extent,
-                [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
-                    + [CIVector(Halation.tunedHighlightEnergy(estimate.energy, tuning: tuning))]
-                    + Halation.tunedEvidenceArguments(tuning).map(CIVector.init))
+                [scene, try tunedClippedLight(estimate.highlights.light, tuning: tuning), estimate.highlights.surround]
+                    + exposure
+                    + [
+                        CIVector(Halation.tunedHighlightEnergy(estimate.energy, tuning: tuning)),
+                        CIVector(Halation.tunedLitArgument(tuning)),
+                    ])
         } else {
             source = try run(halationSource, extent, [scene] + exposure)
         }
@@ -143,5 +155,17 @@ extension Kernels {
                 by: CGAffineTransform(scaleX: factor, y: factor).concatenating(
                     CGAffineTransform(translationX: extent.minX, y: extent.minY))
             ).cropped(to: extent)
+    }
+
+    /// The clipped light `light` with its soft-clip share (alpha, `highlightClippedLight`) taken again under the tuned
+    /// soft-clip stops and hard-clip range; `light` itself at the approved ones. The approved kernel reads its colour
+    /// whole (`Halation.wholeClippedLight`). A preview's measured light is resized, so there the share is taken from
+    /// each resized pixel's mixed colour, not per full-size pixel as the approved share is: an approximation, lab only.
+    func tunedClippedLight(_ light: CIImage, tuning: HalationTuning) throws -> CIImage {
+        let soft = Halation.tunedSoftClipArgument(tuning)
+        guard soft != Halation.softClipArgument else { return light }
+        return try run(
+            highlightClippedLight, light.extent,
+            [light.settingAlphaOne(in: light.extent), CIVector(Halation.wholeClippedLight), CIVector(soft)])
     }
 }

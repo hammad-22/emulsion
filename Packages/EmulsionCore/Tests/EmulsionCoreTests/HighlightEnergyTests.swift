@@ -31,6 +31,27 @@ struct HighlightEnergyTests {
         }
     }
 
+    /// On the CPU, all four channels: the clipped light carries its soft-clip share in alpha. The suite's GPU contexts stay
+    /// the shared renderer's and the fixtures' (MOV-127).
+    private static let rgbaReadback = CIContext(options: [
+        .workingColorSpace: Fixtures.linearSRGB, .workingFormat: CIFormat.RGBAf, .useSoftwareRenderer: true,
+    ])
+
+    static func rgba(_ image: CIImage) -> [SIMD4<Double>] {
+        let (width, height) = (Int(image.extent.width), Int(image.extent.height))
+        var values = [SIMD4<Float>](repeating: .zero, count: width * height)
+        rgbaReadback.render(
+            image, toBitmap: &values, rowBytes: width * 16, bounds: image.extent, format: .RGBAf, colorSpace: Fixtures.linearSRGB)
+        return (0..<height).reversed().flatMap { row in values[(row * width)..<(row * width + width)].map(SIMD4<Double>.init) }
+    }
+
+    /// A row of four-channel values, as a clipped light stores them.
+    private static func rgbaRow(_ values: [SIMD4<Float>]) -> CIImage {
+        CIImage(
+            bitmapData: values.withUnsafeBytes { Data($0) }, bytesPerRow: values.count * 16,
+            size: CGSize(width: values.count, height: 1), format: .RGBAf, colorSpace: Fixtures.linearSRGB)
+    }
+
     /// Measured: 1e-7 relative.
     @Test func clippedLightAndSurroundSourceMatchTheirMirrors() throws {
         let clip = 2.0
@@ -39,31 +60,32 @@ struct HighlightEnergyTests {
         let energy = Halation.clippedRange(clipLevel: clip)
         let kernels = EmulsionTestCase.kernels
         let light = try kernels.clippedLight(of: scene, clipLevel: clip)
-        let clipped = Fixtures.linear(light)
+        let clipped = Self.rgba(light)
         let surround = Fixtures.linear(try kernels.run(kernels.highlightSurroundSource, scene.extent, [light, scene, CIVector(energy)]))
         for (i, color) in colors.enumerated() {
             let rgb = SIMD3<Double>(color)
             let expected = Halation.clippedLight(rgb, energy: energy)
             #expect(simd_reduce_max(simd_abs(clipped[i] - expected)) <= 1e-5 * max(rgb.max(), 1), "\(rgb): \(clipped[i]) vs \(expected)")
-            let u = Halation.surroundSource(clippedLight: expected, scene: rgb, energy: energy)
+            let u = Halation.surroundSource(clippedLight: SIMD3(expected.x, expected.y, expected.z), scene: rgb, energy: energy)
             #expect(simd_reduce_max(simd_abs(SIMD2(surround[i].x, surround[i].y) - u)) < 1e-5, "\(rgb): \(surround[i]) vs \(u)")
         }
     }
 
-    /// Own clipped light (full size) or a preview's, at clipped shares and lit surrounds dark, in their fades and full.
-    /// Measured: 3e-7.
+    /// Own clipped light (full size) or a preview's (any colour and soft-clip share), at clipped shares and lit surrounds
+    /// dark, in their fades and full. Measured: 3e-7.
     @Test(arguments: [SIMD2(0.0, 0.0), SIMD2(0.15, 0.0), SIMD2(0.5, 0.0), SIMD2(0.0, 0.35), SIMD2(0.0, 0.6)], [false, true])
     func highlightEnergySourceMatchesItsMirror(_ surroundValue: SIMD2<Double>, _ resizedClippedLight: Bool) throws {
         let (clip, stops) = (2.0, 6.0)
         let colors = Self.clipSweep(clip: clip)
         let energy = try #require(Halation.highlightEnergy(stops: stops, clipLevel: clip))
-        let clippedLight = colors.map { color in
-            resizedClippedLight
-                ? SIMD3<Float>(0.3 * color.z, 0.5 * color.x, 0.1 * color.y)
-                : SIMD3<Float>(Halation.clippedLight(SIMD3<Double>(color), energy: energy))
+        let clippedLight = colors.enumerated().map { i, color in
+            let c = SIMD3<Float>(0.3 * color.z, 0.5 * color.x, 0.1 * color.y)
+            return resizedClippedLight
+                ? SIMD4(c, Float(1 + i % 7) / 7 * c.sum())
+                : SIMD4<Float>(Halation.clippedLight(SIMD3<Double>(color), energy: energy))
         }
         let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
-        let clipped = Fixtures.row(clippedLight, space: Fixtures.linearSRGB)
+        let clipped = Self.rgbaRow(clippedLight)
         let surround = Fixtures.image(width: colors.count, height: 1, space: Fixtures.linearSRGB) { _, _ in
             SIMD3(Float(surroundValue.x), Float(surroundValue.y), 0)
         }
@@ -72,15 +94,42 @@ struct HighlightEnergyTests {
         let source = try kernels.run(
             kernels.halationSourceClipped, scene.extent,
             [scene, clipped, surround] + CIVector.rows(of: model.sensitivity)
-                + [1.0, CIVector(energy)] + Halation.evidenceArguments.map(CIVector.init))
+                + [1.0, CIVector(energy), CIVector(Halation.litArgument)])
         var worst = 0.0
         for (i, measured) in Fixtures.linear(source).enumerated() {
             let boosted = Halation.highlightEnergySource(
-                SIMD3(colors[i]), clippedLight: SIMD3(clippedLight[i]), energy: energy, surround: surroundValue)
+                SIMD3(colors[i]), clippedLight: SIMD4(clippedLight[i]), energy: energy, surround: surroundValue)
             let expected = Halation.cappedSourceExposure(Self.p3FromWorking * boosted, model: model, saturation: 1)
             worst = max(worst, simd_reduce_max(simd_abs(measured - expected)) / max(expected.max(), 1e-6))
         }
         #expect(worst < 1e-5, "relative error \(worst)")
+    }
+
+    /// Below `softClipStops`, a coloured (soft) clip once got negative stops, a gain near −1, and lost almost all its light
+    /// (Capy review of #74): the estimate never darkens a source, kernel or mirror.
+    @Test(arguments: [0.5, 1.0, 5.0])
+    func softClipBelowItsStopsNeverLosesLight(_ stops: Double) throws {
+        let clip = 2.0
+        let colors = Self.clipSweep(clip: clip)
+        let energy = try #require(Halation.highlightEnergy(stops: stops, clipLevel: clip))
+        let scene = Fixtures.row(colors, space: Fixtures.linearSRGB)
+        let kernels = EmulsionTestCase.kernels
+        let highlights = try kernels.clippedHighlights(of: scene, clipLevel: clip)
+        let exposure = CIVector.rows(of: FilmLook.stock.sensitivity) + [1.0]
+        let boosted = Fixtures.linear(
+            try kernels.run(
+                kernels.halationSourceClipped, scene.extent,
+                [scene, highlights.light, highlights.surround] + exposure
+                    + [CIVector(energy), CIVector(Halation.litArgument)]))
+        let plain = Fixtures.linear(try kernels.run(kernels.halationSource, scene.extent, [scene] + exposure))
+        let worst = zip(boosted, plain).map { ($0 - $1).min() / max($1.max(), 1e-6) }.min() ?? -1
+        #expect(worst > -1e-3, "boosted source below the plain one by \(-worst) of it")
+        for color in colors {
+            let rgb = SIMD3<Double>(color)
+            let source = Halation.highlightEnergySource(
+                rgb, clippedLight: Halation.clippedLight(rgb, energy: energy), energy: energy, surround: .zero)
+            #expect((source - rgb).min() >= 0, "\(rgb) boosted to \(source)")
+        }
     }
 
     /// A clip level of 2^7 at 10 stops boosts light to 2^17, past half float's 65504.
@@ -132,6 +181,35 @@ struct HighlightEnergyTests {
         if radius == 3 { #expect(ownClippedLight < 0.5 * atFullSize, "preview's own clipped light \(ownClippedLight)") }
     }
 
+    /// A white lamp with a coloured 2 px fringe, or white and red pixels alternating: a preview pixel mixing them once
+    /// took the hardness of the mixed colour and lost the soft-clip stops (Capy review of #74). Added glow, preview over
+    /// full size, at the curated looks' stops: measured 0.998 and 0.985 (before: 0.42 and 0.018).
+    @Test(arguments: [false, true])
+    func previewKeepsTheBoostOfColouredLamps(_ checkered: Bool) throws {
+        let (width, height, clip, stops) = (4032, 3024, 2.0, 8.8)
+        let renderer = EmulsionTestCase.sharedRenderer
+        let white = SIMD3<Float>(repeating: Float(clip))
+        let red = SIMD3<Float>(Float(clip), 0.1 * Float(clip), 0.05 * Float(clip))
+        let scene = Fixtures.image(width: width, height: height, space: Fixtures.linearSRGB) { x, y in
+            let r = hypot(Double(x - width / 2), Double(y - height / 2))
+            guard r < 8 else { return SIMD3(repeating: 0.01) }
+            return checkered ? ((x + y) % 2 == 0 ? white : red) : (r < 6 ? white : red)
+        }
+        let full = Negative(image: scene, contract: .sceneReferred, clipLevel: clip)
+        func addedGlow(_ negative: Negative) throws -> Double {
+            let pixelArea = pow(Double(width) / negative.size.width, 2)
+            func glow(_ stops: Double) throws -> Double {
+                let image = try Self.estimatedGlow(negative.image, stops: stops, clip: clip, highlights: negative.clippedHighlights)
+                return Fixtures.linear(image).reduce(0) { $0 + $1.sum() } * pixelArea
+            }
+            return try glow(stops) - glow(0)
+        }
+        let preview = try renderer.preview(full, longestEdge: 1200, clippedLight: renderer.measureClippedLight(of: full))
+        let atFullSize = try addedGlow(full)
+        let inPreview = try addedGlow(preview)
+        #expect(atFullSize > 0 && abs(inPreview / atFullSize - 1) < 0.05, "full size \(atFullSize), preview \(inPreview)")
+    }
+
     /// The preview's clipped light is a tent-weighted average of the measured one, never below 0, so the boosted source
     /// never falls below the plain one (Lanczos ringing fell 0.16 below it, and clamping that added 16% to a 3 px lamp).
     @Test func resampledClippedLightNeverDarkensTheSource() throws {
@@ -155,7 +233,7 @@ struct HighlightEnergyTests {
             try kernels.run(
                 kernels.halationSourceClipped, preview.image.extent,
                 [preview.image, highlights.light, highlights.surround] + exposure
-                    + [CIVector(energy)] + Halation.evidenceArguments.map(CIVector.init)))
+                    + [CIVector(energy), CIVector(Halation.litArgument)]))
         let plain = crop(try kernels.run(kernels.halationSource, preview.image.extent, [preview.image] + exposure))
         let worst = zip(boosted, plain).map { ($0 - $1).min() }.min() ?? 0
         #expect(worst > -1e-4, "boosted source below the plain one by \(-worst)")
