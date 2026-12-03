@@ -204,6 +204,27 @@ struct HalationTuningTests {
         #expect(tuned.radius == approved.radius && tuned.values == approved.values)
     }
 
+    /// The tuned glow takes the soft-clip share again from the clipped light's colour (`tunedClippedLight`): at the
+    /// approved soft-clip fields that reproduces the measured share (alpha) and keeps the colour, so a moved soft-clip
+    /// field changes only the share.
+    @Test func theRetakenSoftClipShareAtTheApprovedFieldsIsTheMeasuredOne() throws {
+        let kernels = EmulsionTestCase.kernels
+        let light = try kernels.clippedLight(of: Self.scene, clipLevel: Self.clipLevel)
+        let retaken = try kernels.run(
+            kernels.highlightClippedLight, light.extent,
+            [
+                light.settingAlphaOne(in: light.extent), CIVector(Halation.wholeClippedLight),
+                CIVector(Halation.tunedSoftClipArgument(HalationTuning())),
+            ])
+        let (measured, again) = (HighlightEnergyTests.rgba(light), HighlightEnergyTests.rgba(retaken))
+        let worst =
+            zip(measured, again).map { simd_reduce_max(simd_abs($0 - $1) / simd_max(simd_abs($0), SIMD4(repeating: 1e-3))) }
+            .max() ?? .infinity
+        print(String(format: "HALATION TUNING retaken soft-clip share at the approved fields: worst relative error %.2e", worst))
+        #expect(worst < 1e-3)
+        #expect(measured.contains { $0.w > 0 && $0.w < $0.x + $0.y + $0.z - 1e-3 })
+    }
+
     /// At the support's extremes the tuned grid keeps the kernel within `maximumTunedKernelRadius` taps.
     @Test(arguments: [HalationTuning.supportRadiusMillimetresRange.lowerBound, 0.5, 0.8, 1.0])
     func theTapCountStaysCapped(support: Double) {
@@ -231,7 +252,7 @@ struct HalationTuningTests {
         let tuning = Self.tuned {
             ($0.hardClipLower, $0.hardClipUpper, $0.litSurroundLower, $0.litSurroundUpper) = (edge, edge, edge, edge)
         }.clamped()
-        let evidence = Halation.tunedEvidenceArguments(tuning.halation)
+        let evidence = [Halation.tunedSoftClipArgument(tuning.halation), Halation.tunedLitArgument(tuning.halation)]
         #expect(evidence.allSatisfy { $0.z - $0.y >= Halation.minimumEdgeSeparation * 0.999 })
         let negative = Negative(image: Self.scene, contract: .sceneReferred, clipLevel: Self.clipLevel)
         let rendered = Fixtures.linear(try EmulsionTestCase.sharedRenderer.render(negative, Self.look, tuning: tuning))

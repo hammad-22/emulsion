@@ -505,4 +505,36 @@ struct LightLeakTests {
         #expect(zip(before, after).map { $1.x - $0.x }.max() ?? 0 > 20, "the leak shows")
         #expect(zip(before, after).map { $1.x - $0.x }.min() ?? 0 > -1, "a leak only adds light")
     }
+
+    /// A JPEG that is the print of a scene takes a deep loading fog (variation 156) with the film's response: its print
+    /// lies near the scene's own leaked print. The relative print once rebuilt the photo from the leaked light, so the
+    /// leak skipped the film's dye mixing and highlight fade and came out bright and yellow (Capy review of #76). Mean
+    /// gap inside the leak, codes (largest channel): 44.9 before, 23.5 now; without a leak 1.7. The rest of the gap,
+    /// 9–23 codes across causes, is MOV-191. With halation off and at the default amount, so both relative kernels are
+    /// covered: without a leak their two samplers hold the same image, so nothing else tells them apart.
+    @Test(arguments: [0, Adjustments().halation])
+    func aDisplayReferredDeepFogPrintsLikeTheSceneItCameFrom(halation: Double) throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let scene = Negative(image: SceneFixtures.patches(cell: 64), contract: .sceneReferred)
+        let photo = try renderer.materialize(Negative(image: try renderer.render(scene, .neutral), contract: .sceneReferred)).image
+        let display = try renderer.materialize(try renderer.developer.sceneFromDisplay(photo))
+        var base = Adjustments.neutral
+        base.halation = halation
+        var leaked = base
+        (leaked.lightLeak, leaked.lightLeakVariation) = (1, 156)
+        let plain = EmulsionTestCase.codes(try renderer.render(scene, base))
+        let film = EmulsionTestCase.codes(try renderer.render(scene, leaked))
+        let inLeak = zip(plain, film).map { ($1 - $0).max() > 20 }
+        let codes = EmulsionTestCase.codes(try renderer.render(display, leaked))
+        let gaps: [Double] = codes.indices.filter { inLeak[$0] }.map { i in
+            let difference: SIMD3<Double> = codes[i] - film[i]
+            return simd_reduce_max(simd_abs(difference))
+        }
+        let mean = gaps.reduce(0, +) / Double(max(gaps.count, 1))
+        #expect(gaps.count > 10_000, "the fog covers most of the frame")
+        #expect(mean < Self.deepFogGapCodes, "mean gap \(mean) codes")
+    }
+
+    /// Between the measured 23.5 and the old relative print's 44.9.
+    private static let deepFogGapCodes = 30.0
 }
