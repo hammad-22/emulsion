@@ -209,6 +209,19 @@ extension RenderServiceTests {
         #expect(await service.keptDecoderURL == url, "the next preview develop keeps one again")
     }
 
+    /// A photo that isn't RAW keeps its marker through the measurement: its next preview develop reads the file once.
+    @Test func theMeasurementKeepsANonRAWPhotosMarker() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let service = library.renderService
+        service.open(url)
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        await service.clippedLightMeasurement(for: url)?.value
+        let reads = await service.fileReadCount
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 512)
+        #expect(await service.fileReadCount == reads + 1, "read again to learn it isn't RAW")
+    }
+
     /// A thumbnail cached before the photo opened, at the editor's size, still queues the open photo's measurement
     /// (Capy review of #74: the cache hit returned no refinement, so the photo was never measured).
     @Test func aCachedThumbnailOfTheOpenPhotoQueuesItsMeasurement() async throws {

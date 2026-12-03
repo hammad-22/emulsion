@@ -146,8 +146,9 @@ public actor RenderService {
         // Closing the photo cancels it: no full-size develop for a photo the editor already left.
         guard !Task.isCancelled else { return }
         let start = ContinuousClock.now
-        // One decoder at a time, as in `export`: the next preview develop makes the kept one again.
-        if openDecoder?.url == url { openDecoder = nil }
+        // One decoder at a time, as in `export`: the next preview develop makes the kept one again. A photo that isn't RAW
+        // keeps its marker, so its file isn't read to find that out again.
+        if openDecoder?.url == url, openDecoder?.decoder != nil { openDecoder = nil }
         let full = try? develop(url, maxDimension: nil, whiteBalance: whiteBalance)
         await clippedLightMeasurementGate?(.beforeKeeping)
         guard !Task.isCancelled else { return }
