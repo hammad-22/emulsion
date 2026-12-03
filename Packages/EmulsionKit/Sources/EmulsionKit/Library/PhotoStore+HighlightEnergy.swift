@@ -76,7 +76,8 @@ extension PhotoStore {
         measureGainMapHighlights(of: photo)
     }
 
-    /// Starts the first queued photo still needing a measurement, once none runs; skips those deleted or measured since.
+    /// Starts the first queued photo still needing a measurement, once none runs; skips those deleted or measured since,
+    /// and drops the queue while renders don't use maps (each is measured on its next open once they do).
     private func measureNextQueuedGainMap() {
         while highlightMeasurements.isEmpty, !queuedGainMapMeasurements.isEmpty {
             measureGainMapHighlightsIfNeeded(of: queuedGainMapMeasurements.removeFirst())

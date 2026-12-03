@@ -24,6 +24,7 @@ struct HighlightMaps: Sendable {
         set {
             stored[url] = newValue
             decoded.removeAll { $0 == url }
+            if newValue == nil { measurements[url] = nil }
         }
     }
 
