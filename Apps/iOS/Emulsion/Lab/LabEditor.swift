@@ -8,8 +8,7 @@
     extension View {
         /// The lab's editor additions (MOV-189), attached from outside the editor so `EditorContent` stays the main
         /// app's: renders the photo with the lab's tuning and hold mode (through `renderVariant`, which `RenderedPhoto`
-        /// reads), adds a Lab button to the toolbar that shows `LabPanel`, and draws the numbers overlay. The editor's
-        /// single `#if LAB` line, in `EditorScreen`.
+        /// reads), adds a Lab button to the toolbar that shows `LabPanel`, and draws the numbers overlay.
         func labEditor(session: EditSession) -> some View {
             modifier(LabEditor(editor: session))
         }

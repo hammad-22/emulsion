@@ -2,6 +2,9 @@
     import XCTest
 
     final class LabUITests: XCTestCase {
+        /// Swipes to reach any row of the panel's longest tab.
+        private static let maxScrolls = 8
+
         @MainActor
         func testCameraShowsLabBadge() {
             let app = XCUIApplication()
@@ -11,7 +14,7 @@
             let badge = app.descendants(matching: .any)[AccessibilityID.labBadge]
             XCTAssertTrue(badge.waitForExistence(timeout: 5))
             XCTAssertEqual(badge.label, "Lab build")
-            sleep(1)
+            sleep(1)  // Lets the viewfinder's first frames land before the screenshot.
             keepScreenshot(app, named: "Lab 1 Camera badge")
         }
 
@@ -159,7 +162,7 @@
         @discardableResult
         private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
             let list = app.collectionViews.firstMatch
-            for _ in 0..<8 where !(element.exists && element.isHittable) { list.swipeUp(velocity: .slow) }
+            for _ in 0..<Self.maxScrolls where !(element.exists && element.isHittable) { list.swipeUp(velocity: .slow) }
             XCTAssertTrue(element.isHittable, "\(element) is reachable")
             return element
         }
@@ -169,7 +172,7 @@
             let tabs = app.segmentedControls[AccessibilityID.labSections]
             let list = app.collectionViews.firstMatch
             // By frame: a row half scrolled out makes `isHittable` throw rather than return false.
-            for _ in 0..<8 where !(tabs.exists && list.frame.contains(tabs.frame)) { list.swipeDown(velocity: .slow) }
+            for _ in 0..<Self.maxScrolls where !(tabs.exists && list.frame.contains(tabs.frame)) { list.swipeDown(velocity: .slow) }
             tabs.buttons[title].tap()
         }
 

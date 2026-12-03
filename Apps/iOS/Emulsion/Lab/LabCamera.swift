@@ -7,7 +7,7 @@
     extension View {
         /// The lab's camera additions (MOV-189): records how each photo was captured in the lab's sidecar, and after a
         /// shutter press that stored several formats, shows how many and the measured gap between the first and last
-        /// frame. One modifier, the camera's single `#if LAB` line.
+        /// frame.
         func labCamera(_ model: CameraModel?) -> some View {
             modifier(LabCamera(model: model))
         }
@@ -52,8 +52,7 @@
         /// frame.
         static func note(for captures: [CaptureResult]) -> String? {
             guard captures.count > 1 else { return nil }
-            let gap = captures.last?.info.pair?.gapSeconds.map(LabCaptureTag.gapText) ?? "unknown"
-            return "\(captures.count) photos · gap \(gap)"
+            return "\(captures.count) photos · gap \(LabCaptureTag.gapText(captures.last?.info.pair?.gapSeconds))"
         }
     }
 #endif

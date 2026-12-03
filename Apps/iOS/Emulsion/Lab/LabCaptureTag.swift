@@ -6,7 +6,7 @@
 
     extension View {
         /// The lab's capture tag on a library cell (MOV-189): the format and size it was captured at, and its place in a
-        /// pair. Nothing for a photo the lab didn't capture (imports, samples). The cell's single `#if LAB` line.
+        /// pair. Nothing for a photo the lab didn't capture (imports, samples).
         func labCaptureTag(_ photo: PhotoRecord.ID) -> some View {
             modifier(LabCaptureTagOverlay(photo: photo))
         }
@@ -39,12 +39,12 @@
                 .background(.black.opacity(Self.scrimOpacity), in: .capsule)
         }
 
-        /// Dark enough for white text on a bright photo; the viewfinder timing overlay's scrim.
+        /// Dark enough for white text on a bright photo.
         static let scrimOpacity = 0.6
 
-        /// A pair's gap between frames, as the camera note and the panel show it.
-        static func gapText(_ seconds: Double) -> String {
-            "\(seconds.formatted(.number.precision(.fractionLength(2)))) s"
+        /// A pair's gap between frames, as the camera note and the panel show it; nil when the camera's clock gave none.
+        static func gapText(_ seconds: Double?) -> String {
+            seconds.map { "\($0.formatted(.number.precision(.fractionLength(2)))) s" } ?? "unknown"
         }
 
         private func text(includingSize: Bool) -> String {

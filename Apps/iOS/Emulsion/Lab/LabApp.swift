@@ -5,8 +5,7 @@
 
     extension View {
         /// The lab build's app-wide objects (MOV-189): the sidecar of lab data per photo and the measurements, in the
-        /// environment for the lab's screens; seeds the lab's provisional look into the app's own recipes once. The
-        /// app's single `#if LAB` line.
+        /// environment for the lab's screens; seeds the lab's provisional look into the app's own recipes once.
         func labApp(store: PhotoStore, recipes: RecipeStore) -> some View {
             modifier(LabApp(store: store, recipes: recipes))
         }
@@ -31,9 +30,7 @@
                 .environment(sidecar)
                 .environment(measurements)
                 .task { seedProvisionalLooks() }
-                .onChange(of: store.photos.map(\.id)) { old, new in
-                    for deleted in Set(old).subtracting(new) { sidecar.remove(deleted) }
-                }
+                .onChange(of: store.photos.map(\.id), initial: true) { _, ids in sidecar.prune(keeping: ids) }
         }
 
         /// Adds the lab-only looks the app's recipes lack, by name, so the existing Looks picker and recipe strip list

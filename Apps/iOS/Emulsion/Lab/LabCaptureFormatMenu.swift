@@ -35,14 +35,16 @@
 
         private func option(_ choice: CaptureFormatChoice) -> some View {
             let reason = capabilities.unavailableReason(for: choice, flashMode: flashMode)
+            let subtitle = reason ?? description(choice)
             return Toggle(
                 isOn: Binding(get: { settings.captureFormat == choice }, set: { if $0 { settings.captureFormat = choice } })
             ) {
                 Text(choice.title)
-                Text(reason ?? description(choice))
+                Text(subtitle)
             }
+            // The title alone: iOS 27 would otherwise read "Title, subtitle" as the label.
             .accessibilityLabel(choice.title)
-            .accessibilityHint(reason ?? description(choice))
+            .accessibilityHint(subtitle)
             .disabled(reason != nil)
         }
 
