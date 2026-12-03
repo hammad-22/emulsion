@@ -1,6 +1,7 @@
 import Foundation
 
-public enum CameraLens: String, CaseIterable, Sendable, Identifiable {
+/// Raw values are stored in `CaptureInfo`; never rename them.
+public enum CameraLens: String, Codable, CaseIterable, Sendable, Identifiable {
     case ultraWide, wide, telephoto
     public var id: String { rawValue }
 

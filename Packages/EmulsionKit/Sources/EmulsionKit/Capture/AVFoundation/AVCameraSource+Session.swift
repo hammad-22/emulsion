@@ -109,6 +109,7 @@
             let bayer = formats.first(where: AVCapturePhotoOutput.isBayerRAWPixelFormat)
             rawFormat = try RAWFormat.preferred(proRAWAvailable: proRAW != nil, bayerAvailable: bayer != nil)
             rawPixelFormat = rawFormat == .proRAW ? proRAW : bayer
+            rawPixelFormats = [.proRAW: proRAW, .bayer: bayer].compactMapValues { $0 }
             photoDimensions = device.activeFormat.supportedMaxPhotoDimensions.map { PhotoDimensions(width: $0.width, height: $0.height) }
             if let largest = PhotoDimensions.choose(.full, from: photoDimensions) {
                 photoOutput.maxPhotoDimensions = CMVideoDimensions(width: largest.width, height: largest.height)
