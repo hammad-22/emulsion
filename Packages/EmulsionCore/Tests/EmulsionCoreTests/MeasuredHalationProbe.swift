@@ -1,14 +1,15 @@
 import CoreImage
 import EmulsionFixtures
-import XCTest
+import Foundation
+import Testing
 
 @testable import EmulsionCore
 
 /// Mac timing of the Tungsten 800 render with a measured highlight energy map against the estimate (MOV-158), as
 /// `PerformanceProbe` times the estimate. Opt-in: EMULSION_PERF=1.
-final class MeasuredHalationProbe: XCTestCase {
-    func testMeasuredMapTimings() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["EMULSION_PERF"] != nil, "set EMULSION_PERF=1 to run")
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["EMULSION_PERF"] != nil, "set EMULSION_PERF=1 to run"))
+struct MeasuredHalationProbe {
+    @Test func measuredMapTimings() throws {
         let r = try Renderer()
         var look = CuratedLooks.tungsten800
         look.seed = 2

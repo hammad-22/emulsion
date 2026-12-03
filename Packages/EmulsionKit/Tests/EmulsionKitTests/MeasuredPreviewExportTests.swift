@@ -82,7 +82,7 @@ struct MeasuredPreviewExportTests {
         return try #require(negative.asShotWhiteBalance)
     }
 
-    private static func glow(_ without: CGImage, _ with: CGImage) throws -> Glow {
+    static func glow(_ without: CGImage, _ with: CGImage) throws -> Glow {
         let (a, b) = (TestPixels.rgba(try TestPixels.redrawn(without)), TestPixels.rgba(try TestPixels.redrawn(with)))
         #expect(a.count == b.count)
         var (total, red) = (0.0, 0.0)
@@ -96,7 +96,7 @@ struct MeasuredPreviewExportTests {
     }
 
     /// The JPEG export, scaled to `size` (high-quality interpolation) in Display P3.
-    private static func exported(_ service: RenderService, _ url: URL, _ adjustments: Adjustments, size: (Int, Int)) async throws
+    static func exported(_ service: RenderService, _ url: URL, _ adjustments: Adjustments, size: (Int, Int)) async throws
         -> CGImage
     {
         let data = try await service.export(url, adjustments, format: .jpeg)

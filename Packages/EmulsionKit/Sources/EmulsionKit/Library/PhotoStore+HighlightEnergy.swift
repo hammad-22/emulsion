@@ -63,12 +63,24 @@ extension PhotoStore {
     }
 
     /// A still imported while renders didn't use maps, opened now that they do: measured in the background, one at a
-    /// time and once per launch. Renders go on without its map until it lands, then the next one uses it.
+    /// time (opened during another measurement, it waits its turn) and once per launch. Renders made without its map are
+    /// refined once it lands (`RenderService.pendingHighlightMap`).
     func measureGainMapHighlightsIfNeeded(of id: UUID) {
-        guard renderService.rendersMeasuredHighlights, highlightMeasurements.isEmpty, !gainMapsLookedFor.contains(id),
+        guard renderService.rendersMeasuredHighlights, !gainMapsLookedFor.contains(id),
             let photo = photo(id), !photo.isRAW, photo.highlightMapFileName == nil
         else { return }
+        guard highlightMeasurements.isEmpty else {
+            if !queuedGainMapMeasurements.contains(id) { queuedGainMapMeasurements.append(id) }
+            return
+        }
         measureGainMapHighlights(of: photo)
+    }
+
+    /// Starts the first queued photo still needing a measurement, once none runs; skips those deleted or measured since.
+    private func measureNextQueuedGainMap() {
+        while highlightMeasurements.isEmpty, !queuedGainMapMeasurements.isEmpty {
+            measureGainMapHighlightsIfNeeded(of: queuedGainMapMeasurements.removeFirst())
+        }
     }
 
     /// Cancels the photo's measurement and removes its map: the photo was deleted.
@@ -90,7 +102,8 @@ extension PhotoStore {
         _ measure: @escaping @Sendable (RenderService, URL) async throws -> HighlightMeasurement?
     ) {
         let (service, original, file) = (renderService, url(for: photo), mapFile(for: photo))
-        highlightMeasurements[photo.id] = Task(priority: .utility) { [weak self] in
+        let measurement = Task(priority: .utility) { [weak self] in
+            if let gate = self?.highlightMeasurementGate { await gate() }
             let outcome: Result<HighlightMeasurement?, any Error>
             do {
                 let measurement = try await measure(service, original)
@@ -100,7 +113,10 @@ extension PhotoStore {
                 outcome = .failure(error)
             }
             self?.keep(outcome, of: photo.id, file: file, reportsNothingMeasured: reportsNothingMeasured)
+            service.endHighlightMapMeasurement(for: original)
         }
+        highlightMeasurements[photo.id] = measurement
+        service.measuresHighlightMap(measurement, for: original)
     }
 
     @concurrent private nonisolated static func write(_ map: HighlightEnergyMap, to file: URL) async throws {
@@ -111,6 +127,7 @@ extension PhotoStore {
         _ outcome: Result<HighlightMeasurement?, any Error>, of id: UUID, file: URL, reportsNothingMeasured: Bool
     ) {
         highlightMeasurements[id] = nil
+        defer { measureNextQueuedGainMap() }
         guard let i = photos.firstIndex(where: { $0.id == id }) else {
             try? FileManager.default.removeItem(at: file)
             return

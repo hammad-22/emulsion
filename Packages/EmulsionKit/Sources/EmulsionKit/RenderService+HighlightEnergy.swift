@@ -8,9 +8,59 @@ struct StoredHighlightMap: Sendable {
     var map: HighlightEnergyMap?? = nil
 }
 
+/// Every photo's registered map file, and the maps read from them: the open photo's and the `kept` others read most
+/// recently stay decoded; the rest are read again when a render needs them.
+struct HighlightMaps: Sendable {
+    private var stored: [URL: StoredHighlightMap] = [:]
+    /// Photos with a decoded map, least recently read first.
+    private var decoded: [URL] = []
+    /// Maps being measured, by photo: renders made without one until it lands are refined once it does.
+    var measurements: [URL: Task<Void, Never>] = [:]
+    /// Map files read; for tests.
+    var reads = 0
+
+    subscript(url: URL) -> StoredHighlightMap? {
+        get { stored[url] }
+        set {
+            stored[url] = newValue
+            decoded.removeAll { $0 == url }
+        }
+    }
+
+    /// Keeps `map`, read from `file`, unless the photo's file changed meanwhile; drops the least recently read decoded
+    /// maps past `kept`, never `open`'s. An unreadable file's marker is kept: it is small.
+    mutating func keep(_ map: HighlightEnergyMap?, from file: URL, for url: URL, open: URL?, kept: Int) {
+        reads += 1
+        guard stored[url]?.file == file else { return }
+        stored[url]?.map = .some(map)
+        guard map != nil else { return }
+        decoded.removeAll { $0 == url }
+        decoded.append(url)
+        for evicted in decoded.filter({ $0 != open }).dropLast(kept) {
+            decoded.removeAll { $0 == evicted }
+            stored[evicted]?.map = nil
+        }
+    }
+
+    /// Marks `url`'s decoded map read now.
+    mutating func markRead(_ url: URL) {
+        guard decoded.contains(url) else { return }
+        decoded.removeAll { $0 == url }
+        decoded.append(url)
+    }
+
+    /// Maps held decoded; for tests.
+    var decodedCount: Int { decoded.count }
+}
+
 /// Measured clipped highlights (MOV-158): measuring on this actor, as the renderer's caching context requires
 /// (MOV-147), and attaching stored maps to renders while `rendersMeasuredHighlights` is on.
 extension RenderService {
+    /// Decoded maps kept besides the open photo's: one can be about 16 MB (1024 × 768 cells of 4 floats and a ceiling
+    /// plane), and a render that misses the thumbnail caches develops the original anyway, so reading its map file again
+    /// costs little next to it.
+    static let keptHighlightMaps = 2
+
     /// Renders, thumbnails and exports use photos' stored maps. Off by default; `AppSettings` sets it.
     public nonisolated var rendersMeasuredHighlights: Bool {
         get { measuredHighlightsSetting.withLock { $0 } }
@@ -22,20 +72,39 @@ extension RenderService {
         highlightMaps.withLock { $0[url] = StoredHighlightMap(file: file) }
     }
 
+    /// `url`'s map is being measured by `measurement`, which registers it (`useHighlightMap`) before it finishes.
+    nonisolated func measuresHighlightMap(_ measurement: Task<Void, Never>, for url: URL) {
+        highlightMaps.withLock { $0.measurements[url] = measurement }
+    }
+
+    nonisolated func endHighlightMapMeasurement(for url: URL) {
+        highlightMaps.withLock { $0.measurements[url] = nil }
+    }
+
+    /// For a render of `url` made without a map while renders use maps: its measurement in flight, to await before
+    /// rendering again.
+    nonisolated func pendingHighlightMap(_ url: URL) -> Task<Void, Never>? {
+        guard rendersMeasuredHighlights else { return nil }
+        return highlightMaps.withLock { $0.measurements[url] }
+    }
+
     /// Whether renders of `url` attach a map, without reading a file: a map not read yet counts as readable.
     nonisolated func usesMeasuredHighlights(_ url: URL) -> Bool {
         guard rendersMeasuredHighlights, let stored = highlightMaps.withLock({ $0[url] }) else { return false }
         return stored.map.map { $0 != nil } ?? true
     }
 
-    /// `url`'s stored map, read once and kept (a few kB to about 1 MB); nil without one or when it is unreadable.
+    /// `url`'s stored map, read when no decoded one is kept (`keptHighlightMaps`); nil without one or when it is unreadable.
     nonisolated func highlightMap(storedFor url: URL) -> HighlightEnergyMap? {
-        guard let stored = highlightMaps.withLock({ $0[url] }) else { return nil }
+        let stored = highlightMaps.withLock { maps in
+            maps.markRead(url)
+            return maps[url]
+        }
+        guard let stored else { return nil }
         if let known = stored.map { return known }
         let map = (try? Data(contentsOf: stored.file)).flatMap { try? HighlightEnergyMap(encoded: $0) }
-        highlightMaps.withLock { maps in
-            if maps[url]?.file == stored.file { maps[url]?.map = .some(map) }
-        }
+        let open = openPhoto.withLock { $0 }
+        highlightMaps.withLock { $0.keep(map, from: stored.file, for: url, open: open, kept: Self.keptHighlightMaps) }
         return map
     }
 

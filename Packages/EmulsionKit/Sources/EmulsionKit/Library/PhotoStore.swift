@@ -25,6 +25,10 @@ public final class PhotoStore {
     var highlightMeasurements: [UUID: Task<Void, Never>] = [:]
     /// Photos whose gain map was looked for this launch, so opening one again doesn't measure it again.
     @ObservationIgnored var gainMapsLookedFor: Set<UUID> = []
+    /// Photos opened while another measurement ran, measured next, in order.
+    @ObservationIgnored var queuedGainMapMeasurements: [UUID] = []
+    /// Awaited by every highlight measurement before it starts, so a test can hold one; nil (no wait) in the app.
+    @ObservationIgnored var highlightMeasurementGate: (@Sendable () async -> Void)?
 
     public convenience init() {
         self.init(folder: StoredFileName.appFolderURL, renderService: .shared)

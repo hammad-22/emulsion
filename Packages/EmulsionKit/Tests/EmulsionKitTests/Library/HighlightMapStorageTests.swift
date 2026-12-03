@@ -126,6 +126,32 @@ struct HighlightMapStorageTests {
         #expect(await library.renderService.highlightMap(library.store.url(for: added))?.source == .gainMap)
     }
 
+    /// Measurements run one at a time: a photo opened during another's is measured next, unless it was deleted meanwhile.
+    @Test func aPhotoOpenedDuringAnotherMeasurementIsMeasuredNext() async throws {
+        let library = TestLibrary()
+        let first = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let next = try await library.store.add(TestPhoto.detailedJPEG, fileExtension: "jpg")
+        let deleted = try await library.store.add(TestPhoto.large, fileExtension: "jpg")
+        library.settings.rendersMeasuredHighlights = true
+        let gate = RestGate()
+        library.store.highlightMeasurementGate = { await gate.wait() }
+
+        library.store.measureGainMapHighlightsIfNeeded(of: first.id)
+        let running = try #require(library.store.highlightMeasurement(of: first.id))
+        library.store.measureGainMapHighlightsIfNeeded(of: deleted.id)
+        library.store.measureGainMapHighlightsIfNeeded(of: next.id)
+        #expect(library.store.highlightMeasurement(of: next.id) == nil, "one at a time")
+        await library.store.delete(deleted.id)
+        await gate.release()
+        await running.value
+
+        // Started when the first finished: it may already have finished too, so its start is what is checked.
+        #expect(library.store.gainMapsLookedFor.contains(next.id), "measured once the first finishes")
+        #expect(!library.store.gainMapsLookedFor.contains(deleted.id), "not a deleted photo")
+        await library.store.highlightMeasurement(of: next.id)?.value
+        #expect(library.store.highlightMeasurements.isEmpty)
+    }
+
     @Test func anImportWithoutAGainMapStoresNothing() async throws {
         let library = TestLibrary()
         library.settings.rendersMeasuredHighlights = true

@@ -1,3 +1,4 @@
+import CoreGraphics
 import EmulsionCore
 import Foundation
 import Testing
@@ -148,10 +149,111 @@ struct RenderServiceHighlightEnergyTests {
         _ = try await service.export(url, look, format: .jpeg)
         #expect(await service.whiteBalanceFitCount == 1)
     }
+
+    /// Every photo's map stays registered, but only the open photo's and `keptHighlightMaps` others stay decoded; an
+    /// evicted map is read again when a render needs it.
+    @Test func decodedMapsAreBoundedAndAnEvictedOneIsReadAgain() async throws {
+        let library = TestLibrary()
+        let photo = try await library.captureWithDarkFrames()
+        let url = library.store.url(for: photo)
+        let file = try #require(library.store.highlightMapURL(for: photo))
+        library.settings.rendersMeasuredHighlights = true
+        let service = library.renderService
+        let others = try (0..<(RenderService.keptHighlightMaps + 2)).map { i in
+            let copy = library.folder.appending(path: "copy-\(i).dng")
+            try FileManager.default.copyItem(at: url, to: copy)
+            service.useHighlightMap(file, for: copy)
+            return copy
+        }
+        service.open(url)
+        #expect(service.highlightMap(storedFor: url) != nil)
+        for other in others { #expect(service.highlightMap(storedFor: other) != nil) }
+        let (decoded, reads) = service.highlightMaps.withLock { ($0.decodedCount, $0.reads) }
+        #expect(decoded <= RenderService.keptHighlightMaps + 1, "decoded maps held: \(decoded)")
+        _ = service.highlightMap(storedFor: url)
+        #expect(service.highlightMaps.withLock { $0.reads } == reads, "the open photo's map is never evicted")
+
+        let look = try Self.nightLook()
+        let evicted = try await service.image(others[0], look, maxDimension: 256)
+        #expect(service.highlightMaps.withLock { $0.reads } == reads + 1, "the evicted map is read again")
+        let never = TestLibrary()
+        never.renderService.rendersMeasuredHighlights = true
+        never.renderService.useHighlightMap(file, for: others[0])
+        let expected = try await never.renderService.image(others[0], look, maxDimension: 256)
+        let plain = try await service.image(others[0], look, maxDimension: 256, usingMeasuredHighlights: false)
+        #expect(TestPixels.rgba(evicted) == TestPixels.rgba(expected))
+        #expect(TestPixels.rgba(evicted) != TestPixels.rgba(plain), "rendered with its map")
+        await service.close(url).value
+    }
+
+    /// Review of PR 77: without the estimate (halation 0) a mapped preview reads its own clipped light, not the full-size
+    /// one. Attaching the full-size light there was tried and made the 256 px preview much less like the export (Σ|Δ|
+    /// 195009 codes against 83925 without it; 80375 for the same photo without a map): the full size's added light,
+    /// averaged before the print, brightens the lamps' surroundings that the export prints dark. Kept as it is.
+    @Test func aMappedPreviewAtHalationZeroAgreesWithItsExportAsAPlainOneDoes() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.captureWithDarkFrames())
+        library.settings.rendersMeasuredHighlights = true
+        let service = library.renderService
+        var look = Adjustments.clippedHighlightEstimate
+        (look.grain, look.halation) = (0, 0)
+        service.open(url)
+        let preview = try await service.refinableImage(url, look, maxDimension: 256)
+        #expect(preview.refinement == nil, "no full-size clipped light without the estimate")
+        let size = (preview.image.width, preview.image.height)
+        let plainPreview = try await service.image(url, look, maxDimension: 256, usingMeasuredHighlights: false)
+        let export = try await MeasuredPreviewExportTests.exported(service, url, look, size: size)
+        library.settings.rendersMeasuredHighlights = false
+        let plainExport = try await MeasuredPreviewExportTests.exported(service, url, look, size: size)
+        await service.close(url).value
+
+        let mapped = try Self.distance(preview.image, export)
+        let plain = try Self.distance(plainPreview, plainExport)
+        print("MOV-158 halation 0, 256 px preview vs export Σ|Δ| (8-bit codes): with the map \(mapped), without \(plain)")
+        #expect(Double(mapped) < 1.1 * Double(plain))
+    }
+
+    /// Σ|Δ| of the color channels, 8-bit codes, both redrawn in Display P3.
+    private static func distance(_ a: CGImage, _ b: CGImage) throws -> Int {
+        let (x, y) = (TestPixels.rgba(try TestPixels.redrawn(a)), TestPixels.rgba(try TestPixels.redrawn(b)))
+        return zip(x, y).enumerated().reduce(0) { sum, pair in
+            pair.offset % 4 == 3 ? sum : sum + abs(Int(pair.element.0) - Int(pair.element.1))
+        }
+    }
+
+    /// A render made while the photo's map is being measured is refined once the map is registered, so the editor and
+    /// visible thumbnails don't keep unmapped pixels while an export uses the map.
+    @Test func aRenderMadeBeforeTheMapLandsIsRefinedOnceItDoes() async throws {
+        let library = TestLibrary()
+        library.settings.rendersMeasuredHighlights = true
+        library.settings.highlightBracket = .twoFrames
+        let gate = RestGate()
+        library.store.highlightMeasurementGate = { await gate.wait() }
+        let camera = library.camera(MockCameraSource(canned: HighlightCaptures.nightLamps))
+        await camera.start()
+        await camera.capture()
+        let photo = try #require(camera.lastCapture)
+        let url = library.store.url(for: photo)
+        let measurement = try #require(library.store.highlightMeasurement(of: photo.id))
+        let service = library.renderService
+        let look = try Self.nightLook()
+
+        let early = try await service.refinableImage(url, look, maxDimension: 256)
+        let cached = try await service.refinableImage(url, look, maxDimension: 256)
+        await gate.release()
+        let refinement = try #require(early.refinement, "a render made while its map is measured waits for it")
+        #expect(cached.refinement != nil, "so does one found in the thumbnail cache")
+        await refinement.value
+        #expect(service.usesMeasuredHighlights(url))
+        let refined = try await service.refinableImage(url, look, maxDimension: 256)
+        #expect(refined.refinement == nil)
+        #expect(TestPixels.rgba(refined.image) != TestPixels.rgba(early.image))
+        await measurement.value
+    }
 }
 
-/// Holds every queued white balance fit until the test says the drag has rested.
-private actor RestGate {
+/// Holds every waiter (a queued white balance fit, a highlight measurement) until the test releases them.
+actor RestGate {
     private var released = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
