@@ -7,6 +7,7 @@ struct EditorToolbar: ToolbarContent {
     @Binding var isComparing: Bool
     let showsAdjustments: Bool
     let showsLookTray: Bool
+    @Binding var showsLooks: Bool
     let toggleLookTray: () -> Void
     let toggleAdjustments: () -> Void
 
@@ -21,7 +22,7 @@ struct EditorToolbar: ToolbarContent {
         ToolbarItemGroup(placement: .bottomBar) {
             Button(showsLookTray ? "Hide Quick Looks" : "Quick Looks", systemImage: "film", action: toggleLookTray)
                 .disabled(isComparing)
-            LooksButton(session: session).disabled(isComparing || showsLookTray)
+            LooksButton(session: session, isPresented: $showsLooks).disabled(isComparing || showsLookTray)
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
