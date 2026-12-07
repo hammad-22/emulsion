@@ -271,6 +271,56 @@ import Testing
         reopened.close()
     }
 
+    /// The lab look seeded into the recipe store is a copy with a new ID; applied from there, it is still remembered as
+    /// the lab's look.
+    @Test func aSeededCopyOfALabLookIsRememberedAsThatLook() async throws {
+        let library = TestLibrary()
+        let (session, sidecar) = try await session(library)
+        let provisional = try #require(LabLooks.recipes.first(where: LabLooks.isProvisional))
+        let seeded = try Recipe(name: provisional.name, adjustments: provisional.adjustments)
+        session.apply(seeded)
+        #expect(session.look?.id == provisional.id)
+        session.edit.adjustments.grain = 0.9
+        session.close()
+
+        let photo = try #require(library.store.photo(session.photo.id))
+        let reopened = LabSession(photo: photo, store: library.store, sidecar: sidecar)
+        #expect(reopened.look?.id == provisional.id)
+        #expect(reopened.reference.adjustments.halation == provisional.adjustments.halation)
+        reopened.close()
+    }
+
+    /// A saved look of the same name but other values isn't taken for the lab's.
+    @Test func aRenamedLookWithOtherValuesStaysItself() async throws {
+        let library = TestLibrary()
+        let (session, _) = try await session(library)
+        let provisional = try #require(LabLooks.recipes.first(where: LabLooks.isProvisional))
+        var other = provisional.adjustments
+        other.grain = 0.7
+        let lookalike = try Recipe(name: provisional.name, adjustments: other)
+        session.apply(lookalike)
+        #expect(session.look?.id == lookalike.id)
+        session.close()
+    }
+
+    /// The editor's Save to Photos develops with the lab's tuning while the lab is open, from the sidecar's on opening;
+    /// a screen's own editor goes back to approved when the lab closes.
+    @Test func saveToPhotosFollowsTheLabsTuning() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let sidecar = LabSidecarStore(folder: library.folder)
+        sidecar.update(photo.id) { $0.tuning = LabFixtures.tunedEdit.tuning }
+        let editor = EditSession(photo: photo, store: library.store)
+        let session = LabSession(editor: editor, store: library.store, sidecar: sidecar)
+        #expect(editor.exportTuning == LabFixtures.tunedEdit.tuning)
+
+        session.edit.tuning.grain.cellScale = 3
+        #expect(editor.exportTuning == session.tuning && editor.exportTuning.grain.cellScale == 3)
+        session.close()
+        #expect(editor.exportTuning == .approved)
+        editor.close()
+    }
+
     @Test func aDeletedPairMateIsForgotten() async throws {
         let library = TestLibrary()
         let first = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
