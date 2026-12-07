@@ -129,7 +129,7 @@ struct MeasuredPreviewRimProbe {
         if a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clip = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clip)
         {
-            let source = measured?.clippedScene ?? scene
+            let source = measured?.clippedScene ?? negative.image
             let highlights =
                 try negative.clippedHighlights ?? renderer.kernels.clippedHighlights(of: source, clipLevel: clip, light: measured?.light)
             estimate = (energy, highlights)
