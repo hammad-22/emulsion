@@ -16,7 +16,7 @@ extension Kernels {
                 of: scene, model: model, saturation: saturation, estimate: estimate, pitch: pitch, tuning: tuning)
         }
         let clipped = estimate.map { (light: $0.highlights.light, surround: $0.highlights.surround, energy: $0.energy) }
-        let source = try halationSource(of: scene, model: model, saturation: saturation, clipped: clipped, lit: Halation.litArgument)
+        let source = try glowSource(of: scene, model: model, saturation: saturation, clipped: clipped, lit: Halation.litArgument)
         let extent = scene.extent
         return try convolvedOnFilm(
             source, pixelPitch: Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height)), workingPitch: pitch,
@@ -25,7 +25,7 @@ extension Kernels {
 
     /// The glow's source over `scene`'s extent: its layer exposure, boosted by the `clipped` light, its surround and
     /// `energy` (`halationSourceClipped`, with `lit`) when given.
-    func halationSource(
+    func glowSource(
         of scene: CIImage, model: FilmModel, saturation: Double,
         clipped: (light: CIImage, surround: CIImage, energy: SIMD4<Double>)?, lit: SIMD4<Double>
     ) throws -> CIImage {

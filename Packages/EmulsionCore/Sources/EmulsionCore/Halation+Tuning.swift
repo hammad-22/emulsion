@@ -99,7 +99,7 @@ extension Kernels {
                 energy: Halation.tunedHighlightEnergy($0.energy, tuning: tuning)
             )
         }
-        let source = try halationSource(
+        let source = try glowSource(
             of: scene, model: model, saturation: saturation, clipped: clipped, lit: Halation.tunedLitArgument(tuning))
         let extent = scene.extent
         // Film-plane millimetres per pixel over the tuned frame width; the glow only, so `millimetresPerPixel(longEdge:)`
