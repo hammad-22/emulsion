@@ -82,6 +82,45 @@ import Testing
         #expect(LabSidecarStore(folder: library.folder).photos.count == 1)
     }
 
+    /// A file that exists but can't be read is never replaced: the lab says so and writes nothing (as `PhotoStore`).
+    @Test func anUnreadableFileIsNeverOverwritten() throws {
+        let library = TestLibrary()
+        let id = UUID()
+        let saved = LabSidecarStore(folder: library.folder)
+        saved.update(id) { $0.holdMode = .withoutGrain }
+        saved.flush()
+        let file = saved.fileURL
+        let before = try Data(contentsOf: file)
+        try FilePermissions.set(FilePermissions.none, at: file)
+        defer { try? FilePermissions.set(FilePermissions.file, at: file) }
+
+        let sidecar = LabSidecarStore(folder: library.folder)
+        #expect(sidecar.lastError != nil)
+        sidecar.update(UUID()) { $0.holdMode = .withoutHalation }
+        sidecar.flush()
+        #expect(sidecar.lastError != nil)
+        try FilePermissions.set(FilePermissions.file, at: file)
+        #expect(try Data(contentsOf: file) == before)
+    }
+
+    /// A corrupt file that can't be moved aside is kept as it is, and nothing is written over it.
+    @Test func aCorruptFileThatCantBeMovedAsideIsKept() throws {
+        let library = TestLibrary()
+        try FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
+        let file = library.folder.appending(path: LabFileName.sidecar)
+        let corrupt = Data("not json".utf8)
+        try corrupt.write(to: file)
+        try FilePermissions.set(FilePermissions.readOnlyFolder, at: library.folder)
+        defer { try? FilePermissions.set(FilePermissions.folder, at: library.folder) }
+
+        let sidecar = LabSidecarStore(folder: library.folder)
+        #expect(sidecar.lastError != nil)
+        sidecar.update(UUID()) { $0.holdMode = .withoutHalation }
+        sidecar.flush()
+        try FilePermissions.set(FilePermissions.folder, at: library.folder)
+        #expect(try Data(contentsOf: file) == corrupt)
+    }
+
     @Test func removingAPhotoForgetsIt() {
         let library = TestLibrary()
         let sidecar = LabSidecarStore(folder: library.folder)
