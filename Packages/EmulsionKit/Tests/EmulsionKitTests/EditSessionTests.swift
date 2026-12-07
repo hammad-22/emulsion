@@ -15,6 +15,27 @@ struct EditSessionTests {
         #expect(library.reopened().photos.first?.adjustments.exposure == 1.5)
     }
 
+    /// Save to Photos develops with the session's export tuning, so the lab saves what it shows; approved by default.
+    @Test func saveToPhotosDevelopsWithTheExportTuning() async throws {
+        let library = TestLibrary()
+        let session = EditSession(photo: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"), store: library.store)
+        defer { session.close() }
+        session.adjustments.grain = 0.5
+        let approved = try await session.exportData(format: .jpeg)
+        #expect(
+            approved == (try await library.store.renderService.export(session.url, session.adjustments, format: .jpeg)))
+
+        var coarseGrain = LabTuning()
+        coarseGrain.grain.cellScale = 3
+        session.exportTuning = coarseGrain
+        let tuned = try await session.exportData(format: .jpeg)
+        #expect(
+            tuned
+                == (try await library.store.renderService.export(
+                    session.url, session.adjustments, format: .jpeg, tuning: coarseGrain)))
+        #expect(tuned != approved)
+    }
+
     @Test func changesSaveOnceSlidersRest() async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
