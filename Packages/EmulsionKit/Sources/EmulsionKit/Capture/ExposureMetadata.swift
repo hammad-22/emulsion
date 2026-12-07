@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 import ImageIO
 
@@ -17,11 +18,11 @@ struct ExposureMetadata: Equatable, Sendable {
 
     /// `metadata` as `AVCapturePhoto.metadata` or `CGImageSourceCopyPropertiesAtIndex` return it.
     init(metadata: [String: Any]) {
+        // The Exif reader dark frames are measured with (MOV-158), so both read a photo's exposure alike.
+        let exposure = DarkFrame.exifExposure(metadata)
         let exif = metadata[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
-        func number(_ key: CFString) -> Double? { (exif[key as String] as? NSNumber)?.doubleValue }
-        exposureSeconds = number(kCGImagePropertyExifExposureTime)
-        iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
-        aperture = number(kCGImagePropertyExifFNumber)
-        focalLengthMillimetres = number(kCGImagePropertyExifFocalLength)
+        self.init(
+            exposureSeconds: exposure.seconds, iso: exposure.iso, aperture: exposure.fNumber,
+            focalLengthMillimetres: (exif[kCGImagePropertyExifFocalLength as String] as? NSNumber)?.doubleValue)
     }
 }
