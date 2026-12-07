@@ -90,10 +90,11 @@
             defer { isExporting = false }
             let edit = session.edit
             do {
-                let (image, settingsData) = try await session.exportWithSettings(format: settings.format)
+                // Switch and the rulers stay live while it renders; an export of an earlier edit is never offered. Nil:
+                // the edit changed during the render (`LabSession`); the check after writing covers the write.
+                guard let result = try await session.exportWithSettings(format: settings.format) else { return }
                 let written = try await LabExport.write(
-                    image: image, settings: settingsData, format: settings.format, name: session.photo.id)
-                // Switch and the rulers stay live while it renders; an export of an earlier edit is never offered.
+                    image: result.image, settings: result.settings, format: settings.format, name: session.photo.id)
                 guard session.edit == edit else { return }
                 exported = written
                 exportError = nil

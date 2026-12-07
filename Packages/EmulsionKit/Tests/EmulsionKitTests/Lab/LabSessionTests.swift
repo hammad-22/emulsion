@@ -156,7 +156,7 @@ import Testing
         edit.tuning.grain.cellScale = 1.5
         session.edit = edit
 
-        let (image, settings) = try await session.exportWithSettings(format: .jpeg)
+        let (image, settings) = try #require(try await session.exportWithSettings(format: .jpeg))
         let file = try LabSettingsFile.decode(settings)
         #expect(file.edit == session.edit)
         #expect(LabFixtures.exifUserComment(image) == file.exifComment())
@@ -165,6 +165,24 @@ import Testing
         #expect(properties[kCGImagePropertyGPSDictionary] == nil)
         #expect(await log.entries().map(\.kind) == [.export])
         session.close()
+    }
+
+    /// An export whose edit changed while it rendered is dropped: its image and settings no longer describe the photo.
+    @Test func anExportOfAnEditThatChangedMeanwhileReturnsNothing() async throws {
+        let library = TestLibrary()
+        let (session, _) = try await session(library)
+        defer { session.close() }
+        let (rendered, arrive) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        session.exportGate = {
+            arrive.yield()
+            for await _ in released { break }
+        }
+        let export = Task { try await session.exportWithSettings(format: .jpeg) }
+        for await _ in rendered { break }
+        session.edit.adjustments.grain = 0.9
+        release.yield()
+        #expect(try await export.value == nil)
     }
 
     @Test func anInjectedEditorIsTheOneEditedAndStaysOpen() async throws {

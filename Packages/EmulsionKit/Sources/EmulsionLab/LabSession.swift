@@ -182,13 +182,18 @@ public final class LabSession {
     }
 
     /// A full-size export with the settings in its Exif user comment, timed and logged, and the settings file to share
-    /// beside it.
-    public func exportWithSettings(format: Renderer.ExportFormat) async throws -> (image: Data, settings: Data) {
+    /// beside it; nil when the edit changed while it rendered, since they no longer describe the photo.
+    public func exportWithSettings(format: Renderer.ExportFormat) async throws -> (image: Data, settings: Data)? {
         let settings = settingsFile()
         let image = try await measurements.measureExport(
             store.renderService, url: url, edit: settings.edit, format: format, comment: settings.exifComment())
+        await exportGate?()
+        guard edit == settings.edit else { return nil }
         return (image, try settings.encoded())
     }
+
+    /// Awaited once an export has rendered; for tests, to change the edit meanwhile.
+    var exportGate: (@Sendable () async -> Void)?
 
     /// Saves the lab's data and, when this session made its editor, closes that too; a screen's own editor goes back to
     /// saving with the approved tuning. Call when the lab goes away.
