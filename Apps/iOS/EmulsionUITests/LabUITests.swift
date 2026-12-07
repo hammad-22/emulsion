@@ -136,6 +136,27 @@
             keepScreenshot(app, named: "Lab 8 Numbers overlay")
         }
 
+        /// Preview timings are logged only for the edit they measured: a change after Measure Preview turns Add to Log
+        /// off until the new edit is measured.
+        @MainActor
+        func testAddToLogFollowsTheMeasuredEdit() throws {
+            let app = try XCUIApplication.launchSampleLibrary()
+            defer { app.removeSamples() }
+            _ = openEditor(app)
+            openLabPanel(app)
+            showTab("Numbers", in: app)
+            let addToLog = app.buttons["Add to Log"]
+            XCTAssertFalse(reveal(addToLog, in: app).isEnabled, "nothing measured yet")
+            reveal(app.buttons["Measure Preview"], in: app).tap()
+            XCTAssertTrue(addToLog.wait(for: \.isEnabled, toEqual: true, timeout: 30), "the measured edit can be logged")
+
+            showTab("Grain", in: app)
+            drag(ruler(titled: "Grain", in: app))
+            showTab("Numbers", in: app)
+            XCTAssertFalse(reveal(addToLog, in: app).isEnabled, "timings of the earlier edit aren't logged for this one")
+            closeLabPanel(app)
+        }
+
         @MainActor
         private func openEditor(_ app: XCUIApplication) -> XCUIElement {
             let cell = app.photos.firstMatch

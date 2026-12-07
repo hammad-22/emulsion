@@ -191,11 +191,12 @@
                 Button(isMeasuring ? "Measuring…" : "Measure Preview", systemImage: "stopwatch") { Task { await measure() } }
                     .disabled(isMeasuring)
                 Button("Add to Log", systemImage: "square.and.pencil") { Task { await log() } }
-                    .disabled(session.measurements.lastPreviewMilliseconds == nil)
+                    .disabled(!session.measurements.measuresPreview(of: session.edit, url: session.url))
                 if let url = session.measurements.log?.fileURL {
                     ShareLink(item: url) { Label("Share Log", systemImage: "square.and.arrow.up") }
                 }
                 if let logNote { Text(logNote).font(.footnote).foregroundStyle(.secondary) }
+                if let logError = session.measurements.logError { Text(logError).font(.footnote).foregroundStyle(.red) }
             }
         }
 
@@ -216,10 +217,11 @@
 
         private func log() async {
             do {
-                try await session.measurements.logPreviews(edit: session.edit)
+                try await session.measurements.logPreviews()
                 logNote = "Added to the log."
             } catch {
-                logNote = error.localizedDescription
+                // A failed write shows as the measurements' `logError`, below.
+                logNote = session.measurements.logError == nil ? error.localizedDescription : nil
             }
         }
     }
