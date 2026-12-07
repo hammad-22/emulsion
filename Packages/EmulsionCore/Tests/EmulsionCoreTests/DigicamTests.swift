@@ -331,7 +331,7 @@ struct DigicamTests {
         #expect(recipe.id == UUID(uuidString: "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11") && recipe.name == "Evening")
         let rewritten = try recipe.encoded()
         let object = try #require(try JSONSerialization.jsonObject(with: rewritten) as? [String: Any])
-        #expect(object["formatVersion"] as? Int == Recipe.formatVersion && Recipe.formatVersion == 3)
+        #expect(object["formatVersion"] as? Int == Recipe.formatVersion && Recipe.formatVersion == 4)
         let reread = try Recipe.decode(rewritten)
         #expect(reread == recipe && reread.adjustments == expected)
         #expect(try Recipe.decode(reread.encoded()) == reread)

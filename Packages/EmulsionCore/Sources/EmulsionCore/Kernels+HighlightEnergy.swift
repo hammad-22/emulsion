@@ -134,11 +134,11 @@ extension Kernels {
     /// look has an `estimate` (of the clipped scene), the larger of it and the estimated source (`halationSourceLowerBound`).
     func measuredHalationSource(
         of trueLight: CIImage, _ measured: MeasuredHighlights, exposure: [Any],
-        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
+        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?, lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
         let source = try run(halationSource, trueLight.extent, [trueLight] + exposure)
         guard measured.map.hasLowerBounds, let estimate else { return source }
-        let estimated = try lowerBoundEstimate(measured, estimate, exposure: exposure)
+        let estimated = try lowerBoundEstimate(measured, estimate, exposure: exposure, lit: lit)
         return try run(halationSourceLowerBound, trueLight.extent, [source, estimated, measured.map.image(over: trueLight.extent)])
     }
 
@@ -146,10 +146,11 @@ extension Kernels {
     /// `estimateScale`: capped, per layer, at the source its lower-bound ceiling's stops would give
     /// (`Halation.cappedEstimate`), when the map has a ceiling.
     func lowerBoundEstimate(
-        _ measured: MeasuredHighlights, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any]
+        _ measured: MeasuredHighlights, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any],
+        lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
         let (scene, map, scale) = (measured.clippedScene, measured.map, measured.estimateScale)
-        let unscaled = try estimatedHalationSource(of: scene, estimate, exposure: exposure)
+        let unscaled = try estimatedHalationSource(of: scene, estimate, exposure: exposure, lit: lit)
         let estimated =
             scale == 1
             ? unscaled
@@ -165,14 +166,16 @@ extension Kernels {
         return estimated.applyingFilter("CIMinimumCompositing", parameters: [kCIInputBackgroundImageKey: capped])
     }
 
-    /// The halation source of `scene` boosted by the clipped-highlight estimate (kernel `halationSourceClipped`).
+    /// The halation source of `scene` boosted by the clipped-highlight estimate (kernel `halationSourceClipped`, with
+    /// `lit`).
     func estimatedHalationSource(
-        of scene: CIImage, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any]
+        of scene: CIImage, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any],
+        lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
         try run(
             halationSourceClipped, scene.extent,
             [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
-                + [CIVector(estimate.energy), CIVector(Halation.litArgument)])
+                + [CIVector(estimate.energy), CIVector(lit)])
     }
 
     /// `image` (at the origin) read back as float RGBA, top row first, through the float context.

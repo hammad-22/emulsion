@@ -8,7 +8,7 @@ struct Kernels {
     let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain: CIColorKernel
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
-    let printGrain, scanToning, lightnessGuide, localTone: CIColorKernel
+    let printGrain, printGrainLab, labDifference, scanToning, lightLeak, lightnessGuide, localTone: CIColorKernel
     let highlightMeasureWeights, highlightEnergyCells, highlightAddedLight, highlightTrueLight, halationSourceLowerBound: CIColorKernel
     let mirroredEdges: CIWarpKernel
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
@@ -27,7 +27,10 @@ struct Kernels {
         highlightSurroundSource = try load("highlightSurroundSource")
         halationSourceClipped = try load("halationSourceClipped")
         printGrain = try load("printGrain")
+        printGrainLab = try load("printGrainLab")
+        labDifference = try load("labDifference")
         scanToning = try load("scanToning")
+        lightLeak = try load("lightLeak")
         lightnessGuide = try load("lightnessGuide")
         localTone = try load("localTone")
         highlightMeasureWeights = try load("highlightMeasureWeights")

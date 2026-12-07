@@ -56,10 +56,33 @@ struct PrintGrainTests {
         #expect(abs(r) < 0.05, "seeds \(seeds): r \(r)")
     }
 
+    /// A lab tuning (MOV-179) with every grain argument off its approved value, for the lab kernel `printGrainLab`.
+    static let labTuning: PrintGrainTuning = {
+        var t = PrintGrainTuning()
+        (t.cellScale, t.coarseWeight, t.toneBalance, t.speckSpread, t.colorHint, t.seedOffset) = (1.4, 1.1, 0.5, 0.4, 0.3, 3)
+        (t.fineOctaveWeight, t.coarseScale, t.coarseKnee, t.speckBase) = (0.8, 2.6, 0.7, 0.3)
+        (t.strength, t.toneShadowRise, t.toneHighlightFall) = (0.07, 0.4, 0.9)
+        return t
+    }()
+
+    /// The approved grain, the all-moved lab tuning and each grain argument moved alone (`LabTuningTests.GrainMove`).
+    static let cpuCopyTunings: [PrintGrainTuning] =
+        [PrintGrainTuning(), labTuning]
+        + LabTuningTests.GrainMove.allCases.map { move in
+            var t = PrintGrainTuning()
+            move.apply(to: &t)
+            return t
+        }
+
+    /// The lab kernel's worst relative error against the CPU copy, looser than the approved kernel's own: measured worst
+    /// 1.2e-2 (knee 1 at amount 1, the strongest grain, where the float hash rounds differently), p99 ≤ 7.9e-4.
+    static let labKernelTolerance: Float = 3e-2
+
     /// The kernel equals its CPU copy (`PrintGrainReference`) on random colors, below and above the coarse octave's knee.
-    /// Measured relative error: median 4e-6, p99 2.2e-4, worst 2.7e-3 (a few pixels where the float hash rounds differently).
-    @Test(arguments: [0.35, 1.0])
-    func kernelMatchesItsCPUCopy(amount: Double) throws {
+    /// Approved: measured relative error median 4e-6, p99 2.2e-4, worst 2.7e-3 (a few pixels where the float hash rounds
+    /// differently). Lab tunings run `printGrainLab`, held to `labKernelTolerance`.
+    @Test(arguments: [0.35, 1.0], cpuCopyTunings)
+    func kernelMatchesItsCPUCopy(amount: Double, tuning: PrintGrainTuning) throws {
         let (width, height, seed) = (48, 24, 4_000_123.0)
         var rng = SplitMix(state: 11)
         let colors = (0..<(width * height)).map { _ in
@@ -69,14 +92,15 @@ struct PrintGrainTests {
         }
         let image = Fixtures.image(width: width, height: height, space: Fixtures.linearSRGB) { x, y in colors[y * width + x] }
             .transformed(by: CGAffineTransform(translationX: 10, y: 5))
-        let gpu = Fixtures.linear(try EmulsionTestCase.kernels.printGrain(image, amount: amount, seed: seed))
+        let gpu = Fixtures.linear(try EmulsionTestCase.kernels.printGrain(image, amount: amount, seed: seed, tuning: tuning))
         let longEdge = Double(width)
         var errors: [Double] = []
         for y in 0..<height {
             for x in 0..<width {
                 let i = y * width + x
                 let cpu = PrintGrainReference.grain(
-                    colors[i], x: x + 10, y: y + 5, amount: Float(amount), seed: Float(seed), longEdge: longEdge)
+                    colors[i], x: x + 10, y: y + 5, amount: Float(amount), seed: Float(seed), longEdge: longEdge,
+                    tuning: tuning)
                 // Relative to the pixel, as the grain multiplies it.
                 errors.append(
                     simd_reduce_max(simd_abs(SIMD3<Double>(cpu) - gpu[i]) / simd_max(SIMD3<Double>(colors[i]), SIMD3(repeating: 1e-3))))
@@ -89,7 +113,7 @@ struct PrintGrainTests {
                 format: "PRINT GRAIN kernel vs CPU copy, amount %.2f: relative error median %.2g, p99 %.2g, worst %.2g", amount, median,
                 p99, worst))
         #expect(p99 < 1e-3)
-        #expect(worst < 1e-2)
+        #expect(worst < (tuning == .approved ? 1e-2 : Double(Self.labKernelTolerance)))
     }
 
     /// At the slider's top only the fine octaves grow, so the share of the grain in blotches wider than ~8 px stays no
@@ -159,19 +183,11 @@ struct PrintGrainTests {
     }
 }
 
-/// The kernel `printGrain` on the CPU, in Float as the GPU computes it (constants as in Emulsion.ci.metal and SeededHash.h).
+/// The kernels `printGrain` and `printGrainLab` on the CPU, in Float as the GPU computes them (constants as in
+/// Emulsion.ci.metal and SeededHash.h, shape arguments from `PrintGrainTuning`).
 enum PrintGrainReference {
-    // The kernel's constants, named as there.
+    // The kernel's fixed constants, named as there; its shape constants are `PrintGrainTuning`'s approved values.
     private static let printGrainNoiseGain: Float = 1.9
-    private static let printGrainStrength: Float = 0.045
-    private static let printGrainCoarseScale: Float = 1 / 1.7
-    private static let printGrainCoarseWeight: Float = 0.7
-    private static let printGrainCoarseNorm: Float = 0.847
-    private static let printGrainCoarseKnee: Float = 0.45
-    private static let printGrainSpeckBase: Float = 0.55
-    private static let printGrainSpeckSpread: Float = 0.9
-    private static let printGrainSpeckNorm: Float = 1.122
-    private static let printGrainColorHint: Float = 0.12
     private static let printGrainToneRise = SIMD2<Float>(0.03, 0.25)
     private static let printGrainToneFall = SIMD2<Float>(0.45, 0.92)
     private static let printGrainToneTop = SIMD2<Float>(0.85, 1)
@@ -211,27 +227,50 @@ enum PrintGrainReference {
         return t * t * (3 - 2 * t)
     }
 
-    static func tone(_ l: Float) -> Float {
-        smoothstep(printGrainToneRise.x, printGrainToneRise.y, l)
-            * (printGrainTonePeak - printGrainToneFallDepth * smoothstep(printGrainToneFall.x, printGrainToneFall.y, l))
+    static func tone(
+        _ l: Float, shadowRise: Float = printGrainToneRise.y, highlightFall: Float = printGrainToneFallDepth
+    ) -> Float {
+        smoothstep(printGrainToneRise.x, shadowRise, l)
+            * (printGrainTonePeak - highlightFall * smoothstep(printGrainToneFall.x, printGrainToneFall.y, l))
             * (1 - smoothstep(printGrainToneTop.x, printGrainToneTop.y, l))
     }
 
+    // Named as in the kernel.
+    static let printGrainToneBalanceLow: Float = 0.2
+    static let printGrainToneBalanceHigh: Float = 0.8
+    static let printGrainToneBalanceDepth: Float = 0.8
+
+    static func toneBalance(_ l: Float, _ balance: Float) -> Float {
+        let tilt = 2 * smoothstep(printGrainToneBalanceLow, printGrainToneBalanceHigh, l) - 1
+        return max(1 + balance * tilt * printGrainToneBalanceDepth, 0)
+    }
+
     /// Linear working-space `rgb` (opaque) at pixel (x, y) of an image with this long edge, after the grain.
-    static func grain(_ rgb: SIMD3<Float>, x: Int, y: Int, amount: Float, seed: Float, longEdge: Double) -> SIMD3<Float> {
-        let cellPixels = Float(FilmLook.printGrainCell * longEdge)
+    static func grain(
+        _ rgb: SIMD3<Float>, x: Int, y: Int, amount: Float, seed photoSeed: Float, longEdge: Double,
+        tuning: PrintGrainTuning = PrintGrainTuning()
+    ) -> SIMD3<Float> {
+        let seed = Float(tuning.seed(for: Double(photoSeed)))
+        let (coarseWeight, speckSpread) = (Float(tuning.coarseWeight), Float(tuning.speckSpread))
+        let (fineWeight, coarseScale, knee) = (Float(tuning.fineOctaveWeight), Float(1 / tuning.coarseScale), Float(tuning.coarseKnee))
+        let (speckBase, strength) = (Float(tuning.speckBase), Float(tuning.strength))
+        let coarseNorm = Float(PrintGrainTuning.coarseNorm(weight: tuning.coarseWeight, fineWeight: tuning.fineOctaveWeight))
+        let speckNorm = Float(PrintGrainTuning.speckNorm(spread: tuning.speckSpread, base: tuning.speckBase))
+        let shape = (rise: Float(tuning.toneShadowRise), fall: Float(tuning.toneHighlightFall))
+        let cellPixels = Float(FilmLook.printGrainCell * tuning.cellScale * longEdge)
         let correction = min(1, cellPixels)
         let luma = max(dot(rgb, SIMD3(0.2126, 0.7152, 0.0722)), 0)
         let l = pow(luma, 1 / 3)
         let p = SIMD2(Float(x) + 0.5, Float(y) + 0.5) / max(cellPixels, 1)
-        let fine = (valueNoise(p, seed, 0) + 0.5 * valueNoise(p * 2.03 + 17, seed, 1.7)) * printGrainNoiseGain
-        let coarse = printGrainCoarseWeight * printGrainNoiseGain * valueNoise(p * printGrainCoarseScale + 53, seed, 2.9)
+        let fine = (valueNoise(p, seed, 0) + fineWeight * valueNoise(p * 2.03 + 17, seed, 1.7)) * printGrainNoiseGain
+        let coarse = coarseWeight * printGrainNoiseGain * valueNoise(p * coarseScale + 53, seed, 2.9)
         let h = hash(SIMD2(Float(x), Float(y)), seed, 5.3) * 0.5 + 0.5
-        let speck = (printGrainSpeckBase + printGrainSpeckSpread * h * h) * printGrainSpeckNorm
-        let unit = printGrainStrength * correction * tone(l)
-        let n = (amount * fine + min(amount, printGrainCoarseKnee) * coarse) * printGrainCoarseNorm * speck
+        let speck = (speckBase + speckSpread * h * h) * speckNorm
+        let envelope = tone(l, shadowRise: shape.rise, highlightFall: shape.fall) * toneBalance(l, Float(tuning.toneBalance))
+        let unit = strength * correction * envelope
+        let n = (amount * fine + min(amount, knee) * coarse) * coarseNorm * speck
         let m = SIMD3(valueNoise(p + 41, seed, 0), valueNoise(p + 83, seed, 0), valueNoise(p + 127, seed, 0)) * printGrainNoiseGain
-        let color = (m - (m.x + m.y + m.z) / 3) * printGrainColorHint * amount
+        let color = (m - (m.x + m.y + m.z) / 3) * Float(tuning.colorHint) * amount
         let lc = simd_max(l + unit * (n + color), .zero)
         let ratio = luma > 1e-7 ? SIMD3((0..<3).map { pow(lc[$0] / max(l, 1e-4), 3) }) : SIMD3<Float>(repeating: 1)
         return rgb * ratio

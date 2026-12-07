@@ -10,8 +10,8 @@ import Testing
 /// `EMULSION_LOOK_REVIEW_MAX_DIMENSION` (pixels, long edge) renders a preview instead, as the editor does: a draft
 /// develop at that size, made a preview with the clipped light of a full-size develop (`Renderer.preview`). Full size by
 /// default.
-/// `EMULSION_LOOK_REVIEW_SET=night-glow` renders the Night Glow halo options instead of the Tungsten 800 ones;
-/// `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated names) renders only those.
+/// `EMULSION_LOOK_REVIEW_SET=night-glow` renders the Night Glow halo options instead of the Tungsten 800 ones.
+/// `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated name prefixes) renders only the variants it names.
 /// Every variant of one file carries that file's grain seed (`Adjustments.grainSeed(forName:)`), so a file's variants differ
 /// only by the look and different files show different grain.
 /// Opt-in, so CI and plain `swift test` skip it; nothing it writes belongs in the repo (the files may carry any
@@ -63,7 +63,38 @@ struct LookReviewRenders {
             Variant(name: "tungsten800-no-halo", adjustments: seeded(CuratedLooks.tungsten800) { $0.halation = 0 }),
             Variant(name: "tungsten800-weaker", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops -= 1 }),
             Variant(name: "tungsten800-stronger", adjustments: seeded(CuratedLooks.tungsten800) { $0.highlightEnergyStops += 1 }),
+            Variant(name: "tungsten800-no-leak", adjustments: seeded(CuratedLooks.tungsten800)),
         ]
+            + lightLeakSeeds.flatMap { cause in
+                (cause.strongToo ? [0.6, 1.0] : [0.6]).flatMap { amount in
+                    cause.seeds.map { leak in
+                        Variant(
+                            name: "tungsten800-leak-\(amount)-\(cause.slug)-s\(leak)",
+                            adjustments: seeded(CuratedLooks.tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (amount, leak) })
+                    }
+                }
+            }
+    }
+
+    /// Light leak variants (MOV-150): the first twelve variations of each cause on a 4:3 frame, at amount 0.6, and the
+    /// bands and fog at 1 too; wound roll draws with no other cause (and 16, which has two); back not closed four from
+    /// each long edge and four from both; twelve mixes of causes; the twelve three-cause draws with the most orange area.
+    static let lightLeakSeeds: [(slug: String, strongToo: Bool, seeds: [Int])] = [
+        ("gate-seal", false, [3, 5, 8, 10, 13, 15, 22, 24, 25, 26, 30, 31]),
+        ("back-not-closed", false, [19, 127, 158, 199, 80, 88, 126, 155, 39, 73, 108, 173]),
+        ("wound-roll", true, [12, 18, 33, 38, 46, 50, 52, 75, 87, 91, 101, 16]),
+        ("loading-band", true, [1, 48, 63, 74, 95, 96, 103, 106, 109, 144, 146, 151]),
+        ("loading-fog", true, [6, 69, 139, 723, 1199, 1263, 156, 216, 320, 445, 538, 1009]),
+        ("base-piping", false, [2, 4, 7, 9, 14, 17, 20, 21, 29, 32, 34, 35]),
+        ("front-pinhole", false, [0, 11, 40, 58, 77, 79, 92, 104, 113, 117, 119, 120]),
+        ("mixed", false, [357, 346, 2496, 1009, 6, 25, 29, 11, 16, 23, 589, 136]),
+        ("three-cause", false, [1202, 521, 2432, 1798, 3339, 484, 1115, 4704, 1550, 279, 775, 4689]),
+    ]
+
+    /// The variants `EMULSION_LOOK_REVIEW_VARIANTS` (comma-separated name prefixes) names; all when unset.
+    static func selected(_ variants: [Variant]) -> [Variant] {
+        guard let names = environment["EMULSION_LOOK_REVIEW_VARIANTS"]?.split(separator: ",") else { return variants }
+        return variants.filter { variant in names.contains { variant.name.hasPrefix($0) } }
     }
 
     @Test func writesVariants() throws {
@@ -74,9 +105,7 @@ struct LookReviewRenders {
         for url in Self.files {
             let data = try Data(contentsOf: url)
             let name = url.deletingPathExtension().lastPathComponent
-            let only = Self.environment["EMULSION_LOOK_REVIEW_VARIANTS"].map { Set($0.split(separator: ",").map(String.init)) }
-            for variant in Self.variants(seed: Adjustments.grainSeed(forName: url.lastPathComponent))
-            where only?.contains(variant.name) ?? true {
+            for variant in Self.selected(Self.variants(seed: Adjustments.grainSeed(forName: url.lastPathComponent))) {
                 let balance = variant.adjustments.developWhiteBalance
                 var renders: [Data] = []
                 var agreed: Data?

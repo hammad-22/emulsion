@@ -183,10 +183,56 @@ extension AdjustmentGroupTests {
         let controls = AdjustmentGroup.allCases.flatMap { $0.controls(whiteBalanceAsShot: Self.asShot) }
         let renamed = controls.filter { $0.title(for: .digicam) != $0.title(for: .film) }
         #expect(renamed.map(\.id) == ["Grain", "Halation"])
-        let texture = AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil)
-        #expect(texture.map { $0.title(for: .digicam) } == ["Noise", "Processing"])
-        #expect(texture.map { $0.accessibilityLabel(for: .digicam) } == ["Noise", "Processing"])
-        #expect(texture.map { $0.title(for: .film) } == ["Grain", "Halation"])
-        #expect(texture.map { $0.accessibilityLabel(for: .film) } == ["Grain", "Halation"])
+        let digicam = AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil, process: .digicam)
+        #expect(digicam.map { $0.title(for: .digicam) } == ["Noise", "Processing"])
+        #expect(digicam.map { $0.accessibilityLabel(for: .digicam) } == ["Noise", "Processing"])
+        let film = AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil)
+        #expect(film.map { $0.title(for: .film) } == ["Grain", "Halation", "Light Leak"])
+        #expect(film.map { $0.accessibilityLabel(for: .film) } == ["Grain", "Halation", "Light Leak"])
+    }
+}
+
+// MARK: Light leak (MOV-150)
+
+extension AdjustmentGroupTests {
+    private static func lightLeakControl(_ process: RenderProcess = .film) -> AdjustmentControl? {
+        AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil, process: process).first { $0.keyPath == \.lightLeak }
+    }
+
+    @Test func theLightLeakIsATextureControlOfFilmOnly() throws {
+        let control = try #require(Self.lightLeakControl())
+        #expect(control.title(for: .film) == "Light Leak" && control.accessibilityLabel(for: .film) == "Light Leak")
+        #expect(control.shuffleAccessibilityLabel == "Shuffle Light Leak")
+        let tungsten800 = try #require(CuratedLooks.recipes.first { $0.adjustments.stock == .tungsten }).adjustments
+        #expect(control.range == 0...1 && control.neutral(in: tungsten800) == 0)
+        #expect(Self.lightLeakControl(.digicam) == nil)
+        #expect(AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil).filter { $0.shuffleAccessibilityLabel != nil }.count == 1)
+    }
+
+    /// Shuffle changes only the variation, and only while there is a leak to change.
+    @Test func shuffleChangesOnlyTheVariationOfALeak() throws {
+        let control = try #require(Self.lightLeakControl())
+        var adjustments = Adjustments()
+        #expect(!control.canShuffle(adjustments), "no leak, nothing to shuffle")
+        adjustments.lightLeak = 0.6
+        #expect(control.canShuffle(adjustments))
+        let shuffled = control.shuffled(adjustments)
+        #expect(shuffled.lightLeakVariation != adjustments.lightLeakVariation)
+        var unchanged = shuffled
+        unchanged.lightLeakVariation = adjustments.lightLeakVariation
+        #expect(unchanged == adjustments)
+        let grain = try #require(AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil).first { $0.keyPath == \.grain })
+        #expect(!grain.canShuffle(adjustments) && grain.shuffled(adjustments) == adjustments)
+    }
+
+    /// A recipe carries its leak and variation to a photo, keeping the photo's grain seed.
+    @Test func aRecipeCarriesItsLightLeak() throws {
+        var look = Adjustments()
+        (look.lightLeak, look.lightLeakVariation) = (0.4, 31)
+        let recipe = try Recipe(name: "Leaky", adjustments: look)
+        var photo = Adjustments()
+        photo.seed = 5
+        let applied = recipe.applying(to: photo)
+        #expect((applied.lightLeak, applied.lightLeakVariation, applied.seed) == (0.4, 31, 5))
     }
 }

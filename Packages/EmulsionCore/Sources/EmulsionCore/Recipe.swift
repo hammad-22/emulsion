@@ -4,8 +4,9 @@ import Foundation
 /// seed and its RAW white balance, which describes the light it was shot under.
 public struct Recipe: Codable, Equatable, Identifiable, Sendable {
     /// The format written. Format 2 added the required `backing` (MOV-32); format 3 the required `stock`, `ratingStops`,
-    /// `highlightEnergyStops` and `scanToning` (MOV-148).
-    public static let formatVersion = 3
+    /// `highlightEnergyStops` and `scanToning` (MOV-148); format 4 the required `lightLeak` and `lightLeakVariation`
+    /// (MOV-150), so a format-3 reader rejects a leak it would otherwise drop (docs/RECIPES.md).
+    public static let formatVersion = 4
     /// Formats read: older formats print with the defaults of the settings they lack.
     static let readableFormatVersions: ClosedRange<Int> = 1...formatVersion
     public static let maximumFileSize = 65_536
@@ -80,6 +81,13 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         }
         if version >= 2 { adjustments.backing = try settings.decode(AntihalationBacking.self, forKey: .backing) }
         if version >= 3 { adjustments.stock = try settings.decode(FilmStockChoice.self, forKey: .stock) }
+        if version >= 4 {
+            adjustments.lightLeakVariation = try settings.decode(Int.self, forKey: .lightLeakVariation)
+        } else if version == 3, settings.contains(.lightLeak) || settings.contains(.lightLeakVariation) {
+            // Format 3 as written before format 4 existed, unreleased (docs/RECIPES.md): both keys or neither.
+            adjustments.lightLeak = try settings.decode(Double.self, forKey: .lightLeak)
+            adjustments.lightLeakVariation = try settings.decode(Int.self, forKey: .lightLeakVariation)
+        }
         try self.init(
             id: container.decode(UUID.self, forKey: .id), name: container.decode(String.self, forKey: .name),
             summary: container.decode(String.self, forKey: .summary), adjustments: adjustments)
@@ -96,12 +104,13 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         for field in Self.numericFields { try settings.encode(adjustments[keyPath: field.path], forKey: field.key) }
         try settings.encode(adjustments.backing, forKey: .backing)
         try settings.encode(adjustments.stock, forKey: .stock)
+        try settings.encode(adjustments.lightLeakVariation, forKey: .lightLeakVariation)
     }
 
-    /// The keys of the `adjustments` object: the numeric adjustments, the backing and the stock.
+    /// The keys of the `adjustments` object: the numeric adjustments, the backing, the stock and the leak's variation.
     private enum Field: String, CodingKey {
         case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
-        case stock, ratingStops, highlightEnergyStops, scanToning
+        case stock, ratingStops, highlightEnergyStops, scanToning, lightLeak, lightLeakVariation
     }
 
     /// The numeric adjustments and the format that added each; older formats read the default.
@@ -110,6 +119,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
             (.exposure, \.exposure, 1), (.warmth, \.warmth, 1), (.tint, \.tint, 1), (.color, \.color, 1),
             (.highlights, \.highlights, 1), (.shadows, \.shadows, 1), (.grain, \.grain, 1), (.halation, \.halation, 1),
             (.ratingStops, \.ratingStops, 3), (.highlightEnergyStops, \.highlightEnergyStops, 3), (.scanToning, \.scanToning, 3),
+            (.lightLeak, \.lightLeak, 4),
         ]
     }
 }
