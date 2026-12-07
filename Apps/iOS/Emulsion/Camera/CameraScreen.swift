@@ -25,6 +25,9 @@ struct CameraScreen: View {
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
+        #if LAB
+            .labCamera(model)
+        #endif
         .task {
             guard model == nil else { return }
             let camera = CameraModel(source: Self.makeSource(), store: store, settings: settings)

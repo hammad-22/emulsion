@@ -10,6 +10,10 @@ struct CaptureFormatBar: View {
     var body: some View {
         HStack {
             if let capabilities = model.capabilities {
+                #if LAB
+                    LabBadge()
+                    LabCaptureFormatMenu(capabilities: capabilities, flashMode: model.flashMode)
+                #endif
                 flash(capabilities)
                 resolution(capabilities)
             }

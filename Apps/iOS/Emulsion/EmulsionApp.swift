@@ -14,6 +14,9 @@ struct EmulsionApp: App {
                 .environment(store)
                 .environment(recipes)
                 .environment(settings)
+                #if LAB
+                    .labApp(store: store, recipes: recipes)
+                #endif
         }
     }
 
