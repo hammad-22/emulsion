@@ -88,9 +88,14 @@
         private func export() async {
             isExporting = true
             defer { isExporting = false }
+            let edit = session.edit
             do {
                 let (image, settingsData) = try await session.exportWithSettings(format: settings.format)
-                exported = try await LabExport.write(image: image, settings: settingsData, format: settings.format, name: session.photo.id)
+                let written = try await LabExport.write(
+                    image: image, settings: settingsData, format: settings.format, name: session.photo.id)
+                // Switch and the rulers stay live while it renders; an export of an earlier edit is never offered.
+                guard session.edit == edit else { return }
+                exported = written
                 exportError = nil
             } catch {
                 exportError = error.localizedDescription
