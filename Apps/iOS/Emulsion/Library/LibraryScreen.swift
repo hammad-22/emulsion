@@ -98,3 +98,49 @@ struct LibraryScreen: View {
         store.photos.isEmpty ? Text("") : Text("^[\(store.photos.count) photo](inflect: true)")
     }
 }
+
+private struct LibraryToolbar: ToolbarContent {
+    @Binding var selection: LibrarySelection
+    let onImportError: (any Error) -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if selection.isActive {
+                Button("Done") { selection = LibrarySelection() }
+            } else {
+                Button("Select") { selection.isActive = true }
+            }
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        importOrDelete.preferVerticalAxis()
+    }
+
+    private var importOrDelete: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            if selection.isActive {
+                Button("Delete", systemImage: "trash", role: .destructive) { selection.pendingDeletion = selection.photos }
+                    .disabled(selection.photos.isEmpty)
+            } else {
+                PhotoImportButton(onError: onImportError)
+            }
+        }
+    }
+}
+
+extension View {
+    fileprivate func deletionConfirmation(
+        _ pending: Binding<Set<PhotoRecord.ID>>, delete: @escaping (Set<PhotoRecord.ID>) -> Void
+    ) -> some View {
+        let count = pending.wrappedValue.count
+        let title = count == 1 ? Text("Delete this photo?") : Text("Delete \(count) photos?")
+        return confirmationDialog(
+            title,
+            isPresented: Binding(get: { !pending.wrappedValue.isEmpty }, set: { if !$0 { pending.wrappedValue = [] } }),
+            titleVisibility: .visible
+        ) {
+            Button("^[Delete \(count) Photo](inflect: true)", role: .destructive) { delete(pending.wrappedValue) }
+        } message: {
+            Text("The original files and their edits are removed from Emulsion.")
+        }
+    }
+}
