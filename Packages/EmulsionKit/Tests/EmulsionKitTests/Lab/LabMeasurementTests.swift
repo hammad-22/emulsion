@@ -63,26 +63,60 @@ struct MemoryProbeTests {
         let url = library.store.url(for: try await library.store.add(TestPhoto.detailedJPEG, fileExtension: "jpg"))
         let log = LabMeasurementLog(folder: library.folder)
         let measurements = LabMeasurements(log: log)
-        for grain in [0.1, 0.2, 0.3] {
-            var edit = LabEdit()
-            edit.adjustments.grain = grain
+        let measured = LabFixtures.tunedEdit
+        for _ in 0..<3 {
             _ = try await measurements.measurePreview(
-                library.renderService, url: url, adjustments: edit.adjustments, maxDimension: 600, render: LabRender(tuning: edit.tuning))
+                library.renderService, url: url, adjustments: measured.adjustments, maxDimension: 600,
+                render: LabRender(tuning: measured.tuning))
         }
         #expect(measurements.previewMilliseconds.count == 3)
-        _ = try await measurements.measurePreview(
-            library.renderService, url: url, adjustments: .init(), maxDimension: 600, render: LabRender(view: .grainOnly))
-        #expect(measurements.previewMilliseconds.count == 4, "a one-effect view is timed too")
+        #expect(measurements.measuresPreview(of: measured, url: url))
+        #expect(!measurements.measuresPreview(of: LabEdit(), url: url))
         #expect(try #require(measurements.worstPreviewMilliseconds) >= #require(measurements.meanPreviewMilliseconds))
 
         let data = try await measurements.measureExport(library.renderService, url: url, edit: LabFixtures.tunedEdit, format: .jpeg)
         let export = try #require(measurements.lastExport)
         #expect(export.outputBytes == data.count && export.pixelWidth == TestPhoto.detailedSize.width)
         #expect(export.peakBytes >= export.baselineBytes && export.durationMilliseconds > 0)
-        try await measurements.logPreviews(edit: LabEdit())
+        try await measurements.logPreviews()
         let entries = await log.entries()
         #expect(entries.map(\.kind) == [.export, .preview])
         #expect(entries[0].tuning == LabReadout.changedTuning(LabFixtures.tunedEdit))
-        #expect(entries[1].values["renders"] == 4)
+        #expect(entries[1].tuning == LabReadout.changedTuning(measured), "logged under the edit it timed")
+        #expect(entries[1].values["renders"] == 3)
+        #expect(measurements.logError == nil)
+    }
+
+    /// Timings of one edit are never logged under another: another edit, view or photo starts the numbers again.
+    @Test func previewNumbersStartAgainForAnotherEdit() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let measurements = LabMeasurements()
+        let tuned = LabFixtures.tunedEdit
+        for _ in 0..<2 {
+            _ = try await measurements.measurePreview(
+                library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, render: LabRender(tuning: tuned.tuning))
+        }
+        #expect(measurements.previewMilliseconds.count == 2)
+
+        _ = try await measurements.measurePreview(
+            library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, render: LabRender())
+        #expect(measurements.previewMilliseconds.count == 1, "another tuning")
+        #expect(measurements.measuresPreview(of: LabEdit(adjustments: tuned.adjustments, tuning: .approved), url: url))
+        #expect(!measurements.measuresPreview(of: tuned, url: url))
+
+        _ = try await measurements.measurePreview(
+            library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, render: LabRender(view: .grainOnly))
+        #expect(measurements.previewMilliseconds.count == 1, "a one-effect view")
+    }
+
+    /// An export whose log entry can't be written still returns its file, and says why the entry is missing.
+    @Test func anExportStandsWhenItsLogCantBeWritten() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let measurements = LabMeasurements(log: LabMeasurementLog(folder: library.folder.appending(path: "missing")))
+        let data = try await measurements.measureExport(library.renderService, url: url, edit: LabEdit(), format: .jpeg)
+        #expect(!data.isEmpty)
+        #expect(measurements.logError != nil)
     }
 }
