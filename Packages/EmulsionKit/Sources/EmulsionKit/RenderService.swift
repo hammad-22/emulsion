@@ -206,24 +206,28 @@ public actor RenderService {
     /// A rendered preview, no larger than `maxPreviewDimension`. A thumbnail kept in memory or
     /// on disk returns without waiting for this actor. Throws `CancellationError` if the caller
     /// moved on while it waited its turn or its develop ran, so slider drags don't queue up stale renders.
-    @concurrent public nonisolated func image(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) async throws -> CGImage {
-        try await refinableImage(url, adjustments, maxDimension: maxDimension).image
+    /// `tuning` is the lab build's (MOV-179); at approved every cache key is the main app's.
+    @concurrent public nonisolated func image(
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, tuning: LabTuning = .approved
+    ) async throws -> CGImage {
+        try await refinableImage(url, adjustments, maxDimension: maxDimension, tuning: tuning).image
     }
 
     /// A rendered preview and, if it was made without the photo's measured clipped light, the measurement to await.
     @concurrent public nonisolated func refinableImage(
-        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, tuning: LabTuning = .approved
     ) async throws -> (image: CGImage, refinement: Task<Void, Never>?) {
+        let tuning = tuning.effective(for: adjustments)
         let estimate = adjustments.usesClippedHighlightEstimate
         let whiteBalance = adjustments.developWhiteBalance
         let measured = estimate && holdsClippedLight(url, whiteBalance: whiteBalance)
-        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
+        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured, tuning: tuning)
         if let thumbnail, !(estimate && !measured && needsClippedLightMeasurement(url, whiteBalance: whiteBalance)),
             let cached = thumbnails.image(thumbnail) ?? thumbnails.storedImage(thumbnail)
         {
             return (cached, estimate && !measured ? pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance) : nil)
         }
-        let render = try await render(url, adjustments, maxDimension: maxDimension)
+        let render = try await render(url, adjustments, maxDimension: maxDimension, tuning: tuning)
         if let key = render.thumbnail, render.isNew { thumbnails.store(render.image, key) }
         return (render.image, render.refinement)
     }
@@ -237,43 +241,84 @@ public actor RenderService {
     /// The render, whether it is new rather than a thumbnail another request kept meanwhile, its thumbnail key
     /// and the clipped-light measurement to await when it was made without one.
     private func render(
-        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, tuning: LabTuning
     ) throws -> (image: CGImage, isNew: Bool, thumbnail: ThumbnailCache.Key?, refinement: Task<Void, Never>?) {
         let estimate = adjustments.usesClippedHighlightEstimate
         let whiteBalance = adjustments.developWhiteBalance
         let held = estimate && holdsClippedLight(url, whiteBalance: whiteBalance)
-        let heldKey = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: held)
+        let heldKey = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: held, tuning: tuning)
         if let heldKey, let cached = thumbnails.image(heldKey) {
             return (cached, false, heldKey, estimate && !held ? clippedLightRefinement(url, whiteBalance: whiteBalance) : nil)
         }
         try Task.checkCancellation()
         let renderer = try engine()
-        let clippedLight = estimate ? measuredClippedLight(url, whiteBalance: whiteBalance) : (light: nil, atThisWhiteBalance: true)
-        let measured = clippedLight.atThisWhiteBalance && clippedLight.light != nil
-        let preview = try negative(
-            url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight.light, measured: measured)
+        let preview = try previewNegative(url, adjustments, maxDimension: maxDimension)
         try Task.checkCancellation()
-        let image = try renderer.cgImage(renderer.render(preview, adjustments))
-        let thumbnail = ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured)
+        let image = try renderer.cgImage(renderer.render(preview.negative, adjustments, tuning: tuning))
+        let thumbnail = ThumbnailCache.Key(
+            url, adjustments, maxDimension: maxDimension, measuredClippedLight: preview.measured, tuning: tuning)
         if let thumbnail { thumbnails.keep(image, thumbnail) }
-        latestRenders.keep(image, url, maxDimension: maxDimension)
+        latestRenders.keep(image, url, maxDimension: maxDimension, tuning: tuning)
         return (
             image, true, thumbnail,
-            clippedLight.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance)
+            preview.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance)
         )
+    }
+
+    /// The lab build's view of what one effect adds (MOV-179): two renders, never cached, so no other render reads it;
+    /// and, if it was made without the photo's clipped light measured at its white balance, the measurement to await,
+    /// as `refinableImage` returns it. Film edits only (`Renderer.render(_:_:isolating:...)`).
+    func refinableIsolatedImage(
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, isolating effect: LabIsolatedEffect, gainStops: Double = 0,
+        tuning: LabTuning = .approved
+    ) throws -> (image: CGImage, refinement: Task<Void, Never>?) {
+        try Task.checkCancellation()
+        let renderer = try engine()
+        let preview = try previewNegative(url, adjustments, maxDimension: maxDimension)
+        try Task.checkCancellation()
+        let image = try renderer.cgImage(
+            renderer.render(
+                preview.negative, adjustments, isolating: effect, gainStops: gainStops, tuning: tuning.effective(for: adjustments)))
+        isolatedRenderCount += 1
+        let whiteBalance = adjustments.developWhiteBalance
+        return (image, preview.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance))
+    }
+
+    /// The preview develop a render of `adjustments` reads: at its white balance and, when it uses the clipped-highlight
+    /// estimate, with the measured clipped light if held (queuing the measurement when it wasn't measured at this white
+    /// balance); `measured`: it carries the light measured at this white balance.
+    private func previewNegative(
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
+    ) throws -> (negative: Negative, measured: Bool, atThisWhiteBalance: Bool) {
+        let whiteBalance = adjustments.developWhiteBalance
+        let clippedLight =
+            adjustments.usesClippedHighlightEstimate
+            ? measuredClippedLight(url, whiteBalance: whiteBalance) : (light: nil, atThisWhiteBalance: true)
+        let measured = clippedLight.atThisWhiteBalance && clippedLight.light != nil
+        let negative = try negative(
+            url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight.light, measured: measured)
+        return (negative, measured, clippedLight.atThisWhiteBalance)
     }
 
     /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in
     /// while a rebuilt view renders again. Never an original. Safe to call from the main actor.
-    public nonisolated func latestRender(_ url: URL) -> CGImage? {
-        latestRenders.image(url)
+    public nonisolated func latestRender(_ url: URL) -> CGImage? { latestRenders.image(url) }
+
+    /// `latestRender(_:)` for the lab's `tuning` (MOV-179), keyed as the render of `adjustments` stored it
+    /// (`LabTuning.effective(for:)`: a digicam edit's is approved).
+    public nonisolated func latestRender(_ url: URL, _ adjustments: Adjustments, tuning: LabTuning) -> CGImage? {
+        latestRenders.image(url, tuning: tuning.effective(for: adjustments))
     }
 
     /// A thumbnail already rendered with exactly this edit, if it's still in memory. Safe to
     /// call from the main actor: it hashes the edit and looks the image up, never reading a file.
-    public nonisolated func cachedThumbnail(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) -> CGImage? {
+    public nonisolated func cachedThumbnail(
+        _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, tuning: LabTuning = .approved
+    ) -> CGImage? {
         let measured = adjustments.usesClippedHighlightEstimate && holdsClippedLight(url, whiteBalance: adjustments.developWhiteBalance)
-        return ThumbnailCache.Key(url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured).flatMap(thumbnails.image)
+        return ThumbnailCache.Key(
+            url, adjustments, maxDimension: maxDimension, measuredClippedLight: measured, tuning: tuning.effective(for: adjustments)
+        ).flatMap(thumbnails.image)
     }
 
     /// The original photo as the camera or app delivered it, without the film process: the
@@ -357,8 +402,11 @@ public actor RenderService {
     }
 
     /// Full-resolution develop and encode, look baked in. Runs on this actor, so its full-size RAW
-    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService".
-    public func export(_ url: URL, _ adjustments: Adjustments, format: Renderer.ExportFormat) throws -> Data {
+    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". The lab build passes its
+    /// `tuning` and its settings as the Exif user `comment`, the only metadata written (MOV-179).
+    public func export(
+        _ url: URL, _ adjustments: Adjustments, format: Renderer.ExportFormat, tuning: LabTuning = .approved, comment: String? = nil
+    ) throws -> Data {
         try Task.checkCancellation()
         let renderer = try engine()
         // The full-size decode isn't held beside the editor's own: the next preview develop
@@ -366,7 +414,9 @@ public actor RenderService {
         if openDecoder?.url == url { openDecoder = nil }
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
-        return try renderer.export(renderer.render(full, adjustments, intent: .export), format: format)
+        return try renderer.export(
+            renderer.render(full, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)), format: format,
+            comment: comment)
     }
 
     /// Reads and develops the file with its exposure anchor; the anchor is measured as shot, so
@@ -472,6 +522,8 @@ public actor RenderService {
         latestRenders.remove(url)
     }
 
+    /// The photo marked open; for tests.
+    nonisolated var openPhotoURL: URL? { openPhoto.withLock { $0 } }
     /// Whether the photo's measured clipped light is held; for tests.
     nonisolated func hasMeasuredClippedLight(_ url: URL) -> Bool { clippedLights.withLock { $0[url]?.light } != nil }
     /// Previews built (develop, resize, materialize), not cache hits; for tests.
@@ -495,6 +547,8 @@ public actor RenderService {
     var cachedPreviewKeys: [String] { lruKeys }
     /// Previews developed so far, cache misses; for tests.
     private(set) var developCount = 0
+    /// One-effect views rendered (`refinableIsolatedImage`), each a new render; for tests.
+    private(set) var isolatedRenderCount = 0
     /// Times a file was read to develop a preview or an export, or to make a decoder; for tests.
     private(set) var fileReadCount = 0
     /// The photo whose RAW decoder is kept; for tests.

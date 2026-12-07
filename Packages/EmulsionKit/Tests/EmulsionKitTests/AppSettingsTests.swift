@@ -22,4 +22,21 @@ struct AppSettingsTests {
 
         #expect(library.reopenedSettings().recipe == CuratedLooks.recipes.first)
     }
+
+    @Test func captureFormatIsAutomaticUntilChosenThenPersists() {
+        let library = TestLibrary()
+        #expect(library.settings.captureFormat == .automatic)
+
+        library.settings.captureFormat = .both
+
+        #expect(library.reopenedSettings().captureFormat == .both)
+        #expect(library.settingsDefaults.string(forKey: "captureFormat") == "both")
+    }
+
+    @Test func unknownCaptureFormatFallsBackToAutomatic() {
+        let library = TestLibrary()
+        library.settingsDefaults.set("film", forKey: "captureFormat")
+
+        #expect(library.reopenedSettings().captureFormat == .automatic)
+    }
 }

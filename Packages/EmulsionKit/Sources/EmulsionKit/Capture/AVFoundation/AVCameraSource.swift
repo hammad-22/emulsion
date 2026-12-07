@@ -21,7 +21,10 @@
         var input: AVCaptureDeviceInput?
         var lens = CameraLens.wide
         var rawFormat = RAWFormat.proRAW
+        /// `rawFormat`'s pixel format; nil while no input runs.
         var rawPixelFormat: OSType?
+        /// Every RAW pixel format the active lens offers; read only while `rawPixelFormat` is set.
+        var rawPixelFormats: [RAWFormat: OSType] = [:]
         var photoDimensions: [PhotoDimensions] = []
         var viewfinderLayer: ViewfinderLayer?
         var rotation: AVCaptureDevice.RotationCoordinator?
@@ -108,26 +111,30 @@
             }
         }
 
-        public func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto {
-            guard !isCapturingPhoto, !isChangingExposure, session.isRunning, let rawPixelFormat, let device = input?.device,
-                photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
+        public func capture(_ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode) async throws(CameraError)
+            -> CapturedPhoto
+        {
+            guard !isCapturingPhoto, !isChangingExposure, session.isRunning, self.rawPixelFormat != nil, let device = input?.device
             else { throw .captureFailed }
+            // Checked again here: an unavailable format would make `capturePhoto` raise.
+            guard let rawPixelFormat = rawPixelFormats[format], photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
+            else { throw .rawUnsupported }
             let isZoomed = device.videoZoomFactor != 1
-            if rawFormat == .bayer {
+            if format == .bayer {
                 guard !isZoomed, photoOutput.connection(with: .video)?.videoScaleAndCropFactor == 1
                 else { throw .captureFailed }
             }
             isCapturingPhoto = true
             defer { isCapturingPhoto = false }
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)
-            if flashMode != .off, supportedFlashModes(on: device).contains(flashMode) {
-                settings.flashMode = flashMode.avMode
-            }
-            if let size = PhotoDimensions.choose(isZoomed || settings.flashMode == .on ? .standard : resolution, from: photoDimensions) {
+            let flashMode = flashMode != .off && supportedFlashModes(on: device).contains(flashMode) ? flashMode : .off
+            settings.flashMode = flashMode.avMode
+            let resolution = isZoomed || flashMode == .on ? .standard : resolution
+            if let size = PhotoDimensions.choose(resolution, from: photoDimensions) {
                 settings.maxPhotoDimensions = CMVideoDimensions(width: size.width, height: size.height)
             }
             // Speed preserves custom exposure and is mandatory for Bayer RAW (AVCapturePhotoOutput.h).
-            settings.photoQualityPrioritization = rawFormat == .bayer || device.exposureMode == .custom ? .speed : .quality
+            settings.photoQualityPrioritization = format == .bayer || device.exposureMode == .custom ? .speed : .quality
             if let codec = Self.preferredThumbnailCodec(settings.availableRawEmbeddedThumbnailPhotoCodecTypes) {
                 settings.rawEmbeddedThumbnailPhotoFormat = [
                     AVVideoCodecKey: codec, AVVideoWidthKey: Self.thumbnailSize, AVVideoHeightKey: Self.thumbnailSize,
@@ -138,13 +145,19 @@
             {
                 connection.videoRotationAngle = angle
             }
+            let lens = lens
             let delegate = PhotoCaptureDelegate()
             let result = await withCheckedContinuation { continuation in
                 delegate.deliver(to: continuation)
                 photoOutput.capturePhoto(with: settings, delegate: delegate)
             }
             withExtendedLifetime(delegate) {}
-            return CapturedPhoto(data: try result.get(), fileExtension: "dng")
+            let delivery = try result.get()
+            let info = CaptureInfo(
+                format: delivery.format ?? format, requestedResolution: resolution, flashMode: flashMode,
+                flashFired: delivery.flashFired, rawPixelSize: delivery.rawPixelSize, lens: lens, exposure: delivery.exposure,
+                capturedAt: delivery.capturedAt)
+            return CapturedPhoto(data: delivery.data, fileExtension: "dng", info: info, timestampSeconds: delivery.timestampSeconds)
         }
 
         public func attachViewfinder(_ layer: ViewfinderLayer) {
@@ -158,9 +171,12 @@
             if let device = input?.device {
                 verifiedNativeZoom[lens] = rawFormat == .proRAW ? device.nativeZoomStops : []
             }
+            let unzoomed = rawPixelFormat == nil ? [] : RAWFormat.allCases.filter { rawPixelFormats[$0] != nil }
+            // Bayer RAW is uncropped only (`capture`).
+            let offered = unzoomed.filter { $0 != .bayer || zoomFactor == 1 }
             return CameraCapabilities(
                 lenses: LensOption.options(for: devices, nativeZoom: verifiedNativeZoom),
-                lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat,
+                lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat, availableRAWFormats: offered, unzoomedRAWFormats: unzoomed,
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
                 exposure: input.flatMap { exposure(on: $0.device) },
                 flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off])

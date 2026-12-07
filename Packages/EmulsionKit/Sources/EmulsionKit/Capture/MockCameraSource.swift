@@ -13,6 +13,8 @@ public actor MockCameraSource: CameraSource {
 
     private let startError: CameraError?
     private let captureError: CameraError?
+    private let rawFormats: [RAWFormat]
+    private let failingFormats: Set<RAWFormat>
     private let lenses: [LensOption]
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
@@ -31,6 +33,9 @@ public actor MockCameraSource: CameraSource {
     private(set) var lastFocusPoint: CGPoint?
     private(set) var lastCaptureFlashMode: CameraFlashMode?
     private(set) var lastCaptureResolution: AppSettings.Resolution?
+    private(set) var capturedFormats: [RAWFormat] = []
+    /// Each delivered frame's flash mode, in step with `capturedFormats`.
+    private(set) var capturedFlashModes: [CameraFlashMode] = []
 
     private static let defaultLenses = [
         LensOption(lens: .ultraWide, magnification: 0.5), LensOption(lens: .wide, magnification: 1),
@@ -45,13 +50,16 @@ public actor MockCameraSource: CameraSource {
         self.init(startError: error)
     }
 
+    /// `rawFormats`: what every lens offers. `failingFormats` fail to capture.
     init(
         startError: CameraError? = nil, captureError: CameraError? = nil, lenses: [LensOption] = defaultLenses,
-        captureGate: CaptureGate? = nil, flashModes: [CameraFlashMode] = CameraFlashMode.allCases,
-        automaticallyDeliversFrames: Bool = true
+        rawFormats: [RAWFormat] = RAWFormat.allCases, failingFormats: Set<RAWFormat> = [], captureGate: CaptureGate? = nil,
+        flashModes: [CameraFlashMode] = CameraFlashMode.allCases, automaticallyDeliversFrames: Bool = true
     ) {
         self.startError = startError
         self.captureError = captureError
+        self.rawFormats = rawFormats
+        self.failingFormats = failingFormats
         self.lenses = lenses
         self.captureGate = captureGate
         self.flashModes = flashModes
@@ -79,6 +87,7 @@ public actor MockCameraSource: CameraSource {
     public func start(lens: CameraLens) throws(CameraError) -> CameraCapabilities {
         if let startError { throw startError }
         guard !lenses.isEmpty else { throw .unavailable }
+        guard !rawFormats.isEmpty else { throw .rawUnsupported }
         if automaticallyDeliversFrames, samples.isEmpty { samples = PhotoStore.sampleURLs.compactMap(Self.panningSample) }
         if self.lens != lens || !lenses.contains(where: { $0.lens == lens }) {
             self.lens = lenses.contains { $0.lens == lens } ? lens : lenses[0].lens
@@ -133,25 +142,54 @@ public actor MockCameraSource: CameraSource {
         lastFocusPoint = framePoint
     }
 
-    public func capture(_ resolution: AppSettings.Resolution, flashMode: CameraFlashMode) async throws(CameraError) -> CapturedPhoto {
+    public func capture(_ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode) async throws(CameraError)
+        -> CapturedPhoto
+    {
         lastCaptureResolution = resolution
         lastCaptureFlashMode = flashMode
+        guard availableRAWFormats.contains(format) else { throw .rawUnsupported }
         if let captureGate {
             captureGate.started.yield()
             for await _ in captureGate.release { break }
         }
         if let captureError { throw captureError }
-        guard let url = sampleURL, let data = try? Data(contentsOf: url) else { throw .captureFailed }
-        return CapturedPhoto(data: data, fileExtension: url.pathExtension)
+        guard !failingFormats.contains(format), let url = sampleURL, let data = try? Data(contentsOf: url) else { throw .captureFailed }
+        capturedFormats.append(format)
+        capturedFlashModes.append(flashMode)
+        let info = CaptureInfo(
+            format: format, requestedResolution: resolution, flashMode: flashMode, flashFired: Self.flashFires(flashMode),
+            rawPixelSize: Self.rawPixelSize(resolution), lens: lens, exposure: Self.exposure, capturedAt: .now)
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        return CapturedPhoto(data: data, fileExtension: url.pathExtension, info: info, timestampSeconds: timestamp)
     }
 
     public func attachViewfinder(_ layer: ViewfinderLayer) {}
 
     private var capabilities: CameraCapabilities {
         CameraCapabilities(
-            lenses: lenses, lens: lens, zoomFactor: zoomFactor, rawFormat: .proRAW,
-            supportsFullResolution: lens != .ultraWide && zoomFactor == 1, exposure: simulatedExposure,
-            flashModes: flashModes)
+            lenses: lenses, lens: lens, zoomFactor: zoomFactor,
+            rawFormat: rawFormats.contains(.proRAW) ? .proRAW : .bayer,
+            availableRAWFormats: availableRAWFormats, unzoomedRAWFormats: rawFormats,
+            supportsFullResolution: lens != .ultraWide && zoomFactor == 1,
+            exposure: simulatedExposure, flashModes: flashModes)
+    }
+
+    /// As on device, Bayer RAW is uncropped only (`AVCameraSource.capture`).
+    private var availableRAWFormats: [RAWFormat] {
+        zoomFactor == 1 ? rawFormats : rawFormats.filter { $0 != .bayer }
+    }
+
+    /// On fires, Off doesn't, and Auto doesn't in the daylight `exposure` describes; deterministic, for tests.
+    private static func flashFires(_ mode: CameraFlashMode) -> Bool { mode == .on }
+
+    /// Plausible values for an iPhone's main camera in daylight; the sample itself is a JPEG.
+    private static let exposure = ExposureMetadata(exposureSeconds: 1.0 / 120, iso: 80, aperture: 1.78, focalLengthMillimetres: 6.86)
+
+    private static func rawPixelSize(_ resolution: AppSettings.Resolution) -> (width: Int, height: Int) {
+        switch resolution {
+        case .standard: (4032, 3024)
+        case .full: (8064, 6048)
+        }
     }
 
     private var simulatedExposure: CameraExposure {
