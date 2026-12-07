@@ -8,9 +8,9 @@ public final class PhotoStore {
     public private(set) var photos: [PhotoRecord] = []
     /// A problem no caller could be told about directly; set it to nil once shown.
     public var lastError: EmulsionError?
-    let folder: URL
+    package nonisolated let folder: URL
     private let importer: OriginalImporter
-    let renderService: RenderService
+    package let renderService: RenderService
     var indexURL: URL { folder.appending(path: StoredFileName.libraryIndex) }
     /// False while the index on disk couldn't be read or moved aside: never overwrite it.
     private var canWriteIndex = true
@@ -218,10 +218,8 @@ public final class PhotoStore {
     }
 
     private func keepCorruptIndex() {
-        let name = "\(StoredFileName.unreadableLibraryIndexPrefix)\(Date.now.timeIntervalSince1970)-\(UUID().uuidString).json"
-        let kept = folder.appending(path: name)
         do {
-            try FileManager.default.moveItem(at: indexURL, to: kept)
+            try FileManager.default.setAside(indexURL, prefix: StoredFileName.unreadableLibraryIndexPrefix)
         } catch {
             canWriteIndex = false
         }

@@ -61,9 +61,11 @@ final class ThumbnailFiles: Sendable {
 
     /// `<photo>-<edit>.jpg`: the photo part lets `remove` find a photo's files; the edit part covers
     /// the file's size and date, the edit, the size, the measured clipped light and highlight energy map, so any change
-    /// misses instead of serving a stale image.
+    /// misses instead of serving a stale image. None for a lab tuning (MOV-179): its renders are never stored on disk.
     private func file(for key: ThumbnailCache.Key) -> URL? {
-        guard let source = FileIdentity(key.url), let edit = try? Self.encoder.encode(key.adjustments) else { return nil }
+        guard key.labTuning == nil, let source = FileIdentity(key.url), let edit = try? Self.encoder.encode(key.adjustments) else {
+            return nil
+        }
         let clippedLight = key.measuredClippedLight ? "measured-clipped-light|" : ""
         let highlights = key.measuredHighlights ? "measured-highlights|" : ""
         let identity = "\(source.byteCount)|\(source.modified.timeIntervalSinceReferenceDate)|\(key.pixels)|\(clippedLight)\(highlights)"

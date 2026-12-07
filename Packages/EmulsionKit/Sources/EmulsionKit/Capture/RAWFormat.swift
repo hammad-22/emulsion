@@ -1,9 +1,10 @@
 import Foundation
 
-public enum RAWFormat: Sendable {
+/// Raw values are stored in `CaptureInfo`; never rename them.
+public enum RAWFormat: String, Codable, CaseIterable, Hashable, Sendable {
     /// Demosaiced and multi-frame processed, still scene-referred ("Linear DNG").
-    case proRAW
-    case bayer
+    case proRAW = "proRAW"
+    case bayer = "bayer"
 
     public var title: String {
         switch self {

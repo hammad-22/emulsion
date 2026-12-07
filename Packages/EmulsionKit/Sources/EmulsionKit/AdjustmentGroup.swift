@@ -88,6 +88,15 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension Adjustments {
+    /// Where the editor's controls rest for this edit: the defaults for its process, on its stock.
+    package var restingEdit: Adjustments {
+        var rest = Adjustments.defaults(for: process)
+        rest.stock = stock
+        return rest
+    }
+}
+
 /// One adjustment: its editable value, range and display units.
 public struct AdjustmentControl: Identifiable {
     enum Unit { case stops, amount, temperature, whiteBalanceTint }
@@ -113,11 +122,7 @@ public struct AdjustmentControl: Identifiable {
     /// The control's resting value in `adjustments`, where its ruler centres and Reset returns it: the
     /// default edit's value on the same stock, so the white balance rests at the stock's film balance
     /// (3200 K on the tungsten stock) and otherwise as shot.
-    public func neutral(in adjustments: Adjustments) -> Double {
-        var rest = Adjustments.defaults(for: adjustments.process)
-        rest.stock = adjustments.stock
-        return rest[keyPath: keyPath]
-    }
+    public func neutral(in adjustments: Adjustments) -> Double { adjustments.restingEdit[keyPath: keyPath] }
 
     init(
         title: String, accessibilityLabel: String? = nil, digicamTitle: String? = nil, keyPath: WritableKeyPath<Adjustments, Double>,

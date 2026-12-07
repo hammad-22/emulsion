@@ -25,7 +25,7 @@ struct DarkFrameSafetyTests {
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps, darkFramesHang: true, darkFrameTimeout: .milliseconds(200))
         _ = try await source.start(lens: .wide)
 
-        let photo = try await source.capture(.standard, flashMode: .off, highlightBracket: .twoFrames)
+        let photo = try await source.capture(.standard, format: .proRAW, flashMode: .off, highlightBracket: .twoFrames)
 
         #expect(photo.data == HighlightCaptures.nightLamps.main)
         #expect(photo.darkFrames.isEmpty)
@@ -41,7 +41,7 @@ struct DarkFrameSafetyTests {
         let chosen: CameraCapabilities = manual ? try await source.changeExposure(.shutter(seconds: 1.0 / 125)) : start
         let before = try #require(chosen.exposure)
 
-        let photo = try await source.capture(.standard, flashMode: .off, highlightBracket: Self.singleShots)
+        let photo = try await source.capture(.standard, format: .proRAW, flashMode: .off, highlightBracket: Self.singleShots)
 
         let restarted = try await source.start(lens: .wide)
         let after = try #require(restarted.exposure)
@@ -60,7 +60,7 @@ struct DarkFrameSafetyTests {
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
         _ = try await source.start(lens: .wide)
 
-        let photo = try await source.capture(.standard, flashMode: .on, highlightBracket: .twoFrames)
+        let photo = try await source.capture(.standard, format: .proRAW, flashMode: .on, highlightBracket: .twoFrames)
 
         #expect(photo.data == HighlightCaptures.nightLamps.main)
         #expect(photo.darkFrames.isEmpty)
@@ -74,7 +74,7 @@ struct DarkFrameSafetyTests {
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
         _ = try await source.start(lens: .wide)
 
-        let photo = try await source.capture(.standard, flashMode: .auto, highlightBracket: .twoFrames)
+        let photo = try await source.capture(.standard, format: .proRAW, flashMode: .auto, highlightBracket: .twoFrames)
 
         #expect(photo.darkFrames.count == 2)
         #expect(photo.highlightReport?.issue == nil)

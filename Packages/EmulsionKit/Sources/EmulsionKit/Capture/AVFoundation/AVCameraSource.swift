@@ -21,7 +21,10 @@
         var input: AVCaptureDeviceInput?
         var lens = CameraLens.wide
         var rawFormat = RAWFormat.proRAW
+        /// `rawFormat`'s pixel format; nil while no input runs.
         var rawPixelFormat: OSType?
+        /// Every RAW pixel format the active lens offers; read only while `rawPixelFormat` is set.
+        var rawPixelFormats: [RAWFormat: OSType] = [:]
         var photoDimensions: [PhotoDimensions] = []
         var viewfinderLayer: ViewfinderLayer?
         var rotation: AVCaptureDevice.RotationCoordinator?
@@ -108,28 +111,32 @@
             }
         }
 
+        /// The main shot in `format` exactly as without dark frames; then `highlightBracket`'s dark frames, unless the flash
+        /// fired (`CameraSource.capture`).
         public func capture(
-            _ resolution: AppSettings.Resolution, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+            _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
         ) async throws(CameraError) -> CapturedPhoto {
-            guard !isCapturingPhoto, !isChangingExposure, session.isRunning, let rawPixelFormat, let device = input?.device,
-                photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
+            guard !isCapturingPhoto, !isChangingExposure, session.isRunning, self.rawPixelFormat != nil, let device = input?.device
             else { throw .captureFailed }
+            // Checked again here: an unavailable format would make `capturePhoto` raise.
+            guard let rawPixelFormat = rawPixelFormats[format], photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
+            else { throw .rawUnsupported }
             let isZoomed = device.videoZoomFactor != 1
-            if rawFormat == .bayer {
+            if format == .bayer {
                 guard !isZoomed, photoOutput.connection(with: .video)?.videoScaleAndCropFactor == 1
                 else { throw .captureFailed }
             }
             isCapturingPhoto = true
             defer { isCapturingPhoto = false }
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)
-            if flashMode != .off, supportedFlashModes(on: device).contains(flashMode) {
-                settings.flashMode = flashMode.avMode
-            }
-            if let size = PhotoDimensions.choose(isZoomed || settings.flashMode == .on ? .standard : resolution, from: photoDimensions) {
+            let flashMode = flashMode != .off && supportedFlashModes(on: device).contains(flashMode) ? flashMode : .off
+            settings.flashMode = flashMode.avMode
+            let resolution = isZoomed || flashMode == .on ? .standard : resolution
+            if let size = PhotoDimensions.choose(resolution, from: photoDimensions) {
                 settings.maxPhotoDimensions = CMVideoDimensions(width: size.width, height: size.height)
             }
             // Speed preserves custom exposure and is mandatory for Bayer RAW (AVCapturePhotoOutput.h).
-            settings.photoQualityPrioritization = rawFormat == .bayer || device.exposureMode == .custom ? .speed : .quality
+            settings.photoQualityPrioritization = format == .bayer || device.exposureMode == .custom ? .speed : .quality
             if let codec = Self.preferredThumbnailCodec(settings.availableRawEmbeddedThumbnailPhotoCodecTypes) {
                 settings.rawEmbeddedThumbnailPhotoFormat = [
                     AVVideoCodecKey: codec, AVVideoWidthKey: Self.thumbnailSize, AVVideoHeightKey: Self.thumbnailSize,
@@ -140,24 +147,32 @@
             {
                 connection.videoRotationAngle = angle
             }
+            let lens = lens
             guard let main = try await take(settings).get().last, let data = main.data else { throw .captureFailed }
-            guard highlightBracket.isOn else { return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure) }
+            let info = CaptureInfo(
+                format: main.format ?? format, requestedResolution: resolution, flashMode: flashMode, flashFired: main.flashFired,
+                rawPixelSize: main.rawPixelSize, lens: lens, exposure: main.exposure, capturedAt: main.capturedAt)
+            func photo(darkFrames: [CapturedDarkFrame] = [], report: HighlightCaptureReport? = nil) -> CapturedPhoto {
+                CapturedPhoto(
+                    data: data, fileExtension: "dng", info: info, timestampSeconds: main.timestampSeconds,
+                    exposure: main.measuredExposure, darkFrames: darkFrames, highlightReport: report)
+            }
+            guard highlightBracket.isOn else { return photo() }
             guard !main.flashFired else {
-                let report = HighlightCaptureReport.unavailable(.flashUsed, requested: highlightBracket, main: main.exposure)
-                return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure, highlightReport: report)
+                return photo(report: .unavailable(.flashUsed, requested: highlightBracket, main: main.measuredExposure))
             }
             let previousExposure = exposureToRestore(for: highlightBracket)
             let outcome = await DarkFrameDeadline.result(within: DarkFrameDeadline.timeout) {
-                await self.captureDarkFrames(highlightBracket, after: main.exposure)
+                await self.captureDarkFrames(highlightBracket, after: main.measuredExposure)
             }
             if let previousExposure { await restoreExposure(to: previousExposure) }
             let (frames, report) =
-                outcome ?? ([], .unavailable(.darkFramesTimedOut, requested: highlightBracket, main: main.exposure))
-            return CapturedPhoto(data: data, fileExtension: "dng", exposure: main.exposure, darkFrames: frames, highlightReport: report)
+                outcome ?? ([], .unavailable(.darkFramesTimedOut, requested: highlightBracket, main: main.measuredExposure))
+            return photo(darkFrames: frames, report: report)
         }
 
         /// Every photo the request delivers, in order.
-        func take(_ settings: AVCapturePhotoSettings) async -> Result<[PhotoCaptureDelegate.Delivered], CameraError> {
+        func take(_ settings: AVCapturePhotoSettings) async -> Result<[PhotoCaptureDelegate.Delivery], CameraError> {
             let delegate = PhotoCaptureDelegate()
             let result = await withCheckedContinuation { continuation in
                 delegate.deliver(to: continuation)
@@ -188,9 +203,12 @@
             if let device = input?.device {
                 verifiedNativeZoom[lens] = rawFormat == .proRAW ? device.nativeZoomStops : []
             }
+            let unzoomed = rawPixelFormat == nil ? [] : RAWFormat.allCases.filter { rawPixelFormats[$0] != nil }
+            // Bayer RAW is uncropped only (`capture`).
+            let offered = unzoomed.filter { $0 != .bayer || zoomFactor == 1 }
             return CameraCapabilities(
                 lenses: LensOption.options(for: devices, nativeZoom: verifiedNativeZoom),
-                lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat,
+                lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat, availableRAWFormats: offered, unzoomedRAWFormats: unzoomed,
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
                 exposure: input.flatMap { exposure(on: $0.device) },
                 flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off],

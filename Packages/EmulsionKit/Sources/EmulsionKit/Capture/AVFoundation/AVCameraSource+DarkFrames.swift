@@ -8,9 +8,7 @@
         private static let exposureTimescale: CMTimeScale = 1_000_000_000
 
         /// Bayer RAW stays listed when ProRAW is enabled: "added ... after any existing Bayer RAW formats".
-        var bayerPixelFormat: OSType? {
-            photoOutput.availableRawPhotoPixelFormatTypes.first(where: AVCapturePhotoOutput.isBayerRAWPixelFormat)
-        }
+        var bayerPixelFormat: OSType? { rawPixelFormats[.bayer] }
 
         /// Never throws: a failure is in the report, and the main photo is kept regardless.
         func captureDarkFrames(
@@ -33,7 +31,7 @@
                 minISO: Double(format.minISO), maxISO: Double(format.maxISO))
             var planned = DarkFramePlan(current: current, limits: limits, requestedStops: bracket.requestedStops).frames
             if bracket.mode == .bracket { planned = Array(planned.prefix(capabilities.maxBracketedPhotoCount)) }
-            let delivered: Result<[PhotoCaptureDelegate.Delivered], CameraError>
+            let delivered: Result<[PhotoCaptureDelegate.Delivery], CameraError>
             switch bracket.mode {
             case .off: delivered = .success([])
             case .bracket: delivered = await takeBracket(planned, bayer: bayer, limits: format)
@@ -41,7 +39,7 @@
             }
             let photos = (try? delivered.get()) ?? []
             let frames = zip(planned, photos).compactMap { plan, photo in
-                photo.data.map { CapturedDarkFrame(data: $0, exposure: photo.exposure, plannedStops: plan.plannedStops) }
+                photo.data.map { CapturedDarkFrame(data: $0, exposure: photo.measuredExposure, plannedStops: plan.plannedStops) }
             }
             var finalIssue = issue
             var failure: String?
@@ -54,7 +52,7 @@
             let report = HighlightCaptureReport(
                 requested: bracket, modeUsed: frames.isEmpty ? .off : bracket.mode, issue: finalIssue, failure: failure,
                 device: (current, Double(device.lensAperture)), main: main, planned: planned,
-                delivered: photos.map { $0.data == nil ? nil : $0.exposure },
+                delivered: photos.map { $0.data == nil ? nil : $0.measuredExposure },
                 addedCaptureMilliseconds: start.duration(to: .now) / .milliseconds(1))
             return (frames, report)
         }
@@ -63,7 +61,7 @@
         /// duration and ISO within the active format's limits; no flash, stabilization or Live Photo (all default off).
         private func takeBracket(
             _ planned: [DarkFramePlan.Frame], bayer: OSType, limits format: AVCaptureDevice.Format
-        ) async -> Result<[PhotoCaptureDelegate.Delivered], CameraError> {
+        ) async -> Result<[PhotoCaptureDelegate.Delivery], CameraError> {
             let bracketed = planned.map { frame in
                 AVCaptureManualExposureBracketedStillImageSettings.manualExposureSettings(
                     exposureDuration: duration(frame.exposure.seconds, within: format),
@@ -78,8 +76,8 @@
         /// (`restoreExposure`), also after a timeout. The viewfinder shows the dark exposure meanwhile.
         private func takeSingleShots(
             _ planned: [DarkFramePlan.Frame], bayer: OSType, device: AVCaptureDevice
-        ) async -> Result<[PhotoCaptureDelegate.Delivered], CameraError> {
-            var photos: [PhotoCaptureDelegate.Delivered] = []
+        ) async -> Result<[PhotoCaptureDelegate.Delivery], CameraError> {
+            var photos: [PhotoCaptureDelegate.Delivery] = []
             for frame in planned {
                 // Cancelled after `DarkFrameDeadline.timeout`: the exposure is already restored, so don't darken it again.
                 guard !Task.isCancelled, let applied = setCustomExposure(frame.exposure, of: device) else {

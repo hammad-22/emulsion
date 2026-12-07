@@ -145,7 +145,7 @@ extension AdjustmentGroupTests {
         #expect(temperature.formatted(adjustments[keyPath: temperature.keyPath]) == "3,200 K")
         #expect(tint.formatted(adjustments[keyPath: tint.keyPath]) == "0")
         for control in [temperature, tint] {
-            #expect(control.neutral(in: adjustments) == adjustments[keyPath: control.keyPath], "\(control.title) rests here")
+            #expect(control.neutral(in: adjustments) == adjustments[keyPath: control.keyPath], "\(control.id) rests here")
         }
 
         adjustments[keyPath: temperature.keyPath] = TemperatureScale.rulerValue(kelvin: Self.asShot.temperature)

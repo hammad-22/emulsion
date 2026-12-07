@@ -32,11 +32,22 @@ named after the type that points to it.
   no input stays (`rawPixelFormat` is nil) so a later `start` sets the camera up again. `input`,
   `lens` and the RAW state always describe what the session runs. `swapInput` keeps the old input
   when the new one can't be added.
-- **RAW format:** ProRAW when supported, else Bayer RAW, at the largest size. ProRAW must be enabled
-  after the input is added, since RAW formats only exist with a video source. Bayer RAW must
-  prioritize speed; ProRAW may use the output's maximum, quality (AVCapturePhotoOutput.h, RAW
-  rules). The embedded preview (2048 px) is enough for the editor's "Original" view on a phone
-  without decoding the RAW.
+- **RAW format:** both RAW pixel formats the lens offers are discovered after the input is added
+  (RAW formats only exist with a video source), with ProRAW enabled first, before `startRunning`, as
+  enabling it later reconfigures the whole pipeline. ProRAW is the automatic choice, else Bayer RAW;
+  each capture asks for one format (`CaptureFormatChoice`), checked against
+  `availableRawPhotoPixelFormatTypes` again at the shutter, at the largest size. Bayer RAW must
+  prioritize speed, as must a custom (manual) exposure; otherwise ProRAW may use the output's maximum,
+  quality (AVCapturePhotoOutput.h, RAW rules). The rule reads each capture's format, not the session's
+  `rawFormat`. The embedded preview (2048 px) is enough for the editor's "Original" view on a phone
+  without decoding the RAW. The format recorded in `CaptureInfo` is read from the delivered RAW
+  pixel buffer, falling back to the one asked for.
+- **Zoom and the capture format:** an in-sensor stop offers ProRAW only, since Bayer RAW requires 1×, so a
+  `.both` or `.bayer` choice falls back to ProRAW there, and `unavailableReason(for:flashMode:)` names the zoom ("Bayer RAW
+  is available at 1× only.") only when the lens offers the choice's formats at 1× (`unzoomedRAWFormats`), else the lens;
+  `CaptureInfo.requestedResolution` records the standard resolution a zoomed capture asks for.
+- **Flash and the capture format:** flash On captures 12 MP (`CameraCapabilities.resolution(for:flashMode:)`), and
+  `CaptureInfo` records the resolved resolution and the flash mode each frame was captured with.
 - **System pressure:** the camera reports the pressure and lowers its frame rate under it, which
   also lightens the viewfinder's film render. 20 fps from `serious`, as Apple's AVCam sample
   throttled (AVCaptureSystemPressure.h advises throttling there); 10 fps from `critical`, an
@@ -87,6 +98,8 @@ runtime, every failure ends in "no map" with the reason in `HighlightCaptureRepo
   the main frame's lens opening (the target phone's aperture is variable and mechanical). Unreachable stops are taken as
   far as they go and recorded as requested and planned. Planned from the device's exposure after the main shot; the
   measurement uses both frames' Exif (t·ISO/N²), falling back to the planned stops without it.
+- **With the lab's pairs** (`CaptureInfo`, Bayer then ProRAW): dark frames follow the pair's last frame only, so none
+  sits inside the pair's measured gap, and only that frame's photo gets a map (`aPairTakesItsDarkFramesAfterTheLastFrameOnly`).
 - **`.bracket`:** one `AVCapturePhotoBracketSettings` of manual-exposure settings, at most
   `maxBracketedCapturePhotoCount` (the lighter frames are kept when it allows fewer). That count is read in the
   configuration captures use (ProRAW enabled); whether it differs with ProRAW off, and whether manual brackets honour
@@ -102,6 +115,24 @@ runtime, every failure ends in "no map" with the reason in `HighlightCaptureRepo
   frames are RAW, which may avoid it). The report's per-frame Exif, planned values and gaps are the first device check.
 - **Storage.** The dark frames stay in memory until measured on `RenderService`'s actor (MOV-147), then only the map is
   written, as `<original>.highlights`; HDR gain-map imports are measured the same way, only while renders use maps (at import, else on first open). Deleting a photo deletes its map.
+
+## CaptureInfo
+
+- How a photo was captured, for the experimental lab build (MOV-179): format, the resolution asked
+  for, the RAW size delivered (`AVCaptureResolvedPhotoSettings.rawPhotoDimensions`), lens, hardware
+  identifier, the Exif exposure, the flash mode and whether the flash fired
+  (`AVCaptureResolvedPhotoSettings.isFlashEnabled`, read in `PhotoCaptureDelegate`; the mock fires for On only), and
+  for a pair its frame and the gap from the first frame by `AVCapturePhoto.timestamp`. No location or other personal
+  data. Fields added later (`flashMode`, `flashFired`) are optional, so older records decode with nil.
+- `PhotoRecord` and the library index don't store it: `CameraModel.lastCaptures` carries it, and an
+  app that wants to keep it sets `captureRecorder` (the lab build writes its own sidecar; the normal
+  app sets none, so nothing is stored).
+- **Unverified on a device** (the Apple docs don't say, and no supported iPhone was at hand): whether
+  Bayer RAW can be captured with ProRAW enabled, alternating per capture; whether Bayer RAW comes at
+  48 MP; quality-prioritization limits per RAW type beyond the header's Bayer rule; the real gap
+  between the frames of a pair; whether `isFlashEnabled` on the delivered photo's resolved settings reports an Auto
+  flash that fired. The code discovers formats at run time, never assumes them, and
+  records what was delivered, so the lab build's sidecars answer these.
 
 ## CameraEvent
 
@@ -135,6 +166,23 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
   the app. It forgets an interruption: a camera that's still taken reports it again on the next
   start.
 - Lens switches are ignored while a photo is in flight, so the capture finishes on its lens.
+- **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
+  mode is required, so no caller forgets it);
+  `.automatic` (the default) is one frame of `rawFormat`, as before. `.both` takes Bayer RAW, then
+  ProRAW (Bayer first: it is the speed-prioritized frame), each stored as its own photo, sharing a
+  `CaptureInfo.Pair`. A choice the lens lacks falls back to what it offers;
+  `unavailableReason(for:flashMode:)` says why so the UI can disable it (one rule: `isAvailable`, every format of
+  `CaptureFormatChoice.requiredFormats` offered). A pair is captured whole first, then stored in order, so
+  writing the first DNG is neither inside the measured gap nor delaying the second frame; it briefly holds both
+  RAW files in memory. If the second frame fails, the first is still stored and the error shown. `isCapturing` holds across the pair; `captureCount` counts
+  shutter presses.
+- **Flash with Both:** Both is unavailable while the flash is On (`formats(for:flashMode:)` falls back to one frame
+  and `unavailableReason(for:flashMode:)` names the flash, in one sentence with the zoom or lens when Both also lacks a
+  format there: "Both needs Bayer RAW, which is available at 1× only, and the flash off."), since a second flash a
+  moment later lights a different scene. With
+  flash Auto, Both stays available: the first frame uses Auto and the second is captured with the flash off, which
+  each frame's `CaptureInfo.flashMode` records. `.automatic` is one frame with the chosen flash mode, as in the
+  normal app.
 - `viewfinderTiming` is filled only while `recordsViewfinderTiming` is on (the debug overlay), so a
   release build doesn't change an observed property 30 times a second.
 - A viewfinder that can't render (the engine failed to load) reports `unavailable` once instead of
@@ -150,7 +198,8 @@ there's no DNG to bundle, since the samples are synthetic renders, not camera fi
 on the CPU, so the stand-in makes no GPU context of its own: the renderer's stays the only one
 (MOV-127). Frames are 768 × 1024 (portrait 3:4, like a phone held upright) at about 30 fps; crops
 use whole pixels inside the sample so every frame is exactly that size. Emitted interruptions pause
-frames, as a real session's do.
+frames, as a real session's do. It offers both RAW formats unless a test restricts them, and makes up
+a fixed, plausible `CaptureInfo` (sizes, exposure) for the JPEG it returns.
 
 ## PhotoStore
 
@@ -232,6 +281,10 @@ warmer, the way Warmth does.
   RAW decode at the same time as a preview's decode of the same file, which MOV-147 found unsafe in
   some decoder states, and both peaks at once (2.2–2.3 GB for a 48 MP export). Revisit after
   MOV-147's owned-buffer develop lands, with peak memory measured on a device.
+- **Variants:** `image`/`refinableImage(_:_:maxDimension:variant:)` take a `RenderVariant` (the lab's tuning, comparison
+  and one-effect view, NOTES "Lab"). Nothing isolated is the `tuning:` call itself, caches included; `.standard` is
+  today's render. One effect alone is never cached nor written as a thumbnail, and applies to film edits only: a digicam
+  edit renders whole.
 
 ## ThumbnailFiles
 
@@ -262,3 +315,88 @@ The camera's recipe is kept as a snapshot (its encoded JSON), like a photo's edi
 the recipe being deleted from the saved looks; missing or unreadable reads as the first curated look.
 `CuratedLooks` is a constant, non-empty list (EmulsionCore's `RecipeTests`), so the precondition on
 it can't fail.
+
+## Lab
+
+The lab build (MOV-179) is an internal research tool, never a product: it judges engine parameters on a real phone so
+the findings can become the main app's defaults. Every lab-only type lives in target `EmulsionLab`
+(`Sources/EmulsionLab/`, library product `EmulsionLab`; tests in `Tests/EmulsionKitTests/Lab/`,
+`@testable import EmulsionLab`), so deleting both folders and the target removes it; the lab's file names are
+`LabFileName` there; EmulsionKit never imports it, and only the iOS lab build links it (`Apps/iOS/AGENTS.md`, "Lab
+build"). What stays in EmulsionKit is shared: `EditControl`, `EditSession.appliedLook`,
+`MemoryProbe` (the render probes use it), the defaulted `tuning:` and `comment:` parameters of `RenderService`,
+`RenderVariant` (below), and
+`FileManager.setAside(_:prefix:)` (`FileManager+SetAside`, also `PhotoStore`'s; keeps the file's extension). `package`
+access, for the lab target only (the same package; the apps and EmulsionUI can't see them): `PhotoStore.folder` and
+`renderService`, `DeviceModel.identifier`, `Adjustments.restingEdit`, `Adjustments.defaults(for:look:)`,
+`EditSession.saveDelay`, `CaptureInfo.shutterSpeed(_:locale:)`, `setAside`. Lab strings are plain English, not localized; lab files
+have no format stability or migration.
+
+- **Data:** `LabEdit` is the photo's ordinary `Adjustments` plus the `LabTuning` being judged. The tuning never enters
+  `Adjustments`, a `Recipe`, `PhotoRecord` or the library index: `LabSidecarStore` keeps it, with the A/B `LabSlots`,
+  the `LabHoldMode`, the `CaptureInfo` and the look the photo was left on (`lookID`), per photo in `lab-sidecar.json`
+  beside the index, as `LabCoding` JSON (debounced atomic writes encoded and written off the main actor; `flush()`
+  writes on the caller and may briefly wait for a write under way; an unreadable file is moved aside once).
+  `record(_:for:)` fits `CameraModel.captureRecorder`. Deleted photos are forgotten: every `LabSession` prunes the
+  sidecar to the library's photos (`prune(keeping:)`) and shows only pair mates still in the library.
+- **Pairs:** a pair's gap is from its first frame to this one, by the camera's clock, else the delivery dates; a gap
+  that isn't positive and finite is stored as nil (unknown), since a zero-shutter-lag ProRAW frame may carry a
+  timestamp from before the first frame (unverified on device).
+- **Controls:** `LabControlGroup` (halation, grain, light leak) lists `LabControl`s, which conform to `EditControl`
+  like the editor's `AdjustmentControl`, so a ruler generic over `EditControl` can draw both. `LabSession.controls(for:)`
+  returns them resting on `LabSession.reference` (`resting(on:)`), so the ruler's reset and detent, the readout's stars
+  and "Reset to approved" agree: the look's values with the approved tuning, on the edit's stock. A control without a
+  reference rests at the editor's resting edit with the approved tuning. Every key path is valid to write: the frame width snaps to the offered
+  widths (`allowedValues`; a picker suits it better than a ruler), the light leak variation rounds to a whole number,
+  and the green share at the stock's own value stores nil. The digicam process has no lab controls. Adding a grain
+  parameter is one `grain(...)` line in `LabControlGroup`. Every halation control is rendered (`Halation+Tuning` in
+  EmulsionCore) except the clip start and full shares (`notYetRendered`, their notes say "Not yet rendered."): they set
+  the clipped light, which `RenderService` measures once per photo from a full-size develop and shares between renders
+  (`Renderer.measureClippedLight`, `ClippedHighlights`), so tuning them would need a measurement per tuning;
+  `LabTuning.effective(for:)` sets them back to approved, so moving only them keeps the approved render and caches. A support
+  radius past 0.78 mm coarsens the glow's grid (51 µm at 1 mm) so its kernel stays within 20 taps; its note says so.
+  Moving thickness, exponent or support integrates a new kernel per step on the CPU (about 17 ms at a 1 mm support,
+  Mac, under load); the last four are cached.
+- **Rendering:** `RenderService.image`, `refinableImage`, `cachedThumbnail`, `latestRender` and `export` take a trailing
+  `tuning` (default `.approved`). At approved, and for digicam edits (the renderer ignores the tuning there), every
+  cache key is exactly the main app's (the rule is `LabTuning.effective(for:)`): `ThumbnailCache.Key.labTuning` is nil
+  and `LatestRenderCache` keys on the URL alone. Any other tuning keys thumbnails by the clamped tuning and is never
+  written to disk (`ThumbnailFiles` has no file for it); `LatestRenderCache` keeps one tuned stand-in in total (URL,
+  tuning, image), replaced by each new tuned render, matched exactly, cleared by `remove`. `latestRender(_:_:tuning:)`
+  takes the edit, so its tuning is keyed by the same rule as the stored render (a digicam edit's is approved);
+  `latestRender(_:)` is the main app's. Develops (`previews`) don't depend on the tuning and are shared.
+  `export(..., comment:)` writes the comment as the Exif user comment, the only metadata (`Renderer.export`).
+- **What the screens bind to:** `LabSession`, one open photo. It wraps an `EditSession`, so ordinary edits still reach
+  the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
+  same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
+  `pairMates` are read once at init. The session: `edit`, `groups`, `controls(for:)`, `resetToApproved`, `reseed`, `shuffleLeak`, `apply` (`LabLooks`),
+  `save(to:)` and `toggleSlot`, `holdMode`, `render` (a `LabRender`: the tuning, the comparison edit for the hold mode,
+  the view mode), `readoutText` and `copyableReadout()`, `settingsFile()` and `exportWithSettings`. `look` is one rule,
+  observed: the look last applied in the editor (`EditSession.appliedLook`, set by `apply`, cleared by `reset()`, so the
+  editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
+  left on (the sidecar's `lookID`, written by `apply` and `close()`). `reference` is that look's values.
+  `settingsFile().exifComment()` is always whole JSON within `maximumCommentLength`: past it, only the tuning that
+  differs from approved with the look and device, and past that a pointer to the settings file.
+  `LabMeasurements.measurePreview` times the lab's own previews, through `image(_:_:maxDimension:render:)`, so a
+  one-effect view is timed as shown; `measureExport` times an export with its peak memory
+  (`MemoryProbe`) and logs it to `LabMeasurementLog` (`lab-measurements.jsonl`, bounded: past the limit it keeps the
+  newest 80%, so a full log isn't rewritten each append; `fileURL` to share). Lab JSON shares `LabCoding`.
+- **Shared photo views:** `RenderVariant` (EmulsionKit, engine types only: tuning, comparison edit and tuning, the
+  effect isolated and its gain) is what `RenderedPhoto` renders besides the plain edit, so EmulsionUI never imports the
+  lab; `LabRender.variant` builds it (the hold mode's comparison, the view mode's effect). `RenderService.image` and
+  `refinableImage(_:_:maxDimension:variant:)` with nothing isolated are exactly the `tuning:` calls, so `.standard` is
+  the main app's render and cache path; with an effect, the uncached one-effect path below. The `render:` calls are thin
+  wrappers over them.
+- **Owned by the UI session (MOV-189):** the SwiftUI environment key carrying the variant, and `RenderedPhoto` rendering
+  it and showing `comparison` in place of the original. Nothing in EmulsionUI changed here.
+- **One effect alone:** `LabViewMode` (normal, halation, grain or light leak only) travels in `LabRender.view`
+  (`RenderVariant.isolating`); `RenderService.image(_:_:maxDimension:variant:)` renders the ordinary image or, for a film
+  edit, `refinableIsolatedImage` (internal: two renders through `Renderer.render(_:_:isolating:...)`, never cached, on
+  the same preview develop as `render`). The digicam process has no one-effect views (the renderer throws for it), so a
+  digicam edit renders whole, and `LabSession.render` shows the normal view for it (its `viewMode` is kept).
+  `refinableImage(_:_:maxDimension:variant:)` also returns the clipped-light measurement to await when the render was
+  made without it, for one effect too, so a screen renders once more when it lands, as
+  `RenderedPhoto` does for the editor. Known, lab-only: a
+  one-effect view renders again on every gain change.
+- **Privacy:** readouts, the Exif comment and the log hold the device model, OS version, camera settings and engine
+  values, never a location, user name or file path. The settings file adds the `CaptureInfo`, capture time included.

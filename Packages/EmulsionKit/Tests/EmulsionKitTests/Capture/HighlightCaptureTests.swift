@@ -19,6 +19,29 @@ struct HighlightCaptureTests {
         #expect(requests.count == 3 && requests.allSatisfy { $0 == requests[0] && $0.count == 1 })
     }
 
+    /// The lab's Bayer + ProRAW pair (MOV-179) with dark frames on: both frames are taken as without them, and one bracket
+    /// follows the last frame only, so no dark frame sits inside the pair's measured gap; only that frame gets a map.
+    @Test func aPairTakesItsDarkFramesAfterTheLastFrameOnly() async throws {
+        let library = TestLibrary()
+        let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
+        library.settings.captureFormat = .both
+        library.settings.highlightBracket = .twoFrames
+        let camera = library.camera(source)
+        await camera.start()
+
+        await camera.capture()
+
+        #expect(await source.capturedFormats == [.bayer, .proRAW])
+        #expect(await source.darkFrameRequests == [.twoFrames])
+        let (first, last) = (try #require(camera.lastCaptures.first), try #require(camera.lastCaptures.last))
+        #expect(camera.lastCaptures.count == 2 && first.info.pair?.count == 2 && last.info.pair?.index == 1)
+        await library.store.highlightMeasurement(of: last.photo.id)?.value
+        let firstRecord = try #require(library.store.photo(first.photo.id))
+        let lastRecord = try #require(library.store.photo(last.photo.id))
+        #expect(firstRecord.highlightCapture == nil && firstRecord.highlightMapFileName == nil)
+        #expect(lastRecord.highlightCapture?.modeUsed == .bracket && lastRecord.highlightMapFileName != nil)
+    }
+
     @Test func withTheBracketOffNoDarkFrameIsTakenOrReported() async throws {
         let library = TestLibrary()
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
@@ -33,7 +56,7 @@ struct HighlightCaptureTests {
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
         _ = try await source.start(lens: .wide)
 
-        let photo = try await source.capture(.standard, flashMode: .off, highlightBracket: .twoFrames)
+        let photo = try await source.capture(.standard, format: .proRAW, flashMode: .off, highlightBracket: .twoFrames)
 
         let report = try #require(photo.highlightReport)
         #expect(photo.darkFrames.count == 2 && photo.exposure != nil)
