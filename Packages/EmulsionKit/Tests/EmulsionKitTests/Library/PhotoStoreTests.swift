@@ -82,9 +82,53 @@ struct PhotoStoreTests {
     }
 
     @Test func grainSeedsAreWholeNumbersInTheKernelsRange() {
-        let seeds = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
-        #expect(seeds.allSatisfy { (0...1023).contains($0) && $0.rounded() == $0 })
-        #expect(Set(seeds).count > 1, "photos get different grain")
+        // Fixed IDs that differ in their first three bytes, the ones the seed reads: 500 random IDs share one of the
+        // 2^23 seeds in about 1.5% of runs (the birthday bound), which failed this test now and then (MOV-166).
+        let ids: [UUID] = (0..<500).map { index in
+            let first = UInt8(index >> 8)
+            let second = UInt8(index & 0xFF)
+            let third = UInt8((index * 37) & 0xFF)
+            let bytes: uuid_t = (first, second, third, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            return UUID(uuid: bytes)
+        }
+        let seeds: [Double] = ids.map { Adjustments.defaults(for: $0).seed }
+        let range: Range<Double> = 0..<Double(Adjustments.grainSeedCount)
+        for seed in seeds {
+            #expect(range.contains(seed))
+            #expect(seed.rounded() == seed)
+            #expect(Double(Float(seed)) == seed)
+        }
+        #expect(Set(seeds).count == seeds.count, "500 photos, 500 different grain patterns")
+        let random: [Double] = (0..<500).map { _ in Adjustments.defaults(for: UUID()).seed }
+        #expect(Set(random).count >= random.count - 3, "random IDs collide at most by the birthday bound")
+    }
+
+    /// With 1024 seeds two photos in a 100-photo library shared a grain pattern about 99% of the time; IDs that agree in
+    /// their first two bytes (the old seed) now differ.
+    @Test func photosThatSharedASeedNowDiffer() throws {
+        let a = try #require(UUID(uuidString: "12340000-0000-0000-0000-000000000000"))
+        let b = try #require(UUID(uuidString: "12340200-0000-0000-0000-000000000000"))
+        #expect(Adjustments.defaults(for: a).seed != Adjustments.defaults(for: b).seed)
+    }
+
+    /// Libraries saved before 23-bit seeds hold seeds below 1024 (the first ID byte × 4 + the second's last two bits);
+    /// such a photo keeps its seed and isn't marked edited, and a new import still gets a 23-bit seed.
+    @Test func aPhotoSavedWithAnOlderSeedIsNotEdited() throws {
+        let json = #"{"id":"12340000-0000-0000-0000-000000000000","fileName":"a.jpg","adjustments":{"seed":72}}"#
+        let record = try JSONDecoder().decode(PhotoRecord.self, from: Data(json.utf8))
+        #expect(record.adjustments.seed == 72)
+        #expect(!record.isEdited)
+        #expect(Adjustments.defaults(for: record.id).seed == 0x12_3400)
+    }
+
+    /// Samples now appear only as library photos (the empty library's prints are gone, #79), so each gets its photo's
+    /// own grain seed.
+    @Test func importedSamplesEachHaveTheirOwnGrain() async throws {
+        let library = TestLibrary()
+        try await library.store.addSamples()
+        let seeds: [Double] = library.store.photos.map(\.adjustments.seed)
+        #expect(seeds.count == PhotoStore.sampleURLs.count)
+        #expect(Set(seeds).count == seeds.count)
     }
 
     @Test func samplesImportAndRender() async throws {

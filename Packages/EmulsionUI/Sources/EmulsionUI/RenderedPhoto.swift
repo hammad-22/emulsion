@@ -9,7 +9,8 @@ import SwiftUI
 /// a fold doesn't flash); failing those, a filled frame (a thumbnail) waits as a quiet placeholder and a fitted one
 /// shows progress.
 /// Re-renders when the edit or size changes, keeping the last image so slider drags don't flash
-/// and showing each render that finishes during a drag (`RenderOrder`), at the service's priority for its size.
+/// and showing each render that finishes during a drag (`RenderOrder`), at the service's priority for its size, and
+/// once more when a render was made while the photo's clipped light was being measured (`RenderService.refinableImage`).
 public struct RenderedPhoto: View {
     private let url: URL
     private let adjustments: Adjustments
@@ -107,13 +108,20 @@ public struct RenderedPhoto: View {
         guard request.pixels > 0 else { return }
         let ticket = order.begin()
         do {
-            let rendered =
+            let (rendered, refinement) =
                 request.showsOriginal
-                ? try await renderService.original(request.url, maxDimension: request.pixels)
-                : try await renderService.image(request.url, request.adjustments, maxDimension: request.pixels)
+                ? (try await renderService.original(request.url, maxDimension: request.pixels), nil)
+                : try await renderService.refinableImage(request.url, request.adjustments, maxDimension: request.pixels)
             guard order.shouldShow(ticket) else { return }
             image = rendered
             failed = false
+            // Made without the photo's measured clipped light (MOV-148): once it's measured, render the edit again.
+            guard let refinement else { return }
+            await refinement.value
+            try Task.checkCancellation()
+            let refined = try await renderService.image(request.url, request.adjustments, maxDimension: request.pixels)
+            guard order.shouldShow(ticket) else { return }
+            image = refined
         } catch is CancellationError {
         } catch {
             failed = image == nil

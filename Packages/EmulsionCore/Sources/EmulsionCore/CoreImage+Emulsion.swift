@@ -10,9 +10,20 @@ extension simd_double3x3 {
 extension CIVector {
     /// The matrix rows as kernel arguments (`w` unused).
     static func rows(of m: simd_double3x3) -> [CIVector] { m.rows.map { CIVector(x: $0.x, y: $0.y, z: $0.z, w: 0) } }
+
+    convenience init(_ v: SIMD3<Double>, w: Double) { self.init(x: v.x, y: v.y, z: v.z, w: w) }
+
+    convenience init(_ v: SIMD4<Double>) { self.init(x: v.x, y: v.y, z: v.z, w: v.w) }
 }
 
 extension CIImage {
+    /// Each 2×2 block averaged into one pixel (bilinear sampling at the blocks' corners), as its own
+    /// intermediate: Core Image would otherwise fold successive halvings into one sparse sample and
+    /// drop small highlights.
+    func halved() -> CIImage {
+        transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)).insertingIntermediate(cache: true)
+    }
+
     func lanczosScaled(by scale: CGFloat) -> CIImage {
         applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
     }
@@ -35,4 +46,8 @@ extension CIContext {
         CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, colorSpace, .shouldPropagate)
         return CIImage(cvPixelBuffer: buffer)
     }
+}
+
+extension Double {
+    func clamped(to range: ClosedRange<Double>) -> Double { min(range.upperBound, max(range.lowerBound, self)) }
 }

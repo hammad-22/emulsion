@@ -44,11 +44,11 @@ enum VisualRegression {
     static let photoLocalToneThresholds = Thresholds(
         mean: thresholds.mean, p95: thresholds.p95, max: thresholds.max, allowsIsolatedOutliers: true,
         minimumStructuralSimilarity: 0.999)
-    /// Real photographs: the ΔE00 limits plus structure (MOV-146). ΔE00 misses grain: removing the
-    /// default look's grain (0.35) from a frozen photo moves it by mean 0.075, p95 0.19, max 0.40,
-    /// inside every limit, but drops SSIM to 0.99952 (iPhone 12 Pro) and 0.99970 (Pixel 8 Pro); a
-    /// new grain seed drops it to 0.99906 and 0.99941. Blur of σ 0.3 px gives 0.994–0.997. Rendered
-    /// twice, SSIM is 1. The local-tone cases above take 0.999 instead: CI's isolated outliers
+    /// Real photographs: the ΔE00 limits plus structure (MOV-146). ΔE00 misses grain: removing the default look's grain
+    /// (0.35, the looks' grain of 15 Nov 2026) from a frozen photo moves it by mean 0.081–0.092, p95 0.21–0.24, max
+    /// 0.68–0.74, inside every limit, but drops SSIM to 0.99958 (iPhone 12 Pro) and 0.99954 (Pixel 8 Pro); a new grain
+    /// seed (max 0.86–0.97, close to the per-pixel limit) drops it to 0.99916 and 0.99911. Blur of σ 0.3 px gives
+    /// 0.994–0.997. Rendered twice, SSIM is 1. The local-tone cases above take 0.999 instead: CI's isolated outliers
     /// (16 pixels moved ≈ 4 ΔE00, simulated) cost them up to 0.00034, and they have no grain.
     static let photoThresholds = Thresholds(
         mean: thresholds.mean, p95: thresholds.p95, max: thresholds.max, minimumStructuralSimilarity: 0.9998)
@@ -59,9 +59,12 @@ enum VisualRegression {
 
     static let renderer = EmulsionTestCase.sharedRenderer
 
-    static func render(_ scene: CIImage, _ adjustments: Adjustments, contract: InputContract = .sceneReferred) throws -> RegressionImage {
+    static func render(
+        _ scene: CIImage, _ adjustments: Adjustments, contract: InputContract = .sceneReferred, clipLevel: Double? = nil
+    ) throws -> RegressionImage {
         let negative =
-            contract == .displayReferred ? try renderer.developer.sceneFromDisplay(scene) : Negative(image: scene, contract: contract)
+            contract == .displayReferred
+            ? try renderer.developer.sceneFromDisplay(scene) : Negative(image: scene, contract: contract, clipLevel: clipLevel)
         return RegressionImage(rendering: try renderer.render(negative, adjustments))
     }
 

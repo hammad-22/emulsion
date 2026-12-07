@@ -11,15 +11,15 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    /// The ranges `Adjustments.clamped()` enforces before rendering; a test keeps them in step.
-    static let exposureRange: ClosedRange<Double> = -3...3
-    static let balanceRange: ClosedRange<Double> = -1...1
-    static let amountRange: ClosedRange<Double> = 0...1
+    /// The ranges `Adjustments.clamped()` enforces before rendering.
+    static let exposureRange = Adjustments.exposureRange
+    static let balanceRange = Adjustments.balanceRange
+    static let amountRange = Adjustments.amountRange
     /// One ruler tick of white balance tint, in Apple's units (−150…150).
     static let whiteBalanceTintIncrement = 2.0
 
     /// The groups a photo has: white balance only for a RAW photo, once its as-shot white
-    /// balance (where the rulers rest) is known.
+    /// balance is known.
     public static func available(whiteBalanceAsShot asShot: CameraWhiteBalance?) -> [AdjustmentGroup] {
         allCases.filter { $0 != .whiteBalance || asShot != nil }
     }
@@ -102,6 +102,15 @@ public struct AdjustmentControl: Identifiable {
     /// Unique across groups, which the title isn't (both tints are titled "Tint"), and the same in
     /// every process, so a selection survives switching process.
     public var id: String { filmAccessibilityLabel }
+
+    /// The control's resting value in `adjustments`, where its ruler centres and Reset returns it: the
+    /// default edit's value on the same stock, so the white balance rests at the stock's film balance
+    /// (3200 K on the tungsten stock) and otherwise as shot.
+    public func neutral(in adjustments: Adjustments) -> Double {
+        var rest = Adjustments.defaults(for: adjustments.process)
+        rest.stock = adjustments.stock
+        return rest[keyPath: keyPath]
+    }
 
     init(
         title: String, accessibilityLabel: String? = nil, digicamTitle: String? = nil, keyPath: WritableKeyPath<Adjustments, Double>,

@@ -25,18 +25,21 @@ final class ThumbnailCache: @unchecked Sendable {
         images.totalCostLimit = 64 << 20  // bytes; about 60 thumbnails at 512 px
     }
 
-    /// A photo, its whole edit and its size in pixels; nil for sizes too large to be thumbnails.
+    /// A photo, its whole edit, its size in pixels and whether the render used the photo's measured clipped light
+    /// (`RenderService`, MOV-148: the same edit renders differently with it); nil for sizes too large to be thumbnails.
     /// The edit is compared whole, so a field added to `Adjustments` can never serve a stale thumbnail.
     struct Key: Hashable, Sendable {
         let url: URL
         let adjustments: Adjustments
         let pixels: Int
+        let measuredClippedLight: Bool
 
-        init?(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat) {
+        init?(_ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool = false) {
             guard maxDimension <= ThumbnailCache.maxDimension else { return nil }
             self.url = url
             self.adjustments = adjustments
             pixels = Int(maxDimension.rounded(.up))
+            self.measuredClippedLight = measuredClippedLight
         }
     }
 

@@ -11,40 +11,48 @@ import Testing
 @Suite(.enabled(if: RAWDevelopSupport.samplesFolders != nil), .serialized)
 struct FullSizeRenderTests {
     static let repeats = 4
-    /// Core Image's tiles are 256 px or larger; corrupted ones measured 15–134 codes off.
-    static let tileSize = 256
-    /// Measured worst clean tile 1.3 codes (mean |Δ| per channel) against the reference's other kernel path.
-    static let tileTolerance = 3.0
+    /// Tiles are compared by `TileComparison`: corrupted ones measured 15–134 codes off, the worst clean tile 1.3 codes
+    /// (mean |Δ| per channel) against the reference's other kernel path.
     static let look: Adjustments = {
         var look = Adjustments()
         look.halation = 1
         look.seed = 7
         return look
     }()
+    /// Tungsten 800 (MOV-148): the tungsten stock's 3200 K develop, the clipped-highlight estimate and scan toning.
+    static let tungsten800: Adjustments = {
+        var look = CuratedLooks.tungsten800
+        look.seed = 7
+        return look
+    }()
 
-    @Test func fullSizeRendersMatchAnIndependentDecode() throws {
+    @Test(arguments: [("halation", look), ("tungsten800", tungsten800)])
+    func fullSizeRendersMatchAnIndependentDecode(_ lookName: String, _ look: Adjustments) throws {
         let urls = try RAWDevelopSupport.sampleURLs()
         try #require(!urls.isEmpty, "EMULSION_RAW_SAMPLES lists no .dng files")
         for url in urls {
-            let name = url.lastPathComponent
+            let name = "\(url.lastPathComponent) \(lookName)"
+            let balance = look.developWhiteBalance
             let data = try Data(contentsOf: url)
             let renderer = try Renderer()
             let anchor = try #require(renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
-            let reference = try Self.pixels(renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor), Self.look)))
+            let reference = TileComparison.pixels(
+                try renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor, whiteBalance: balance), look)))
             // Another context decoding the same file first changed which renders corrupted.
             let other = try Renderer()
-            _ = try other.export(other.render(other.developer.develop(data, exposureAnchorStops: anchor), Self.look), format: .jpeg)
+            _ = try other.export(
+                other.render(other.developer.develop(data, whiteBalance: balance, exposureAnchorStops: anchor), look), format: .jpeg)
             var outputs: [String: Set<Data>] = [:]
             for run in 0..<Self.repeats {
-                let developed = try renderer.developer.develop(data, exposureAnchorStops: anchor)
-                outputs["export", default: []].insert(try renderer.export(renderer.render(developed, Self.look), format: .jpeg))
-                let rendered = try Self.pixels(renderer.cgImage(renderer.render(developed, Self.look)))
+                let developed = try renderer.developer.develop(data, whiteBalance: balance, exposureAnchorStops: anchor)
+                outputs["export", default: []].insert(try renderer.export(renderer.render(developed, look), format: .jpeg))
+                let rendered = TileComparison.pixels(try renderer.cgImage(renderer.render(developed, look)))
                 // A later graph that reads the develop with no caching at all: a lazy decode corrupts there.
-                let uncached = try Self.pixels(Self.renderUncached(renderer.render(Self.uncachedRead(developed), Self.look)))
+                let uncached = TileComparison.pixels(try Self.renderUncached(renderer.render(Self.uncachedRead(developed), look)))
                 for (label, pixels) in [("render", rendered), ("uncached read", uncached)] {
-                    let bad = Self.badTiles(pixels, reference)
+                    let bad = TileComparison.badTiles(pixels, against: reference)
                     #expect(bad.isEmpty, "\(name) \(label) \(run): \(bad.count) tiles off, first \(bad.first.map { "\($0)" } ?? "")")
-                    outputs[label, default: []].insert(pixels.bytes)
+                    outputs[label, default: []].insert(Data(pixels.bytes))
                 }
             }
             for (label, distinct) in outputs {
@@ -54,61 +62,29 @@ struct FullSizeRenderTests {
     }
 
     /// Apple's contrast-0 path (the develop's is `Developer.nearZeroContrast`), rendered alone into a buffer
-    /// through a caching context, where it measured clean.
-    static func referenceNegative(_ data: Data, anchor: Double) throws -> Negative {
+    /// through a caching context, where it measured clean. `maxDimension` decodes a draft at that size, as a preview
+    /// develop does (draft and full decodes differ by a few codes in places on real files).
+    static func referenceNegative(
+        _ data: Data, anchor: Double, whiteBalance: CameraWhiteBalance? = nil, maxDimension: CGFloat? = nil
+    ) throws -> Negative {
         let raw = try RAWDevelopSupport.filter(data)
         Developer.bypassAppleRendering(raw)
         if raw.isContrastSupported { raw.contrastAmount = 0 }
-        return try RAWDecoder(raw, exposureAnchorStops: anchor, context: RAWDevelopSupport.rendererLikeContext).negative()
+        Developer.applyPreviewScale(raw, maxDimension: maxDimension, allowsDraftMode: true)
+        return try RAWDecoder(raw, exposureAnchorStops: anchor, longestEdge: maxDimension, context: RAWDevelopSupport.rendererLikeContext)
+            .negative(whiteBalance: whiteBalance)
     }
 
+    /// The same develop (its clip level too, which the clipped-highlight estimate needs) read through an uncached
+    /// intermediate.
     static func uncachedRead(_ negative: Negative) -> Negative {
-        Negative(image: negative.image.insertingIntermediate(cache: false), contract: negative.contract)
+        negative.with(image: negative.image.insertingIntermediate(cache: false), clippedHighlights: nil)
     }
 
     static let uncachedContext = CIContext(options: Renderer.contextOptions.merging([.cacheIntermediates: false]) { $1 })
 
     static func renderUncached(_ image: CIImage) throws -> CGImage {
         try #require(uncachedContext.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: Renderer.outputSpace))
-    }
-
-    struct Pixels {
-        let width: Int
-        let height: Int
-        let rowBytes: Int
-        let bytes: Data
-    }
-
-    static func pixels(_ image: CGImage) throws -> Pixels {
-        let bytes = try #require(image.dataProvider?.data as Data?)
-        return Pixels(width: image.width, height: image.height, rowBytes: image.bytesPerRow, bytes: bytes)
-    }
-
-    /// Origins of tiles whose mean |Δ| per colour channel is over `tileTolerance` codes.
-    static func badTiles(_ a: Pixels, _ b: Pixels) -> [CGPoint] {
-        guard a.width == b.width, a.height == b.height else { return [.zero] }
-        let origins = stride(from: 0, to: a.height, by: tileSize).flatMap { y in
-            stride(from: 0, to: a.width, by: tileSize).map { x in (x: x, y: y) }
-        }
-        return origins.filter { meanTileDifference(a, b, x: $0.x, y: $0.y) > tileTolerance }.map { CGPoint(x: $0.x, y: $0.y) }
-    }
-
-    private static func meanTileDifference(_ a: Pixels, _ b: Pixels, x tileX: Int, y tileY: Int) -> Double {
-        var sum = 0
-        var count = 0
-        a.bytes.withUnsafeBytes { pa in
-            b.bytes.withUnsafeBytes { pb in
-                for y in tileY..<min(tileY + tileSize, a.height) {
-                    for x in tileX..<min(tileX + tileSize, a.width) {
-                        for channel in 0..<3 {
-                            sum += abs(Int(pa[y * a.rowBytes + x * 4 + channel]) - Int(pb[y * b.rowBytes + x * 4 + channel]))
-                        }
-                        count += 3
-                    }
-                }
-            }
-        }
-        return Double(sum) / Double(count)
     }
 }
 

@@ -60,10 +60,11 @@ final class ThumbnailFiles: Sendable {
     }
 
     /// `<photo>-<edit>.jpg`: the photo part lets `remove` find a photo's files; the edit part covers
-    /// the file's size and date, the edit and the size, so any change misses instead of serving a stale image.
+    /// the file's size and date, the edit, the size and the measured clipped light, so any change misses instead of serving a stale image.
     private func file(for key: ThumbnailCache.Key) -> URL? {
         guard let source = FileIdentity(key.url), let edit = try? Self.encoder.encode(key.adjustments) else { return nil }
-        let identity = "\(source.byteCount)|\(source.modified.timeIntervalSinceReferenceDate)|\(key.pixels)|"
+        let clippedLight = key.measuredClippedLight ? "measured-clipped-light|" : ""
+        let identity = "\(source.byteCount)|\(source.modified.timeIntervalSinceReferenceDate)|\(key.pixels)|\(clippedLight)"
         let photo = Self.digest(Data(key.url.absoluteString.utf8), length: Self.photoDigestLength)
         let name = photo + "-" + Self.digest(Data(identity.utf8) + edit)
         return folder.appending(path: name).appendingPathExtension(StoredFileName.thumbnailExtension)

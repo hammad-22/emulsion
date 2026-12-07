@@ -4,10 +4,16 @@ import Testing
 @testable import EmulsionKit
 
 struct AdjustmentGroupTests {
+    /// The grain seed, and the night-film settings only a curated look sets so far (MOV-148: rating, the
+    /// clipped-highlight estimate and scan toning; whether they get sliders is an owner decision).
+    static let withoutSlider: Set<String> = ["seed", "ratingStops", "highlightEnergyStops", "scanToning"]
+
     @Test func everyEditableValueHasExactlyOneControl() {
-        // Every Double the engine reads except the seed should have a slider; a new one
-        // added to Adjustments fails here until it gets one.
-        let editable = Mirror(reflecting: Adjustments()).children.filter { $0.value is Double && $0.label != "seed" }
+        // Every Double the engine reads except the seed and the look-only settings should have a slider; a new one
+        // added to Adjustments fails here until it gets one or is listed above.
+        let editable = Mirror(reflecting: Adjustments()).children.filter {
+            $0.value is Double && !Self.withoutSlider.contains($0.label ?? "")
+        }
         let controls = AdjustmentGroup.allCases.flatMap { $0.controls(whiteBalanceAsShot: nil) }
         #expect(controls.count == editable.count)
         #expect(Set(controls.map(\.keyPath)).count == controls.count)
@@ -24,15 +30,26 @@ struct AdjustmentGroupTests {
         }
     }
 
-    @Test func rangesMatchWhatTheEngineClampsTo() {
+    @Test(arguments: RenderProcess.allCases)
+    func rangesMatchWhatTheEngineClampsTo(process: RenderProcess) {
         for control in AdjustmentGroup.allCases.flatMap({ $0.controls(whiteBalanceAsShot: nil) }) {
             var low = Adjustments()
+            low.process = process
             low[keyPath: control.keyPath] = -100
-            var high = Adjustments()
+            var high = low
             high[keyPath: control.keyPath] = 100
             #expect(low.clamped()[keyPath: control.keyPath] == control.range.lowerBound, "\(control.id)")
             #expect(high.clamped()[keyPath: control.keyPath] == control.range.upperBound, "\(control.id)")
         }
+    }
+
+    /// Reset returns each process to its own default: digicam Noise 0.75, not film grain's 0.35.
+    @Test func resetDefaultsFollowTheProcess() throws {
+        let digicam = Adjustments.defaults(for: .digicam)
+        let look = try #require(CuratedLooks.recipes.first { $0.adjustments.process == .digicam }).adjustments
+        #expect((digicam.grain, digicam.halation) == (look.grain, look.halation))
+        #expect(digicam.grain != Adjustments().grain)
+        #expect(Adjustments.defaults(for: .film) == Adjustments())
     }
 
     @Test func valuesShowWithSignAndUnit() {
@@ -117,6 +134,27 @@ extension AdjustmentGroupTests {
 
         adjustments[keyPath: tint.keyPath] = asShotValues.1 + tint.increment / 5
         #expect(adjustments.whiteBalance != nil, "a fifth of a tick is a change")
+    }
+
+    /// On a stock with a film balance (the tungsten stock, MOV-148) the rulers rest at it, not as shot:
+    /// they show what the photo develops at (`developWhiteBalance`), and Reset returns there.
+    @Test func onATungstenStockTheRulersRestAtTheFilmBalance() throws {
+        let (temperature, tint) = try Self.whiteBalanceControls()
+        var adjustments = Adjustments()
+        adjustments.stock = .tungsten
+        #expect(temperature.formatted(adjustments[keyPath: temperature.keyPath]) == "3,200 K")
+        #expect(tint.formatted(adjustments[keyPath: tint.keyPath]) == "0")
+        for control in [temperature, tint] {
+            #expect(control.neutral(in: adjustments) == adjustments[keyPath: control.keyPath], "\(control.title) rests here")
+        }
+
+        adjustments[keyPath: temperature.keyPath] = TemperatureScale.rulerValue(kelvin: Self.asShot.temperature)
+        #expect(adjustments.whiteBalance == CameraWhiteBalance(temperature: Self.asShot.temperature, tint: 0))
+        #expect(adjustments.developWhiteBalance == adjustments.whiteBalance)
+
+        adjustments[keyPath: temperature.keyPath] = temperature.neutral(in: adjustments)
+        #expect(adjustments.whiteBalance == nil, "Reset returns to the film balance")
+        #expect(adjustments.developWhiteBalance == CameraWhiteBalance(temperature: 3200, tint: 0))
     }
 
     @Test func temperatureRulerCoversApplesRangeInEqualMiredSteps() throws {

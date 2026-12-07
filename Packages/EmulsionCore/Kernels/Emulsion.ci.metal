@@ -1,4 +1,5 @@
 #include <CoreImage/CoreImage.h>
+#include "SeededHash.h"
 using namespace metal;
 
 // Core Image working space: extended-range linear sRGB (D65). Looks are rendered in
@@ -65,57 +66,128 @@ float3 fitP3(float3 rgb) {
 
 // ---- Photochemical film system (see FilmModel.swift; equations must match) ----
 // Kernel-argument ABI (packed by FilmModel+Kernel.swift):
-// m0..m2: layer sensitivity rows. neg = (gammaR, gammaG, gammaB, range).
-// negOff = (offset R, G, B log10, exposure EV). prt = (gammaR, gammaG, gammaB, range).
+// m0..m2: layer sensitivity rows.
+// toe = (toeExposure R, G, B log10, exposure EV + rating stops). toeR = (1/toeWidth R, G, B, 0).
+// sh = (shoulderExposure R, G, B, 0). shR = (1/shoulderWidth R, G, B, 0).
+// qt0..qt2, qs0..qs2: rows of printingDensity · diag(gamma · toeWidth) and printingDensity · diag(gamma ·
+// shoulderWidth); the Swift packing folds gamma and the widths in, so the kernel needs no division.
+// prt = (gammaR, gammaG, gammaB, range).
 // misc = (paper dmin, Richards shape, saturation, highlight chroma retention).
-// lights = printer lights (log10): calibrated plus the user's.
+// lights = printer lights (log10): calibrated + user + rating (FilmModel.ratingPrinterLights).
 // d0..d2: print dye cross-absorption rows.
+// Each extern "C" kernel packs these, once, into a FilmArgs (rows as float3) for the functions below.
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
-// filmSystemRelative adds baseLights = the calibrated printer lights alone.
+// filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone.
+// Halation (filmSystem, filmSystemRelative): the scene sampler is followed by `glow` (halationConvolution: rgb = the glow G
+// per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
+// baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
+// packed by Halation.swift). filmSystemPlain and filmSystemRelativePlain (halation off) take the same arguments
+// without glow, k and i0..i2. Grain is applied after the print (printGrain).
+struct FilmArgs {
+    float3 m0,m1,m2;
+    float4 toe,toeR,sh,shR;
+    float3 qt0,qt1,qt2,qs0,qs1,qs2;
+    float4 prt,misc;
+    float3 lights,d0,d1,d2;
+};
+FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, float4 sh, float4 shR,
+                  float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2, float4 prt, float4 misc,
+                  float4 lights, float4 d0, float4 d1, float4 d2) {
+    FilmArgs f;
+    f.m0=m0.xyz; f.m1=m1.xyz; f.m2=m2.xyz;
+    f.toe=toe; f.toeR=toeR; f.sh=sh; f.shR=shR;
+    f.qt0=qt0.xyz; f.qt1=qt1.xyz; f.qt2=qt2.xyz; f.qs0=qs0.xyz; f.qs1=qs1.xyz; f.qs2=qs2.xyz;
+    f.prt=prt; f.misc=misc;
+    f.lights=lights.xyz; f.d0=d0.xyz; f.d1=d1.xyz; f.d2=d2.xyz;
+    return f;
+}
 float logistic(float x) { return 1.0/(1.0+exp(-x)); }
+// log(1 + e^x) without overflow (see FilmModel.softplus).
+float3 softplus(float3 x) { return max(x,0.0)+log(1.0+exp(-abs(x))); }
 
-float3 filmRender(float3 p, float3 m0, float3 m1, float3 m2, float4 neg, float4 negOff,
-                  float4 prt, float4 misc, float3 lights, float3 d0, float3 d1, float3 d2) {
-    p*=exp2(negOff.w);
-    float Y=lumaP3(p);
-    p=Y+(p-Y)*misc.z;
-    float3 E=max(float3(dot(m0,p),dot(m1,p),dot(m2,p)),float3(1e-7));
-    float3 logE=log10(E/0.18);
-    float3 kn=4.0*neg.xyz/neg.w;
-    float3 dNeg=neg.w*float3(logistic(kn.x*(logE.x-negOff.x)),logistic(kn.y*(logE.y-negOff.y)),logistic(kn.z*(logE.z-negOff.z)));
-    float3 logP=lights-dNeg;
-    float3 kp=4.0*prt.xyz/prt.w;
-    float3 dP=misc.x+prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/misc.y));
-    float3 dPrint=float3(dot(d0,dP),dot(d1,dP),dot(d2,dP));
-    float3 paper=float3(dot(d0,float3(misc.x)),dot(d1,float3(misc.x)),dot(d2,float3(misc.x)));
+// Layer exposure (rgb = red, green, blue layer) of linear P3 light p, unclamped.
+float3 layerExposure(float3 p, float3 m0, float3 m1, float3 m2) { return float3(dot(m0,p),dot(m1,p),dot(m2,p)); }
+float3 layerExposure(float3 p, FilmArgs f) { return layerExposure(p,f.m0,f.m1,f.m2); }
+// The Color control: saturation s about P3 luminance. Linear in p, so it commutes with blurring.
+float3 saturated(float3 p, float s) { float Y=lumaP3(p); return Y+(p-Y)*s; }
+// The lowest layer exposure (FilmModel.layerExposureFloor).
+constant float layerExposureFloor=1e-7;
+// log10 of layer exposure E relative to mid-gray, E clamped to layerExposureFloor.
+float3 logExposure(float3 E) { return log10(max(E,float3(layerExposureFloor))/0.18); }
+// Layer exposure with its halation: E′ = (E + k·glow)/(1 + k) (Halation.exposureWithHalation).
+float3 exposureWithHalation(float3 E, float3 glow, float3 k) { return (E+k*glow)/(1.0+k); }
+
+// What the layers receive from scene light p (linear P3): logE, their log exposure with halation,
+// and q, the light they see (after the exposure control and saturation) with the halation's change
+// of layer exposure carried back through the inverse sensitivity i0..i2 (q feeds highlight chroma
+// retention). The glow G was computed without the exposure control (halationSource), so it is
+// scaled by 2^EV here; negative lobes are clamped. With k = 0 the glow drops out exactly.
+struct LayerExposure { float3 q; float3 logE; };
+// Scene light p after the exposure control (toe.w) and the Color control's saturation (misc.z).
+float3 exposedLight(float3 p, FilmArgs f) { return saturated(p*exp2(f.toe.w),f.misc.z); }
+LayerExposure exposeLayers(float3 p, float3 glow, float3 k, float3 i0, float3 i1, float3 i2, FilmArgs f) {
+    float3 q=exposedLight(p,f);
+    float3 E=max(layerExposure(q,f),0.0);
+    float3 halated=exposureWithHalation(E,max(glow,0.0)*exp2(f.toe.w),k);
+    // Only the light halation adds is carried to q: where it lowers a layer's exposure (the core of
+    // a small source), chroma retention would otherwise tint a clipped highlight.
+    float3 dE=max(halated-E,0.0);
+    return {q+float3(dot(i0,dE),dot(i1,dE),dot(i2,dE)),logExposure(halated)};
+}
+
+// Layer log exposure → displayed print (display-linear P3).
+float3 filmRender(float3 logE, FilmArgs f) {
+    // FilmModel.negativeDyeAmount through printingDensity, with gamma and the widths folded into qt and qs.
+    float3 spt=softplus((logE-f.toe.xyz)*f.toeR.xyz), sps=softplus((logE-f.sh.xyz)*f.shR.xyz);
+    float3 dNeg=float3(dot(f.qt0,spt),dot(f.qt1,spt),dot(f.qt2,spt))-float3(dot(f.qs0,sps),dot(f.qs1,sps),dot(f.qs2,sps));
+    float3 logP=f.lights-dNeg;
+    float3 kp=4.0*f.prt.xyz/f.prt.w;
+    float3 dP=f.misc.x+f.prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/f.misc.y));
+    float3 dPrint=float3(dot(f.d0,dP),dot(f.d1,dP),dot(f.d2,dP));
+    float3 paper=float3(dot(f.d0,float3(f.misc.x)),dot(f.d1,float3(f.misc.x)),dot(f.d2,float3(f.misc.x)));
     return exp10(-(dPrint-paper));
 }
 
-// Scene light (linear P3) → displayed print (display-linear P3) before the gamut fit: filmRender
-// plus highlight chroma retention (misc.w), which blends bright saturated light toward a
-// ratio-preserving rendering through the same neutral response (see FilmModel.render).
-float3 filmPrint(float3 p, float3 m0, float3 m1, float3 m2, float4 neg, float4 negOff,
-                 float4 prt, float4 misc, float3 lights, float3 d0, float3 d1, float3 d2) {
-    float3 o=filmRender(p,m0,m1,m2,neg,negOff,prt,misc,lights,d0,d1,d2);
-    float3 q=p*exp2(negOff.w); float Yq=lumaP3(q); q=Yq+(q-Yq)*misc.z;
-    float m=max(max(q.x,q.y),max(q.z,1e-7));
-    float w=misc.w*smoothstep(1.5,4.0,log2(m/0.18));
+// q (the light the layers see) and logE (their log exposure, see exposeLayers) → displayed print
+// (display-linear P3) before the gamut fit: filmRender plus highlight chroma retention (misc.w),
+// which blends bright saturated light toward a ratio-preserving rendering through the same neutral
+// response (see FilmModel.render).
+float3 filmPrint(float3 q, float3 logE, FilmArgs f) {
+    float3 o=filmRender(logE,f);
+    float m=max(max(q.x,q.y),max(q.z,layerExposureFloor));
+    float w=f.misc.w*smoothstep(1.5,4.0,log2(m/0.18));
     if(w>0.0) {
-        // Neutral of brightness m: undo the exposure filmRender re-applies, no saturation.
-        float g=filmRender(float3(m)*exp2(-negOff.w),m0,m1,m2,neg,negOff,prt,float4(misc.x,misc.y,1.0,0.0),lights,d0,d1,d2).y;
+        float g=filmRender(logExposure(layerExposure(float3(m),f)),f).y;
         o=mix(o,q*(g/m),w);
     }
     return o;
 }
 
-// Scene light (working space, premultiplied) → displayed print (working space), soft-mapped into P3.
-extern "C" float4 filmSystem(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
-                             float4 neg, float4 negOff, float4 prt, float4 misc, float4 lights,
-                             float4 d0, float4 d1, float4 d2) {
+// Scene light (working space, premultiplied) and the halation glow → displayed print (working space), soft-mapped
+// into P3.
+extern "C" float4 filmSystem(coreimage::sample_t sample, coreimage::sample_t glow,
+                             float4 m0, float4 m1, float4 m2,
+                             float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                             float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                             float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 p=toP3(sample.rgb/max(a,1e-6));
-    float3 o=filmPrint(p,m0.xyz,m1.xyz,m2.xyz,neg,negOff,prt,misc,lights.xyz,d0.xyz,d1.xyz,d2.xyz);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    LayerExposure x=exposeLayers(p,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
+    float3 o=filmPrint(x.q,x.logE,f);
+    return float4(fitP3(fromP3(o))*a,a);
+}
+// filmSystem with halation off: no glow sampler, k or i0..i2, so a look-only render doesn't pay for them.
+// Matches filmSystem at k = 0 up to float rounding (HalationTests.halationZeroIsTheCleanRender).
+extern "C" float4 filmSystemPlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+                                  float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                                  float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2) {
+    float a=sample.a;
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    float3 q=exposedLight(toP3(sample.rgb/max(a,1e-6)),f);
+    float3 logE=logExposure(max(layerExposure(q,f),0.0));
+    float3 o=filmPrint(q,logE,f);
     return float4(fitP3(fromP3(o))*a,a);
 }
 
@@ -123,21 +195,19 @@ extern "C" float4 filmSystem(coreimage::sample_t sample, float4 m0, float4 m1, f
 // Display white and black are given a finite scene estimate (FilmLook constants, mirrored here
 // for the bisection bracket): engineering choices, not measurements.
 constant float displayCeilingStops=4.0;
-constant float displayFloorStops=-9.0;
+constant float displayFloorStops=-6.0;  // where the fitted toe still gives the print a slope (banding sweep)
 constant float displaySearchMarginStops=0.5;
 constant int displaySearchSteps=22;
 
-// F_n: display-linear green of the calibrated print of a neutral scene `linear`, at zero edits.
-float neutralPrint(float linear, float3 m0, float3 m1, float3 m2, float4 neg, float4 negOff,
-                   float4 prt, float4 misc, float3 lights, float3 d0, float3 d1, float3 d2) {
-    return filmRender(float3(linear),m0,m1,m2,neg,float4(negOff.xyz,0.0),prt,float4(misc.x,misc.y,1.0,0.0),lights,d0,d1,d2).y;
+// F_n: display-linear green of the calibrated print of a neutral scene `linear`, at zero edits
+// (filmRender takes log exposure, so f's exposure and saturation don't enter; f.lights are the
+// printer lights used).
+float neutralPrint(float linear, FilmArgs f) {
+    return filmRender(logExposure(layerExposure(float3(linear),f)),f).y;
 }
 // F_n of each component: three neutral scenes, one per channel.
-float3 neutralPrint3(float3 v, float3 m0, float3 m1, float3 m2, float4 neg, float4 negOff,
-                     float4 prt, float4 misc, float3 lights, float3 d0, float3 d1, float3 d2) {
-    return float3(neutralPrint(v.x,m0,m1,m2,neg,negOff,prt,misc,lights,d0,d1,d2),
-                  neutralPrint(v.y,m0,m1,m2,neg,negOff,prt,misc,lights,d0,d1,d2),
-                  neutralPrint(v.z,m0,m1,m2,neg,negOff,prt,misc,lights,d0,d1,d2));
+float3 neutralPrint3(float3 v, FilmArgs f) {
+    return float3(neutralPrint(v.x,f),neutralPrint(v.y,f),neutralPrint(v.z,f));
 }
 // Soft ends K: identity between the knees, compressing display values toward the print's
 // reachable range [F_n(floor), F_n(ceiling)]; `expand` is the closed-form inverse on that range.
@@ -158,15 +228,17 @@ float3 expandEnds3(float3 v, float4 ends) { return float3(expandEnds(v.x,ends),e
 // working space, premultiplied). Per channel, bisection finds the neutral exposure v whose print
 // equals the soft-ended display value; the layers are then given exactly v (s = sensitivity⁻¹·v).
 extern "C" float4 displayToScene(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
-                                 float4 neg, float4 negOff, float4 prt, float4 misc, float4 lights,
-                                 float4 d0, float4 d1, float4 d2, float4 ends, float4 i0, float4 i1, float4 i2) {
+                                 float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                                 float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                 float4 ends, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 x=clamp(toP3(sample.rgb/max(a,1e-6)),0.0,1.0);
     float3 target=compressEnds3(x,ends);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     float3 lo=float3(displayFloorStops-displaySearchMarginStops), hi=float3(displayCeilingStops+displaySearchMarginStops);
     for(int i=0;i<displaySearchSteps;i++) {
         float3 mid=(lo+hi)*.5;
-        float3 o=neutralPrint3(0.18*exp2(mid),m0.xyz,m1.xyz,m2.xyz,neg,negOff,prt,misc,lights.xyz,d0.xyz,d1.xyz,d2.xyz);
+        float3 o=neutralPrint3(0.18*exp2(mid),f);
         lo=select(lo,mid,o<target); hi=select(mid,hi,o<target);
     }
     float3 v=0.18*exp2((lo+hi)*.5);
@@ -174,31 +246,60 @@ extern "C" float4 displayToScene(coreimage::sample_t sample, float4 m0, float4 m
     return float4(fromP3(s)*a,a);
 }
 
-// Scene estimate of a display-referred photo `edited` (with the user's halation added) and
-// `original` (the estimate untouched), both linear working space, premultiplied → displayed print
-// (working space), soft-mapped into P3. The edited print's change from the zero-edit print is
-// applied to the original display value, so zero edits reproduce the photo up to fitP3 (chroma
-// above 85% of the P3 boundary is compressed); edit arguments as
-// filmSystem, plus ends and the calibrated printer lights (baseLights).
-extern "C" float4 filmSystemRelative(coreimage::sample_t edited, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
-                                     float4 neg, float4 negOff, float4 prt, float4 misc, float4 lights,
-                                     float4 d0, float4 d1, float4 d2, float4 ends, float4 baseLights) {
-    float a=edited.a;
-    float3 p=toP3(edited.rgb/max(a,1e-6));
-    float3 s0=toP3(original.rgb/max(original.a,1e-6));
-    float4 baseNegOff=float4(negOff.xyz,0.0), baseMisc=float4(misc.x,misc.y,1.0,misc.w);
-    float3 e=filmPrint(p,m0.xyz,m1.xyz,m2.xyz,neg,negOff,prt,misc,lights.xyz,d0.xyz,d1.xyz,d2.xyz);
-    float3 b=filmPrint(s0,m0.xyz,m1.xyz,m2.xyz,neg,baseNegOff,prt,baseMisc,baseLights.xyz,d0.xyz,d1.xyz,d2.xyz);
-    float3 E=max(float3(dot(m0.xyz,s0),dot(m1.xyz,s0),dot(m2.xyz,s0)),float3(1e-7));
-    // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1.
+// The edited print e (display-linear P3) of scene estimate s0 applied to the photo: the edited
+// print's change from the zero-edit print (calibrated printer lights baseLights) carried onto the
+// original display value (see FilmModel.relative). The ratio g carries the photo's offset from its
+// print. Where g < 1 a lift lets a zero channel rise (desaturation): (1−g)²·d when brightening,
+// (1−g)²·t·d·e/b when darkening, t = min(1, g/(1−g)²), so the slope through zero edits is
+// continuous for g ≥ 0.382 and the result never falls below zero.
+float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 baseLights) {
+    // The zero-edit print: the calibrated printer lights alone (filmPrint takes the light already
+    // exposed and saturated, so f's exposure and saturation don't enter).
+    FilmArgs base=f; base.lights=baseLights;
+    float3 E=max(layerExposure(s0,f),float3(layerExposureFloor));
+    float3 bb=max(filmPrint(s0,logExposure(E),base),float3(1e-6));
+    // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1 (the outer
+    // clamp only removes rounding at the ends).
     float lo=compressEnds(0.0,ends), hi=compressEnds(1.0,ends);
-    float3 x=expandEnds3(clamp(neutralPrint3(E,m0.xyz,m1.xyz,m2.xyz,neg,negOff,prt,misc,baseLights.xyz,d0.xyz,d1.xyz,d2.xyz),lo,hi),ends);
-    float3 g=x/max(b,float3(1e-6));
-    // The ratio g carries the photo's offset from its print. Where g < 1 a brightening edit adds
-    // (1−g)² of the print's increase on top, so a zero channel can still rise (desaturation) while
-    // the slope stays continuous through zero edits.
-    float3 out=e*g+select(float3(0.0),(1.0-g)*(1.0-g)*max(e-b,0.0),g<1.0);
-    return float4(fitP3(fromP3(out))*a,a);
+    float3 photo=clamp(expandEnds3(clamp(neutralPrint3(E,base),lo,hi),ends),0.0,1.0);
+    float3 g=photo/bb;
+    float3 shortfall=(1.0-g)*(1.0-g);
+    float3 d=e-bb;
+    float3 t=select(float3(1.0),g/max(shortfall,float3(1e-12)),shortfall>g);
+    float3 lift=select(shortfall*t*d*e/bb,shortfall*d,d>=0.0);
+    return e*g+select(float3(0.0),lift,g<1.0);
+}
+
+// Scene estimate of a display-referred photo (linear working space, premultiplied) and the halation
+// glow → displayed print (working space), soft-mapped into P3. The edited print's
+// change from the zero-edit print is applied to the original display value, so zero edits
+// reproduce the photo up to fitP3 (chroma above 85% of the P3 boundary is compressed); edit
+// arguments as filmSystem, plus ends and the calibrated printer lights (baseLights). Halation
+// enters the edited print only.
+extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t glow,
+                                     float4 m0, float4 m1, float4 m2,
+                                     float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                                     float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                     float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
+    float a=sample.a;
+    float3 s0=toP3(sample.rgb/max(a,1e-6));
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
+    float3 e=filmPrint(x.q,x.logE,f);
+    return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
+}
+// filmSystemRelative with halation off (as filmSystemPlain).
+extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+                                          float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                                          float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                          float4 ends, float4 baseLights) {
+    float a=sample.a;
+    float3 s0=toP3(sample.rgb/max(a,1e-6));
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    float3 q=exposedLight(s0,f);
+    float3 logE=logExposure(max(layerExposure(q,f),0.0));
+    float3 e=filmPrint(q,logE,f);
+    return float4(fitP3(fromP3(printedRelative(e,s0,f,ends,baseLights.xyz)))*a,a);
 }
 
 // ---- Input transforms: camera log / display encodings → working-space light ----
@@ -257,49 +358,195 @@ extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sampl
     return float4(samplesToWorking(float4(luma.r,chroma.r,chroma.g,1.0),r0,r1,r2,curve,m0,m1,m2),1.0);
 }
 
-// ---- Halation ----
-// Scene highlights above `threshold` (linear luminance) expose through the base and back
-// into the red-sensitive layer: the excess, tinted red-orange, is blurred and added back.
-extern "C" float4 halationSource(coreimage::sample_t sample, float threshold) {
-    float Y=max(lumaSRGB(sample.rgb/max(sample.a,1e-6)),0.0);
-    float e=max(Y-threshold,0.0)/(1.0+max(Y-threshold,0.0)*.25);
-    return float4(e*float3(1.0,.32,.10),1.0);
+// ---- Halation (see Halation.swift; equations must match) ----
+// Light re-exposing the emulsion from behind after reflecting at the back of the base; linear in
+// exposure. The film kernels add the glow to the layer exposure (exposeLayers).
+
+// Clipped-highlight estimate (Halation+HighlightEnergy.swift); artistic, see docs/ENGINE.md "Night film".
+constant float2 highlightEnergySurround=float2(0.08,0.3);
+// Largest boosted layer exposure: 2^15, half of half float's largest value, keeps the glow finite.
+constant float halationMaxSourceExposure=32768.0;
+// Scene light → clipped light c = rgb·smoothstep(start, full, brightest channel), and in alpha (not an opacity) its
+// soft-clip share k·Σmax(c, 0). k = 2^(−soft.x·(1 − h)), the hardness h = smoothstep(soft.y, soft.z, min(c)/max(c)): 1
+// when every channel clips. Linear in light, so a resampled light keeps each pixel's k, weighted by its light, where
+// mixing the colours first would not (a white core beside a coloured fringe).
+extern "C" float4 highlightClippedLight(coreimage::sample_t sample, float4 energy, float4 soft) {
+    float3 rgb=sample.rgb/max(sample.a,1e-6);
+    float3 c=rgb*smoothstep(energy.y,energy.z,max(rgb.x,max(rgb.y,rgb.z)));
+    float3 positive=max(c,0.0);
+    float hard=smoothstep(soft.y,soft.z,min(positive.x,min(positive.y,positive.z))/max(max(positive.x,max(positive.y,positive.z)),1e-6));
+    return float4(c,exp2(-soft.x*(1.0-hard))*(positive.x+positive.y+positive.z));
 }
-extern "C" float4 halationAdd(coreimage::sample_t sample, coreimage::sample_t glow, float strength) {
-    return float4(sample.rgb+glow.rgb*strength*sample.a,sample.a);
+// Clipped light c (highlightClippedLight, maybe resampled) and the scene → r = the clipped share w = min(max(brightest
+// channel of c / full, 0), 1), g = the unclipped brightness min(brightest scene channel / full, 1)·(1 − w); opaque.
+// Blurred into the surround: how much of it is clipped (a lamp's little, a clipped sky's much) and how lit the rest is.
+extern "C" float4 highlightSurroundSource(coreimage::sample_t light, coreimage::sample_t scene, float4 energy) {
+    float3 c=light.rgb, p=scene.rgb/max(scene.a,1e-6);
+    float w=clamp(max(c.x,max(c.y,c.z))/energy.z,0.0,1.0);
+    float u=clamp(max(p.x,max(p.y,p.z))/energy.z,0.0,1.0)*(1.0-w);
+    return float4(w,u,0.0,1.0);
+}
+// Scene light (working space, premultiplied) → layer exposure E = max(sensitivity·saturated(p), 0)
+// (rgb = red, green, blue layer), opaque: the film kernels' layer exposure without the exposure
+// control. The renderer convolves it with the profile (halationConvolution).
+float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturation) {
+    return max(layerExposure(saturated(p,saturation),m0.xyz,m1.xyz,m2.xyz),0.0);
+}
+extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
+    return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
+}
+// halationSource boosted by p + gain·max(c, 0) (Halation.highlightEnergySource), capped (Halation.cappedSourceExposure). energy = (lamp stops, start,
+// full, extended stops); lit = (0, the surround brightness range over which the boost goes). The soft-clip share k =
+// clippedLight.a / Σc (highlightClippedLight) takes log2 k off the stops, never below 0, so a soft clip is never
+// darkened: 2^stops = max(2^energy.x·k, 1). The gain is a lamp's, 2^stops − 1, moving to an extended area's,
+// 2^min(energy.w, stops) − 1, as the surround's clipped share (surround.r) rises over highlightEnergySurround, and fades
+// to none as the surround's unclipped brightness (surround.g) rises over lit.yz: a clipped patch inside a bright area is
+// not a lamp.
+extern "C" float4 halationSourceClipped(coreimage::sample_t sample, coreimage::sample_t clippedLight, coreimage::sample_t surround,
+                                        float4 m0, float4 m1, float4 m2, float saturation, float4 energy, float4 lit) {
+    float3 c=max(clippedLight.rgb,0.0);
+    float k=clamp(clippedLight.a/max(c.x+c.y+c.z,1e-6),0.0,1.0);
+    float scale=max(exp2(energy.x)*k,1.0);
+    float gain=mix(scale-1.0,min(exp2(energy.w),scale)-1.0,smoothstep(highlightEnergySurround.x,highlightEnergySurround.y,surround.r))
+               *(1.0-smoothstep(lit.y,lit.z,surround.g));
+    float3 p=toP3(sample.rgb/max(sample.a,1e-6)+gain*max(clippedLight.rgb,0.0));
+    return float4(min(halationExposure(p,m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
+}
+// Warp: destination coordinate → the source coordinate reflected at the edges of `extent` (x, y,
+// width, height), repeating without end. Pixel centres map to pixel centres (edge pixels are
+// mirrored, not repeated), so a uniform field stays uniform up to the border. An edge may also lie
+// on a pixel centre (a halved odd size): that pixel is then the mirror's own and is not repeated.
+extern "C" float2 mirroredEdges(float4 extent, coreimage::destination dest) {
+    float2 period=2.0*extent.zw;
+    float2 u=dest.coord()-extent.xy;
+    float2 m=u-period*floor(u/period);
+    return extent.xy+select(m,period-m,m>extent.zw);
+}
+// Sampler kernel: one pass of a Gaussian of `sigma` pixels along `step` ((1, 0) or (0, 1)), with the
+// sampled weights exp(−i²/2σ²), |i| ≤ ⌈4σ⌉, normalised. Used below 4 px for the clipped-highlight surround, where
+// CIGaussianBlur's width is off by up to 1.2% (measured).
+extern "C" float4 gaussianPass(coreimage::sampler image, float2 step, float sigma, coreimage::destination dest) {
+    int radius=int(ceil(4.0*sigma));
+    float4 sum=float4(0.0);
+    float total=0.0;
+    for(int i=-radius;i<=radius;i++) {
+        float w=exp(-float(i*i)/(2.0*sigma*sigma));
+        sum+=w*image.sample(image.transform(dest.coord()+step*float(i)));
+        total+=w;
+    }
+    return sum/total;
+}
+// Sampler kernel: one axis (`axis` (1, 0) or (0, 1)) of the tent-weighted resampling of `image` (its extent `frame`: x,
+// y, width, height) to cells of `factor` pixels counted from the frame's origin: output cell X averages the pixels,
+// all four channels, within `factor` of its centre (X + 0.5)·factor with weights 1 − |distance|/factor, normalized
+// (edges included). Across the axis the output pixel reads the frame's pixel at the same index. Halation's working grid
+// (opaque) and the clipped light (alpha: its soft-clip share, highlightClippedLight).
+extern "C" float4 halationTentAverage(coreimage::sampler image, float4 frame, float factor, float2 axis, coreimage::destination dest) {
+    float2 d=dest.coord();
+    float centre=(floor(dot(d,axis))+0.5)*factor;
+    int first=max(int(floor(centre-factor)),0), last=min(int(ceil(centre+factor)),int(dot(frame.zw,axis))-1);
+    float2 across=(frame.xy+d)*(float2(1.0)-axis);
+    float start=dot(frame.xy,axis);
+    float4 sum=float4(0.0);
+    float total=0.0;
+    for(int x=first;x<=last;x++) {
+        float w=max(1.0-abs(float(x)+0.5-centre)/factor,0.0);
+        sum+=w*image.sample(image.transform(across+axis*(start+float(x)+0.5)));
+        total+=w;
+    }
+    return sum/max(total,1e-6);
+}
+// Sampler kernel: the glow G (rgb per layer, opaque), `image` (the layer exposure on the working grid, reflected at its
+// edges) convolved with the (2·radius + 1)² taps in `weights` (r = weight, unit sum; Halation.kernelWeights).
+// Unclamped; the film kernels clamp G at 0.
+extern "C" float4 halationConvolution(coreimage::sampler image, coreimage::sampler weights, float radius, coreimage::destination dest) {
+    int n=int(radius);
+    float2 c=dest.coord();
+    float3 sum=float3(0.0);
+    for(int j=-n;j<=n;j++) {
+        for(int i=-n;i<=n;i++) {
+            float w=weights.sample(weights.transform(float2(float(i+n),float(j+n))+0.5)).r;
+            if(w>0.0) sum+=w*image.sample(image.transform(c+float2(float(i),float(j)))).rgb;
+        }
+    }
+    return float4(sum,1.0);
 }
 
-// ---- Grain ----
-// The seed enters through irrational multiples, so seeds that differ by whole numbers
-// (which fract() alone would cancel) still give independent patterns.
-float hash(float2 p, float seed) {
-    float3 q=fract(float3(p.xyx)*float3(.1031,.1030,.0973)+fract(seed*float3(.6180339887,.7548776662,.5698402910)));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z)*2.0-1.0;
-}
-float valueNoise(float2 p, float seed) {
+// ---- Print grain (the looks' grain, MOV-162) ----
+float grainValueNoise(float2 p, float seed, float shift) {
     float2 i=floor(p), f=fract(p);
     float2 u=f*f*(3.0-2.0*f);
-    float a=hash(i,seed), b=hash(i+float2(1,0),seed), c=hash(i+float2(0,1),seed), d=hash(i+float2(1,1),seed);
+    float a=seededHash(i,seed,shift), b=seededHash(i+float2(1,0),seed,shift), c=seededHash(i+float2(0,1),seed,shift),
+          d=seededHash(i+float2(1,1),seed,shift);
     return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
 }
-// Film grain as density noise on perceptual lightness, strongest in the midtones.
-// `params` = (amount, cell size in pixels, seed, amplitude correction for sub-pixel cells).
-// Below one pixel per cell, the amplitude is reduced to what averaging would produce, so a
-// small preview and the full-resolution export carry statistically matching grain.
-extern "C" float4 grain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
+// The looks' grain (Kernels+Grain.swift), judged by eye against the owner's film (artistic): the original two-octave value-noise grain (before MOV-162) on
+// cube-root lightness with four changes, the owner's pick of 15 Nov 2026 (docs/DECISIONS.md).
+// Softer specks: a third, coarser octave (cells 1.7× wider) in the noise, at most about 2 px at 2400 px.
+constant float printGrainCoarseScale=1.0/1.7, printGrainCoarseWeight=0.7;
+// Keeps the per-pixel spread of the three-octave noise equal to the original grain's two octaves: √(1.25 / (1.25 + 0.49)).
+constant float printGrainCoarseNorm=0.847;
+// Above this amount only the fine octaves grow, so a strong grain stays fine on smooth sky instead of turning mottled.
+constant float printGrainCoarseKnee=0.45;
+// Uneven specks: per-pixel gain 0.55 + 0.9·h² (h uniform), scaled back to unit RMS (1 / √0.794).
+constant float printGrainSpeckBase=0.55, printGrainSpeckSpread=0.9, printGrainSpeckNorm=1.122;
+// A hint of color: the layers' noise differs by 12% of the grain, so the grain stays neutral at whole-photo size.
+constant float printGrainColorHint=0.12;
+// Lightness grain per unit amount, on cube-root lightness (the original grain's value).
+constant float printGrainStrength=0.045;
+// Brings value noise (spread below that of a uniform −1…1 value) to about unit RMS (the original grain's value). The offsets added to `p`
+// in printGrain only decorrelate the octaves and channels.
+constant float printGrainNoiseGain=1.9;
+// Film tone: rises out of black, strongest in dark mids, fading in highlights (shape by eye against the owner's film scans;
+// artistic). Lightness ranges of the rise, the fall and the fade to white; the peak and how far the fall drops.
+constant float2 printGrainToneRise=float2(.03,.25), printGrainToneFall=float2(.45,.92), printGrainToneTop=float2(.85,1.0);
+constant float printGrainTonePeak=1.1, printGrainToneFallDepth=.6;
+float printGrainTone(float L) {
+    return smoothstep(printGrainToneRise.x,printGrainToneRise.y,L)
+          *(printGrainTonePeak-printGrainToneFallDepth*smoothstep(printGrainToneFall.x,printGrainToneFall.y,L))
+          *(1.0-smoothstep(printGrainToneTop.x,printGrainToneTop.y,L));
+}
+// Grain on the printed picture (working space, premultiplied → same). `params` = (amount, cell size in pixels, seed,
+// amplitude correction for sub-pixel cells, so a small preview and the full-size export carry matching grain).
+extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
     float a=sample.a;
     float3 rgb=sample.rgb/max(a,1e-6);
     float Y=max(lumaSRGB(rgb),0.0);
     float L=pow(Y,1.0/3.0);
-    float2 p=dest.coord()/max(params.y,1e-3);
-    float n=(valueNoise(p,params.z)+.5*valueNoise(p*2.03+17.0,params.z+1.7))*1.9;
-    float envelope=smoothstep(.03,.30,L)*(1.0-smoothstep(.72,1.0,L));
-    float Ln=max(L+params.x*.045*params.w*n*envelope,0.0);
-    float ratio=Y>1e-7 ? pow(Ln/max(L,1e-4),3.0) : 1.0;
-    float3 chroma=float3(valueNoise(p+41.0,params.z),valueNoise(p+83.0,params.z),valueNoise(p+127.0,params.z));
-    rgb=rgb*ratio*(1.0+params.x*.012*params.w*chroma*envelope);
-    return float4(rgb*a,a);
+    float2 p=dest.coord()/params.y;
+    float seed=params.z;
+    float fine=(grainValueNoise(p,seed,0.0)+.5*grainValueNoise(p*2.03+17.0,seed,1.7))*printGrainNoiseGain;
+    float coarse=printGrainCoarseWeight*printGrainNoiseGain*grainValueNoise(p*printGrainCoarseScale+53.0,seed,2.9);
+    float h=seededHash(floor(dest.coord()),seed,5.3)*.5+.5;
+    float speck=(printGrainSpeckBase+printGrainSpeckSpread*h*h)*printGrainSpeckNorm;
+    float unit=printGrainStrength*params.w*printGrainTone(L);
+    float n=(params.x*fine+min(params.x,printGrainCoarseKnee)*coarse)*printGrainCoarseNorm*speck;
+    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0))*printGrainNoiseGain;
+    float3 color=(m-(m.x+m.y+m.z)/3.0)*printGrainColorHint*params.x;
+    float3 Lc=max(L+unit*(n+color),0.0);
+    float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0);
+    return float4(rgb*ratio*a,a);
+}
+
+// Scan toning (ScanToning.swift; names match); artistic, see docs/ENGINE.md.
+constant float3 scanShadowGain=float3(0.88,1.03,1.10);
+constant float3 scanHighlightGain=float3(1.08,0.99,0.86);
+constant float2 scanShadowLightness=float2(0.0,0.5);
+constant float2 scanHighlightLightness=float2(0.5,0.95);
+constant float scanBlackPoint=0.0015;
+// Display-linear P3 c → gains by cube-root lightness, then the scanner's black point, clamped at 0.
+float3 scanToned(float3 c, float amount) {
+    float L=pow(max(lumaP3(c),0.0),1.0/3.0);
+    float ws=1.0-smoothstep(scanShadowLightness.x,scanShadowLightness.y,L);
+    float wh=smoothstep(scanHighlightLightness.x,scanHighlightLightness.y,L);
+    float3 toned=c*(1.0+amount*((scanShadowGain-1.0)*ws+(scanHighlightGain-1.0)*wh));
+    float bp=amount*scanBlackPoint;
+    return max((toned-bp)/(1.0-bp),0.0);
+}
+// Displayed print (working space, premultiplied) → the same, scan-toned in display-linear P3.
+extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
+    float a=s.a;
+    return float4(fromP3(scanToned(toP3(s.rgb/max(a,1e-6)),amount))*a,a);
 }
 
 // ---- Local tone (Highlights / Shadows), carried over from the GradingCore study ----

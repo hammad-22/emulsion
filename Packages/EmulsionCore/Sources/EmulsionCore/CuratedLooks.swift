@@ -34,7 +34,9 @@ public enum CuratedLooks {
             $0.shadows = 0.3
             $0.highlights = 0.25
             $0.halation = 0.65
-            $0.grain = 0.45
+            $0.highlightEnergyStops = 8.8
+            $0.backing = .unbacked
+            $0.grain = 0.405
         },
         make(
             "00000000-0000-0000-0000-000000000005", String(localized: "Digicam 2004", bundle: .module),
@@ -43,6 +45,18 @@ public enum CuratedLooks {
             $0.process = .digicam
             $0.grain = DigicamLook.defaultNoise
             $0.halation = DigicamLook.defaultProcessing
+        },
+        // Artistic, pending owner approval (MOV-148); see docs/ENGINE.md, "Night film".
+        make(
+            "00000000-0000-0000-0000-000000000006", String(localized: "Tungsten 800", bundle: .module),
+            String(localized: "Tungsten-balanced night film: red halation, visible grain.", bundle: .module)
+        ) {
+            $0.stock = .tungsten
+            $0.ratingStops = -2.0 / 3.0
+            $0.backing = .unbacked
+            $0.halation = 0.5
+            $0.highlightEnergyStops = 9.25
+            $0.scanToning = 1
         },
     ].compactMap { $0 }
 

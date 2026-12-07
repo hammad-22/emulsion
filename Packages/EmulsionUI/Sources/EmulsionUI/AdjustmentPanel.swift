@@ -57,7 +57,7 @@ public struct AdjustmentPanel: View {
             .accessibilityValue(group.title)
             Spacer()
             Button {
-                adjustments[keyPath: selectedControl.keyPath] = Adjustments()[keyPath: selectedControl.keyPath]
+                adjustments[keyPath: selectedControl.keyPath] = selectedControl.neutral(in: adjustments)
             } label: {
                 // Sized inside the label, so the whole minimum touch area is the button.
                 Label("Reset Adjustment", systemImage: "arrow.counterclockwise")
@@ -67,7 +67,7 @@ public struct AdjustmentPanel: View {
             }
             // What iOS draws here anyway; on macOS it keeps the larger label out of a push-button bezel.
             .buttonStyle(.borderless)
-            .disabled(adjustments[keyPath: selectedControl.keyPath] == Adjustments()[keyPath: selectedControl.keyPath])
+            .disabled(adjustments[keyPath: selectedControl.keyPath] == selectedControl.neutral(in: adjustments))
         }
     }
 

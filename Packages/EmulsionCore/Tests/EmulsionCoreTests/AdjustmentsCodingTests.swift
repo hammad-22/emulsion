@@ -2,6 +2,8 @@ import EmulsionCore
 import Foundation
 import Testing
 
+@testable import EmulsionCore
+
 /// Edits are stored in every user's library index, so decoding must survive app updates.
 struct AdjustmentsCodingTests {
     @Test func missingFieldsKeepTheirDefaults() throws {
@@ -20,9 +22,40 @@ struct AdjustmentsCodingTests {
         #expect(Adjustments().whiteBalance == nil)
     }
 
+    /// Edits saved before the backing existed (MOV-32) keep the default rem-jet backing.
+    @Test func editsWithoutABackingUseRemJet() throws {
+        let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5}"#.utf8))
+        #expect(saved.backing == .remJet)
+        var unbacked = Adjustments()
+        unbacked.backing = .unbacked
+        #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(unbacked)).backing == .unbacked)
+    }
+
+    /// Edits saved before MOV-148 print with the standard stock at box speed, without the clipped-highlight estimate
+    /// or scan toning, exactly as before.
+    @Test func editsWithoutTheNightSettingsPrintAsBefore() throws {
+        let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
+        #expect(saved.stock == .standard && saved.ratingStops == 0 && saved.highlightEnergyStops == 0 && saved.scanToning == 0)
+    }
+
+    /// An edit saved by a later version with a stock this one doesn't know prints with the standard stock and keeps
+    /// its other settings, rather than making the library unreadable.
+    @Test func anUnknownStockPrintsWithTheStandardStock() throws {
+        let saved = try JSONDecoder().decode(
+            Adjustments.self, from: Data(#"{"stock": "infrared", "exposure": 0.5, "scanToning": 1}"#.utf8))
+        #expect(saved.stock == .standard && saved.exposure == 0.5 && saved.scanToning == 1)
+    }
+
+    /// Likewise an unknown backing prints with rem-jet, the default (MOV-128).
+    @Test func anUnknownBackingPrintsWithRemJet() throws {
+        let saved = try JSONDecoder().decode(
+            Adjustments.self, from: Data(#"{"backing": "carbon", "exposure": 0.5, "stock": "tungsten"}"#.utf8))
+        #expect(saved.backing == .remJet && saved.exposure == 0.5 && saved.stock == .tungsten)
+    }
+
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 11, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 16, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -39,9 +72,21 @@ extension Adjustments {
         a.shadows = 0.5
         a.grain = 0.6
         a.halation = 0.7
+        a.backing = .undercoat
         a.seed = 8
         a.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 9)
+        a.stock = .tungsten
+        a.ratingStops = -0.5
+        a.highlightEnergyStops = 4
+        a.scanToning = 0.9
         a.process = .digicam
         return a
+    }
+
+    /// A name's grain seed is FNV-1a 32-bit mod 2^23: pinned, so the app's photos and sample prints keep their grain.
+    @Test func grainSeedForANameIsPinned() {
+        #expect(Adjustments.grainSeed(forName: "IMG_0001.DNG") == 4_219_395)
+        #expect(Adjustments.grainSeed(forName: "Sample.heic") == 7_387_084)
+        #expect(Adjustments.grainSeedCount == 1 << 23)
     }
 }

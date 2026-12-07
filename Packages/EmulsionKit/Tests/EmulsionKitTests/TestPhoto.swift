@@ -116,7 +116,7 @@ enum TestPixels {
 }
 
 /// Emulsion's curated looks by position: 0 Everyday (the default adjustments), 1 Warm Light,
-/// 2 Quiet Color, 3 Night Glow.
+/// 2 Quiet Color, 3 Night Glow, 4 Tungsten 800.
 enum TestLooks {
     static func curated(_ index: Int) throws -> Recipe {
         try #require(CuratedLooks.recipes.dropFirst(index).first)
@@ -142,5 +142,14 @@ enum TestRAW {
         let pixel = (chart.cell / 2 * image.width + chart.cell / 2) * 4
         let gray = TestPixels.rgba(image)[pixel..<pixel + 3].map(Int.init)
         return (gray.max() ?? 0) - (gray.min() ?? 0)
+    }
+}
+
+extension Adjustments {
+    /// The night look's clipped-highlight estimate on (MOV-148): unbacked halation at 1 and 4 stops, nothing else.
+    static var clippedHighlightEstimate: Adjustments {
+        var adjustments = Adjustments.neutral
+        (adjustments.halation, adjustments.backing, adjustments.highlightEnergyStops) = (1, .unbacked, 4)
+        return adjustments
     }
 }

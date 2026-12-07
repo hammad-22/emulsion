@@ -30,10 +30,8 @@ struct DigicamTests {
     static func codes(_ image: CIImage) -> [SIMD3<Double>] { Fixtures.encodedFloats(image, space: srgb).map { $0 * 255 } }
 
     static func flat(_ value: Double, width: Int, height: Int) -> CIImage {
-        SceneFixtures.flat(Float(value), width: width, height: height)
+        SceneFixtures.flat(value, width: width, height: height)
     }
-
-    static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
 
     static let sensorWidth = 2592, sensorHeight = 1944
     /// Sourced: ISO 12232 mid-gray code; owner-directed black floor (docs/DIGICAM.md).
@@ -149,7 +147,23 @@ struct DigicamTests {
         let clean = try lumas(3, grain: 0)
         #expect(try lumas(9, grain: 0) == clean, "no noise at 0, whatever the seed")
         #expect(EmulsionTestCase.sd(clean) < EmulsionTestCase.sd(three) / 5, "only the vignette's gradient without noise")
-        #expect(abs(Self.mean(three) - Self.mean(clean)) < 0.5, "zero-mean within half a code")
+        #expect(abs(EmulsionTestCase.mean(three) - EmulsionTestCase.mean(clean)) < 0.5, "zero-mean within half a code")
+    }
+
+    /// Photo seeds run to 2^23; the float hash must still tell neighbouring large seeds apart (it lost the fraction of
+    /// seed·k before `seededOffset`, SeededHash.h). Correlation of the noise: measured below 0.05.
+    @Test(arguments: [(4_000_000.0, 4_000_001.0), (8_388_606.0, 8_388_607.0), (12_288.0, 16_384.0)])
+    func largeSeedsGiveIndependentNoise(seeds: (Double, Double)) throws {
+        let scene = SceneFixtures.flat(0.09, width: 1200, height: 900)
+        func noise(_ seed: Double) throws -> [Double] {
+            let grainy = Self.codes(try Self.render(scene, Self.adjust { ($0.grain, $0.seed) = (1, seed) }))
+            let clean = Self.codes(try Self.render(scene, Self.adjust { ($0.grain, $0.seed) = (0, seed) }))
+            return zip(Self.centre(grainy, width: 1200, height: 900, size: 200), Self.centre(clean, width: 1200, height: 900, size: 200))
+                .map { DigicamModel.luma($0) - DigicamModel.luma($1) }
+        }
+        let (a, b) = (try noise(seeds.0), try noise(seeds.1))
+        let r = GrainMeasurement.correlation(a, b)
+        #expect(abs(r) < 0.05, "seeds \(seeds): r \(r)")
     }
 
     /// Measured 5.02 codes (owner direction, MOV-149); period JPEGs read about 2.
@@ -286,7 +300,8 @@ struct DigicamTests {
         #expect(look.applying(to: photo).seed == 41)
     }
 
-    @Test func preProcessFilmRecipesRoundTripByteForByte() throws {
+    /// A format-1 film recipe reads as exactly these settings and re-encodes to the current format without loss.
+    @Test func preProcessFilmRecipesReadAsFilm() throws {
         let saved = """
             {
               "adjustments" : {
@@ -307,8 +322,19 @@ struct DigicamTests {
             }
             """
         let recipe = try Recipe.decode(Data(saved.utf8))
-        #expect(recipe.adjustments.process == .film)
-        #expect(String(decoding: try recipe.encoded(), as: UTF8.self) == saved)
+        var expected = Adjustments()
+        (expected.exposure, expected.warmth, expected.tint) = (1.2, 0.4, -0.2)
+        (expected.grain, expected.halation, expected.color, expected.highlights, expected.shadows) = (0.35, 0.35, 0, 0, 0)
+        (expected.process, expected.backing, expected.stock) = (.film, .remJet, .standard)
+        (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
+        #expect(recipe.adjustments == expected)
+        #expect(recipe.id == UUID(uuidString: "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11") && recipe.name == "Evening")
+        let rewritten = try recipe.encoded()
+        let object = try #require(try JSONSerialization.jsonObject(with: rewritten) as? [String: Any])
+        #expect(object["formatVersion"] as? Int == Recipe.formatVersion && Recipe.formatVersion == 3)
+        let reread = try Recipe.decode(rewritten)
+        #expect(reread == recipe && reread.adjustments == expected)
+        #expect(try Recipe.decode(reread.encoded()) == reread)
         #expect(throws: EmulsionError.recipeModelUnsupported) {
             try Recipe.decode(Data(saved.replacingOccurrences(of: "emulsion-default-v1", with: "emulsion-future-v1").utf8))
         }
