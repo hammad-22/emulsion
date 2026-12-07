@@ -43,9 +43,14 @@ enum Halation {
     /// The single-bounce profile R(θ)·cos^(4+m)θ with tan θ = r / 2t, at `radius` mm from the source; unnormalized
     /// (the kernel weights are).
     static func profile(radiusMillimetres radius: Double) -> Double {
-        let u = radius / (2 * baseThicknessMillimetres)
+        profile(radiusMillimetres: radius, baseThicknessMillimetres: baseThicknessMillimetres, forwardExponent: forwardExponent)
+    }
+
+    /// `profile(radiusMillimetres:)` for base thickness `t` and forward exponent `m` (the lab's tuning passes its own).
+    static func profile(radiusMillimetres radius: Double, baseThicknessMillimetres t: Double, forwardExponent m: Double) -> Double {
+        let u = radius / (2 * t)
         let cosTheta = 1 / (1 + u * u).squareRoot()
-        return backReflectance(sinTheta: u * cosTheta) * pow(cosTheta, 4 + forwardExponent)
+        return backReflectance(sinTheta: u * cosTheta) * pow(cosTheta, 4 + m)
     }
 
     /// Where the profile peaks: the critical angle's radius 2t·tan θc = 2t/√(n² − 1).
@@ -75,20 +80,24 @@ enum Halation {
     }
 
     /// Sub-samples per cell side when integrating the profile over a tap's cell.
-    private static let cellSamples = 8
-    /// Pitches kept, most recently used last: the 40 µm grid and a few image pitches coarser than it (thumbnails).
-    private static let cachedPitches = 8
-    /// Keyed by the exact pitch, so a render's weights never depend on which pitch was cached first.
-    private static let weightCache = Mutex<[(pitch: Double, weights: KernelWeights)]>([])
+    static let cellSamples = 8
+    /// Pitches kept: the 40 µm grid and a few image pitches coarser than it (thumbnails). Keyed by the exact pitch, so a
+    /// render's weights never depend on which pitch was cached first.
+    private static let weightCache = KernelWeightCache<Double>(capacity: 8)
 
     static func kernelWeights(pitchMillimetres pitch: Double) -> KernelWeights {
-        let cached = weightCache.withLock { cache -> KernelWeights? in
-            guard let index = cache.firstIndex(where: { $0.pitch == pitch }) else { return nil }
-            cache.append(cache.remove(at: index))
-            return cache.last?.weights
+        weightCache.weights(for: pitch) {
+            integratedWeights(
+                pitchMillimetres: pitch, radius: Int((supportRadiusMillimetres / pitch + 0.5).rounded(.up)),
+                supportRadiusMillimetres: supportRadiusMillimetres, profile: profile(radiusMillimetres:))
         }
-        if let cached { return cached }
-        let radius = Int((supportRadiusMillimetres / pitch + 0.5).rounded(.up))
+    }
+
+    /// The taps of `profile` (of the radius in mm) on a grid of `pitch` mm out to `radius` taps: each its integral over
+    /// the tap's cell (`cellSamples`² samples) inside `support` mm, normalized to sum 1.
+    static func integratedWeights(
+        pitchMillimetres pitch: Double, radius: Int, supportRadiusMillimetres support: Double, profile: (Double) -> Double
+    ) -> KernelWeights {
         let side = 2 * radius + 1
         var values = [Double](repeating: 0, count: side * side)
         for j in -radius...radius {
@@ -99,19 +108,40 @@ enum Halation {
                         let x = (Double(i) + (Double(sx) + 0.5) / Double(cellSamples) - 0.5) * pitch
                         let y = (Double(j) + (Double(sy) + 0.5) / Double(cellSamples) - 0.5) * pitch
                         let r = (x * x + y * y).squareRoot()
-                        if r <= supportRadiusMillimetres { sum += profile(radiusMillimetres: r) }
+                        if r <= support { sum += profile(r) }
                     }
                 }
                 values[(j + radius) * side + i + radius] = sum
             }
         }
         let total = values.reduce(0, +)
-        let weights = KernelWeights(radius: radius, values: values.map { Float($0 / total) })
-        weightCache.withLock { cache in
-            cache.append((pitch, weights))
-            if cache.count > cachedPitches { cache.removeFirst(cache.count - cachedPitches) }
+        return KernelWeights(radius: radius, values: values.map { Float($0 / total) })
+    }
+
+    /// Kernel weights by key, most recently used last, at most `capacity`.
+    final class KernelWeightCache<Key: Equatable & Sendable>: Sendable {
+        private let capacity: Int
+        private let entries = Mutex<[(key: Key, weights: KernelWeights)]>([])
+
+        init(capacity: Int) { self.capacity = capacity }
+
+        var count: Int { entries.withLock { $0.count } }
+
+        /// The cached weights for `key`, else `make()`'s, kept. `make` runs outside the lock.
+        func weights(for key: Key, make: () -> KernelWeights) -> KernelWeights {
+            let cached = entries.withLock { cache -> KernelWeights? in
+                guard let index = cache.firstIndex(where: { $0.key == key }) else { return nil }
+                cache.append(cache.remove(at: index))
+                return cache.last?.weights
+            }
+            if let cached { return cached }
+            let weights = make()
+            entries.withLock { cache in
+                cache.append((key, weights))
+                if cache.count > capacity { cache.removeFirst(cache.count - capacity) }
+            }
+            return weights
         }
-        return weights
     }
 
     /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to 0…`maxReturn`;
@@ -128,9 +158,13 @@ enum Halation {
     }
 
     /// The film kernels' `k` and the rows of `model`'s inverse sensitivity, which carry the change of
-    /// layer exposure back to the light highlight chroma retention sees.
-    static func kernelArguments(for model: FilmModel, amount: Double, backing: AntihalationBacking) -> [CIVector] {
-        [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)] + model.inverseSensitivityRows
+    /// layer exposure back to the light highlight chroma retention sees. `tuning`: the lab build's (`Halation+Tuning`).
+    static func kernelArguments(
+        for model: FilmModel, amount: Double, backing: AntihalationBacking, tuning: HalationTuning = .approved
+    ) -> [CIVector] {
+        guard tuning == .approved else { return tunedKernelArguments(for: model, amount: amount, backing: backing, tuning: tuning) }
+        return [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)]
+            + model.inverseSensitivityRows
     }
 
     /// The pixels of `extent` (rounded out to whole pixels) that the reflection at its edges (kernel

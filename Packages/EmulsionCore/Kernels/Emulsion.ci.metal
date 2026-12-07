@@ -491,7 +491,8 @@ float grainValueNoise(float2 p, float seed, float shift) {
     return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
 }
 // The looks' grain (Kernels+Grain.swift), judged by eye against the owner's film (artistic): the original two-octave value-noise grain (before MOV-162) on
-// cube-root lightness with four changes, the owner's pick of 15 Nov 2026 (docs/DECISIONS.md).
+// cube-root lightness with four changes, the owner's pick of 15 Nov 2026 (docs/DECISIONS.md). `PrintGrainTuning` mirrors the
+// shape constants as its approved values (MOV-179).
 // Softer specks: a third, coarser octave (cells 1.7× wider) in the noise, at most about 2 px at 2400 px.
 constant float printGrainCoarseScale=1.0/1.7, printGrainCoarseWeight=0.7;
 // Keeps the per-pixel spread of the three-octave noise equal to the original grain's two octaves: √(1.25 / (1.25 + 0.49)).
@@ -516,26 +517,68 @@ float printGrainTone(float L) {
           *(printGrainTonePeak-printGrainToneFallDepth*smoothstep(printGrainToneFall.x,printGrainToneFall.y,L))
           *(1.0-smoothstep(printGrainToneTop.x,printGrainToneTop.y,L));
 }
+// Lab tone (MOV-179): `printGrainTone` with its shadow rise and highlight fall as arguments; a copy, so `printGrainTone`
+// keeps its folded constants. At rise printGrainToneRise.y and fall printGrainToneFallDepth it is `printGrainTone`.
+float printGrainToneShaped(float L, float shadowRise, float highlightFall) {
+    return smoothstep(printGrainToneRise.x,shadowRise,L)
+          *(printGrainTonePeak-highlightFall*smoothstep(printGrainToneFall.x,printGrainToneFall.y,L))
+          *(1.0-smoothstep(printGrainToneTop.x,printGrainToneTop.y,L));
+}
+// Lab tone balance (MOV-179, artistic): tilts the tone toward the darks (balance < 0) or brights (> 0) by up to
+// ±printGrainToneBalanceDepth across lightness printGrainToneBalanceLow…High; exactly 1 at balance 0.
+constant float printGrainToneBalanceLow=0.2, printGrainToneBalanceHigh=0.8, printGrainToneBalanceDepth=0.8;
+float printGrainToneBalance(float L, float balance) {
+    float tilt=2.0*smoothstep(printGrainToneBalanceLow,printGrainToneBalanceHigh,L)-1.0;
+    return max(1.0+balance*tilt*printGrainToneBalanceDepth,0.0);
+}
+// The grain's body, shared by `printGrain` and the lab's `printGrainLab`: a macro, not a function, because Metal's fast
+// math folds constants differently once they pass through a function's parameters, and `printGrain` must expand to
+// exactly the expressions it had before the lab kernel existed (bit-identical renders, MOV-179).
+// Expects `sample`, `params` and `dest` in scope; `TONE` may read `L`, defined in the body.
+#define PRINT_GRAIN_BODY(FINE_WEIGHT, COARSE_SCALE, COARSE_WEIGHT, COARSE_KNEE, COARSE_NORM, SPECK_BASE, SPECK_SPREAD, \
+    SPECK_NORM, COLOR_HINT, STRENGTH, TONE) \
+    float a=sample.a; \
+    float3 rgb=sample.rgb/max(a,1e-6); \
+    float Y=max(lumaSRGB(rgb),0.0); \
+    float L=pow(Y,1.0/3.0); \
+    float2 p=dest.coord()/params.y; \
+    float seed=params.z; \
+    float fine=(grainValueNoise(p,seed,0.0)+FINE_WEIGHT*grainValueNoise(p*2.03+17.0,seed,1.7))*printGrainNoiseGain; \
+    float coarse=COARSE_WEIGHT*printGrainNoiseGain*grainValueNoise(p*COARSE_SCALE+53.0,seed,2.9); \
+    float h=seededHash(floor(dest.coord()),seed,5.3)*.5+.5; \
+    float speck=(SPECK_BASE+SPECK_SPREAD*h*h)*SPECK_NORM; \
+    float unit=STRENGTH*params.w*TONE; \
+    float n=(params.x*fine+min(params.x,COARSE_KNEE)*coarse)*COARSE_NORM*speck; \
+    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0))*printGrainNoiseGain; \
+    float3 color=(m-(m.x+m.y+m.z)/3.0)*COLOR_HINT*params.x; \
+    float3 Lc=max(L+unit*(n+color),0.0); \
+    float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0); \
+    return float4(rgb*ratio*a,a);
 // Grain on the printed picture (working space, premultiplied → same). `params` = (amount, cell size in pixels, seed,
 // amplitude correction for sub-pixel cells, so a small preview and the full-size export carry matching grain).
 extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
-    float a=sample.a;
-    float3 rgb=sample.rgb/max(a,1e-6);
-    float Y=max(lumaSRGB(rgb),0.0);
-    float L=pow(Y,1.0/3.0);
-    float2 p=dest.coord()/params.y;
-    float seed=params.z;
-    float fine=(grainValueNoise(p,seed,0.0)+.5*grainValueNoise(p*2.03+17.0,seed,1.7))*printGrainNoiseGain;
-    float coarse=printGrainCoarseWeight*printGrainNoiseGain*grainValueNoise(p*printGrainCoarseScale+53.0,seed,2.9);
-    float h=seededHash(floor(dest.coord()),seed,5.3)*.5+.5;
-    float speck=(printGrainSpeckBase+printGrainSpeckSpread*h*h)*printGrainSpeckNorm;
-    float unit=printGrainStrength*params.w*printGrainTone(L);
-    float n=(params.x*fine+min(params.x,printGrainCoarseKnee)*coarse)*printGrainCoarseNorm*speck;
-    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0))*printGrainNoiseGain;
-    float3 color=(m-(m.x+m.y+m.z)/3.0)*printGrainColorHint*params.x;
-    float3 Lc=max(L+unit*(n+color),0.0);
-    float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0);
-    return float4(rgb*ratio*a,a);
+    PRINT_GRAIN_BODY(.5, printGrainCoarseScale, printGrainCoarseWeight, printGrainCoarseKnee, printGrainCoarseNorm,
+        printGrainSpeckBase, printGrainSpeckSpread, printGrainSpeckNorm, printGrainColorHint, printGrainStrength, printGrainTone(L))
+}
+// The lab build's grain (MOV-179, Kernels+LabGrain.swift): `printGrain` with its shape as arguments, grouped by meaning.
+// `coarseShape` = (coarse octave weight, its norm, 1 / coarse cell scale, coarse knee); `speckShape` = (speck base,
+// speck spread, their norm, fine octave weight); `tone` = (strength, tone balance −1…1, shadow rise, highlight fall);
+// `colorHint` = the share of the grain that differs between layers. At the approved values it differs from
+// `printGrain` by float rounding only.
+extern "C" float4 printGrainLab(coreimage::sample_t sample, float4 params, float4 coarseShape, float4 speckShape, float4 tone,
+    float colorHint, coreimage::destination dest) {
+    PRINT_GRAIN_BODY(speckShape.w, coarseShape.z, coarseShape.x, coarseShape.w, coarseShape.y, speckShape.x, speckShape.y,
+        speckShape.z, colorHint, tone.x,
+        (printGrainToneShaped(L,tone.z,tone.w)*printGrainToneBalance(L,tone.y)))
+}
+#undef PRINT_GRAIN_BODY
+
+// The lab build's isolated-effect view (MOV-179, Renderer+LabViews.swift; mirror `LabIsolatedEffect.view`): `flat` +
+// `gain`·(`effectOn` − `effectOff`), both renders display light in the working space, opaque → opaque. Signed, which
+// Core Image's CISubtractBlendMode is not (it clamps the difference at 0).
+extern "C" float4 labDifference(coreimage::sample_t effectOn, coreimage::sample_t effectOff, float gain, float flat,
+    coreimage::destination dest) {
+    return float4(flat+gain*(effectOn.rgb-effectOff.rgb),1.0);
 }
 
 // Scan toning (ScanToning.swift; names match); artistic, see docs/ENGINE.md.

@@ -4,28 +4,47 @@ import Foundation
 extension Kernels {
     /// The halation glow over `scene`: its layer exposure, boosted by the clipped-highlight `estimate`, convolved with
     /// the profile (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are
-    /// coarser) and returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation").
+    /// coarser) and returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation"). `tuning`: the lab build's
+    /// (`Halation+Tuning`).
     func halationGlow(
         of scene: CIImage, model: FilmModel, saturation: Double,
         estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil,
-        pitch: Double = Halation.workingPitchMillimetres
+        pitch: Double = Halation.workingPitchMillimetres, tuning: HalationTuning = .approved
     ) throws -> CIImage {
-        let extent = scene.extent
-        let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
-        let source: CIImage
-        if let estimate {
-            source = try run(
-                halationSourceClipped, extent,
-                [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
-                    + [CIVector(estimate.energy), CIVector(Halation.litArgument)])
-        } else {
-            source = try run(halationSource, extent, [scene] + exposure)
+        guard tuning == .approved else {
+            return try tunedHalationGlow(
+                of: scene, model: model, saturation: saturation, estimate: estimate, pitch: pitch, tuning: tuning)
         }
-        let pixelPitch = Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height))
-        let factor = max(1, pitch / pixelPitch)
+        let clipped = estimate.map { (light: $0.highlights.light, surround: $0.highlights.surround, energy: $0.energy) }
+        let source = try glowSource(of: scene, model: model, saturation: saturation, clipped: clipped, lit: Halation.litArgument)
+        let extent = scene.extent
+        return try convolvedOnFilm(
+            source, pixelPitch: Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height)), workingPitch: pitch,
+            weights: Halation.kernelWeights(pitchMillimetres:))
+    }
+
+    /// The glow's source over `scene`'s extent: its layer exposure, boosted by the `clipped` light, its surround and
+    /// `energy` (`halationSourceClipped`, with `lit`) when given.
+    func glowSource(
+        of scene: CIImage, model: FilmModel, saturation: Double,
+        clipped: (light: CIImage, surround: CIImage, energy: SIMD4<Double>)?, lit: SIMD4<Double>
+    ) throws -> CIImage {
+        let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
+        guard let clipped else { return try run(halationSource, scene.extent, [scene] + exposure) }
+        return try run(
+            halationSourceClipped, scene.extent,
+            [scene, clipped.light, clipped.surround] + exposure + [CIVector(clipped.energy), CIVector(lit)])
+    }
+
+    /// `source` (pixels of `pixelPitch` mm on the film) convolved with `weights` (of the grid's pitch) on a grid of
+    /// `workingPitch` mm, or its own pixels when they are coarser, and returned bilinearly over its extent.
+    func convolvedOnFilm(
+        _ source: CIImage, pixelPitch: Double, workingPitch: Double, weights: (Double) -> Halation.KernelWeights
+    ) throws -> CIImage {
+        let extent = source.extent
+        let factor = max(1, workingPitch / pixelPitch)
         let grid = factor > 1 ? try tentAveraged(source, factor: factor) : source
-        let weights = Halation.kernelWeights(pitchMillimetres: pixelPitch * factor)
-        let glow = try convolved(grid, weights)
+        let glow = try convolved(grid, weights(pixelPitch * factor))
         guard factor > 1 else { return glow }
         return glow.clampedToExtent()
             .transformed(
@@ -65,7 +84,7 @@ extension Kernels {
     }
 
     /// `grid` convolved with `weights` (kernel `halationConvolution`), reflected at its edges, over its extent.
-    private func convolved(_ grid: CIImage, _ weights: Halation.KernelWeights) throws -> CIImage {
+    func convolved(_ grid: CIImage, _ weights: Halation.KernelWeights) throws -> CIImage {
         let taps = weights.taps
         let mirrored = try mirroredToInfinity(grid, about: grid.extent)
         let reach = CGFloat(weights.radius)

@@ -58,9 +58,9 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public static let balanceRange = -1.0...1.0
     public static let amountRange = 0.0...1.0
     static let ratingRange = -2.0...2.0
-    static let highlightEnergyRange = 0.0...10.0
+    public static let highlightEnergyRange = 0.0...10.0
     /// The light leak's variations: whole numbers the kernel holds exactly.
-    static let lightLeakVariationRange = 0...(LightLeak.variationCount - 1)
+    public static let lightLeakVariationRange = 0...(LightLeak.variationCount - 1)
 
     /// The default edit in `process`, where Reset returns a control: the digicam process has its own Noise and Processing.
     public static func defaults(for process: RenderProcess) -> Adjustments {
