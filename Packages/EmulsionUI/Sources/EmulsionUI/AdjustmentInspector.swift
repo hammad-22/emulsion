@@ -30,8 +30,12 @@ public struct AdjustmentInspector: View {
                             .font(.footnote.weight(.semibold))
                             .textCase(.uppercase)
                             .accessibilityAddTraits(.isHeader)
-                        ForEach(section.controls(whiteBalanceAsShot: whiteBalanceAsShot)) { control in
+                        ForEach(section.controls(whiteBalanceAsShot: whiteBalanceAsShot, process: adjustments.process)) { control in
                             AdjustmentRuler(control: control, adjustments: $adjustments, isCompact: true)
+                            if control.shuffleAccessibilityLabel != nil {
+                                ShuffleButton(control: control, adjustments: $adjustments)
+                                    .font(.subheadline.weight(.medium))
+                            }
                         }
                     }
                 }

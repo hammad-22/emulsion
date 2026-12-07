@@ -55,20 +55,20 @@ public final class Renderer: @unchecked Sendable {
 
     private func renderFilm(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
         let extent = negative.image.extent
-        let scene = exposedScene(negative, a)
-        // The estimate reads a preview's attached clipped highlights, else the scene's own.
+        let scene = try exposedScene(negative, a)
+        // The estimate reads a preview's attached clipped highlights, else the developed light's (never the leak's).
         var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
         if a.usesClippedHighlightEstimate, let clipLevel = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         {
-            let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: scene, clipLevel: clipLevel)
+            let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: negative.image, clipLevel: clipLevel)
             estimate = (energy, highlights)
         }
         // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
         // (`Kernels.printGrain`).
         let glow =
             a.halation > 0 ? try kernels.halationGlow(of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate) : nil
-        var image = try filmPrint(negative, glow: glow, a)
+        var image = try filmPrint(negative, exposed: scene, glow: glow, a)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
@@ -79,17 +79,19 @@ public final class Renderer: @unchecked Sendable {
         return image.cropped(to: extent)
     }
 
-    /// The scene light the negative is exposed to; the MOV-150 hook, see docs/ENGINE.md, "Exposed scene".
-    func exposedScene(_ negative: Negative, _ a: Adjustments) -> CIImage {
-        negative.image
+    /// The scene light the negative is exposed to: the developed light plus a light leak, if any (docs/ENGINE.md,
+    /// "Exposed scene").
+    func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
+        guard a.lightLeak > 0 else { return negative.image }
+        return try kernels.lightLeaked(negative.image, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation)
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
     /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
-    /// into the exposure and printer-light arguments.
-    func filmPrint(_ negative: Negative, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
-        let scene = exposedScene(negative, a)
+    /// into the exposure and printer-light arguments. `exposed` is `exposedScene(negative, a)` when the caller has it.
+    func filmPrint(_ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, _ a: Adjustments) throws -> CIImage {
+        let scene = try exposed ?? exposedScene(negative, a)
         let extent = scene.extent
         let model = a.model
         let film = model.kernelArguments(
@@ -102,11 +104,13 @@ public final class Renderer: @unchecked Sendable {
         let ends = relative ? model.relativeArguments : []
         guard let glow else {
             return try kernels.run(
-                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent, [scene] + film + ends)
+                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent,
+                (relative ? [scene, negative.image] : [scene]) + film + ends)
         }
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
-            [scene, glow] + film + ends + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing))
+            (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
+                + Halation.kernelArguments(for: model, amount: a.halation, backing: a.backing))
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is

@@ -73,11 +73,15 @@ extension RegressionCase {
                 name: "gradient.localtone-contrast", scene: gradient, adjustments: adjust { ($0.highlights, $0.shadows) = (-0.8, -0.8) }),
             RegressionCase(name: "gradient.default-look", scene: gradient, adjustments: defaultLook),
             RegressionCase(name: "gradient.grain", scene: gradient, adjustments: adjust { ($0.grain, $0.seed) = (1, 3) }),
+            RegressionCase(name: "gradient.light-leak", scene: gradient, adjustments: tungsten800Bands),
         ]
     }()
 
     /// The curated "Tungsten 800" look (MOV-148) with a fixed seed.
     static let tungsten800 = adjust(CuratedLooks.tungsten800) { $0.seed = 7 }
+    /// Tungsten 800 with a light leak (MOV-150): on a 4:3 frame variation 74 is a loading band, 156 a deep loading fog.
+    static let tungsten800Bands = adjust(tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, 74) }
+    static let tungsten800Fog = adjust(tungsten800) { ($0.lightLeak, $0.lightLeakVariation) = (0.6, 156) }
 
     /// A lamp clipped as a night RAW file clips it: a point at the clip level (2.0, about the brightest pixels of the
     /// iPhone night DNGs the look was tuned on) on a dark background.
@@ -115,15 +119,16 @@ extension RegressionCase {
             RegressionCase(
                 name: "\(scene.rawValue).localtone", scene: { try scene.image() },
                 adjustments: adjust { ($0.highlights, $0.shadows) = (0.5, 0.4) }, thresholds: VisualRegression.photoLocalToneThresholds),
-        ] + (scene == .iphone12ProRAW ? [tungsten800Photo(scene)] : [])
+        ] + (scene == .iphone12ProRAW ? [tungsten800Photo(scene), tungsten800Photo(scene, leak: true)] : [])
     }
 
     /// The frozen iPhone photo is scene light developed as shot, so the stock's film balance (a RAW develop setting)
     /// doesn't reach it; the rest of the look does. Clip level 2^(BaselineExposure + anchor) = 2^(−0.30 + 1.01): the
     /// CC0 original's BaselineExposure read through CIRAWFilter, and its anchor in `Scenes/PROVENANCE.md`.
-    private static func tungsten800Photo(_ scene: RealScene) -> RegressionCase {
+    private static func tungsten800Photo(_ scene: RealScene, leak: Bool = false) -> RegressionCase {
         RegressionCase(
-            name: "\(scene.rawValue).tungsten800", scene: { try scene.image() }, adjustments: tungsten800,
+            name: "\(scene.rawValue).tungsten800\(leak ? "-light-leak" : "")", scene: { try scene.image() },
+            adjustments: leak ? tungsten800Fog : tungsten800,
             thresholds: VisualRegression.photoThresholds, clipLevel: pow(2, -0.30 + 1.01))
     }
 

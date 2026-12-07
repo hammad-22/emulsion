@@ -40,9 +40,11 @@ final class PerformanceProbe: XCTestCase {
         tungsten800.seed = a.seed
         var withoutEstimate = tungsten800
         withoutEstimate.highlightEnergyStops = 0
+        var leaked = tungsten800
+        (leaked.lightLeak, leaked.lightLeakVariation) = (0.6, 4)
         for (label, adj) in [
             ("look only", Adjustments.neutral), ("full", a), ("tungsten 800", tungsten800),
-            ("tungsten 800 without the clipped-highlight estimate", withoutEstimate),
+            ("tungsten 800 without the clipped-highlight estimate", withoutEstimate), ("tungsten 800 with light leak 0.6", leaked),
         ] {
             let times = try Self.milliseconds(runs: 5) {
                 // Viewfinder frames go through the viewfinder's own render, as in the app.
