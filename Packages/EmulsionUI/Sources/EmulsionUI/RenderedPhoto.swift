@@ -11,6 +11,8 @@ import SwiftUI
 /// Re-renders when the edit or size changes, keeping the last image so slider drags don't flash
 /// and showing each render that finishes during a drag (`RenderOrder`), at the service's priority for its size, and
 /// once more when a render was made while the photo's clipped light was being measured (`RenderService.refinableImage`).
+/// The lab build (MOV-189) sets `renderVariant` around it to render with its tuning, show one effect alone, or show another
+/// edit instead of the original; the main app never sets it.
 public struct RenderedPhoto: View {
     private let url: URL
     private let adjustments: Adjustments
@@ -20,6 +22,7 @@ public struct RenderedPhoto: View {
 
     @Environment(\.renderService) private var renderService
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.renderVariant) private var renderVariant
     @State private var image: CGImage?
     @State private var failed = false
     @State private var renderScale: CGFloat = 1
@@ -36,7 +39,9 @@ public struct RenderedPhoto: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            let request = Request(url: url, adjustments: adjustments, showsOriginal: showsOriginal, pixels: pixels(for: proxy.size))
+            let request = Request(
+                url: url, adjustments: adjustments, showsOriginal: showsOriginal, pixels: pixels(for: proxy.size),
+                variant: showsOriginal ? renderVariant : renderVariant.withoutComparison)
             content(request)
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .task(id: request, priority: RenderService.priority(forMaxDimension: request.pixels)) { await render(request) }
@@ -92,11 +97,13 @@ public struct RenderedPhoto: View {
     }
 
     private func cachedThumbnail(_ request: Request) -> CGImage? {
-        request.showsOriginal ? nil : renderService.cachedThumbnail(request.url, request.adjustments, maxDimension: request.pixels)
+        guard request.isWholeEdit else { return nil }
+        return renderService.cachedThumbnail(request.url, request.adjustments, maxDimension: request.pixels, tuning: request.variant.tuning)
     }
 
     private func latestEdit(_ request: Request) -> CGImage? {
-        request.showsOriginal ? nil : renderService.latestRender(request.url)
+        guard request.isWholeEdit else { return nil }
+        return renderService.latestRender(request.url, request.adjustments, tuning: request.variant.tuning)
     }
 
     /// Longest side of the frame in pixels, so the preview is sharp but no larger than shown.
@@ -108,10 +115,14 @@ public struct RenderedPhoto: View {
         guard request.pixels > 0 else { return }
         let ticket = order.begin()
         do {
-            let (rendered, refinement) =
-                request.showsOriginal
-                ? (try await renderService.original(request.url, maxDimension: request.pixels), nil)
-                : try await renderService.refinableImage(request.url, request.adjustments, maxDimension: request.pixels)
+            guard let (adjustments, variant) = Self.shownEdit(request) else {
+                let original = try await renderService.original(request.url, maxDimension: request.pixels)
+                guard order.shouldShow(ticket) else { return }
+                (image, failed) = (original, false)
+                return
+            }
+            let (rendered, refinement) = try await renderService.refinableImage(
+                request.url, adjustments, maxDimension: request.pixels, variant: variant)
             guard order.shouldShow(ticket) else { return }
             image = rendered
             failed = false
@@ -119,7 +130,7 @@ public struct RenderedPhoto: View {
             guard let refinement else { return }
             await refinement.value
             try Task.checkCancellation()
-            let refined = try await renderService.image(request.url, request.adjustments, maxDimension: request.pixels)
+            let refined = try await renderService.image(request.url, adjustments, maxDimension: request.pixels, variant: variant)
             guard order.shouldShow(ticket) else { return }
             image = refined
         } catch is CancellationError {
@@ -128,10 +139,36 @@ public struct RenderedPhoto: View {
         }
     }
 
+    /// The edit to render and how: the request's own, or while showing the original, the lab's comparison edit in
+    /// its place; nil for the original itself.
+    private static func shownEdit(_ request: Request) -> (Adjustments, RenderVariant)? {
+        guard request.showsOriginal else { return (request.adjustments, request.variant) }
+        return request.variant.comparison.map { ($0.adjustments, RenderVariant(tuning: $0.tuning)) }
+    }
+
     private struct Request: Equatable {
         let url: URL
         let adjustments: Adjustments
         let showsOriginal: Bool
         let pixels: CGFloat
+        /// Only while showing the original does the lab's comparison matter, so changing it doesn't restart the edit's
+        /// render.
+        let variant: RenderVariant
+
+        /// The edit as a whole photo: not the original, not one effect alone.
+        var isWholeEdit: Bool { !showsOriginal && variant.isolating == nil }
     }
+}
+
+extension RenderVariant {
+    fileprivate var withoutComparison: RenderVariant {
+        var render = self
+        render.comparison = nil
+        return render
+    }
+}
+
+extension EnvironmentValues {
+    /// How `RenderedPhoto` renders in the lab build (MOV-189); `RenderVariant.standard`, the main app's render, elsewhere.
+    @Entry public var renderVariant = RenderVariant.standard
 }
