@@ -15,9 +15,12 @@ public final class LabSession {
     /// Whether this session made `editor`, and so closes it; an editor screen's own session stays open.
     private let ownsEditor: Bool
 
-    /// The tuning being judged; stored in the sidecar.
+    /// The tuning being judged; stored in the sidecar, and what the editor's Save to Photos develops with.
     public private(set) var tuning: LabTuning {
-        didSet { sidecar.update(photo.id) { [tuning] in $0.tuning = tuning } }
+        didSet {
+            editor.exportTuning = tuning
+            sidecar.update(photo.id) { [tuning] in $0.tuning = tuning }
+        }
     }
     public var slots: LabSlots {
         didSet { sidecar.update(photo.id) { [slots] in $0.slots = slots } }
@@ -66,6 +69,7 @@ public final class LabSession {
         self.measurements = measurements
         let saved = sidecar.data(for: photo.id)
         tuning = saved.tuning
+        editor.exportTuning = saved.tuning
         slots = saved.slots
         holdMode = saved.holdMode
         rememberedLook = saved.lookID.flatMap { id in Self.looks.first { $0.id == id } }
@@ -83,7 +87,16 @@ public final class LabSession {
     /// The look the reference values are: the one last applied in the editor (here or on the editor's own screen), else
     /// the first the edit matches, else the one this photo was last left on.
     public var look: Recipe? {
-        editor.appliedLook ?? Self.looks.first { $0.matches(editor.adjustments) } ?? rememberedLook
+        editor.appliedLook.map(known) ?? Self.looks.first { $0.matches(editor.adjustments) } ?? rememberedLook
+    }
+
+    /// The lab's own copy of `recipe` when it is one of `looks` saved again under a new ID (as the lab seeds the
+    /// provisional look into the recipe store): same name, same values. Else `recipe`.
+    private func known(_ recipe: Recipe) -> Recipe {
+        let current = editor.adjustments
+        return Self.looks.first { $0.id == recipe.id }
+            ?? Self.looks.first { $0.name == recipe.name && $0.applying(to: current) == recipe.applying(to: current) }
+            ?? recipe
     }
     public var url: URL { editor.url }
 
@@ -177,11 +190,12 @@ public final class LabSession {
         return (image, try settings.encoded())
     }
 
-    /// Saves the lab's data and, when this session made its editor, closes that too. Call when the lab goes away.
+    /// Saves the lab's data and, when this session made its editor, closes that too; a screen's own editor goes back to
+    /// saving with the approved tuning. Call when the lab goes away.
     public func close() {
         rememberLook()
         sidecar.flush()
-        if ownsEditor { editor.close() }
+        if ownsEditor { editor.close() } else { editor.exportTuning = .approved }
     }
 
     private func rememberLook() {
