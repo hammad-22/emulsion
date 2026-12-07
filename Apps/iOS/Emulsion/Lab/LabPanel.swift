@@ -11,6 +11,7 @@
         @Binding var showsNumbers: Bool
 
         @Environment(\.dismiss) private var dismiss
+        @Environment(LabSidecarStore.self) private var sidecar
         @State private var tab = Tab.effect(.halation)
 
         var body: some View {
@@ -23,6 +24,10 @@
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                     .accessibilityIdentifier(AccessibilityID.labSections)
+                    // Lab data that can't be read or saved is otherwise lost without a word.
+                    if let error = sidecar.lastError {
+                        Text(error).font(.footnote).foregroundStyle(.red)
+                    }
                     switch tab {
                     case .effect(let group): EffectSection(session: session, group: group)
                     case .compare: LabCompareSection(session: session)
