@@ -1,6 +1,7 @@
 import EmulsionKit
 import EmulsionUI
 import SwiftUI
+import UIKit
 
 struct ViewfinderView<Accessory: View>: View {
     let model: CameraModel
@@ -90,6 +91,80 @@ private struct ShutterBlink: ViewModifier {
         } keyframes: { _ in
             LinearKeyframe(Self.peakOpacity, duration: Self.closeDuration)
             LinearKeyframe(0, duration: Self.openDuration)
+        }
+    }
+}
+
+@MainActor
+private final class ViewfinderDisplay {
+    let view = UIView()
+    private var zoom: LensOption?
+    private static let lensDissolveDuration = 0.22
+
+    init() {
+        view.backgroundColor = .black
+        view.layer.contentsGravity = .resizeAspect
+        // Taps go to SwiftUI's gesture, which knows the picture's size.
+        view.isUserInteractionEnabled = false
+    }
+
+    func show(_ frame: CameraModel.ViewfinderImage, animated: Bool) {
+        let layer = view.layer
+        if animated, let zoom, let nextZoom = frame.zoom, zoom != nextZoom {
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = Self.lensDissolveDuration
+            transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(transition, forKey: "lensDissolve")
+        }
+        zoom = frame.zoom
+        layer.contents = frame.image
+    }
+}
+
+private struct ViewfinderLayerView: UIViewRepresentable {
+    let display: ViewfinderDisplay
+
+    func makeUIView(context: Context) -> UIView { display.view }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+private struct CameraPausedView: View {
+    let interruption: CameraInterruption
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: symbol)
+        } description: {
+            Text(description)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.ultraThinMaterial)
+        .accessibilityIdentifier(AccessibilityID.cameraPaused)
+    }
+
+    private var symbol: String {
+        switch interruption {
+        case .systemPressure: "thermometer.high"
+        case .multipleForegroundApps: "rectangle.split.2x1"
+        case .inUseByAnotherApp, .other: "pause.circle"
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        switch interruption {
+        case .inUseByAnotherApp: "Camera in Use"
+        case .systemPressure: "Camera Cooling Down"
+        case .multipleForegroundApps, .other: "Camera Paused"
+        }
+    }
+
+    private var description: LocalizedStringKey {
+        switch interruption {
+        case .inUseByAnotherApp: "Another app is using the camera. It comes back when that app lets go."
+        case .multipleForegroundApps: "The camera works when Emulsion is the only app on screen."
+        case .systemPressure: "iPhone is too warm to use the camera. It comes back when it cools down."
+        case .other: "The camera comes back automatically."
         }
     }
 }
