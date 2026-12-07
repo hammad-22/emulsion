@@ -17,6 +17,9 @@ public final class EditSession {
     public private(set) var asShotWhiteBalance: CameraWhiteBalance?
     /// The look last applied in this session; nil until one is, and again after `reset()`.
     public private(set) var appliedLook: Recipe?
+    /// The engine tuning Save to Photos develops with: approved, unless the lab build is judging other values (MOV-179).
+    /// Never stored with the photo.
+    public var exportTuning: LabTuning = .approved
 
     private let store: PhotoStore
     @ObservationIgnored private(set) var pendingSave: Task<Void, Never>?
@@ -76,8 +79,12 @@ public final class EditSession {
 
     /// Develops at full resolution with the current edit and adds the result to Photos.
     public func saveToPhotos(format: Renderer.ExportFormat) async throws {
-        let data = try await store.renderService.export(url, adjustments, format: format)
-        try await PhotoLibrarySaver.save(data)
+        try await PhotoLibrarySaver.save(exportData(format: format))
+    }
+
+    /// What `saveToPhotos` adds to Photos.
+    func exportData(format: Renderer.ExportFormat) async throws -> Data {
+        try await store.renderService.export(url, adjustments, format: format, tuning: exportTuning)
     }
 
     private func scheduleSave() {
