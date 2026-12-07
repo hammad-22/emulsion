@@ -29,7 +29,7 @@
 3. **Our print stage is softer than Kodak's print film.** Comparing peak slope with peak slope, 2383 is about 1.6–1.8× steeper. But a naive refit alone would make the whole look far too contrasty, raising mid-gray display gamma from about 1.24 to about 1.8–2.0. It has to be done together with a printing-density negative and projector flare, as one tone-reproduction refit.
 4. **The red glow around lights (halation) depends on a specific film choice.** Modern cinema film has a backing that blocks it. The glow appears when that backing is removed. It should be an artistic switch, not always on.
 5. **Real film is sharper in some colors than others, and colors push against each other chemically.** These "organic" details are measurable from Kodak's data. They're what separate convincing emulation from a filter.
-6. **Grain depends on brightness and on each color layer.** A published physics model of grain gives us a ground truth to test our fast version against. A video standard (AV1) shows how to make grain efficient for video.
+6. **Grain depends on brightness and on each color layer.** Engine grain is artistic, judged by eye against real film: grain derived from Kodak's granularity curves and a scan-fitted model were tried and rejected by eye (MOV-30, MOV-162; `docs/FILM-THEORY.md` G-9). A video standard (AV1) shows how to make grain efficient for video.
 7. **The market is more crowded than first assumed.** Dehancer already ships a native iOS 26 app (iPhone and iPad) with log profiles and video editing. The physically based spektrafilm simulator now ships free in darktable, vkdt and a Resolve plugin. "Physically modeled" alone is not a moat. Our differentiation has to be proven through quality, ease and workflow, with a teardown of competitors on device and with interviews. To win colorists we must speak their language: printer points, standard color spaces, LUT export.
 
 **Recommended next steps** (details in §5; revised after review):
@@ -104,8 +104,8 @@ Each finding is laid out as: **What we learned** → **Evidence** → **What we'
   - Both are public PDFs from kodak.com.
 - **What we'll do.** Digitize these curves (manual chart tracing, with a documented method and accuracy check) and fit our model to them. Start with Vision3 250D (daylight), 500T (tungsten) and the 2383 print.
 - **Effort.** Medium: about 1–2 weeks for the first negative + print, including validation.
-- **Confidence.** High that the data exists; medium on digitization accuracy. The embedded charts are low-resolution rasters: the 2383 sensitometry chart is about 64 px per log-exposure unit. On the 250D chart, the camera-stop labels disagree with the log-exposure axis by about 6%. So we digitize against the log axis and report uncertainty in data units.
-- **Note.** Kodak's data is factual product information, but product names are trademarks. Legal should review how we name looks before launch; descriptive names like "Daylight negative / Cinema print" are the safe default.
+- **Confidence.** High that the data exists; medium on digitization accuracy. The embedded charts are low-resolution rasters: the 2383 sensitometry chart is about 64 px per log-exposure unit. On the 250D chart the printed camera-stop labels are unevenly placed (the earlier "about 6%" figure measured the labels; the stop ticks themselves agree with the log axis), and on the 500T chart the stop ticks imply about 4% more than log10 2 per stop (MOV-16, `docs/FILM-THEORY.md` §1.1). So we digitize against the log axis and report uncertainty in data units.
+- **Note.** Kodak's data is factual product information, but product names are trademarks. Legal should review how we name looks before launch; descriptive names like "Daylight negative / Cinema print" are the safe default. Model numbers can be marks too: CineStill says it registered the word marks "CineStill" and "800T" and asks that they never describe other products (https://cinestillfilm.com/pages/intellectual-property-policy, read Dec 2026). The policy also claims "800TUNGSTEN™" and mentions "800 Tungsten", which is closer still to our shipped look name "Tungsten 800" (`CuratedLooks.swift:51`). Flag for MOV-92: check that name and the brand-name test, which does not block "800T".
 
 ### F2 · A spectral simulation is a candidate quality jump (unproven), and it can be fast
 - **What we learned.**
@@ -144,9 +144,9 @@ Each finding is laid out as: **What we learned** → **Evidence** → **What we'
 - **Effort.** Medium (not the "quick win" first assumed). **Confidence.** High on the direction.
 
 ### F4 · Halation is a choice, not a constant
-- **What we learned.** Halation happens when light passes through the film, reflects off the back of the base, and re-exposes the emulsion from behind. In color negative film the red-sensitive layer is generally the one farthest from the lens, so the glow is red-orange. That's per the halation explainers cited below; Kodak's 250D sheet doesn't include a layer diagram. Kodak's cinema negatives traditionally have a black, carbon **rem-jet** backing that absorbs this light. Kodak's March 2026 VISION3 data sheets (50D, 250D, 200T, 500T) say "An Anti-halation undercoat replaces the traditional remjet backing layer" (https://www.kodak.com/en/motion/page/ahu-announcement/); the sheets make no quantitative halation claim (see `docs/FILM-THEORY.md` §6.1). The well-known red glow of stocks like CineStill 800T comes from removing that backing. Print film has its own anti-halation dye layer, so halation is a camera-negative trait.
+- **What we learned.** Halation happens when light passes through the film, reflects off the back of the base, and re-exposes the emulsion from behind. In color negative film the red-sensitive layer is generally the one farthest from the lens, so the glow is red-orange. That's per the halation explainers cited below; Kodak's 250D sheet doesn't include a layer diagram. Kodak's cinema negatives traditionally have a black, carbon **rem-jet** backing that absorbs this light. Kodak's March 2026 VISION3 data sheets (50D, 250D, 200T, 500T) say "An Anti-halation undercoat replaces the traditional remjet backing layer" (https://www.kodak.com/en/motion/page/ahu-announcement/); the sheets make no quantitative halation claim, and Kodak's filmmaker talking points say only that side-by-side comparisons showed AHU "controls halation even more successfully than remjet" (see `docs/FILM-THEORY.md` §6.1). The well-known red glow of stocks like CineStill 800T comes from removing that backing. Print film has its own anti-halation dye layer, so halation is a camera-negative trait.
 - **Evidence.**
-  - H-1-5207: "acetate safety base with rem-jet backing."
+  - H-1-5207 (Mar 2022): "acetate safety base with rem-jet backing." The Mar 2026 revision replaces it: "An Anti-halation undercoat replaces the traditional remjet backing layer."
   - H-1-2383 film-structure section: an anti-halation dye layer under the emulsion.
   - Analog.cafe and CineD explainers on the reflection mechanism and rem-jet removal. These are secondary sources, but they agree with each other.
 - **What we'll do.** A "Backing" style switch:
@@ -186,7 +186,7 @@ Each finding is laid out as: **What we learned** → **Evidence** → **What we'
   - FFmpeg's AV1 grain parameter documentation.
 - **What we'll do.**
   1. Grain v2: generated per color layer, with strength driven by each layer's density.
-  2. Use Newson's model offline as the **ground truth**; our fast GPU grain must match its statistics within about 10%.
+  2. Superseded: grain is now artistic, judged by eye against real film (`docs/FILM-THEORY.md` G-9). Density grain from Kodak's granularity curves (MOV-30) and a scan-fitted model (MOV-162) were tried and rejected by eye; Newson's model was never the ground truth, only an offline check of Selwyn's aperture scaling and the density dependence (§6.2).
   3. Video: AV1-style grain export isn't actionable on iOS without an AV1 encoder (unverified). Focus on how grain affects HEVC/ProRes bitrate.
 - **Effort.** Medium. **Confidence.** High on the approach.
 

@@ -2,7 +2,7 @@
 
 Emulsion is a film lab for colorists. It takes camera RAW, log and HDR video, and ordinary JPEG/HEIC/MP4. RAW and log are decoded into **scene light**; HLG is decoded as nominal scene light; ordinary JPEG/HEIC only gets an estimate of scene light, because the phone's rendering can't be undone, and is printed relative to itself (see [Input contracts](#input-contracts)). The result is printed through a modeled photochemical system. The look comes from a negative → print chain behaving like one. It is not a stack of filters or a LUT.
 
-The UI should stay simple, while the engine underneath is something a colorist can trust: it's measured, its stages are documented, and the GPU output is verified against a reference model.
+The UI should stay simple, while the engine underneath is something a colorist can trust: its stages are documented, each is labeled Modeled, Approximated (fitted to published datasheet curves and spectra counts here) or Artistic (`docs/FILM-THEORY.md` §7), and the GPU output is verified against a reference model.
 
 ## Architecture
 
