@@ -34,16 +34,18 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | VISION 2383/3383 | H-1-2383 | **Aug 2026** | Y | Y | Y | Y | Y | Status A; 1/500 s tungsten + Heat Absorbing Glass No. 2043 + Series 1700 filter; chart says "ECP-2D" while the text says ECP-2E; SS at D = 1.0; dye curves "Normalized dyes to form a visual neutral density of 1.0 for a xenon-arc viewing illuminant" (called peak-normalized in the page text, but plotted with peaks of about 0.81/0.88/1.09), with a Visual Neutral spectrum. The dye chart is redrawn at 577×593 px (was 401×390), the best source for MOV-17. | https://www.kodak.com/content/products-brochures/motion-picture/KODAK-VISION-Color-Print-Film-2383-3383-technical-information.pdf |
 | VISION 2383/3383 | H-1-2383 | Mar 2022 | Y | Y | Y | Y | Y | as above | https://www.kodak.com/content/products-brochures/Film/KODAK-VISION-Color-Print-Film-2383-3383-data-sheet.pdf |
-| VISION Premier 2393/3393 | H-1-2393 | Sept 1998 | Y | Y | N | Y | Y | curves unlabeled; LAD aim in Status A: 1.09/1.06/1.03; ECP-2B; "print density… about .1 higher than 2383" for soundtracks. Third-party copy. | https://www.cinematography.net/Files/VISPREM.PDF |
+| VISION Premier 2393/3393 | H-1-2393 | Sept 1998 | Y | Y | N | Y | Y | 4-page copy: curves unlabeled; LAD aim in Status A: 1.09/1.06/1.03; ECP-2B; "print density… about .1 higher than 2383" for soundtracks. Third-party copy. | https://www.cinematography.net/Files/VISPREM.PDF |
+| VISION Premier 2393/3393 | H-1-2393t | Sept 1998 | Y | Y | Y | Y | Y | The full 6-page sheet: "Densitometry: Status A" on the charts, and a Spectral-Dye-Density chart (yellow, magenta, cyan, visual neutral; ECP-2B) on p.5 that the 4-page copy lacks. Kodak's own URL is dead; archived copy and a university mirror. | https://web.archive.org/web/20040416165534id_/http://www.kodak.com:80/US/plugins/acrobat/en/motion/products/lab/h12393t.pdf (mirror: https://filmcolors.org/wp-content/uploads/2026/08/lab_h12393t.pdf) |
 | LAD for VISION print films | H-61b | © 1992 (PDF 2001) | Y (typical 2383 and 2393 curves, E.N.D.) | N | N | N | N | LAD patch = 1.0 visual density; Status A aim 1.09 R / 1.06 G / 1.03 B on 2383 and 2393; one printer light (0.025 log E) ≈ 0.07 print density near aim | https://www.kodak.com/content/products-brochures/Film/LAD-for-KODAK-VISION-Color-Print-Film-H-61b.pdf |
 
-No Kodak-hosted 2393 data sheet was found. Kodak's 2393 product page and resources page did not list one on 7 Nov 2026.
+No current Kodak-hosted 2393 data sheet was found. Kodak's 2393 product page and resources page did not list one on 7 Nov 2026; the full H-1-2393t survives only as an archived Kodak URL and a mirror (row above).
 
 ## Kodak other stocks
 
 | Stock | Document | Revision | Char | SS | Dye | MTF | Gran | Densitometry and conditions | URL |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| EKTACHROME 100D 5294/7294 (E-6 reversal) | Sell sheet K-1086.24.05.28.EN.01 | May 2024 | Y | Y | Y | Y | Y | Not read from the charts (raster). A full H-1 technical data sheet was not found (the guessed kodak.com URL returns 404). | https://www.kodak.com/content/products-brochures/Film/EKTACHROME-100D-sell-sheet-EN.pdf |
+| EKTACHROME 100D 5294/7294 (E-6 reversal) | H-1-5294 | Mar 2026 | Y | Y | Y | ? | Y | Kodak's technical information document (4 pages): spectral sensitivity and spectral dye-density charts, granularity against density; MTF not checked. Not read from the charts. The archived `EKTACHROME-100D-Technical-Data-EN.pdf` in the research folder is a 649-byte error page, not this sheet. | https://www.kodak.com/content/products-brochures/motion-picture/KODAK-EKTACHROME-100D-5294-7294-technical-information.pdf |
+| EKTACHROME 100D 5294/7294 (E-6 reversal) | Sell sheet K-1086.24.05.28.EN.01 | May 2024 | Y | Y | Y | Y | Y | Not read from the charts (raster). | https://www.kodak.com/content/products-brochures/Film/EKTACHROME-100D-sell-sheet-EN.pdf |
 | EASTMAN DOUBLE-X 5222/7222 (B&W) | H-1-5222 | Mar 2022 | Y | Y | N/A (silver) | Y | Y (single value) | Granularity "Read at a net diffuse visual density of 1.0, using a 48-micrometer aperture"; MTF "Diffuse Visual", developed in D-96; resolving power given | https://www.kodak.com/content/products-brochures/Film/DOUBLEX-Technical-Data-EN.pdf |
 
 ## Fujifilm (discontinued; third-party copies only)
@@ -60,14 +62,17 @@ Fujifilm ended motion-picture film production around 2013 and no longer hosts th
 | ETERNA 250D (8563) | same | same | Y | N | N | N | N | Status M; 5400 K, 1/50 s |
 | REALA 500D (8592) | same | same | Y | N | N | N | N | Status M; 5400 K, 1/50 s |
 | F-CP (positive) | same | same | Y | N | N | N | N | Status A; 2854 K, 1/100 s; aim R 1.10 / G 1.05 / B 1.05 for xenon projection; G and B shifted 1.0 log H |
-| **ETERNA-CP 3513DI** (positive) | same | same | Y | N | N | N | N | Status A; 2854 K tungsten 1/100 s through SC-41 + CC-90Y + CC-60M; aim R 1.10 / G 1.05 / B 1.05 for xenon projection; **"Curves G and B are shifted 1.0 Log H to avoid overlapping"**; no gamma stated |
+| **ETERNA-CP 3513DI** (positive) | same | same | Y | N | N | N | N | Status A; 2854 K tungsten 1/100 s through SC-41 + CC-90Y + CC-60M; aim R 1.10 / G 1.05 / B 1.05 for xenon projection; **"Curves G and B are shifted 1.0 Log H to avoid overlapping"**: by the curve spacing G is shifted 1.0 and B 2.0 log H from R (caption ambiguous; `FILM-THEORY.md` §4.3); no gamma stated |
 | ETERNA-CP 3521XD (positive) | same | same | Y | N | N | N | N | Status A; 2854 K, 1/100 s; G and B shifted 1.0 log H |
+| **ETERNA-CP 3513DI** (positive) | Leaflet KB-505E | © 2005 (print code SK·07·07) | Y | Y | Y | CTF | N | Same characteristic chart and shift caption as the manual, plus spectral density (dyes and gray), spectral sensitivity ("Density: 1.0 above minimum density") and a contrast transfer function (square-wave, not MTF) |
+| ETERNA Vivid 500 (8547) | Leaflet KB-0901E | © 2009 | Y | Y | Y | CTF | N | Spectral sensitivity at "Density: 0.40 above minimum density"; spectral density in Status M; 3200 K, SC-41 |
 | ETERNA 250 (8553) | *ETERNA 250 product information* | PDF dated Sept 2005 | N | N | N | N | N | Text only: EI 250 tungsten / 160 daylight; describes DIR-coupler and grain technologies |
 
 - Manual URL: https://www.theodoropoulos.info/attachments/076_fujifilm_motion_picture_film_manual.pdf (40 pages; also covers ETERNA-CI and ETERNA-RDI intermediates).
 - ETERNA 250 product info URL: https://cinematography.net/Files-2/ETERNA250_product_info.pdf
-- **Not found:** ETERNA Vivid 250D and Vivid 500 (not in this manual); any Fujifilm spectral sensitivity, dye density, MTF or granularity data. Brian Pritchard's datasheet page (https://brianpritchard.com/wp/british-motion-picture-laboratories/datasheets/) loaded but exposed no Fujifilm PDF links to a scripted fetch; it should be browsed by hand.
-- **3513 gamma:** the manual gives no gamma. The "ASC: 3513 gamma 2.6" quote stays unused until someone finds a primary source; a gamma can instead be measured from the manual's chart, after undoing the 1.0 log H shift.
+- Leaflet URLs: KB-505E https://web.archive.org/web/20101011155845id_/http://www.fujifilm.com:80/products/motion_picture/pdf/eterna_cp_type3513di.pdf; KB-0901E https://modusdever.com/assets/Manuais/fuji/eterna_vivid500.pdf (third-party copy). The manual has no spectral charts; these leaflets do.
+- **Not found:** ETERNA Vivid 250D; any Fujifilm MTF (the leaflets give square-wave CTF instead) or granularity curve. Brian Pritchard's datasheet page (https://brianpritchard.com/wp/british-motion-picture-laboratories/datasheets/) loaded but exposed no Fujifilm PDF links to a scripted fetch; it should be browsed by hand.
+- **3513 gamma:** the manual gives no gamma. The "ASC: 3513 gamma 2.6" quote stays unused until someone finds a primary source; a gamma can instead be measured from the chart, after undoing the shifts (G 1.0, B 2.0 log H from R).
 
 ## Standards used with these curves
 
