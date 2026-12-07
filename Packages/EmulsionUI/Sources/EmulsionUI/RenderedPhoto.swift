@@ -126,7 +126,8 @@ public struct RenderedPhoto: View {
             guard order.shouldShow(ticket) else { return }
             image = rendered
             failed = false
-            // Made without the photo's measured clipped light (MOV-148): once it's measured, render the edit again.
+            // Made without the photo's measured clipped light (MOV-148) or its map being measured (MOV-158): once it lands,
+            // render the edit again.
             guard let refinement else { return }
             await refinement.value
             try Task.checkCancellation()

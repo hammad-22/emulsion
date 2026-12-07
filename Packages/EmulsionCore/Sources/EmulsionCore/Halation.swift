@@ -144,9 +144,12 @@ enum Halation {
         }
     }
 
-    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to 0…`maxReturn`;
-    /// blue is 0, the yellow filter layer stops blue above the green and red layers.
-    static func layerReturn(amount: Double, backing: AntihalationBacking, greenShare: Double) -> SIMD3<Double> {
+    /// k per layer (red, green, blue): returned light per unit of exposing light. `amount` (0…1) maps to 0…`maxReturn`
+    /// (`Halation.maxReturn`, or `measuredMaxReturn` for a render with a measured map); blue is 0, the yellow filter
+    /// layer stops blue above the green and red layers.
+    static func layerReturn(
+        amount: Double, backing: AntihalationBacking, greenShare: Double, maxReturn: Double = Halation.maxReturn
+    ) -> SIMD3<Double> {
         let red = amount * maxReturn * backing.returnFraction
         return SIMD3(red, red * greenShare, 0)
     }
@@ -158,12 +161,16 @@ enum Halation {
     }
 
     /// The film kernels' `k` and the rows of `model`'s inverse sensitivity, which carry the change of
-    /// layer exposure back to the light highlight chroma retention sees. `tuning`: the lab build's (`Halation+Tuning`).
+    /// layer exposure back to the light highlight chroma retention sees. `maxReturn`: `Halation.maxReturn`, or
+    /// `measuredMaxReturn` with a measured map (MOV-158). `tuning`: the lab build's (`Halation+Tuning`).
     static func kernelArguments(
-        for model: FilmModel, amount: Double, backing: AntihalationBacking, tuning: HalationTuning = .approved
+        for model: FilmModel, amount: Double, backing: AntihalationBacking, maxReturn: Double = Halation.maxReturn,
+        tuning: HalationTuning = .approved
     ) -> [CIVector] {
-        guard tuning == .approved else { return tunedKernelArguments(for: model, amount: amount, backing: backing, tuning: tuning) }
-        return [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare), w: 0)]
+        guard tuning == .approved else {
+            return tunedKernelArguments(for: model, amount: amount, backing: backing, maxReturn: maxReturn, tuning: tuning)
+        }
+        return [CIVector(layerReturn(amount: amount, backing: backing, greenShare: model.halationGreenShare, maxReturn: maxReturn), w: 0)]
             + model.inverseSensitivityRows
     }
 

@@ -111,9 +111,11 @@
             }
         }
 
-        public func capture(_ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode) async throws(CameraError)
-            -> CapturedPhoto
-        {
+        /// The main shot in `format` exactly as without dark frames; then `highlightBracket`'s dark frames, unless the flash
+        /// fired (`CameraSource.capture`).
+        public func capture(
+            _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+        ) async throws(CameraError) -> CapturedPhoto {
             guard !isCapturingPhoto, !isChangingExposure, session.isRunning, self.rawPixelFormat != nil, let device = input?.device
             else { throw .captureFailed }
             // Checked again here: an unavailable format would make `capturePhoto` raise.
@@ -146,18 +148,48 @@
                 connection.videoRotationAngle = angle
             }
             let lens = lens
+            guard let main = try await take(settings).get().last, let data = main.data else { throw .captureFailed }
+            let info = CaptureInfo(
+                format: main.format ?? format, requestedResolution: resolution, flashMode: flashMode, flashFired: main.flashFired,
+                rawPixelSize: main.rawPixelSize, lens: lens, exposure: main.exposure, capturedAt: main.capturedAt)
+            func photo(darkFrames: [CapturedDarkFrame] = [], report: HighlightCaptureReport? = nil) -> CapturedPhoto {
+                CapturedPhoto(
+                    data: data, fileExtension: "dng", info: info, timestampSeconds: main.timestampSeconds,
+                    exposure: main.measuredExposure, darkFrames: darkFrames, highlightReport: report)
+            }
+            guard highlightBracket.isOn else { return photo() }
+            guard !main.flashFired else {
+                return photo(report: .unavailable(.flashUsed, requested: highlightBracket, main: main.measuredExposure))
+            }
+            let previousExposure = exposureToRestore(for: highlightBracket)
+            let outcome = await DarkFrameDeadline.result(within: DarkFrameDeadline.timeout) {
+                await self.captureDarkFrames(highlightBracket, after: main.measuredExposure)
+            }
+            if let previousExposure { await restoreExposure(to: previousExposure) }
+            let (frames, report) =
+                outcome ?? ([], .unavailable(.darkFramesTimedOut, requested: highlightBracket, main: main.measuredExposure))
+            return photo(darkFrames: frames, report: report)
+        }
+
+        /// Every photo the request delivers, in order.
+        func take(_ settings: AVCapturePhotoSettings) async -> Result<[PhotoCaptureDelegate.Delivery], CameraError> {
             let delegate = PhotoCaptureDelegate()
             let result = await withCheckedContinuation { continuation in
                 delegate.deliver(to: continuation)
                 photoOutput.capturePhoto(with: settings, delegate: delegate)
             }
             withExtendedLifetime(delegate) {}
-            let delivery = try result.get()
-            let info = CaptureInfo(
-                format: delivery.format ?? format, requestedResolution: resolution, flashMode: flashMode,
-                flashFired: delivery.flashFired, rawPixelSize: delivery.rawPixelSize, lens: lens, exposure: delivery.exposure,
-                capturedAt: delivery.capturedAt)
-            return CapturedPhoto(data: delivery.data, fileExtension: "dng", info: info, timestampSeconds: delivery.timestampSeconds)
+            return result
+        }
+
+        public func darkFrameCapabilities() -> DarkFrameCapabilities? {
+            guard let device = input?.device else { return nil }
+            return DarkFrameCapabilities(
+                bayerRAWAvailable: bayerPixelFormat != nil, maxBracketedPhotoCount: photoOutput.maxBracketedCapturePhotoCount,
+                supportsCustomExposure: device.isExposureModeSupported(.custom),
+                minExposureSeconds: device.activeFormat.minExposureDuration.seconds, minISO: Double(device.activeFormat.minISO),
+                exposureSeconds: device.exposureDuration.seconds, iso: Double(device.iso), lensAperture: Double(device.lensAperture),
+                zoomFactor: Double(device.videoZoomFactor))
         }
 
         public func attachViewfinder(_ layer: ViewfinderLayer) {
@@ -179,7 +211,8 @@
                 lens: lens, zoomFactor: zoomFactor, rawFormat: rawFormat, availableRAWFormats: offered, unzoomedRAWFormats: unzoomed,
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
                 exposure: input.flatMap { exposure(on: $0.device) },
-                flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off])
+                flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off],
+                darkFrames: darkFrameCapabilities())
         }
 
         private func supportedFlashModes(on device: AVCaptureDevice) -> [CameraFlashMode] {

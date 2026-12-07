@@ -26,25 +26,28 @@ final class ThumbnailCache: @unchecked Sendable {
     }
 
     /// A photo, its whole edit, its size in pixels, whether the render used the photo's measured clipped light
-    /// (`RenderService`, MOV-148: the same edit renders differently with it) and the lab build's tuning (nil at
-    /// approved, so the main app's keys never change); nil for sizes too large to be thumbnails.
+    /// (`RenderService`, MOV-148: the same edit renders differently with it), its stored highlight energy map (MOV-158)
+    /// and the lab build's tuning (nil at approved, so the main app's keys never change); nil for sizes too large to be
+    /// thumbnails.
     /// The edit is compared whole, so a field added to `Adjustments` can never serve a stale thumbnail.
     struct Key: Hashable, Sendable {
         let url: URL
         let adjustments: Adjustments
         let pixels: Int
         let measuredClippedLight: Bool
+        let measuredHighlights: Bool
         let labTuning: LabTuning?
 
         init?(
             _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, measuredClippedLight: Bool = false,
-            tuning: LabTuning = .approved
+            measuredHighlights: Bool = false, tuning: LabTuning = .approved
         ) {
             guard maxDimension <= ThumbnailCache.maxDimension else { return nil }
             self.url = url
             self.adjustments = adjustments
             pixels = Int(maxDimension.rounded(.up))
             self.measuredClippedLight = measuredClippedLight
+            self.measuredHighlights = measuredHighlights
             labTuning = tuning.isApproved ? nil : tuning
         }
     }

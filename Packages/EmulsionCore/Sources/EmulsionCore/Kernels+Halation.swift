@@ -2,38 +2,41 @@ import CoreImage
 import Foundation
 
 extension Kernels {
-    /// The halation glow over `scene`: its layer exposure, boosted by the clipped-highlight `estimate`, convolved with
-    /// the profile (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are
-    /// coarser) and returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation"). `tuning`: the lab build's
-    /// (`Halation+Tuning`).
+    /// The halation glow over `scene` (with a `measured` highlight energy map, the true light `trueLight(_:)` gives): its
+    /// layer exposure, else boosted by the clipped-highlight `estimate`, convolved with the profile
+    /// (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are coarser) and
+    /// returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation"). With a map, the estimate only raises the
+    /// map's lower bounds. `tuning`: the lab build's (`Halation+Tuning`).
     func halationGlow(
         of scene: CIImage, model: FilmModel, saturation: Double,
-        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil,
+        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil, measured: MeasuredHighlights? = nil,
         pitch: Double = Halation.workingPitchMillimetres, tuning: HalationTuning = .approved
     ) throws -> CIImage {
         guard tuning == .approved else {
             return try tunedHalationGlow(
-                of: scene, model: model, saturation: saturation, estimate: estimate, pitch: pitch, tuning: tuning)
+                of: scene, model: model, saturation: saturation, estimate: estimate, measured: measured, pitch: pitch,
+                tuning: tuning)
         }
-        let clipped = estimate.map { (light: $0.highlights.light, surround: $0.highlights.surround, energy: $0.energy) }
-        let source = try glowSource(of: scene, model: model, saturation: saturation, clipped: clipped, lit: Halation.litArgument)
+        let source = try glowSource(
+            of: scene, model: model, saturation: saturation, estimate: estimate, measured: measured, lit: Halation.litArgument)
         let extent = scene.extent
         return try convolvedOnFilm(
             source, pixelPitch: Halation.millimetresPerPixel(longEdge: max(extent.width, extent.height)), workingPitch: pitch,
             weights: Halation.kernelWeights(pitchMillimetres:))
     }
 
-    /// The glow's source over `scene`'s extent: its layer exposure, boosted by the `clipped` light, its surround and
-    /// `energy` (`halationSourceClipped`, with `lit`) when given.
+    /// The glow's source over `scene`'s extent: with a `measured` map, `measuredHalationSource`; else its layer exposure,
+    /// boosted by the clipped-highlight `estimate` (`halationSourceClipped`, with `lit`) when given.
     func glowSource(
         of scene: CIImage, model: FilmModel, saturation: Double,
-        clipped: (light: CIImage, surround: CIImage, energy: SIMD4<Double>)?, lit: SIMD4<Double>
+        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?, measured: MeasuredHighlights?, lit: SIMD4<Double>
     ) throws -> CIImage {
         let exposure = CIVector.rows(of: model.sensitivity) + [saturation]
-        guard let clipped else { return try run(halationSource, scene.extent, [scene] + exposure) }
-        return try run(
-            halationSourceClipped, scene.extent,
-            [scene, clipped.light, clipped.surround] + exposure + [CIVector(clipped.energy), CIVector(lit)])
+        if let measured {
+            return try measuredHalationSource(of: scene, measured, exposure: exposure, estimate: estimate, lit: lit)
+        }
+        guard let estimate else { return try run(halationSource, scene.extent, [scene] + exposure) }
+        return try estimatedHalationSource(of: scene, estimate, exposure: exposure, lit: lit)
     }
 
     /// `source` (pixels of `pixelPitch` mm on the film) convolved with `weights` (of the grid's pitch) on a grid of
@@ -51,6 +54,15 @@ extension Kernels {
                 by: CGAffineTransform(scaleX: factor, y: factor).concatenating(
                     CGAffineTransform(translationX: extent.minX, y: extent.minY))
             ).cropped(to: extent)
+    }
+
+    /// Clipped light resized to fill `extent`, keeping its energy: smaller by a tent-weighted average (positive weights,
+    /// so a small lamp's light never rings below 0), larger by Lanczos.
+    func fitted(_ light: CIImage, to extent: CGRect) throws -> CIImage {
+        let scale = max(extent.width, extent.height) / max(light.extent.width, light.extent.height)
+        guard scale < 1 else { return (scale == 1 ? light : light.lanczosScaled(by: scale)).cropped(to: extent) }
+        let fitted = try tentAveraged(light, factor: Double(1 / scale))
+        return fitted.transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY)).cropped(to: extent)
     }
 
     /// `image` resampled to a grid at the origin with one cell per `factor` × `factor` of its pixels, each cell a

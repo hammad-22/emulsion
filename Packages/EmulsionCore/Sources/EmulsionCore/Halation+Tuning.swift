@@ -21,15 +21,15 @@ extension Halation {
         let pitch, thickness, exponent, support: Double
     }
 
-    /// The film kernels' arguments under `tuning`: the layer return times 2^`returnGainStops`, with the tuned green
-    /// share if set, else the stock's.
+    /// The film kernels' arguments under `tuning`: the layer return (with `maxReturn`, as the approved arguments take it)
+    /// times 2^`returnGainStops`, with the tuned green share if set, else the stock's.
     static func tunedKernelArguments(
-        for model: FilmModel, amount: Double, backing: AntihalationBacking, tuning: HalationTuning
+        for model: FilmModel, amount: Double, backing: AntihalationBacking, maxReturn: Double, tuning: HalationTuning
     ) -> [CIVector] {
         let greenShare = tuning.greenShare ?? model.halationGreenShare
-        // The gain multiplies the return `layerReturn` uses (`maxReturn` today; whatever MOV-158 passes once it adds a
-        // `maxReturn:` argument).
-        let k = layerReturn(amount: amount, backing: backing, greenShare: greenShare) * pow(2, tuning.returnGainStops)
+        let k =
+            layerReturn(amount: amount, backing: backing, greenShare: greenShare, maxReturn: maxReturn)
+            * pow(2, tuning.returnGainStops)
         return [CIVector(k, w: 0)] + model.inverseSensitivityRows
     }
 
@@ -87,20 +87,23 @@ extension Halation {
 }
 
 extension Kernels {
-    /// `halationGlow` under the lab's `tuning`: the same graph with the tuned clipped-highlight evidence, frame width,
-    /// working grid and kernel.
+    /// `halationGlow` under the lab's `tuning`: the same graph, with a `measured` map too, with the tuned
+    /// clipped-highlight evidence, frame width, working grid and kernel.
     func tunedHalationGlow(
         of scene: CIImage, model: FilmModel, saturation: Double, estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?,
-        pitch: Double, tuning: HalationTuning
+        measured: MeasuredHighlights?, pitch: Double, tuning: HalationTuning
     ) throws -> CIImage {
-        let clipped = try estimate.map {
+        let tuned = try estimate.map {
             (
-                light: try tunedClippedLight($0.highlights.light, tuning: tuning), surround: $0.highlights.surround,
-                energy: Halation.tunedHighlightEnergy($0.energy, tuning: tuning)
+                energy: Halation.tunedHighlightEnergy($0.energy, tuning: tuning),
+                highlights: ClippedHighlights(
+                    light: try tunedClippedLight($0.highlights.light, tuning: tuning), surround: $0.highlights.surround,
+                    fullSizeLight: $0.highlights.fullSizeLight)
             )
         }
         let source = try glowSource(
-            of: scene, model: model, saturation: saturation, clipped: clipped, lit: Halation.tunedLitArgument(tuning))
+            of: scene, model: model, saturation: saturation, estimate: tuned, measured: measured,
+            lit: Halation.tunedLitArgument(tuning))
         let extent = scene.extent
         // Film-plane millimetres per pixel over the tuned frame width; the glow only, so `millimetresPerPixel(longEdge:)`
         // keeps the engine's frame for everything else.

@@ -14,11 +14,13 @@ public struct CameraCapabilities: Sendable, Equatable {
     public let exposure: CameraExposure?
     /// 48 MP as well as 12 MP.
     public let supportsFullResolution: Bool
+    /// Read when the camera started or switched lens; `CameraModel.darkFrameCapabilities()` reads them again.
+    public let darkFrames: DarkFrameCapabilities?
 
     init(
         lenses: [LensOption], lens: CameraLens, zoomFactor: Double = 1, rawFormat: RAWFormat, availableRAWFormats: [RAWFormat],
         unzoomedRAWFormats: [RAWFormat]? = nil, supportsFullResolution: Bool, exposure: CameraExposure? = nil,
-        flashModes: [CameraFlashMode] = [.off]
+        flashModes: [CameraFlashMode] = [.off], darkFrames: DarkFrameCapabilities? = nil
     ) {
         self.lenses = lenses
         self.lens = lens
@@ -29,6 +31,7 @@ public struct CameraCapabilities: Sendable, Equatable {
         self.exposure = exposure
         self.flashModes = flashModes
         self.supportsFullResolution = supportsFullResolution
+        self.darkFrames = darkFrames
     }
 
     public func resolution(for requested: AppSettings.Resolution, flashMode: CameraFlashMode = .off) -> AppSettings.Resolution {

@@ -6,8 +6,16 @@ public enum EmulsionError: LocalizedError, Equatable {
     case invalidStock(String)
     case libraryUnreadable, librarySaveFailed, libraryDeleteFailed
     case invalidRecipe, recipeVersionUnsupported, recipeModelUnsupported, recipesUnreadable, recipeSaveFailed
+    case unreadableHighlightEnergyMap
+    /// A map stored in a format this version no longer renders (MOV-158: version 1 held stops over Apple's rebuilt
+    /// clipped light); measure the photo again.
+    case outdatedHighlightEnergyMap
     public var errorDescription: String? {
         switch self {
+        case .outdatedHighlightEnergyMap:
+            return String(localized: "This photo's highlight measurement is from an older version and is measured again.", bundle: .module)
+        case .unreadableHighlightEnergyMap:
+            return String(localized: "This photo's highlight measurement couldn't be read.", bundle: .module)
         case .invalidRecipe: return String(localized: "This look file is invalid or contains unsupported adjustments.", bundle: .module)
         case .recipeVersionUnsupported:
             return String(localized: "This look uses an unsupported file version. Try updating Emulsion.", bundle: .module)

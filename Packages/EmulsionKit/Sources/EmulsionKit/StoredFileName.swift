@@ -9,6 +9,11 @@ enum StoredFileName {
     static let recipes = "recipes.json"
     static let thumbnailsFolder = "Thumbnails"
     static let thumbnailExtension = "jpg"
+    /// `<original file name>.highlights`: a photo's highlight energy map (MOV-158). Never a UUID name, so recovery
+    /// never mistakes it for an original.
+    static let highlightMapExtension = "highlights"
+
+    static func highlightMap(forOriginal fileName: String) -> String { "\(fileName).\(highlightMapExtension)" }
 
     static var appFolderURL: URL { URL.applicationSupportDirectory.appending(path: appFolder, directoryHint: .isDirectory) }
     /// In Caches: the system may delete it when space is short, and the app renders again.

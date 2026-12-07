@@ -2,45 +2,52 @@
     import AVFoundation
     import Synchronization
 
+    /// Collects every photo of one capture request (one, or a bracket's frames) until the capture finishes.
     final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate, Sendable {
         /// What the camera delivered, read in its callback since `AVCapturePhoto` isn't `Sendable`.
         struct Delivery: Sendable {
-            let data: Data
+            /// Nil when that photo failed.
+            let data: Data?
             /// Read from the RAW pixel buffer's format; nil if there is none or it is neither ProRAW nor Bayer.
             let format: RAWFormat?
             let rawPixelSize: (width: Int, height: Int)?
+            /// Whether the flash fired for it (`AVCaptureResolvedPhotoSettings.isFlashEnabled`).
             let flashFired: Bool
             let exposure: ExposureMetadata
+            /// The Exif exposure on the capture clock, as dark frames are measured with it (MOV-158).
+            let measuredExposure: CapturedExposure
+            /// 1-based position in the request (`AVCapturePhoto.photoCount`).
+            let photoCount: Int
             let timestampSeconds: Double?
             let capturedAt: Date
         }
 
         private struct State {
-            var continuation: CheckedContinuation<Result<Delivery, CameraError>, Never>?
-            var delivery: Delivery?
+            var continuation: CheckedContinuation<Result<[Delivery], CameraError>, Never>?
+            var photos: [Delivery] = []
         }
         private let state = Mutex(State())
 
-        func deliver(to continuation: CheckedContinuation<Result<Delivery, CameraError>, Never>) {
+        func deliver(to continuation: CheckedContinuation<Result<[Delivery], CameraError>, Never>) {
             state.withLock { $0.continuation = continuation }
         }
 
         func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: (any Error)?) {
-            let delivery = error == nil ? photo.fileDataRepresentation().map { Self.delivery(of: photo, data: $0) } : nil
-            state.withLock { $0.delivery = delivery }
+            let delivery = Self.delivery(of: photo, data: error == nil ? photo.fileDataRepresentation() : nil)
+            state.withLock { $0.photos.append(delivery) }
         }
 
         func photoOutput(
             _ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: (any Error)?
         ) {
-            let (continuation, delivery) = state.withLock { state in
+            let (continuation, photos) = state.withLock { state in
                 defer { state.continuation = nil }
-                return (state.continuation, state.delivery)
+                return (state.continuation, state.photos.sorted { $0.photoCount < $1.photoCount })
             }
-            continuation?.resume(returning: delivery.map(Result.success) ?? .failure(.captureFailed))
+            continuation?.resume(returning: photos.isEmpty ? .failure(.captureFailed) : .success(photos))
         }
 
-        private static func delivery(of photo: AVCapturePhoto, data: Data) -> Delivery {
+        private static func delivery(of photo: AVCapturePhoto, data: Data?) -> Delivery {
             let pixelFormat = photo.pixelBuffer.map(CVPixelBufferGetPixelFormatType)
             let format: RAWFormat? =
                 switch pixelFormat {
@@ -50,10 +57,12 @@
                 }
             let dimensions = photo.resolvedSettings.rawPhotoDimensions
             let size = dimensions.width > 0 && dimensions.height > 0 ? (Int(dimensions.width), Int(dimensions.height)) : nil
+            let timestamp = photo.timestamp.isNumeric ? photo.timestamp.seconds : nil
             return Delivery(
                 data: data, format: format, rawPixelSize: size, flashFired: photo.resolvedSettings.isFlashEnabled,
                 exposure: ExposureMetadata(metadata: photo.metadata),
-                timestampSeconds: photo.timestamp.isNumeric ? photo.timestamp.seconds : nil, capturedAt: .now)
+                measuredExposure: CapturedExposure(metadata: photo.metadata, timestampSeconds: timestamp), photoCount: photo.photoCount,
+                timestampSeconds: timestamp, capturedAt: .now)
         }
     }
 #endif

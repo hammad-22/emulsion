@@ -83,6 +83,39 @@ named after the type that points to it.
   which keeps it weakly and reports on the main queue (AVCaptureDevice.h), as Apple's AVCam sample
   does from its capture actor.
 
+## HighlightBracket
+
+Dark frames for measuring clipped highlights (MOV-158; docs/ENGINE.md, "Measured clipped highlights"). Off by default
+(`AppSettings.highlightBracket`); rendering from stored maps is a separate switch (`rendersMeasuredHighlights`, off
+until the measured path is calibrated on a device). Nothing here has run on a phone: every capability is checked at
+runtime, every failure ends in "no map" with the reason in `HighlightCaptureReport`, and the main photo is kept.
+
+- **Main shot unchanged.** Its settings come from `PhotoRequest.main`, which never sees the bracket; dark frames are a
+  second request after the main photo is delivered, so they never delay or alter it.
+- **Frames.** Bayer RAW (listed beside ProRAW once ProRAW is enabled, AVCapturePhotoOutput.h), `.speed` (required for
+  Bayer), about 12 MP (the measurement develops at 2048 px), zoom 1 (required for Bayer). `DarkFramePlan` shortens the
+  exposure first, then lowers ISO, within the active format's limits; it never changes the aperture, so dark frames see
+  the main frame's lens opening (the target phone's aperture is variable and mechanical). Unreachable stops are taken as
+  far as they go and recorded as requested and planned. Planned from the device's exposure after the main shot; the
+  measurement uses both frames' Exif (t·ISO/N²), falling back to the planned stops without it.
+- **With the lab's pairs** (`CaptureInfo`, Bayer then ProRAW): dark frames follow the pair's last frame only, so none
+  sits inside the pair's measured gap, and only that frame's photo gets a map (`aPairTakesItsDarkFramesAfterTheLastFrameOnly`).
+- **`.bracket`:** one `AVCapturePhotoBracketSettings` of manual-exposure settings, at most
+  `maxBracketedCapturePhotoCount` (the lighter frames are kept when it allows fewer). That count is read in the
+  configuration captures use (ProRAW enabled); whether it differs with ProRAW off, and whether manual brackets honour
+  the requested exposure on the variable aperture, must be read on a device. No zero shutter lag for brackets.
+- **`.singleShots`:** plain Bayer captures with the device locked to each exposure (`setExposureModeCustom`, aperture
+  kept); the viewfinder shows the dark exposure meanwhile. The previous exposure comes back afterwards, also on
+  failure or timeout: a locked or custom one at its own duration and ISO (`ExposureRestore`), an automatic one by its
+  mode. The configuration lock is never held across a wait.
+- **Bounded.** `capture` waits at most `DarkFrameDeadline.timeout` for the dark frames, then returns the main photo
+  with `darkFramesTimedOut`; a late camera callback resumes nothing.
+- **Hypotheses, second-hand:** manual exposure is fully respected only for speed-prioritized captures; an iOS 26 forum
+  report (Apple Developer Forums thread 812325) of bracketed frames' highlights compressed in processed output (these
+  frames are RAW, which may avoid it). The report's per-frame Exif, planned values and gaps are the first device check.
+- **Storage.** The dark frames stay in memory until measured on `RenderService`'s actor (MOV-147), then only the map is
+  written, as `<original>.highlights`; HDR gain-map imports are measured the same way, only while renders use maps (at import, else on first open). Deleting a photo deletes its map.
+
 ## CaptureInfo
 
 - How a photo was captured, for the experimental lab build (MOV-179): format, the resolution asked
@@ -226,6 +259,9 @@ warmer, the way Warmth does.
 
 ## RenderService
 
+- **Measured highlights (MOV-158):** with `rendersMeasuredHighlights` on, a photo's stored map is attached to its
+  preview develop, thumbnail and export (`Negative.withHighlightEnergy`); off, renders are byte-identical to before.
+  Maps are read once per photo and kept (a few kB to about 1 MB); the thumbnail cache keys on whether a render used one.
 - **Preview size:** editor previews are developed and rendered no larger than
   `maxPreviewDimension` (2560 px). A phone screen's long edge is about that (2622 px on iPhone 17
   Pro), and a larger window, such as a 5K Mac display, only scales the preview up: before the cap, 12

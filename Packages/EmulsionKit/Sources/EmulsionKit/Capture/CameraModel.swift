@@ -212,8 +212,12 @@ public final class CameraModel {
         for (index, format) in formats.enumerated() {
             var photo: CapturedPhoto
             do {
-                // Auto may fire on the first frame only: a second flash would light a different scene.
-                photo = try await source.capture(resolution, format: format, flashMode: index == 0 ? flashMode : .off)
+                // Auto may fire on the first frame only: a second flash would light a different scene. Dark frames follow
+                // the last frame only, so they never sit inside a pair's measured gap (MOV-158).
+                let isLast = index == formats.count - 1
+                photo = try await source.capture(
+                    resolution, format: format, flashMode: index == 0 ? flashMode : .off,
+                    highlightBracket: isLast ? settings.highlightBracket : .off)
             } catch {
                 captureError = error
                 break
@@ -229,7 +233,7 @@ public final class CameraModel {
         for photo in captured {
             let record: PhotoRecord
             do {
-                record = try await store.add(photo.data, fileExtension: photo.fileExtension, look: look)
+                record = try await store.add(photo, look: look)
             } catch {
                 self.error = .saveFailed
                 return
@@ -238,6 +242,11 @@ public final class CameraModel {
             lastCaptures = results
             captureRecorder?(record.id, photo.info)
         }
+    }
+
+    /// What decides whether dark frames can be taken, read now (MOV-158); for a debug screen.
+    public func darkFrameCapabilities() async -> DarkFrameCapabilities? {
+        await source.darkFrameCapabilities()
     }
 
     public func viewfinderImages(maxDimension: CGFloat) -> AsyncStream<ViewfinderImage> {
