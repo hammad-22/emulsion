@@ -92,6 +92,10 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
   - **Paths that are never low**, whatever the description says: `Packages/EmulsionCore/Kernels/`, `Resources/Kernels/`, `Resources/Stocks/`, `Tests/**/Goldens/`, `FilmModel*`, `Developer*`, `RAWDecoder*`, `LICENSE`, `NOTICE`, `.github/workflows/`, and any `Codable` stored type.
   - **Only low merges without the owner.** The parent session merges a low PR when all of these hold: it is not a draft, CI is green on the latest commit, the review ran on that commit with no open finding, verdicts are recorded, and it carries no `do-not-merge` or `manual-review` label. The parent re-checks the stated level against the diff; a missing or doubtful level counts as medium.
   - **Medium, high and critical need the owner's approval for that PR.** The parent marks it ready when the same conditions hold, points the owner at the Proof section, and merges only after their yes. Risk decides who approves; it never excuses a finding. Stacks merge bottom-up.
+  - **The merge gate** (owner, 7 Dec 2026), checked by the parent right before every merge, whoever approved it:
+    - every check on the PR (`gh pr checks`), not only CI, passed on the latest commit, and the head didn't move while waiting;
+    - no unresolved review thread, ours or a review bot's, and a recorded verdict on every finding;
+    - the base is `main`: retarget a stacked PR after the one below it merges, and delete no branch until the whole stack is in.
 
 ## Sessions and project memory
 - **The project's memory lives in Linear**, not in any chat. Start every session by reading the *Emulsion V0 — State & handoff (read first)* document on the **Emulsion V0** initiative, then this file, then your issue.
