@@ -4,6 +4,8 @@ extension Array where Element == Double {
 
     var sumOfSquares: Double { dot(self) }
 
+    var mean: Double { reduce(0, +) / Double(Swift.max(count, 1)) }
+
     var rms: Double { (sumOfSquares / Double(Swift.max(count, 1))).squareRoot() }
 
     var maxAbs: Double { map(abs).max() ?? 0 }

@@ -23,12 +23,11 @@ struct SpectralUpsamplingTests {
         "Both upsamplers achieve < 1e-3 RGB round-trip error and stay in [0, 1] across sRGB and Display P3",
         arguments: SpectralUpsamplingMethod.allCases)
     func sRGBAndDisplayP3RoundTrip(method: SpectralUpsamplingMethod) {
-        let jh = JakobHanikaUpsampler(context: context)
-        let pm = PetersMeseUpsampler(context: context)
+        let upsampler = SpectralUpsampler(method: method, context: context)
 
         for gamut in [SpectralGamut.sRGB, .displayP3] {
             for color in UpsamplingComparison.standardTestColors {
-                let result = method == .jakobHanika ? jh.upsample(rgb: color, gamut: gamut) : pm.upsample(rgb: color, gamut: gamut)
+                let result = upsampler.upsample(rgb: color, gamut: gamut)
                 #expect(result.reflectance.count == context.grid.count)
                 #expect(result.reflectance.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 })
                 #expect(result.roundTripRGBError < 1e-3, "\(method.rawValue) \(gamut.rawValue) \(color): err=\(result.roundTripRGBError)")
@@ -38,8 +37,7 @@ struct SpectralUpsamplingTests {
 
     @Test("Both upsamplers handle Rec.2020 interior colors with bounded [0, 1] spectra", arguments: SpectralUpsamplingMethod.allCases)
     func rec2020InteriorColors(method: SpectralUpsamplingMethod) {
-        let jh = JakobHanikaUpsampler(context: context)
-        let pm = PetersMeseUpsampler(context: context)
+        let upsampler = SpectralUpsampler(method: method, context: context)
         let interiorRec2020: [SIMD3<Double>] = [
             SIMD3(0.18, 0.18, 0.18),
             SIMD3(0.70, 0.15, 0.15),
@@ -48,7 +46,7 @@ struct SpectralUpsamplingTests {
             SIMD3(0.58, 0.36, 0.25),
         ]
         for color in interiorRec2020 {
-            let result = method == .jakobHanika ? jh.upsample(rgb: color, gamut: .rec2020) : pm.upsample(rgb: color, gamut: .rec2020)
+            let result = upsampler.upsample(rgb: color, gamut: .rec2020)
             #expect(result.reflectance.allSatisfy { $0 >= 0 && $0 <= 1 })
             #expect(result.roundTripRGBError < 1e-3, "\(method.rawValue) rec2020 \(color): err=\(result.roundTripRGBError)")
         }
@@ -56,10 +54,9 @@ struct SpectralUpsamplingTests {
 
     @Test("HDR values (> 1.0) factor luminance cleanly while keeping reflectance in [0, 1]", arguments: SpectralUpsamplingMethod.allCases)
     func hdrLuminanceFactorization(method: SpectralUpsamplingMethod) {
-        let jh = JakobHanikaUpsampler(context: context)
-        let pm = PetersMeseUpsampler(context: context)
+        let upsampler = SpectralUpsampler(method: method, context: context)
         let hdr = SIMD3(4.5, 2.1, 0.75)
-        let result = method == .jakobHanika ? jh.upsample(rgb: hdr, gamut: .displayP3) : pm.upsample(rgb: hdr, gamut: .displayP3)
+        let result = upsampler.upsample(rgb: hdr, gamut: .displayP3)
         #expect(abs(result.luminanceScale - 4.5) < 1e-12)
         #expect(result.reflectance.allSatisfy { $0 >= 0 && $0 <= 1 })
         let reconstructed = context.rgb(fromReflectance: result.reflectance, gamut: .displayP3) * result.luminanceScale
@@ -67,30 +64,23 @@ struct SpectralUpsamplingTests {
         #expect(relativeError < 1e-3)
     }
 
-    @Test("Comparison report is deterministic and passes all checks")
-    func comparisonReportDeterministic() throws {
-        let first = UpsamplingComparison.run(context: context)
-        let second = UpsamplingComparison.run(context: context)
-        #expect(first == second)
-        #expect(first.gamutSummaries.count == SpectralGamut.allCases.count * SpectralUpsamplingMethod.allCases.count)
-        #expect(first.syntheticSummaries.count == SpectralUpsamplingMethod.allCases.count)
-        for summary in first.gamutSummaries {
+    @Test("Comparison report covers every gamut and method and recovers synthetic reflectances")
+    func comparisonReportPassesItsChecks() {
+        let report = UpsamplingComparison.run(context: context)
+        #expect(report.gamutSummaries.count == SpectralGamut.allCases.count * SpectralUpsamplingMethod.allCases.count)
+        #expect(report.syntheticSummaries.count == SpectralUpsamplingMethod.allCases.count)
+        for summary in report.gamutSummaries {
             #expect(summary.allBoundedUnitInterval)
         }
-        for summary in first.syntheticSummaries {
+        for summary in report.syntheticSummaries {
             #expect(summary.maxRGBError < 1e-3)
             #expect(summary.meanSpectralRMSE < 0.15)
         }
-        let outcome = try FitTool.perform(try FitCommand(arguments: ["upsample"]))
-        #expect(outcome.succeeded)
-        #expect(outcome.text.contains("jakob-hanika-2019"))
-        #expect(outcome.text.contains("peters-mese-2019"))
     }
 
     @Test("Non-finite, black, and negative out-of-gamut RGB inputs remain finite and bounded", arguments: SpectralUpsamplingMethod.allCases)
     func edgeCaseInputsStayFiniteAndBounded(method: SpectralUpsamplingMethod) {
-        let jh = JakobHanikaUpsampler(context: context)
-        let pm = PetersMeseUpsampler(context: context)
+        let upsampler = SpectralUpsampler(method: method, context: context)
         let edgeCases: [SIMD3<Double>] = [
             SIMD3(0, 0, 0),
             SIMD3(-0.1, 0.4, 0.2),
@@ -98,28 +88,29 @@ struct SpectralUpsamplingTests {
             SIMD3(.infinity, 0.5, 0.2),
         ]
         for color in edgeCases {
-            let result = method == .jakobHanika ? jh.upsample(rgb: color, gamut: .displayP3) : pm.upsample(rgb: color, gamut: .displayP3)
+            let result = upsampler.upsample(rgb: color, gamut: .displayP3)
             #expect(result.luminanceScale.isFinite && result.luminanceScale >= 1)
             #expect(result.reflectance.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 })
         }
     }
 
-    @Test("Custom illuminant CCT propagates into UpsamplingComparisonReport and --out writes deterministic files")
-    func customIlluminantAndFileOutput() throws {
-        let tungsten = SpectralContext(illuminantKelvin: PlanckianIlluminant.tungstenCCT)
-        let report = UpsamplingComparison.run(context: tungsten)
+    @Test("The report keeps its context's illuminant")
+    func reportKeepsTheIlluminant() {
+        let report = UpsamplingComparison.run(context: SpectralContext(illuminantKelvin: PlanckianIlluminant.tungstenCCT))
         #expect(report.illuminantKelvin == PlanckianIlluminant.tungstenCCT)
+    }
 
+    @Test("upsample --out writes byte-identical files on every run")
+    func upsampleWritesByteIdenticalFiles() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "emulsion-upsample-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let first = try FitTool.perform(try FitCommand(arguments: ["upsample", "--out", dir.path]))
-        #expect(first.succeeded)
-        let json1 = try Data(contentsOf: dir.appending(path: "upsampling-comparison.json"))
-        let md1 = try Data(contentsOf: dir.appending(path: "upsampling-comparison.md"))
-        _ = try FitTool.perform(try FitCommand(arguments: ["upsample", "--out", dir.path]))
-        let json2 = try Data(contentsOf: dir.appending(path: "upsampling-comparison.json"))
-        let md2 = try Data(contentsOf: dir.appending(path: "upsampling-comparison.md"))
-        #expect(json1 == json2)
-        #expect(md1 == md2)
+        let names = ["upsampling-comparison.json", "upsampling-comparison.md"]
+        func run() throws -> [Data] {
+            let outcome = try FitTool.perform(try FitCommand(arguments: ["upsample", "--out", dir.path]))
+            #expect(outcome.succeeded)
+            #expect(SpectralUpsamplingMethod.allCases.allSatisfy { outcome.text.contains($0.rawValue) })
+            return try names.map { try Data(contentsOf: dir.appending(path: $0)) }
+        }
+        #expect(try run() == run())
     }
 }

@@ -90,7 +90,7 @@ enum FitCommand: Equatable {
         switch command {
         case "list": self = .list(manifests: manifests, data: data)
         case "check": self = .check(manifests: manifests, data: data)
-        case "upsample": self = .upsample(out: options["--out"].map { URL(filePath: $0, directoryHint: .isDirectory) })
+        case "upsample": self = .upsample(out: options["--out"].map(Self.directory))
         case "dyes": self = .dyes(try Self.stockOptions(options, command: command))
         case "negative":
             self = .negative(

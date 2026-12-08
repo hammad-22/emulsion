@@ -1,8 +1,8 @@
 import Foundation
 import simd
 
-/// Deterministic comparison between Jakob–Hanika (2019) and Peters Bounded MESE (2019)
-/// across sRGB, Display P3, Rec.2020, HDR scene light, and smooth synthetic reflectances (MOV-205).
+/// Jakob–Hanika against Peters bounded MESE in sRGB, Display P3 and Rec.2020, on HDR light and on
+/// smooth synthetic reflectances with known spectra (MOV-205).
 struct UpsamplingComparisonReport: Codable, Equatable, Sendable {
     struct GamutSummary: Codable, Equatable, Sendable {
         let gamut: SpectralGamut
@@ -25,7 +25,8 @@ struct UpsamplingComparisonReport: Codable, Equatable, Sendable {
         let maxRGBError: Double
     }
 
-    let gridRangeNanometers: [Double]
+    let gridStartNanometers: Double
+    let gridEndNanometers: Double
     let gridStepNanometers: Double
     let illuminantKelvin: Double
     let gamutSummaries: [GamutSummary]
@@ -35,7 +36,7 @@ struct UpsamplingComparisonReport: Codable, Equatable, Sendable {
         var lines: [String] = [
             "# Spectral Upsampling Comparison (MOV-205)",
             "",
-            "Grid: \(Int(gridRangeNanometers[0]))–\(Int(gridRangeNanometers[1])) nm "
+            "Grid: \(Int(gridStartNanometers))–\(Int(gridEndNanometers)) nm "
                 + "(\(Int(gridStepNanometers)) nm step) · Illuminant: Planckian \(Int(illuminantKelvin)) K · "
                 + "Observer: Wyman–Sloan–Shirley (2013) analytic CIE 1931 2°.",
             "",
@@ -115,7 +116,6 @@ enum UpsamplingComparison {
                 return min(0.98, max(0.02, spec.base + spec.amp * exp(-0.5 * d * d)))
             }
         }
-        // Add warm red-rise and cool blue-fall smooth cut-on/cut-off reflectances.
         for slope in [0.025, -0.025] {
             for midpoint in [520.0, 580.0] {
                 curves.append(
@@ -130,71 +130,43 @@ enum UpsamplingComparison {
     }
 
     static func run(context: SpectralContext = SpectralContext()) -> UpsamplingComparisonReport {
-        let jh = JakobHanikaUpsampler(context: context)
-        let pm = PetersMeseUpsampler(context: context)
-
-        func upsample(_ method: SpectralUpsamplingMethod, rgb: SIMD3<Double>, gamut: SpectralGamut) -> UpsampledSpectrum {
-            switch method {
-            case .jakobHanika: jh.upsample(rgb: rgb, gamut: gamut)
-            case .petersMese: pm.upsample(rgb: rgb, gamut: gamut)
-            }
-        }
-
-        var gamutSummaries: [UpsamplingComparisonReport.GamutSummary] = []
-        for gamut in SpectralGamut.allCases {
-            for method in SpectralUpsamplingMethod.allCases {
-                let results = standardTestColors.map { upsample(method, rgb: $0, gamut: gamut) }
+        let upsamplers = SpectralUpsamplingMethod.allCases.map { SpectralUpsampler(method: $0, context: context) }
+        let gamutSummaries = SpectralGamut.allCases.flatMap { gamut in
+            upsamplers.map { upsampler in
+                let results = standardTestColors.map { upsampler.upsample(rgb: $0, gamut: gamut) }
                 let rgbErrors = results.map(\.roundTripRGBError)
                 let deltaEs = results.map(\.roundTripDeltaE76)
-                let roughnesses = results.map(\.roughness)
-                let iterations = results.map { Double($0.iterations) }
-                let allBounded = results.allSatisfy { r in r.reflectance.allSatisfy { $0 >= 0 && $0 <= 1 } }
-                gamutSummaries.append(
-                    .init(
-                        gamut: gamut,
-                        method: method,
-                        sampleCount: results.count,
-                        maxRGBError: rgbErrors.max() ?? 0,
-                        meanRGBError: rgbErrors.reduce(0, +) / Double(results.count),
-                        maxDeltaE76: deltaEs.max() ?? 0,
-                        meanDeltaE76: deltaEs.reduce(0, +) / Double(results.count),
-                        meanRoughness: roughnesses.reduce(0, +) / Double(results.count),
-                        meanIterations: iterations.reduce(0, +) / Double(results.count),
-                        allBoundedUnitInterval: allBounded
-                    )
+                return UpsamplingComparisonReport.GamutSummary(
+                    gamut: gamut,
+                    method: upsampler.method,
+                    sampleCount: results.count,
+                    maxRGBError: rgbErrors.max() ?? 0,
+                    meanRGBError: rgbErrors.mean,
+                    maxDeltaE76: deltaEs.max() ?? 0,
+                    meanDeltaE76: deltaEs.mean,
+                    meanRoughness: results.map(\.roughness).mean,
+                    meanIterations: results.map { Double($0.iterations) }.mean,
+                    allBoundedUnitInterval: results.allSatisfy { $0.reflectance.allSatisfy { (0...1).contains($0) } }
                 )
             }
         }
 
         let groundTruths = syntheticReflectances(on: context.grid)
-        var syntheticSummaries: [UpsamplingComparisonReport.SyntheticReflectanceSummary] = []
-        for method in SpectralUpsamplingMethod.allCases {
-            var rmses: [Double] = []
-            var maxRGBErr = 0.0
-            for truth in groundTruths {
-                let rgb = context.rgb(fromReflectance: truth, gamut: .displayP3)
-                let fit = upsample(method, rgb: rgb, gamut: .displayP3)
-                maxRGBErr = max(maxRGBErr, fit.roundTripRGBError)
-                let mse =
-                    zip(truth, fit.reflectance).reduce(0.0) { acc, pair in
-                        let d = pair.0 - pair.1
-                        return acc + d * d
-                    } / Double(truth.count)
-                rmses.append(mse.squareRoot())
-            }
-            syntheticSummaries.append(
-                .init(
-                    method: method,
-                    sampleCount: groundTruths.count,
-                    meanSpectralRMSE: rmses.reduce(0, +) / Double(rmses.count),
-                    maxSpectralRMSE: rmses.max() ?? 0,
-                    maxRGBError: maxRGBErr
-                )
+        let syntheticSummaries = upsamplers.map { upsampler in
+            let fits = groundTruths.map { upsampler.upsample(rgb: context.rgb(fromReflectance: $0, gamut: .displayP3), gamut: .displayP3) }
+            let rmses = zip(groundTruths, fits).map { truth, fit in zip(truth, fit.reflectance).map(-).rms }
+            return UpsamplingComparisonReport.SyntheticReflectanceSummary(
+                method: upsampler.method,
+                sampleCount: groundTruths.count,
+                meanSpectralRMSE: rmses.mean,
+                maxSpectralRMSE: rmses.max() ?? 0,
+                maxRGBError: fits.map(\.roundTripRGBError).max() ?? 0
             )
         }
 
         return UpsamplingComparisonReport(
-            gridRangeNanometers: [context.grid.startNanometers, context.grid.endNanometers],
+            gridStartNanometers: context.grid.startNanometers,
+            gridEndNanometers: context.grid.endNanometers,
             gridStepNanometers: context.grid.stepNanometers,
             illuminantKelvin: context.illuminantKelvin,
             gamutSummaries: gamutSummaries,
