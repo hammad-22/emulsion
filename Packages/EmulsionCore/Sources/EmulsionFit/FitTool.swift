@@ -66,6 +66,8 @@ public enum FitTool {
         case .dyes(let options):
             let local = try requiredStandards(options.standards)
             return (try dyes(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
+        case .upsample(let out):
+            return (try upsample(out: out), true)
         }
     }
 
@@ -219,6 +221,16 @@ public enum FitTool {
         try write(Data(summary.utf8), to: options.out.appending(path: "\(stock.id).dye-set.md"))
         try write(Data(report.neutralScaleTable().utf8), to: options.out.appending(path: "\(stock.id).neutral-scale.csv"))
         return summary + "\nWrote \(stock.id).dye-set.json, .dye-set.md, .neutral-scale.csv to \(options.out.path)\n"
+    }
+
+    private static func upsample(out: URL?) throws -> String {
+        let report = UpsamplingComparison.run()
+        let summary = report.markdownSummary()
+        guard let out else { return summary }
+        try createDirectory(out)
+        try write(report.reportJSON(), to: out.appending(path: "upsampling-comparison.json"))
+        try write(Data(summary.utf8), to: out.appending(path: "upsampling-comparison.md"))
+        return summary + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
     }
 
     private static func createDirectory(_ url: URL) throws(NegativeFitError) {
