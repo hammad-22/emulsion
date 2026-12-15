@@ -66,22 +66,7 @@ struct DyeSumCheck: Sendable, Equatable {
 
     /// Exact: the convex optimum is the unconstrained fit on some subset of the three dyes.
     private static func bestNonNegativeScales(_ samples: Samples) -> [Double]? {
-        var best: (scales: [Double], cost: Double)?
-        for subset in 0..<(1 << dyes.count) {
-            let active = dyes.indices.filter { subset & (1 << $0) != 0 }
-            var scales = [Double](repeating: 0, count: dyes.count)
-            if !active.isEmpty {
-                guard
-                    let solution = NormalEquations.solveLeastSquares(
-                        columns: active.map { samples.dyes[$0] }, rhs: samples.neutral),
-                    solution.allSatisfy({ $0 >= 0 })
-                else { continue }
-                for (index, value) in zip(active, solution) { scales[index] = value }
-            }
-            let cost = residuals(samples, scales).sumOfSquares
-            if best.map({ cost < $0.cost }) ?? true { best = (scales, cost) }
-        }
-        return best?.scales
+        NormalEquations.solveNonNegativeLeastSquares(columns: samples.dyes, rhs: samples.neutral)
     }
 
     private struct Samples {

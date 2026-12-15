@@ -26,6 +26,8 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     let rp180Conversions: ConversionSet
     let dyeEdgeDiagnostic: EdgeDiagnostic
     let neutralScale: [NeutralScale.Sample]
+    /// Present only for composite-only still C-41 stocks reconstructed from a dye prior (MOV-220); nil for separated-dye stocks.
+    let compositeReconstruction: CompositeDyeReconstruction.Summary?
 
     struct Midscale: Codable, Sendable, Equatable {
         let wavelengths: [Double]
@@ -72,17 +74,54 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
         let engineConversion: PrintingDensityConversion
     }
 
-    static func making(_ stock: DigitizedStock, standards: StandardsTables, tool: String) throws(DyeSetError) -> Self {
-        try reconstructing(stock, standards: standards, tool: tool).report
+    static func making(
+        _ stock: DigitizedStock,
+        standards: StandardsTables,
+        tool: String,
+        dyePrior: CompositeDyeReconstruction.DyePrior? = nil,
+        maxWavelengthShiftNm: Double = CompositeDyeReconstruction.defaultMaxWavelengthShiftNm
+    ) throws(DyeSetError) -> Self {
+        try reconstructing(
+            stock, standards: standards, tool: tool, dyePrior: dyePrior, maxWavelengthShiftNm: maxWavelengthShiftNm
+        ).report
     }
 
-    static func reconstructing(_ stock: DigitizedStock, standards: StandardsTables, tool: String) throws(DyeSetError)
+    static func reconstructing(
+        _ stock: DigitizedStock,
+        standards: StandardsTables,
+        tool: String,
+        dyePrior: CompositeDyeReconstruction.DyePrior? = nil,
+        maxWavelengthShiftNm: Double = CompositeDyeReconstruction.defaultMaxWavelengthShiftNm
+    ) throws(DyeSetError)
         -> (report: Self, reconstruction: Reconstruction)
     {
         guard stock.manifest.filmType == .cameraNegative else { throw .notACameraNegative(stock.id) }
+        guard maxWavelengthShiftNm >= 0, maxWavelengthShiftNm.isFinite else {
+            throw .invalidShiftLimit(maxWavelengthShiftNm)
+        }
         let chart = stock.spectralDyeDensity
-        let dyeSet = try NegativeDyeSet(chart: chart, stock: stock.id)
-        let midscale = try midscale(chart, stock: stock.id)
+        let dyeSet: NegativeDyeSet
+        let zeroFilled: NegativeDyeSet
+        let midscale: Midscale
+        let compositeSummary: CompositeDyeReconstruction.Summary?
+        let reportNotes: [String]
+        if CompositeDyeReconstruction.hasSeparatedDyes(chart) {
+            if dyePrior != nil { throw .unexpectedDyePrior(stock: stock.id) }
+            dyeSet = try NegativeDyeSet(chart: chart, stock: stock.id)
+            zeroFilled = try NegativeDyeSet(chart: chart, stock: stock.id, dyeEdge: .zero)
+            midscale = try Self.midscale(chart, stock: stock.id)
+            compositeSummary = nil
+            reportNotes = Self.notes
+        } else {
+            guard let dyePrior else { throw .missingDyePrior(stock: stock.id) }
+            let result = try CompositeDyeReconstruction.reconstruct(
+                chart: chart, stock: stock.id, prior: dyePrior, maxWavelengthShiftNm: maxWavelengthShiftNm)
+            dyeSet = result.dyeSet
+            zeroFilled = result.zeroEdgeDyeSet
+            midscale = result.midscale
+            compositeSummary = result.summary
+            reportNotes = Self.compositeNotes(provenanceNote: result.summary.provenanceNote)
+        }
 
         let layers = SpectralResponsivities.Channel.allCases.map(\.rawValue)
         guard let characteristic = stock.characteristic.aligned(layers) else {
@@ -111,7 +150,6 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             throw .singularFit(PrintingDensityConversion.Model.dyeAmountsWithOffset.formula)
         }
 
-        let zeroFilled = try NegativeDyeSet(chart: chart, stock: stock.id, dyeEdge: .zero)
         let zeroScale = try NeutralScale.solve(
             logExposure: characteristic.x, densities: characteristic.columns, dyeSet: zeroFilled, standards: standards)
         let zeroAcademy = try conversionSet(
@@ -130,9 +168,9 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
         let report = NegativeDyeSetReport(
             tool: tool, stock: stock.id, source: stock.manifest.source, spectralDyeDensitySHA256: chart.sha256,
             characteristicSHA256: stock.characteristic.sha256, standards: standards.provenance, wavelengthGrid: dyeSet.wavelengths,
-            notes: notes, midscale: midscale, mask: mask, gammas: gammas.rows(), latticeMaxAmounts: maxAmounts,
+            notes: reportNotes, midscale: midscale, mask: mask, gammas: gammas.rows(), latticeMaxAmounts: maxAmounts,
             latticeSteps: PrintingDensityConversion.latticeSteps, academyConversions: academy, rp180Conversions: rp180,
-            dyeEdgeDiagnostic: edge, neutralScale: scale.samples)
+            dyeEdgeDiagnostic: edge, neutralScale: scale.samples, compositeReconstruction: compositeSummary)
         return (
             report,
             Reconstruction(
@@ -159,6 +197,13 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             + "The same fit at the other neutralScaleWeight values is reported for comparison.",
         "Gammas are least-squares slopes over the middle third of each curve's span, per log10 lux-second.",
     ]
+
+    /// Notes for composite-only still C-41 reconstructions: replaces the separated-dye note with the composite provenance note.
+    private static func compositeNotes(provenanceNote: String) -> [String] {
+        var updated = notes
+        updated[1] = provenanceNote
+        return updated
+    }
 
     private static func midscale(_ chart: DigitizedChart, stock: String) throws(DyeSetError) -> Midscale {
         let comparison = DyeSumCheck.Comparison(
