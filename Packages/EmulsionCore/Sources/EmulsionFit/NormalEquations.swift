@@ -17,6 +17,26 @@ enum NormalEquations {
         return solve(columns.flatMap { a in columns.map { weightedDot(a, $0) } }, columns.map { weightedDot($0, rhs) })
     }
 
+    /// Exact non-negative least squares for small column counts by enumerating every active subset.
+    static func solveNonNegativeLeastSquares(columns: [[Double]], rhs: [Double]) -> [Double] {
+        var best = (scales: [Double](repeating: 0, count: columns.count), cost: rhs.sumOfSquares)
+        for subset in 1..<(1 << columns.count) {
+            let active = columns.indices.filter { subset & (1 << $0) != 0 }
+            guard
+                let solution = solveLeastSquares(columns: active.map { columns[$0] }, rhs: rhs),
+                solution.allSatisfy({ $0 >= 0 && $0.isFinite })
+            else { continue }
+            var scales = [Double](repeating: 0, count: columns.count)
+            for (index, value) in zip(active, solution) { scales[index] = value }
+            let cost = rhs.indices.reduce(0.0) { acc, i in
+                let r = rhs[i] - zip(scales, columns).reduce(0.0) { $0 + $1.0 * $1.1[i] }
+                return acc + r * r
+            }
+            if cost < best.cost { best = (scales, cost) }
+        }
+        return best.scales
+    }
+
     static func inverse(_ a: [Double], order: Int) -> [Double]? {
         guard let lower = factor(a, order: order) else { return nil }
         var inverse = [Double](repeating: 0, count: order * order)
