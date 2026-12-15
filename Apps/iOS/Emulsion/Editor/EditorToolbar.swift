@@ -72,7 +72,7 @@ struct EditorToolbar: ToolbarContent {
         isExporting = true
         defer { isExporting = false }
         do {
-            try await session.saveToPhotos(format: settings.format)
+            try await session.saveToPhotos(format: settings.format, includeLocation: settings.includeLocationOnExport)
             exportResult = .saved
         } catch {
             exportResult = .failed(error.localizedDescription)
