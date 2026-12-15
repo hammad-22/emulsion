@@ -1,0 +1,284 @@
+import Accelerate
+import Foundation
+import simd
+
+/// Whole-frame grain measurements: RMS by brightness zone, flat-patch noise power spectrum, skew, and color share (MOV-175).
+public struct GrainMetrics: Codable, Sendable, Equatable {
+    /// Power-of-two FFT tile size for radial noise power spectrum.
+    public static let defaultTileSize = 64
+    /// Floor luminance so pure black maps to density 6 rather than infinity.
+    static let darkestLuminance = 1e-6
+    /// Maximum fitted linear plane slope (codes/px) for a tile to qualify as a flat patch.
+    static let defaultFlatSlopeLimit = 0.35
+    /// Maximum ratio between loudest and quietest quadrant variance in a flat tile (rejects strong edges/textures).
+    static let maxQuadrantVarianceRatio = 4.0
+    /// Lower/upper mean luma bounds excluding clipped black scanner borders and clipped pure-white highlights.
+    static let minimumUnclippedLuma = 2.0
+    static let maximumUnclippedLuma = 253.0
+    /// Maximum fraction of clipped (`<= 1` or `>= 254`) pixels allowed in a flat tile.
+    static let maxClippedPixelFraction = 0.25
+
+    public struct ZoneRMS: Codable, Sendable, Equatable {
+        /// Brightness zone label ("shadows", "midtones", "highlights").
+        public let zone: String
+        /// Number of flat tiles contributing to this zone.
+        public let tileCount: Int
+        /// Median luma RMS (display codes) across tiles in this zone; nil if no tiles fell in this zone.
+        public let lumaRMSCodes: Double?
+        /// Median print-density RMS (`-log10(Y)`) across tiles in this zone; nil if no tiles fell in this zone.
+        public let densityRMS: Double?
+    }
+
+    public let tileSize: Int
+    public let flatTileCount: Int
+    /// Median plane-detrended luma RMS across all analyzed flat tiles, in display codes.
+    public let overallLumaRMSCodes: Double
+    /// Median plane-detrended print-density RMS across all analyzed flat tiles.
+    public let overallDensityRMS: Double
+    /// Standardized skewness (3rd central moment / σ³) of plane-detrended luma grain residuals in flat tiles.
+    public let amplitudeSkew: Double
+    /// Ratio of detrended chroma RMS `sqrt((σ_{R-G}² + σ_{B-G}²)/2)` to luma RMS (0 = pure monochrome grain).
+    public let colorShare: Double
+    /// High-to-low radial NPS power ratio (~1 for white noise, < 1 for clumped multi-pixel grain).
+    public let highToLowPower: Double
+    /// Radially averaged 2D Hann-windowed noise power spectrum (print density² per bin, `0...(tileSize/2)`).
+    public let noisePowerSpectrum: [Double]
+    /// RMS grain broken down by brightness zone: shadows (0–64), midtones (64–192), highlights (192–255).
+    public let zones: [ZoneRMS]
+
+    public static func measure(_ frame: MeasuredFrame, tileSize: Int = defaultTileSize) -> GrainMetrics {
+        let tile = max(16, 1 << Int(log2(Double(max(16, tileSize)))))
+        let w = frame.width
+        let h = frame.height
+        guard w >= tile, h >= tile else {
+            return GrainMetrics(
+                tileSize: tile, flatTileCount: 0, overallLumaRMSCodes: 0, overallDensityRMS: 0,
+                amplitudeSkew: 0, colorShare: 0, highToLowPower: 0, noisePowerSpectrum: [],
+                zones: emptyZones())
+        }
+
+        // Precompute centered coordinates (x, y) and Σ x² = Σ y² for closed-form linear plane detrending.
+        let n = tile * tile
+        let center = 0.5 * Double(tile - 1)
+        var cx = [Double](repeating: 0, count: n)
+        var cy = [Double](repeating: 0, count: n)
+        var sumSqCoord = 0.0
+        for row in 0..<tile {
+            let y = Double(row) - center
+            for col in 0..<tile {
+                let x = Double(col) - center
+                cx[row * tile + col] = x
+                cy[row * tile + col] = y
+                sumSqCoord += x * x
+            }
+        }
+
+        func detrendPlane(_ values: [Double]) -> (residuals: [Double], slope: Double, mean: Double) {
+            let mean = vDSP.mean(values)
+            var sumX = 0.0
+            var sumY = 0.0
+            for i in 0..<n {
+                let d = values[i] - mean
+                sumX += d * cx[i]
+                sumY += d * cy[i]
+            }
+            let bx = sumX / sumSqCoord
+            let by = sumY / sumSqCoord
+            var residuals = [Double](repeating: 0, count: n)
+            for i in 0..<n {
+                residuals[i] = (values[i] - mean) - bx * cx[i] - by * cy[i]
+            }
+            return (residuals, hypot(bx, by), mean)
+        }
+
+        struct TileStats {
+            let meanLuma: Double
+            let slope: Double
+            let varianceRatio: Double
+            let isClipped: Bool
+            let lumaRMS: Double
+            let densityRMS: Double
+            let skew: Double
+            let colorShare: Double
+            let detrendedDensities: [Double]
+        }
+
+        let half = tile / 2
+        var candidates: [TileStats] = []
+        for top in stride(from: 0, through: h - tile, by: tile) {
+            for left in stride(from: 0, through: w - tile, by: tile) {
+                var lumas = [Double](repeating: 0, count: n)
+                var densities = [Double](repeating: 0, count: n)
+                var rg = [Double](repeating: 0, count: n)
+                var bg = [Double](repeating: 0, count: n)
+                var clippedPixels = 0
+                var idx = 0
+                for row in 0..<tile {
+                    let rowStart = (top + row) * w + left
+                    for col in 0..<tile {
+                        let c = frame.codes[rowStart + col]
+                        let luma = MeasuredFrame.luma(c)
+                        if luma <= 1.0 || luma >= 254.0 { clippedPixels += 1 }
+                        lumas[idx] = luma
+                        densities[idx] = -log10(max(MeasuredFrame.linearLuminance(c), darkestLuminance))
+                        rg[idx] = c.x - c.y
+                        bg[idx] = c.z - c.y
+                        idx += 1
+                    }
+                }
+
+                let (lumaRes, slope, meanLuma) = detrendPlane(lumas)
+                let (densityRes, _, _) = detrendPlane(densities)
+                let (rgRes, _, _) = detrendPlane(rg)
+                let (bgRes, _, _) = detrendPlane(bg)
+
+                // Check quadrant residual variance uniformity so symmetric edges/textures aren't mistaken for flat grain.
+                var qVar = [0.0, 0.0, 0.0, 0.0]
+                let qCount = Double(half * half)
+                for row in 0..<tile {
+                    for col in 0..<tile {
+                        let r = lumaRes[row * tile + col]
+                        let q = (row < half ? 0 : 2) + (col < half ? 0 : 1)
+                        qVar[q] += r * r
+                    }
+                }
+                for q in 0..<4 { qVar[q] /= qCount }
+                let maxQ = qVar.max() ?? 0
+                let minQ = qVar.min() ?? 0
+                let varianceRatio = maxQ > 1e-6 ? maxQ / max(minQ, 1e-6) : 1.0
+
+                let lumaRMS = vDSP.meanSquare(lumaRes).squareRoot()
+                let densityRMS = vDSP.meanSquare(densityRes).squareRoot()
+                let m3 = lumaRes.reduce(0.0) { $0 + $1 * $1 * $1 } / Double(n)
+                let skew = lumaRMS > 1e-9 ? m3 / (lumaRMS * lumaRMS * lumaRMS) : 0.0
+                let rgRMS = vDSP.meanSquare(rgRes).squareRoot()
+                let bgRMS = vDSP.meanSquare(bgRes).squareRoot()
+                let chromaRMS = sqrt(0.5 * (rgRMS * rgRMS + bgRMS * bgRMS))
+                let colorShare = lumaRMS > 1e-9 ? chromaRMS / lumaRMS : 0.0
+
+                let isClipped =
+                    meanLuma <= minimumUnclippedLuma || meanLuma >= maximumUnclippedLuma
+                    || Double(clippedPixels) / Double(n) > maxClippedPixelFraction
+
+                candidates.append(
+                    TileStats(
+                        meanLuma: meanLuma, slope: slope, varianceRatio: varianceRatio, isClipped: isClipped,
+                        lumaRMS: lumaRMS, densityRMS: densityRMS, skew: skew, colorShare: colorShare,
+                        detrendedDensities: densityRes))
+            }
+        }
+
+        let unclipped = candidates.filter { !$0.isClipped }
+        let pool = unclipped.isEmpty ? candidates : unclipped
+        let flat = pool.filter { $0.slope <= defaultFlatSlopeLimit && $0.varianceRatio <= maxQuadrantVarianceRatio }
+        let selected: [TileStats]
+        if !flat.isEmpty {
+            selected = flat
+        } else {
+            let keepCount = max(1, pool.count / 4)
+            selected = Array(pool.sorted { $0.slope < $1.slope }.prefix(keepCount))
+        }
+
+        let nps = radialNoisePowerSpectrum(tiles: selected.map(\.detrendedDensities), tile: tile)
+        let highToLow = highToLowPowerRatio(nps)
+
+        let zoneDefs: [(String, Range<Double>)] = [
+            ("shadows", 0.0..<64.0),
+            ("midtones", 64.0..<192.0),
+            ("highlights", 192.0..<256.0),
+        ]
+        let zones = zoneDefs.map { name, range -> ZoneRMS in
+            let inZone = selected.filter { range.contains($0.meanLuma) }
+            guard !inZone.isEmpty else { return ZoneRMS(zone: name, tileCount: 0, lumaRMSCodes: nil, densityRMS: nil) }
+            return ZoneRMS(
+                zone: name,
+                tileCount: inZone.count,
+                lumaRMSCodes: median(inZone.map(\.lumaRMS)),
+                densityRMS: median(inZone.map(\.densityRMS)))
+        }
+
+        return GrainMetrics(
+            tileSize: tile,
+            flatTileCount: selected.count,
+            overallLumaRMSCodes: median(selected.map(\.lumaRMS)),
+            overallDensityRMS: median(selected.map(\.densityRMS)),
+            amplitudeSkew: median(selected.map(\.skew)),
+            colorShare: median(selected.map(\.colorShare)),
+            highToLowPower: highToLow,
+            noisePowerSpectrum: nps,
+            zones: zones
+        )
+    }
+
+    private static func emptyZones() -> [ZoneRMS] {
+        ["shadows", "midtones", "highlights"].map { ZoneRMS(zone: $0, tileCount: 0, lumaRMSCodes: nil, densityRMS: nil) }
+    }
+
+    /// 2D Hann-windowed radial noise power spectrum with Parseval normalization (`1 / Σ w²`).
+    private static func radialNoisePowerSpectrum(tiles: [[Double]], tile: Int) -> [Double] {
+        guard !tiles.isEmpty else { return [] }
+        let log2n = vDSP_Length(tile.trailingZeroBitCount)
+        guard let setup = vDSP_create_fftsetupD(log2n, FFTRadix(kFFTRadix2)) else { return [] }
+        defer { vDSP_destroy_fftsetupD(setup) }
+
+        let n = tile * tile
+        let hann1D = (0..<tile).map { i in 0.5 * (1.0 - cos(2.0 * .pi * Double(i) / Double(tile - 1))) }
+        var window2D = [Double](repeating: 0, count: n)
+        var windowEnergy = 0.0
+        for row in 0..<tile {
+            for col in 0..<tile {
+                let w = hann1D[row] * hann1D[col]
+                window2D[row * tile + col] = w
+                windowEnergy += w * w
+            }
+        }
+        let normScale = windowEnergy > 0 ? 1.0 / windowEnergy : 1.0 / Double(n)
+
+        var power = [Double](repeating: 0, count: n)
+        var real = [Double](repeating: 0, count: n)
+        var imaginary = [Double](repeating: 0, count: n)
+        for plane in tiles {
+            vDSP.multiply(plane, window2D, result: &real)
+            vDSP.fill(&imaginary, with: 0)
+            real.withUnsafeMutableBufferPointer { re in
+                imaginary.withUnsafeMutableBufferPointer { im in
+                    guard let realp = re.baseAddress, let imagp = im.baseAddress else { return }
+                    var split = DSPDoubleSplitComplex(realp: realp, imagp: imagp)
+                    vDSP_fft2d_zipD(setup, &split, 1, 0, log2n, log2n, FFTDirection(kFFTDirection_Forward))
+                }
+            }
+            vDSP.add(power, vDSP.multiply(normScale, vDSP.add(vDSP.square(real), vDSP.square(imaginary))), result: &power)
+        }
+
+        var sums = [Double](repeating: 0, count: tile / 2 + 1)
+        var counts = [Int](repeating: 0, count: tile / 2 + 1)
+        let tileCount = Double(tiles.count)
+        for v in 0..<tile {
+            for u in 0..<tile {
+                let (fu, fv) = (min(u, tile - u), min(v, tile - v))
+                let bin = Int(hypot(Double(fu), Double(fv)).rounded())
+                guard bin <= tile / 2 else { continue }
+                sums[bin] += power[v * tile + u] / tileCount
+                counts[bin] += 1
+            }
+        }
+        return zip(sums, counts).map { $1 > 0 ? $0 / Double($1) : 0 }
+    }
+
+    private static func highToLowPowerRatio(_ nps: [Double]) -> Double {
+        guard nps.count >= 5 else { return 0 }
+        let n = nps.count - 1
+        let low = nps[1...(n / 4)]
+        let high = nps[(3 * n / 4)...n]
+        let lowMean = low.reduce(0, +) / Double(low.count)
+        let highMean = high.reduce(0, +) / Double(high.count)
+        return lowMean > .leastNonzeroMagnitude ? highMean / lowMean : 0
+    }
+
+    static func median(_ values: [Double]) -> Double {
+        guard !values.isEmpty else { return 0 }
+        let sorted = values.sorted()
+        let mid = sorted.count / 2
+        return sorted.count.isMultiple(of: 2) ? 0.5 * (sorted[mid - 1] + sorted[mid]) : sorted[mid]
+    }
+}
