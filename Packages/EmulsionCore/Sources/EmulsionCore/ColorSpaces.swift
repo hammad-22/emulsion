@@ -80,10 +80,10 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
         return ColorMath.decode(e * scale + offset, curve: curve)
     }
 
-    typealias Primaries = (r: SIMD2<Double>, g: SIMD2<Double>, b: SIMD2<Double>, white: SIMD2<Double>)
+    package typealias Primaries = (r: SIMD2<Double>, g: SIMD2<Double>, b: SIMD2<Double>, white: SIMD2<Double>)
     static let d65 = SIMD2(0.3127, 0.3290)
 
-    var primaries: Primaries {
+    package var primaries: Primaries {
         switch self {
         case .appleLog, .hlgRec2020: return ([0.708, 0.292], [0.170, 0.797], [0.131, 0.046], Self.d65)
         case .sLog3SGamut3Cine: return ([0.766, 0.275], [0.225, 0.800], [0.089, -0.087], Self.d65)
@@ -121,10 +121,10 @@ enum TransferCurve: Int {
     case sRGB = 10
 }
 
-enum ColorMath {
-    static func xyz(_ xy: SIMD2<Double>) -> SIMD3<Double> { SIMD3(xy.x / xy.y, 1, (1 - xy.x - xy.y) / xy.y) }
+package enum ColorMath {
+    package static func xyz(_ xy: SIMD2<Double>) -> SIMD3<Double> { SIMD3(xy.x / xy.y, 1, (1 - xy.x - xy.y) / xy.y) }
 
-    static func rgbToXYZ(_ r: SIMD2<Double>, _ g: SIMD2<Double>, _ b: SIMD2<Double>, white: SIMD2<Double>) -> simd_double3x3 {
+    package static func rgbToXYZ(_ r: SIMD2<Double>, _ g: SIMD2<Double>, _ b: SIMD2<Double>, white: SIMD2<Double>) -> simd_double3x3 {
         let m = simd_double3x3(columns: (xyz(r), xyz(g), xyz(b)))
         let s = m.inverse * xyz(white)
         return simd_double3x3(columns: (m.columns.0 * s.x, m.columns.1 * s.y, m.columns.2 * s.z))
