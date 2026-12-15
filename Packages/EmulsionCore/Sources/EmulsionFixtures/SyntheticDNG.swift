@@ -24,6 +24,39 @@ public struct SyntheticDNG: Sendable {
     /// XYZ → camera, DNG ColorMatrix1 for D65.
     public let cameraFromXYZ: simd_double3x3
     public let profile: Profile?
+    public let dualCalibration: DualCalibration?
+
+    /// Optional second-illuminant and forward-matrix calibration tags (DNG 1.7.1.0 Chapter 6).
+    public struct DualCalibration: Sendable {
+        public let illuminant1Code: UInt16
+        public let illuminant2Code: UInt16
+        public let colorMatrix2: simd_double3x3
+        public let forwardMatrix1: simd_double3x3?
+        public let forwardMatrix2: simd_double3x3?
+        public let cameraCalibration1: simd_double3x3?
+        public let cameraCalibration2: simd_double3x3?
+        public let analogBalance: SIMD3<Double>?
+
+        public init(
+            illuminant1Code: UInt16 = 17,
+            illuminant2Code: UInt16 = 21,
+            colorMatrix2: simd_double3x3,
+            forwardMatrix1: simd_double3x3? = nil,
+            forwardMatrix2: simd_double3x3? = nil,
+            cameraCalibration1: simd_double3x3? = nil,
+            cameraCalibration2: simd_double3x3? = nil,
+            analogBalance: SIMD3<Double>? = nil
+        ) {
+            self.illuminant1Code = illuminant1Code
+            self.illuminant2Code = illuminant2Code
+            self.colorMatrix2 = colorMatrix2
+            self.forwardMatrix1 = forwardMatrix1
+            self.forwardMatrix2 = forwardMatrix2
+            self.cameraCalibration1 = cameraCalibration1
+            self.cameraCalibration2 = cameraCalibration2
+            self.analogBalance = analogBalance
+        }
+    }
 
     /// The DNG profile tags Apple's 48 MP ProRAW uses to brighten its image.
     public struct Profile: Sendable {
@@ -43,7 +76,7 @@ public struct SyntheticDNG: Sendable {
 
     public init(
         mosaic: Mosaic, width: Int, height: Int, baselineExposureStops: Double = 0, asShotNeutral: SIMD3<Double>,
-        cameraFromXYZ: simd_double3x3, profile: Profile? = nil
+        cameraFromXYZ: simd_double3x3, profile: Profile? = nil, dualCalibration: DualCalibration? = nil
     ) {
         precondition(width > 0 && height > 0 && width.isMultiple(of: 2) && height.isMultiple(of: 2), "DNG size must be even")
         self.mosaic = mosaic
@@ -53,6 +86,7 @@ public struct SyntheticDNG: Sendable {
         self.asShotNeutral = asShotNeutral
         self.cameraFromXYZ = cameraFromXYZ
         self.profile = profile
+        self.dualCalibration = dualCalibration
     }
 
     /// The file; `camera(x, y)` is the camera-space value of a pixel, y = 0 the top row.
@@ -106,8 +140,22 @@ public struct SyntheticDNG: Sendable {
             .signedRational(.colorMatrix1, (0..<3).flatMap { row in (0..<3).map { cameraFromXYZ[$0, row] } }),
             .rational(.asShotNeutral, [asShotNeutral.x, asShotNeutral.y, asShotNeutral.z]),
             .signedRational(.baselineExposure, [baselineExposureStops]),
-            .short(.calibrationIlluminant1, [Self.d65LightSource]),
+            .short(.calibrationIlluminant1, [dualCalibration?.illuminant1Code ?? Self.d65LightSource]),
         ]
+        if let dual = dualCalibration {
+            func rowMajor(_ m: simd_double3x3) -> [Double] {
+                (0..<3).flatMap { row in (0..<3).map { m[$0, row] } }
+            }
+            entries += [
+                .signedRational(.colorMatrix2, rowMajor(dual.colorMatrix2)),
+                .short(.calibrationIlluminant2, [dual.illuminant2Code]),
+            ]
+            if let fm1 = dual.forwardMatrix1 { entries.append(.signedRational(.forwardMatrix1, rowMajor(fm1))) }
+            if let fm2 = dual.forwardMatrix2 { entries.append(.signedRational(.forwardMatrix2, rowMajor(fm2))) }
+            if let cc1 = dual.cameraCalibration1 { entries.append(.signedRational(.cameraCalibration1, rowMajor(cc1))) }
+            if let cc2 = dual.cameraCalibration2 { entries.append(.signedRational(.cameraCalibration2, rowMajor(cc2))) }
+            if let ab = dual.analogBalance { entries.append(.rational(.analogBalance, [ab.x, ab.y, ab.z])) }
+        }
         if mosaic == .bayerRGGB {
             entries += [
                 .short(.cfaRepeatPatternDim, [2, 2]),

@@ -22,10 +22,18 @@ enum TIFFTag: UInt16 {
     case blackLevel = 50714
     case whiteLevel = 50717
     case colorMatrix1 = 50721
+    case colorMatrix2 = 50722
+    case cameraCalibration1 = 50723
+    case cameraCalibration2 = 50724
+    case analogBalance = 50727
     case asShotNeutral = 50728
+    case asShotWhiteXY = 50729
     case baselineExposure = 50730
     case calibrationIlluminant1 = 50778
+    case calibrationIlluminant2 = 50779
     case profileToneCurve = 50940
+    case forwardMatrix1 = 50964
+    case forwardMatrix2 = 50965
     case defaultBlackRender = 51110
     case profileGainTableMap = 52525
 }
