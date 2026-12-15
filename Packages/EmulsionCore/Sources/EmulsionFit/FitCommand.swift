@@ -8,6 +8,7 @@ enum FitCommand: Equatable {
     case negative(NegativeOptions)
     case dyes(StockOptions)
     case upsample(out: URL?)
+    case sensor(out: URL?, showHelp: Bool)
 
     /// What `negative` and `dyes` share: the stock, where to write, and where its data and the standards tables are.
     struct StockOptions: Equatable {
@@ -34,7 +35,7 @@ enum FitCommand: Equatable {
     /// `--manifests`, when the command takes it.
     var manifestsDirectory: URL? {
         switch self {
-        case .help, .upsample: nil
+        case .help, .upsample, .sensor: nil
         case .list(let manifests, _), .check(let manifests, _): manifests
         case .negative(let options): options.shared.manifests
         case .dyes(let options): options.manifests
@@ -44,7 +45,7 @@ enum FitCommand: Equatable {
     /// `--data`, when the command takes it: the local reference data (traced CSVs).
     var dataDirectory: URL? {
         switch self {
-        case .help, .upsample: nil
+        case .help, .upsample, .sensor: nil
         case .list(_, let data), .check(_, let data): data
         case .negative(let options): options.shared.data
         case .dyes(let options): options.data
@@ -61,6 +62,7 @@ enum FitCommand: Equatable {
                                 [--bundled-default <file>]
           emulsion-fit dyes --stock <id> --out <dir> [--standards <dir>] [--data <dir>] [--manifests <dir>]
           emulsion-fit upsample [--out <dir>]
+          emulsion-fit sensor [--out <dir>] [--help]
 
         --data       reference data: the traced curve CSVs, <dir>/<stock>/<chart>.csv. They are not published:
                      re-trace them with Tools/stock-digitizing/digitize.py. Default: $\(DigitizedStock.referenceDataEnvironmentVariable),
@@ -82,8 +84,15 @@ enum FitCommand: Equatable {
             case "negative": StockOptions.names.union(["--base", "--mid-gray-log-exposure", "--fit-date", "--name", "--bundled-default"])
             case "dyes": StockOptions.names
             case "upsample": ["--out"]
+            case "sensor": ["--out"]
             default: throw .unknownCommand(command)
             }
+        if command == "sensor",
+            arguments.dropFirst().elementsEqual(["--help"]) || arguments.dropFirst().elementsEqual(["-h"])
+        {
+            self = .sensor(out: nil, showHelp: true)
+            return
+        }
         let options = try Self.options(Array(arguments.dropFirst()), allowed: allowed, command: command)
         let manifests = options["--manifests"].map(Self.directory)
         let data = options["--data"].map(Self.directory)
@@ -91,6 +100,7 @@ enum FitCommand: Equatable {
         case "list": self = .list(manifests: manifests, data: data)
         case "check": self = .check(manifests: manifests, data: data)
         case "upsample": self = .upsample(out: options["--out"].map(Self.directory))
+        case "sensor": self = .sensor(out: options["--out"].map(Self.directory), showHelp: false)
         case "dyes": self = .dyes(try Self.stockOptions(options, command: command))
         case "negative":
             self = .negative(
