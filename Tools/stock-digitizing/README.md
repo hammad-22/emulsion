@@ -83,6 +83,22 @@ manifests pin. Its PNGs are proof material, not repo content.
   residual, in data units, with the steep-flank y figure in the note. It does not cover how
   accurately the publisher drew the chart.
 
+## Manufacturer datasheet errata and validation guards (MOV-218)
+
+Before adding a new stock to `charts.json`, run the errata guards (`errata_guards.py`, tested by
+`python3 -m unittest Tools/stock-digitizing/test_errata_guards.py`). Known printing bugs and traps
+from `docs/STOCK-DATA.md`:
+
+1. **`H-1-5203` (VISION3 50D):** Spectral Sensitivity Y-axis labels `3.0..0.0` sit ~0.8 units (~1 gridline) below their gridlines (`4.0` is right). Anchor to the 5 horizontal gridlines (`4.0..0.0`), not printed text.
+2. **`H-1-5213` (VISION3 200T):** `Magenta` dye label sits near the 410–465 nm tail rather than the 540 nm peak.
+3. **`H-1-5219` (VISION3 500T):** Char prints `Densitometry: ECN-2` (confirmed); MTF `TI2647B` `R, G, B` order is reversed vs siblings (suspected, unconfirmed).
+4. **`H-1-2383` & `H-1-5294`:** Page footnote says `"peak-normalized"`, contradicting the chart title (visual-neutral density 1.0 under xenon-arc / 5000 K). Checked by `validate_dye_normalization`.
+5. **`E-4040` (Portra 800, Jan 2025) & `E-4051` (Portra 160):** Portra 800 EI 800 Char X-axis swaps `-2.0` and `-3.0`; Portra 160 SS prints `20` for `2.0`. Checked by `validate_axis_ticks`.
+6. **`F-4017` (Tri-X 400, p. 7) & `F-4001` (T-Max P3200, Mar 2018):** Tri-X SS legend swaps `D=0.3` and `D=1.0` (inference); Mar 2018 `F-4001` pasted T-Max 100's MTF & SS (rejected by `validate_source_document`; use Apr 2019).
+7. **`E-4071` (Endura Premier Metallic) & `E-4000` (Ektachrome E100):** `E-4071` swaps SS & Dye chart titles; `E-4000` copied 2005 E100GX `F009_0524AC`.
+8. **Fujifilm 2018–2026 Crystal Archive RC PIBs (`AF3-0198E6`, `AF3-0252E7`, `AF3-0250U2`, `AF3-0212E3`/`E5`):** Colored SS chart uses a `0–1` relative axis of uncertain linear/log scale (rejected by `validate_source_document`; use legacy `AF3-198E`, `AF3-212E`, or `AF3-0172E7`).
+9. **Fujifilm `KB-505E` / `KB-0707E` (ETERNA-CP 3513DI):** Deliberately shifts G `-1.0 log H` and B `-2.0 log H` from R (undo with `undo_characteristic_shifts` and verify with `validate_print_neutral_alignment`); sharpness plot is rectangular-wave CTF, not sinusoidal MTF.
+
 ## Limits
 
 Charts are small rasters (64-226 px per axis unit). Where curves run together (toes, shoulders,
