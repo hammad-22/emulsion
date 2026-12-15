@@ -1,5 +1,5 @@
 /// Uniform wavelength grid for spectral upsampling.
-struct SpectralGrid: Sendable {
+struct SpectralGrid: Sendable, Equatable {
     /// 380–780 nm at 5 nm: 81 samples.
     static let standard = SpectralGrid(startNanometers: 380, endNanometers: 780, stepNanometers: 5)
 
