@@ -24,6 +24,7 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     /// Through APD (SMPTE ST 2065-2); holds the engine's matrix.
     let academyConversions: ConversionSet
     let rp180Conversions: ConversionSet
+    let academyAnnexCComparison: AcademyAnnexCReference.Comparison?
     let dyeEdgeDiagnostic: EdgeDiagnostic
     let neutralScale: [NeutralScale.Sample]
 
@@ -101,12 +102,17 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
 
         let maxAmounts = NegativeDyeSet.Dye.allCases.indices.map { k in scale.samples.map { $0.dyeAmounts[k] }.max() ?? 0 }
         let lattice = PrintingDensityConversion.lattice(maxAmounts: maxAmounts)
-        let academy = try conversionSet(
+        let academySamples = conversionSamples(
             standards.academyPrintingDensity, dyeSet: dyeSet, statusM: standards.statusM, scale: scale,
             printingDensity: \.academyPrintingDensity, lattice: lattice)
-        let rp180 = try conversionSet(
+        let academy = try ConversionSet.fitting(
+            printingDensity: standards.academyPrintingDensity.name, neutralScale: academySamples.neutral,
+            lattice: academySamples.lattice)
+        let rp180Samples = conversionSamples(
             standards.rp180, dyeSet: dyeSet, statusM: standards.statusM, scale: scale, printingDensity: \.rp180PrintingDensity,
             lattice: lattice)
+        let rp180 = try ConversionSet.fitting(
+            printingDensity: standards.rp180.name, neutralScale: rp180Samples.neutral, lattice: rp180Samples.lattice)
         guard let engineConversion = academy.engine else {
             throw .singularFit(PrintingDensityConversion.Model.dyeAmountsWithOffset.formula)
         }
@@ -114,9 +120,12 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
         let zeroFilled = try NegativeDyeSet(chart: chart, stock: stock.id, dyeEdge: .zero)
         let zeroScale = try NeutralScale.solve(
             logExposure: characteristic.x, densities: characteristic.columns, dyeSet: zeroFilled, standards: standards)
-        let zeroAcademy = try conversionSet(
+        let zeroAcademySamples = conversionSamples(
             standards.academyPrintingDensity, dyeSet: zeroFilled, statusM: standards.statusM, scale: zeroScale,
             printingDensity: \.academyPrintingDensity, lattice: lattice)
+        let zeroAcademy = try ConversionSet.fitting(
+            printingDensity: standards.academyPrintingDensity.name, neutralScale: zeroAcademySamples.neutral,
+            lattice: zeroAcademySamples.lattice)
         func largestChange(_ value: (NeutralScale.Sample) -> [Double]) -> Double {
             zip(scale.samples, zeroScale.samples).flatMap { zip(value($0), value($1)).map { $0 - $1 } }.maxAbs
         }
@@ -126,13 +135,28 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             rp180PrintingDensity: largestChange(\.rp180PrintingDensity),
             academyDyeMatrix: zip(matrix(academy), matrix(zeroAcademy)).map { $0 - $1 }.maxAbs)
 
+        let annexCComparison: AcademyAnnexCReference.Comparison? =
+            if let reference = AcademyAnnexCReference.reference(forStock: stock.id),
+                let fittedStatusM = academy.fit(.statusMWithOffset, fittedOn: .neutralScaleAndLattice)
+            {
+                reference.compare(
+                    against: fittedStatusM,
+                    statusMMinimum: academySamples.statusMMinimum,
+                    apdMinimum: academySamples.printingMinimum,
+                    neutralScale: academySamples.neutral,
+                    lattice: academySamples.lattice
+                )
+            } else {
+                nil
+            }
+
         let gammas = Gammas(scale)
         let report = NegativeDyeSetReport(
             tool: tool, stock: stock.id, source: stock.manifest.source, spectralDyeDensitySHA256: chart.sha256,
             characteristicSHA256: stock.characteristic.sha256, standards: standards.provenance, wavelengthGrid: dyeSet.wavelengths,
             notes: notes, midscale: midscale, mask: mask, gammas: gammas.rows(), latticeMaxAmounts: maxAmounts,
             latticeSteps: PrintingDensityConversion.latticeSteps, academyConversions: academy, rp180Conversions: rp180,
-            dyeEdgeDiagnostic: edge, neutralScale: scale.samples)
+            academyAnnexCComparison: annexCComparison, dyeEdgeDiagnostic: edge, neutralScale: scale.samples)
         return (
             report,
             Reconstruction(
@@ -171,16 +195,19 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             targetMaxResidual: DyeSumCheck.targetMaxResidual, meetsTarget: check.meetsTarget)
     }
 
-    private static func conversionSet(
+    private static func conversionSamples(
         _ responsivities: SpectralResponsivities, dyeSet: NegativeDyeSet, statusM: SpectralResponsivities, scale: NeutralScale,
         printingDensity: KeyPath<NeutralScale.Sample, [Double]>, lattice: [[Double]]
-    ) throws(DyeSetError) -> ConversionSet {
+    ) -> (
+        neutral: [PrintingDensityConversion.Point], lattice: [PrintingDensityConversion.Point],
+        statusMMinimum: [Double], printingMinimum: [Double]
+    ) {
         let neutral = scale.samples.map {
             PrintingDensityConversion.Point(dyeAmounts: $0.dyeAmounts, statusM: $0.statusM, printingDensity: $0[keyPath: printingDensity])
         }
-        let (statusM, printing) = (dyeSet.densitometer(statusM), dyeSet.densitometer(responsivities))
-        let box = lattice.map { PrintingDensityConversion.Point(dyeAmounts: $0, statusM: statusM, printingDensity: printing) }
-        return try ConversionSet.fitting(printingDensity: responsivities.name, neutralScale: neutral, lattice: box)
+        let (statusMDens, printingDens) = (dyeSet.densitometer(statusM), dyeSet.densitometer(responsivities))
+        let box = lattice.map { PrintingDensityConversion.Point(dyeAmounts: $0, statusM: statusMDens, printingDensity: printingDens) }
+        return (neutral, box, statusMDens.minimumDensities, printingDens.minimumDensities)
     }
 
     /// CSV of the neutral scale, one row per sample.
