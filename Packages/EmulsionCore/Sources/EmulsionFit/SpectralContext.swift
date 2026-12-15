@@ -38,14 +38,36 @@ struct SpectralContext: Sendable {
 
     /// CIE 1976 L*a*b* relative to this context's white.
     func cieLab(fromXYZ xyz: SIMD3<Double>) -> SIMD3<Double> {
-        func f(_ t: Double) -> Double {
-            let delta = 6.0 / 29.0
-            return t > delta * delta * delta ? cbrt(t) : t / (3 * delta * delta) + 4.0 / 29.0
+        cieLabAndJacobian(fromXYZ: xyz).lab
+    }
+
+    /// CIE 1976 L*a*b* and its analytic 3×3 Jacobian ∂(L*, a*, b*)/∂(X, Y, Z).
+    func cieLabAndJacobian(fromXYZ xyz: SIMD3<Double>) -> (lab: SIMD3<Double>, dLabDXYZ: simd_double3x3) {
+        let delta = 6.0 / 29.0
+        let threshold = delta * delta * delta
+        let linearSlope = 1.0 / (3.0 * delta * delta)
+        func fAndSlope(_ t: Double) -> (Double, Double) {
+            if t > threshold {
+                let root = cbrt(t)
+                return (root, 1.0 / (3.0 * root * root))
+            }
+            return (t * linearSlope + 4.0 / 29.0, linearSlope)
         }
-        let fx = f(max(0, xyz.x / whitePoint.x))
-        let fy = f(max(0, xyz.y / whitePoint.y))
-        let fz = f(max(0, xyz.z / whitePoint.z))
-        return SIMD3(116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+        let (fx, dfx) = fAndSlope(max(0, xyz.x / whitePoint.x))
+        let (fy, dfy) = fAndSlope(max(0, xyz.y / whitePoint.y))
+        let (fz, dfz) = fAndSlope(max(0, xyz.z / whitePoint.z))
+        let lab = SIMD3(116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+        let gx = dfx / whitePoint.x
+        let gy = dfy / whitePoint.y
+        let gz = dfz / whitePoint.z
+        // Columns are partial derivatives with respect to X, Y, Z.
+        let jacobian = simd_double3x3(
+            columns: (
+                SIMD3(0, 500 * gx, 0),
+                SIMD3(116 * gy, -500 * gy, 200 * gy),
+                SIMD3(0, 0, -200 * gz)
+            ))
+        return (lab, jacobian)
     }
 
     func deltaE76(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {

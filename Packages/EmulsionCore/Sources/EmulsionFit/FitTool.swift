@@ -224,13 +224,14 @@ public enum FitTool {
     }
 
     private static func upsample(out: URL?) throws -> String {
-        let report = UpsamplingComparison.run()
+        let (report, timingMarkdown) = UpsamplingComparison.runWithTiming()
         let summary = report.markdownSummary()
-        guard let out else { return summary }
+        guard let out else { return summary + timingMarkdown }
         try createDirectory(out)
         try write(report.reportJSON(), to: out.appending(path: "upsampling-comparison.json"))
         try write(Data(summary.utf8), to: out.appending(path: "upsampling-comparison.md"))
-        return summary + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
+        return summary + timingMarkdown
+            + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
     }
 
     private static func createDirectory(_ url: URL) throws(NegativeFitError) {

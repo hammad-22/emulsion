@@ -9,6 +9,8 @@ struct SpectralGrid: Sendable {
     let wavelengths: [Double]
 
     init(startNanometers: Double, endNanometers: Double, stepNanometers: Double) {
+        precondition(stepNanometers > 0 && stepNanometers.isFinite, "stepNanometers must be positive and finite")
+        precondition(endNanometers > startNanometers, "endNanometers must exceed startNanometers")
         self.startNanometers = startNanometers
         self.endNanometers = endNanometers
         self.stepNanometers = stepNanometers
@@ -20,6 +22,7 @@ struct SpectralGrid: Sendable {
 
     /// Each wavelength mapped linearly onto [-1, 1].
     var normalizedCoordinates: [Double] {
-        wavelengths.map { 2 * ($0 - startNanometers) / (endNanometers - startNanometers) - 1 }
+        let span = endNanometers - startNanometers
+        return wavelengths.map { 2 * ($0 - startNanometers) / span - 1 }
     }
 }

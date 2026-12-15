@@ -8,6 +8,7 @@ struct UpsamplingComparisonReport: Codable, Equatable, Sendable {
         let gamut: SpectralGamut
         let method: SpectralUpsamplingMethod
         let sampleCount: Int
+        let convergedCount: Int
         let maxRGBError: Double
         let meanRGBError: Double
         let maxDeltaE76: Double
@@ -39,17 +40,18 @@ struct UpsamplingComparisonReport: Codable, Equatable, Sendable {
             "Grid: \(Int(gridStartNanometers))–\(Int(gridEndNanometers)) nm "
                 + "(\(Int(gridStepNanometers)) nm step) · Illuminant: Planckian \(Int(illuminantKelvin)) K · "
                 + "Observer: Wyman–Sloan–Shirley (2013) analytic CIE 1931 2°.",
+            "RGB primaries use the illuminant-relative white point (not standard D65).",
             "",
-            "## Gamut Round-Trip Accuracy (interior + HDR luminance-factored samples)",
+            "## Gamut Round-Trip Accuracy (interior + saturated boundary + HDR luminance-factored samples)",
             "",
-            "| Gamut | Method | Samples | Max RGB err | Mean RGB err | Max ΔE76 | Mean ΔE76 | Roughness | Mean iter | In [0,1] |",
+            "| Gamut | Method | Converged | Max RGB err | Mean RGB err | Max ΔE76 | Mean ΔE76 | Roughness | Mean iter | In [0,1] |",
             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |",
         ]
         for s in gamutSummaries {
             lines.append(
                 String(
-                    format: "| %@ | %@ | %d | %.2e | %.2e | %.4f | %.4f | %.4f | %.1f | %@ |",
-                    s.gamut.rawValue, s.method.rawValue, s.sampleCount,
+                    format: "| %@ | %@ | %d/%d | %.2e | %.2e | %.4f | %.4f | %.4f | %.1f | %@ |",
+                    s.gamut.rawValue, s.method.rawValue, s.convergedCount, s.sampleCount,
                     s.maxRGBError, s.meanRGBError, s.maxDeltaE76, s.meanDeltaE76,
                     s.meanRoughness, s.meanIterations, s.allBoundedUnitInterval ? "yes" : "NO"
                 )
@@ -82,7 +84,7 @@ enum UpsamplingComparison {
         SIMD3(0.18, 0.18, 0.18),
         SIMD3(0.50, 0.50, 0.50),
         SIMD3(0.90, 0.90, 0.90),
-        // Interior primaries & secondaries (0.85 chroma, strictly inside reflectance solid)
+        // High-chroma primaries & secondaries (0.85 chroma: inside sRGB/P3 solid; 4 of 6 exceed the [0, 1] MacAdam boundary in Rec.2020)
         SIMD3(0.85, 0.05, 0.05),
         SIMD3(0.05, 0.85, 0.05),
         SIMD3(0.05, 0.05, 0.85),
@@ -130,16 +132,31 @@ enum UpsamplingComparison {
     }
 
     static func run(context: SpectralContext = SpectralContext()) -> UpsamplingComparisonReport {
+        runWithTiming(context: context).report
+    }
+
+    /// Runs the comparison and returns both the deterministic report and a non-persisted timing summary.
+    static func runWithTiming(context: SpectralContext = SpectralContext()) -> (
+        report: UpsamplingComparisonReport, timingMarkdown: String
+    ) {
+        let clock = ContinuousClock()
         let upsamplers = SpectralUpsamplingMethod.allCases.map { SpectralUpsampler(method: $0, context: context) }
+        var elapsedByMethod: [SpectralUpsamplingMethod: Duration] = [:]
+        var samplesByMethod: [SpectralUpsamplingMethod: Int] = [:]
+
         let gamutSummaries = SpectralGamut.allCases.flatMap { gamut in
             upsamplers.map { upsampler in
+                let start = clock.now
                 let results = standardTestColors.map { upsampler.upsample(rgb: $0, gamut: gamut) }
+                elapsedByMethod[upsampler.method, default: .zero] += clock.now - start
+                samplesByMethod[upsampler.method, default: 0] += results.count
                 let rgbErrors = results.map(\.roundTripRGBError)
                 let deltaEs = results.map(\.roundTripDeltaE76)
                 return UpsamplingComparisonReport.GamutSummary(
                     gamut: gamut,
                     method: upsampler.method,
                     sampleCount: results.count,
+                    convergedCount: results.count(where: \.converged),
                     maxRGBError: rgbErrors.max() ?? 0,
                     meanRGBError: rgbErrors.mean,
                     maxDeltaE76: deltaEs.max() ?? 0,
@@ -153,7 +170,10 @@ enum UpsamplingComparison {
 
         let groundTruths = syntheticReflectances(on: context.grid)
         let syntheticSummaries = upsamplers.map { upsampler in
+            let start = clock.now
             let fits = groundTruths.map { upsampler.upsample(rgb: context.rgb(fromReflectance: $0, gamut: .displayP3), gamut: .displayP3) }
+            elapsedByMethod[upsampler.method, default: .zero] += clock.now - start
+            samplesByMethod[upsampler.method, default: 0] += fits.count
             let rmses = zip(groundTruths, fits).map { truth, fit in zip(truth, fit.reflectance).map(-).rms }
             return UpsamplingComparisonReport.SyntheticReflectanceSummary(
                 method: upsampler.method,
@@ -164,7 +184,7 @@ enum UpsamplingComparison {
             )
         }
 
-        return UpsamplingComparisonReport(
+        let report = UpsamplingComparisonReport(
             gridStartNanometers: context.grid.startNanometers,
             gridEndNanometers: context.grid.endNanometers,
             gridStepNanometers: context.grid.stepNanometers,
@@ -172,5 +192,25 @@ enum UpsamplingComparison {
             gamutSummaries: gamutSummaries,
             syntheticSummaries: syntheticSummaries
         )
+
+        var timingLines = [
+            "",
+            "## Timing (local run, excluded from deterministic --out files)",
+            "",
+            "| Method | Samples | Total ms | Mean µs/sample |",
+            "| --- | ---: | ---: | ---: |",
+        ]
+        for method in SpectralUpsamplingMethod.allCases {
+            let duration = elapsedByMethod[method, default: .zero]
+            let totalSeconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) * 1e-18
+            let count = max(1, samplesByMethod[method, default: 0])
+            timingLines.append(
+                String(
+                    format: "| %@ | %d | %.2f | %.1f |",
+                    method.rawValue, count, totalSeconds * 1e3, totalSeconds * 1e6 / Double(count)
+                )
+            )
+        }
+        return (report, timingLines.joined(separator: "\n") + "\n")
     }
 }

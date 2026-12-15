@@ -57,11 +57,84 @@ struct SpectralUpsamplingTests {
         let upsampler = SpectralUpsampler(method: method, context: context)
         let hdr = SIMD3(4.5, 2.1, 0.75)
         let result = upsampler.upsample(rgb: hdr, gamut: .displayP3)
-        #expect(abs(result.luminanceScale - 4.5) < 1e-12)
+        #expect(result.converged)
+        #expect(result.luminanceScale >= 4.5)
         #expect(result.reflectance.allSatisfy { $0 >= 0 && $0 <= 1 })
         let reconstructed = context.rgb(fromReflectance: result.reflectance, gamut: .displayP3) * result.luminanceScale
-        let relativeError = simd_length(reconstructed - hdr) / result.luminanceScale
+        let relativeError = simd_length(reconstructed - hdr) / hdr.max()
         #expect(relativeError < 1e-3)
+        #expect(result.roundTripRGBError < 1e-3)
+    }
+
+    @Test("HDR headroom solves saturated HDR colors that exceed [0, 1] at peak scale", arguments: SpectralUpsamplingMethod.allCases)
+    func hdrHeadroomRecoversSaturatedDisplayP3(method: SpectralUpsamplingMethod) {
+        let upsampler = SpectralUpsampler(method: method, context: context)
+        let hdr = SIMD3(2.0, 0.1, 0.1)
+        let result = upsampler.upsample(rgb: hdr, gamut: .displayP3)
+        #expect(result.converged)
+        #expect(result.luminanceScale > 2.0)
+        #expect(result.reflectance.allSatisfy { $0 >= 0 && $0 <= 1 })
+        let reconstructed = context.rgb(fromReflectance: result.reflectance, gamut: .displayP3) * result.luminanceScale
+        let relativeError = simd_length(reconstructed - hdr) / hdr.max()
+        #expect(relativeError < 1e-3, "\(method.rawValue): relativeError=\(relativeError)")
+        #expect(result.roundTripRGBError < 1e-3)
+    }
+
+    @Test("Brightness continuation solves dark saturated interior sRGB colors", arguments: SpectralUpsamplingMethod.allCases)
+    func darkSaturatedSRGBColorsConverge(method: SpectralUpsamplingMethod) {
+        let upsampler = SpectralUpsampler(method: method, context: context)
+        let darkTargets: [SIMD3<Double>] = [
+            SIMD3(0.0001, 0.0005, 0.02),
+            SIMD3(0.02, 0.0001, 0.005),
+        ]
+        for color in darkTargets {
+            let result = upsampler.upsample(rgb: color, gamut: .sRGB)
+            #expect(result.converged, "\(method.rawValue) \(color) did not converge: err=\(result.roundTripRGBError)")
+            #expect(result.reflectance.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 })
+            #expect(result.roundTripRGBError < 1e-3, "\(method.rawValue) \(color): err=\(result.roundTripRGBError)")
+        }
+    }
+
+    @Test("Peters mirrored m = 2 basis does not force equal 380 nm and 780 nm endpoints")
+    func petersMirroredBasisAvoidsPeriodicWraparound() {
+        let upsampler = SpectralUpsampler(method: .petersMese, context: context)
+        let sigmoid = context.grid.wavelengths.map { lambda in
+            0.08 + 0.82 / (1 + exp(-0.025 * (lambda - 520.0)))
+        }
+        let rgb = context.rgb(fromReflectance: sigmoid, gamut: .displayP3)
+        let fit = upsampler.upsample(rgb: rgb, gamut: .displayP3)
+        #expect(fit.converged)
+        #expect(fit.roundTripRGBError < 1e-3)
+        #expect(abs(fit.reflectance.first! - fit.reflectance.last!) > 0.2)
+        #expect(fit.reflectance.last! > fit.reflectance.first!)
+    }
+
+    @Test("Jakob–Hanika minimizes CIE76 ΔE on out-of-solid Rec.2020 red (Eq. 1)")
+    func jakobHanikaMinimizesDeltaE76OnBoundary() {
+        let upsampler = SpectralUpsampler(method: .jakobHanika, context: context)
+        let result = upsampler.upsample(rgb: SIMD3(0.85, 0.05, 0.05), gamut: .rec2020)
+        #expect(!result.converged)
+        #expect(result.reflectance.allSatisfy { $0 >= 0 && $0 <= 1 })
+        #expect(result.roundTripDeltaE76 < 17.0, "expected CIE76-optimized ΔE < 17, got \(result.roundTripDeltaE76)")
+    }
+
+    @Test("Extreme finite HDR inputs do not overflow RGB error", arguments: SpectralUpsamplingMethod.allCases)
+    func extremeFiniteHDRStaysFinite(method: SpectralUpsamplingMethod) {
+        let upsampler = SpectralUpsampler(method: method, context: context)
+        let result = upsampler.upsample(rgb: SIMD3(1e200, 5e199, 2e199), gamut: .sRGB)
+        #expect(result.converged)
+        #expect(result.roundTripRGBError.isFinite && result.roundTripRGBError < 1e-3)
+        #expect(result.reflectance.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 })
+    }
+
+    @Test("Context white point matches Planckian 6504 K chromaticity (distinct from D65)")
+    func contextWhitePointMatchesPlanckianChromaticity() {
+        let wp = context.whitePoint
+        let sum = wp.x + wp.y + wp.z
+        let x = wp.x / sum
+        let y = wp.y / sum
+        #expect(abs(x - 0.313341) < 1e-4)
+        #expect(abs(y - 0.323821) < 1e-4)
     }
 
     @Test("Comparison report covers every gamut and method and recovers synthetic reflectances")
