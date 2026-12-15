@@ -77,6 +77,73 @@ import UniformTypeIdentifiers
         #expect(properties[kCGImagePropertyPixelHeight] as? Int == Self.width)
     }
 
+    @Test(arguments: formats) func exportsPreserveCaptureDateAndCameraEXIFWithGPSOptIn(_ expected: Expected) throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let sourceData = try Self.cameraJPEGWithEXIF()
+        let developed = try renderer.developer.develop(sourceData)
+        let rendered = try renderer.render(developed, .neutral)
+        let metadata = ExportMetadata(data: sourceData)
+
+        // Default export: preserves capture date & camera EXIF, strips GPS and stale orientation.
+        let withoutGPS = try renderer.export(rendered, format: expected.format, metadata: metadata)
+        let propsWithoutGPS = try Self.properties(of: withoutGPS)
+        let exif = try #require(propsWithoutGPS[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        let tiff = try #require(propsWithoutGPS[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+        #expect(exif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:11:16 14:30:05")
+        #expect(exif[kCGImagePropertyExifOffsetTimeOriginal] as? String == "-05:00")
+        #expect(exif[kCGImagePropertyExifLensModel] as? String == "iPhone 17 Pro back camera 6.765mm f/1.78")
+        #expect(exif[kCGImagePropertyExifISOSpeedRatings] as? [Int] == [100])
+        #expect(abs(((exif[kCGImagePropertyExifFNumber] as? Double) ?? 0) - 1.78) < 1e-3)
+        #expect(tiff[kCGImagePropertyTIFFMake] as? String == "Apple")
+        #expect(tiff[kCGImagePropertyTIFFModel] as? String == "iPhone 17 Pro")
+        let tiffOrientation = tiff[kCGImagePropertyTIFFOrientation] as? UInt32
+        #expect(tiffOrientation == nil || tiffOrientation == CGImagePropertyOrientation.up.rawValue)
+        // ExportMetadata itself never carries ExifColorSpace (Core Image's JPEG writer adds its own; tracked in MOV-129).
+        #expect(metadata.exif[kCGImagePropertyExifColorSpace as String] == nil)
+        #expect(exif[kCGImagePropertyExifUserComment] == nil, "source user comment is not copied")
+        #expect(propsWithoutGPS[kCGImagePropertyGPSDictionary] == nil, "GPS must stay off by default")
+        #expect(propsWithoutGPS[kCGImagePropertyIPTCDictionary] == nil, "non-whitelisted IPTC is stripped")
+        #expect(propsWithoutGPS[kCGImagePropertyExifAuxDictionary] == nil, "non-whitelisted ExifAux is stripped")
+        let orientation = propsWithoutGPS[kCGImagePropertyOrientation] as? UInt32
+        #expect(orientation == nil || orientation == CGImagePropertyOrientation.up.rawValue)
+        #expect(propsWithoutGPS[kCGImagePropertyPixelWidth] as? Int == Self.height, "rotated to portrait once")
+        #expect(propsWithoutGPS[kCGImagePropertyPixelHeight] as? Int == Self.width)
+        #expect(propsWithoutGPS[kCGImagePropertyProfileName] as? String == "Display P3")
+
+        // Opt-in GPS export: includes GPS alongside date, camera EXIF, and optional lab comment.
+        let withGPS = try renderer.export(
+            rendered, format: expected.format, comment: "lab-note", metadata: metadata, includeLocation: true)
+        let propsWithGPS = try Self.properties(of: withGPS)
+        let gps = try #require(propsWithGPS[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+        #expect(abs(((gps[kCGImagePropertyGPSLatitude] as? Double) ?? 0) - 51.5) < 1e-4)
+        #expect(gps[kCGImagePropertyGPSLatitudeRef] as? String == "N")
+        #expect(abs(((gps[kCGImagePropertyGPSImgDirection] as? Double) ?? 0) - 180.0) < 1e-2)
+        let exifWithGPS = try #require(propsWithGPS[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        #expect(exifWithGPS[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:11:16 14:30:05")
+        #expect(exifWithGPS[kCGImagePropertyExifUserComment] as? String == "lab-note")
+    }
+
+    @Test func exportMetadataEmptyStripsAndCorruptInputsFallBackToEmpty() throws {
+        #expect(ExportMetadata(data: Data()) == .empty)
+        #expect(ExportMetadata(data: Data("not an image".utf8)) == .empty)
+        #expect(ExportMetadata(contentsOf: URL(filePath: "/nonexistent/emulsion-missing.jpg")) == .empty)
+
+        let renderer = EmulsionTestCase.sharedRenderer
+        let developed = try renderer.developer.develop(Self.cameraJPEGWithEXIF())
+        let rendered = try renderer.render(developed, .neutral)
+
+        let stripped = try renderer.export(rendered, format: .jpeg, metadata: .empty)
+        let strippedProps = try Self.properties(of: stripped)
+        let strippedExif = strippedProps[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(strippedExif?[kCGImagePropertyExifDateTimeOriginal] == nil)
+        #expect(strippedProps[kCGImagePropertyGPSDictionary] == nil)
+    }
+
+    private static func properties(of data: Data) throws -> [CFString: Any] {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
+
     /// Stored landscape, tagged "rotate 90° clockwise to view", with a GPS position.
     static func cameraJPEG() throws -> Data {
         let context = CIContext()
@@ -94,6 +161,50 @@ import UniformTypeIdentifiers
         let written = try #require(CGImageSourceCreateWithData(data, nil))
         let writtenProperties = CGImageSourceCopyPropertiesAtIndex(written, 0, nil) as? [CFString: Any]
         #expect(writtenProperties?[kCGImagePropertyGPSDictionary] != nil, "the fixture must carry a location")
+        return data as Data
+    }
+
+    /// Camera JPEG carrying capture date, camera EXIF/TIFF, rotated orientation, and GPS location.
+    static func cameraJPEGWithEXIF() throws -> Data {
+        let context = CIContext()
+        let scene = try #require(context.createCGImage(Self.image, from: Self.image.extent))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        let exif: [CFString: Any] = [
+            kCGImagePropertyExifDateTimeOriginal: "2026:11:16 14:30:05",
+            kCGImagePropertyExifOffsetTimeOriginal: "-05:00",
+            kCGImagePropertyExifExposureTime: 0.004,
+            kCGImagePropertyExifFNumber: 1.78,
+            kCGImagePropertyExifISOSpeedRatings: [100],
+            kCGImagePropertyExifFocalLength: 6.765,
+            kCGImagePropertyExifLensModel: "iPhone 17 Pro back camera 6.765mm f/1.78",
+            kCGImagePropertyExifColorSpace: 1,
+            kCGImagePropertyExifUserComment: "source-comment",
+        ]
+        let tiff: [CFString: Any] = [
+            kCGImagePropertyTIFFMake: "Apple",
+            kCGImagePropertyTIFFModel: "iPhone 17 Pro",
+            kCGImagePropertyTIFFDateTime: "2026:11:16 14:30:05",
+            kCGImagePropertyTIFFOrientation: CGImagePropertyOrientation.right.rawValue,
+        ]
+        let gps: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: 51.5,
+            kCGImagePropertyGPSLatitudeRef: "N",
+            kCGImagePropertyGPSLongitude: 0.12,
+            kCGImagePropertyGPSLongitudeRef: "W",
+            kCGImagePropertyGPSImgDirection: 180.0,
+            kCGImagePropertyGPSImgDirectionRef: "T",
+        ]
+        let metadata: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: exif,
+            kCGImagePropertyTIFFDictionary: tiff,
+            kCGImagePropertyGPSDictionary: gps,
+            kCGImagePropertyIPTCDictionary: [kCGImagePropertyIPTCKeywords: ["private"]],
+            kCGImagePropertyExifAuxDictionary: [kCGImagePropertyExifAuxSerialNumber: "SN123"],
+            kCGImagePropertyOrientation: CGImagePropertyOrientation.right.rawValue,
+        ]
+        CGImageDestinationAddImage(destination, scene, metadata as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
         return data as Data
     }
 }
