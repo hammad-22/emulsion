@@ -212,7 +212,9 @@ struct DNGColorMetadataTests {
             calibrationIlluminant2: .d65,
             asShotNeutral: neutral
         )
-        #expect(Self.maxMatrixDelta(try #require(halfCal.cameraToXYZD50(kelvin: 6504)), try #require(noCal.cameraToXYZD50(kelvin: 6504))) < 1e-12)
+        #expect(
+            Self.maxMatrixDelta(try #require(halfCal.cameraToXYZD50(kelvin: 6504)), try #require(noCal.cameraToXYZD50(kelvin: 6504)))
+                < 1e-12)
 
         // Mismatched signatures must ignore CameraCalibration1 even at illuminant 1.
         let mismatched = DNGColorMetadata(
@@ -223,7 +225,9 @@ struct DNGColorMetadataTests {
             calibrationIlluminant1: .standardLightA,
             asShotNeutral: neutral
         )
-        #expect(Self.maxMatrixDelta(try #require(mismatched.cameraToXYZD50(kelvin: 2856)), try #require(noCal.cameraToXYZD50(kelvin: 2856))) < 1e-12)
+        #expect(
+            Self.maxMatrixDelta(try #require(mismatched.cameraToXYZD50(kelvin: 2856)), try #require(noCal.cameraToXYZD50(kelvin: 2856)))
+                < 1e-12)
     }
 
     @Test("Fluorescent EXIF LightSource codes 12–16 parse with distinct nominal temperatures")
