@@ -22,6 +22,7 @@ The output is deterministic: two runs give byte-identical CSVs and manifests.
 import argparse
 import csv
 import hashlib
+import importlib.util
 import io
 import json
 import pathlib
@@ -36,6 +37,21 @@ from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import map_coordinates
 
 CONFIG = pathlib.Path(__file__).with_name("charts.json")
+
+
+def _load_errata_guards():
+    """Load sibling errata_guards.py without relying on sys.path (preserves `python -I` isolated mode)."""
+    path = pathlib.Path(__file__).with_name("errata_guards.py")
+    spec = importlib.util.spec_from_file_location("errata_guards", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load errata guards from {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+errata_guards = _load_errata_guards()
 TRACINGS_NOTE = (
     "Not published in this repository. Re-trace them from the public datasheet PDF with Tools/stock-digitizing/digitize.py; "
     "each chart's sha256 is the digest of the CSV this manifest describes."
@@ -828,6 +844,7 @@ def main():
     parser.add_argument("--traces", type=pathlib.Path)
     parser.add_argument("--only", help="digitize just this stock id")
     args = parser.parse_args()
+    errata_guards.validate_charts_config(CONFIG)
     config = json.loads(CONFIG.read_text())
     for directory in (args.overlays, args.traces):
         if directory:
@@ -852,6 +869,7 @@ def main():
                     raise SystemExit(f"{stock['id']} {name}: unexpected image size")
                 print(f"{stock['id']}: {name}", file=sys.stderr)
                 entry, header, rows = digitize_chart(png, chart, stock["id"], name, args.overlays, args.traces)
+                rows = errata_guards.apply_and_validate_chart_output(stock["filmType"], name, chart, header, rows)
                 digest = write_csv(out_dir / chart["file"], header, rows)
                 charts[name] = {"file": entry["file"], "sha256": digest} | {k: v for k, v in entry.items() if k != "file"}
         manifest = {
