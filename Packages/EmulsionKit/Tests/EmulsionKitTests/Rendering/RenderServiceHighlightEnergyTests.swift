@@ -252,6 +252,60 @@ struct RenderServiceHighlightEnergyTests {
         #expect(TestPixels.rgba(refined.image) != TestPixels.rgba(early.image))
         await measurement.value
     }
+
+    @Test func alternatingBetweenTwoWhiteBalancesFitsTwiceNotPerRender() async throws {
+        let library = TestLibrary()
+        library.settings.rendersMeasuredHighlights = true
+        let photo = try await library.captureWithDarkFrames()
+        let url = library.store.url(for: photo)
+        let service = library.renderService
+        let warm = CameraWhiteBalance(temperature: 3200, tint: 0)
+        let cool = CameraWhiteBalance(temperature: 6500, tint: 0)
+        var warmLook = try Self.nightLook()
+        warmLook.whiteBalance = warm
+        var coolLook = try Self.nightLook()
+        coolLook.whiteBalance = cool
+
+        // Vary exposure on each step so every render misses the thumbnail cache and exercises `attaching(...)`.
+        for step in 0..<3 {
+            warmLook.exposure = Double(step) * 0.1
+            coolLook.exposure = Double(step) * 0.1
+            _ = try await service.image(url, warmLook, maxDimension: 256)
+            _ = try await service.image(url, coolLook, maxDimension: 256)
+        }
+        #expect(await service.whiteBalanceFitCount == 2, "each distinct white balance is fitted once and cached per photo")
+
+        // Fill to capacity (warm, cool, e0, e1), promote `warm` to MRU, then add `e2` to evict LRU (`cool`).
+        let fillCount = RenderService.keptFitsPerPhoto - 2
+        for i in 0..<fillCount {
+            var other = warmLook
+            other.whiteBalance = CameraWhiteBalance(temperature: 4000 + Double(i) * 400, tint: 0)
+            other.exposure = 0.5
+            _ = try await service.image(url, other, maxDimension: 256)
+        }
+        #expect(await service.whiteBalanceFitCount == RenderService.keptFitsPerPhoto)
+
+        // Touch `warm` with fresh exposure → cache hit promotes `warm` ahead of `cool`.
+        warmLook.exposure = 0.6
+        _ = try await service.image(url, warmLook, maxDimension: 256)
+        #expect(await service.whiteBalanceFitCount == RenderService.keptFitsPerPhoto)
+
+        // One more distinct WB evicts LRU (`cool`), keeping promoted `warm`.
+        var evictor = warmLook
+        evictor.whiteBalance = CameraWhiteBalance(temperature: 5600, tint: 0)
+        evictor.exposure = 0.7
+        _ = try await service.image(url, evictor, maxDimension: 256)
+        #expect(await service.whiteBalanceFitCount == RenderService.keptFitsPerPhoto + 1)
+
+        // `warm` was promoted so it still hits; `cool` was evicted so it refits once.
+        warmLook.exposure = 0.8
+        _ = try await service.image(url, warmLook, maxDimension: 256)
+        #expect(await service.whiteBalanceFitCount == RenderService.keptFitsPerPhoto + 1)
+
+        coolLook.exposure = 0.8
+        _ = try await service.image(url, coolLook, maxDimension: 256)
+        #expect(await service.whiteBalanceFitCount == RenderService.keptFitsPerPhoto + 2)
+    }
 }
 
 /// Holds every waiter (a queued white balance fit, a highlight measurement) until the test releases them.
