@@ -102,6 +102,43 @@ enum NegativeDyeSetSummary {
                 }
             }
         }
+        if let annexC = report.academyAnnexCComparison {
+            lines += [
+                "",
+                "## Academy S-2008-002 Annex C cross-check (MOV-217)",
+                "",
+                "Compares the digitized-dye Status M → APD fit (`\(annexC.fittedModel)`) against \(annexC.reference.source). "
+                    + "Diagonal slope deltas (R / G / B): "
+                    + annexC.diagonalSlopeDeltas.map { format($0, 4, signed: true) }.joined(separator: " / ")
+                    + "; max |ΔM| = \(format(annexC.maxAbsMatrixDelta, 4)).",
+                "",
+                "Matrix deltas (fitted − Annex C):",
+                "",
+                "| | SM R | SM G | SM B |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+            for (channel, row) in zip(["APD R", "APD G", "APD B"], annexC.matrixDeltas) {
+                lines.append("| \(channel) | " + row.map { format($0, 4, signed: true) }.joined(separator: " | ") + " |")
+            }
+            lines += [
+                "",
+                "APD residuals against Annex C (actual − Annex C predicted, in D):",
+                "",
+                "| Evaluation | samples | RMS R | RMS G | RMS B | max \\|r\\| R | max \\|r\\| G | max \\|r\\| B |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+            let rows: [(String, PrintingDensityConversion.Residuals)] = [
+                ("neutral scale (fitted affine vs Annex C)", annexC.fittedNeutralScaleTotal),
+                ("lattice (fitted affine vs Annex C)", annexC.fittedLatticeTotal),
+                ("neutral scale (spectral APD vs Annex C)", annexC.spectralNeutralScaleTotal),
+                ("lattice (spectral APD vs Annex C)", annexC.spectralLatticeTotal),
+            ]
+            for (label, res) in rows {
+                lines.append(
+                    "| \(label) | \(res.sampleCount) | "
+                        + (res.rms + res.maxAbs).map { format($0, 4) }.joined(separator: " | ") + " |")
+            }
+        }
         let edge = report.dyeEdgeDiagnostic
         lines += [
             "",
