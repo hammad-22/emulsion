@@ -137,11 +137,10 @@ import Testing
         let library = TestLibrary()
         let (session, _) = try await session(library)
         session.viewMode = .grainOnly
-        #expect(session.render.variant.isolating == .grain)
+        #expect(session.render.isolating == .grain)
         let digicam = try #require(CuratedLooks.recipes.first { $0.adjustments.process == .digicam })
         session.apply(digicam)
-        #expect(session.render.view == .normal)
-        #expect(session.render.variant.isolating == nil)
+        #expect(session.render.isolating == nil)
         #expect(session.viewMode == .grainOnly, "kept for when the edit is film again")
         session.close()
     }
