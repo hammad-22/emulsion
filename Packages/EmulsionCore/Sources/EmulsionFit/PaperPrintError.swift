@@ -7,7 +7,6 @@ enum PaperPrintError: LocalizedError, Equatable {
     case densityOutOfReach(Double, surfaceReflectance: Double)
     case impossibleBase(minimumDensity: Double, baseReflectance: Double)
     case noStraightLine(stock: String, dye: String)
-    case singularConversion(String)
     case emptySensitivity(stock: String, curve: String)
 
     var errorDescription: String? {
@@ -23,8 +22,6 @@ enum PaperPrintError: LocalizedError, Equatable {
             return "Minimum density \(minimumDensity) needs a paper base reflectance of \(baseReflectance), outside 0 to 1."
         case .noStraightLine(let stock, let dye):
             return "\(stock): too few \(dye) samples in the middle of the curve to start its fit."
-        case .singularConversion(let stock):
-            return "\(stock): the per-channel fit is singular: its dye amounts don't span three independent directions."
         case .emptySensitivity(let stock, let curve):
             return "\(stock): \(curve) has no sensitivity inside the wavelength grid."
         }

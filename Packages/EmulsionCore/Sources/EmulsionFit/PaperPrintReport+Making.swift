@@ -33,7 +33,7 @@ extension PaperPrintReport {
             return fit
         }
         let fitted = scale.map { sample in
-            zip(densitometer.densities(curves.map { $0.amount(at: sample.logExposure) }), densitometer.minimumDensities).map { $0 - $1 }
+            densitometer.densityAboveMinimum(curves.map { $0.amount(at: sample.logExposure) })
         }
 
         return PaperPrintReport(
@@ -44,7 +44,7 @@ extension PaperPrintReport {
             dyeCurvesChosenBy: dyeCurves == nil ? checked.choice : .commandLine, neutralChecks: checks,
             chartMinimumDensity: lowest, modelMinimumDensity: densitometer.minimumDensities, baseWavelengths: base.x,
             baseReflectance: base.y, curves: curves, curveResiduals: residuals(scale.map(\.statusA), fitted),
-            engineForm: try engineForm(paper.id, scale: scale, densitometer: densitometer),
+            engineForm: try engineForm(scale: scale, densitometer: densitometer),
             negative: try printing(negative, on: paper, statusM: statusM),
             internalReflectanceTable: reflection.internalReflectanceTable(), neutralScale: scale)
     }
@@ -127,14 +127,6 @@ extension PaperPrintReport {
     private static func neutralScale(
         _ characteristic: (x: [Double], columns: [[Double]]), lowest: [Double], densitometer: PaperDyeSet.Densitometer
     ) throws -> [Sample] {
-        // A density the surface glare alone rules out would otherwise surface as a failed solve.
-        let surface = densitometer.dyeSet.reflection.surfaceReflectance
-        let highest = zip(zip(characteristic.columns, lowest), densitometer.minimumDensities).map { channel, minimum in
-            (channel.0.max() ?? 0) - channel.1 + minimum
-        }
-        if let density = highest.max(), pow(10, -density) <= surface {
-            throw PaperPrintError.densityOutOfReach(density, surfaceReflectance: surface)
-        }
         var amounts = [0.0, 0.0, 0.0]
         return try characteristic.x.enumerated().map { i, logExposure in
             let target = zip(characteristic.columns, lowest).map { $0[i] - $1 }
@@ -143,38 +135,33 @@ extension PaperPrintReport {
         }
     }
 
-    private static func engineForm(_ paper: String, scale: [Sample], densitometer: PaperDyeSet.Densitometer) throws(PaperPrintError)
-        -> EngineForm
-    {
+    private static func engineForm(scale: [Sample], densitometer: PaperDyeSet.Densitometer) throws -> EngineForm {
         let reflection = densitometer.dyeSet.reflection
-        var bases: [Double] = []
-        for density in densitometer.minimumDensities { bases.append(try reflection.baseReflectance(forMinimumDensity: density)) }
-
+        let bases = try densitometer.minimumDensities.map { try reflection.baseReflectance(forMinimumDensity: $0) }
         let highest = NegativeDyeSet.Dye.allCases.indices.map { k in scale.map { $0.dyeAmounts[k] }.max() ?? 0 }
-        let neutral = scale.map(\.dyeAmounts)
-        let amounts = neutral + PrintingDensityConversion.lattice(maxAmounts: highest)
-        let densities = amounts.map(densitometer.densities)
-        let weight = PrintingDensityConversion.engineNeutralScaleWeight
-        let weights = amounts.indices.map { $0 < neutral.count ? weight * weight : 1 }
-        let columns = highest.indices.map { k in amounts.map { $0[k] } }
-        var matrix: [[Double]] = []
-        for (channel, base) in bases.enumerated() {
-            var singlePass: [Double] = []
-            for density in densities {
-                singlePass.append(try reflection.singlePassDensity(forDensity: density[channel], baseReflectance: base))
+        let sets = [scale.map(\.dyeAmounts), PrintingDensityConversion.lattice(maxAmounts: highest)]
+        let densities = sets.map { $0.map(densitometer.densities) }
+
+        // The fit reads only the dye amounts, so the points carry no Status M.
+        let points = try zip(sets, densities).map { amounts, densities in
+            try zip(amounts, densities).map { amounts, density in
+                PrintingDensityConversion.Point(
+                    dyeAmounts: amounts, statusM: [],
+                    printingDensity: try zip(density, bases).map { try reflection.singlePassDensity(forDensity: $0, baseReflectance: $1) })
             }
-            guard let row = NormalEquations.solveLeastSquares(columns: columns, rhs: singlePass, weights: weights) else {
-                throw .singularConversion(paper)
-            }
-            matrix.append(row)
         }
-        let modeled = amounts.map { amounts in
-            zip(matrix, bases).map { reflection.density(singlePassDensity: $0.dot(amounts), baseReflectance: $1) }
+        let matrix = try PrintingDensityConversion.fit(
+            .dyeAmounts, neutralScaleWeight: PrintingDensityConversion.engineNeutralScaleWeight, neutralScale: points[0],
+            lattice: points[1]
+        ).matrix
+        let modeled = sets.map { amounts in
+            amounts.map { amounts in
+                zip(matrix, bases).map { reflection.density(singlePassDensity: $0.dot(amounts), baseReflectance: $1) }
+            }
         }
         return EngineForm(
-            matrix: matrix, baseReflectance: bases,
-            neutralScale: residuals(Array(densities.prefix(neutral.count)), Array(modeled.prefix(neutral.count))),
-            lattice: residuals(Array(densities.dropFirst(neutral.count)), Array(modeled.dropFirst(neutral.count))))
+            matrix: matrix, baseReflectance: bases, neutralScale: residuals(densities[0], modeled[0]),
+            lattice: residuals(densities[1], modeled[1]))
     }
 
     private static func printing(_ negative: Negative, on paper: DigitizedStock, statusM: SpectralResponsivities) throws

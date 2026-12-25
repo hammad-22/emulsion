@@ -4,10 +4,6 @@ import Foundation
 struct NegativeDyeSet: Sendable, Equatable {
     enum Dye: String, CaseIterable, Codable, Sendable { case cyan, magenta, yellow }
 
-    /// Newton tolerance, density, and step limit (it converges in a handful from the last sample).
-    static let convergenceTolerance = 1e-10
-    static let iterationLimit = 50
-
     let wavelengths: [Double]
     let minimumDensity: [Double]
     /// ε_k(λ): cyan, magenta, yellow.

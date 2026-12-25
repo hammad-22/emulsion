@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why a negative's dye set couldn't be reconstructed or its conversions fitted.
+/// Why a dye set couldn't be reconstructed, solved for its amounts or its conversions fitted.
 enum DyeSetError: LocalizedError, Equatable {
     case notACameraNegative(String)
     case missingCurve(stock: String, curve: String)

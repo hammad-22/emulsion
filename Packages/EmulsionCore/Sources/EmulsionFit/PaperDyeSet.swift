@@ -27,8 +27,14 @@ struct PaperDyeSet: Sendable, Equatable {
 
         func jacobian(_ amounts: [Double]) -> [[Double]] { Self.read(dyeSet, responsivities, amounts).jacobian }
 
-        func amounts(forDensityAboveMinimum target: [Double], from start: [Double]) throws(DyeSetError) -> [Double] {
-            try DyeAmountSolver.solve(target: target, from: start) { amounts in
+        func densityAboveMinimum(_ amounts: [Double]) -> [Double] { zip(densities(amounts), minimumDensities).map { $0 - $1 } }
+
+        func amounts(forDensityAboveMinimum target: [Double], from start: [Double]) throws -> [Double] {
+            let surface = dyeSet.reflection.surfaceReflectance
+            if let density = zip(target, minimumDensities).map({ $0 + $1 }).max(), pow(10, -density) <= surface {
+                throw PaperPrintError.densityOutOfReach(density, surfaceReflectance: surface)
+            }
+            return try DyeAmountSolver.solve(target: target, from: start) { amounts in
                 let reading = Self.read(dyeSet, responsivities, amounts)
                 return (zip(reading.densities, minimumDensities).map { $0 - $1 }, reading.jacobian)
             }

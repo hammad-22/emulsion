@@ -146,7 +146,7 @@ enum FitCommand: Equatable {
         if let negative = options["--negative"] { paper.negative = negative }
         if let text = options["--surface-reflectance"] {
             guard let value = Double(text), (0..<1).contains(value) else {
-                throw .invalidReflectance(option: "--surface-reflectance", text: text)
+                throw .numberOutOfRange(option: "--surface-reflectance", text: text, allowed: "at least 0 and below 1")
             }
             paper.surfaceReflectance = value
         }

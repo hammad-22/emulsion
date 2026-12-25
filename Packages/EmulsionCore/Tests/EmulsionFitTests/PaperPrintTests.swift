@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 import Testing
 
@@ -15,6 +16,8 @@ struct PaperPrintTests {
     static func responsivities(_ peaks: [Double], width: Double = 15) -> SpectralResponsivities {
         SpectralResponsivities(name: "test", wavelengths: grid, channels: peaks.map { gaussian($0, width) })
     }
+
+    static let statusA = responsivities([620, 530, 440])
 
     /// Single wavelengths: density there is exactly the reflection of the dyes' sum.
     static let narrow = SpectralResponsivities(
@@ -64,7 +67,9 @@ struct PaperPrintTests {
     }
 
     /// Plots the known dyes the way `reading` says a sheet would.
-    static func paper(_ reading: PaperDyeCurves, statusA: SpectralResponsivities, drawsNeutral: Bool = true) throws -> DigitizedStock {
+    static func paper(
+        _ reading: PaperDyeCurves, statusA: SpectralResponsivities = Self.statusA, drawsNeutral: Bool = true
+    ) throws -> DigitizedStock {
         let exposures = (0...60).map { Double($0 - 60) / 20 }
         let densitometer = dyeSet.densitometer(statusA)
         let densities = exposures.map { x in densitometer.densities(zip(trueCurves, peaks).map { $0.amount(at: x) / $1 }) }
@@ -114,7 +119,7 @@ struct PaperPrintTests {
     }
 
     static func report(
-        _ paper: DigitizedStock, statusA: SpectralResponsivities, reflection: PaperReflection = Self.reflection,
+        _ paper: DigitizedStock, statusA: SpectralResponsivities = Self.statusA, reflection: PaperReflection = Self.reflection,
         dyeCurves: PaperDyeCurves? = nil
     ) throws -> PaperPrintReport {
         try PaperPrintReport.making(
@@ -123,7 +128,7 @@ struct PaperPrintTests {
     }
 
     @Test func jacobianMatchesFiniteDifferences() {
-        let densitometer = Self.dyeSet.densitometer(Self.responsivities([620, 530, 440]))
+        let densitometer = Self.dyeSet.densitometer(Self.statusA)
         let amounts = [1.4, 0.6, 0.9]
         let step = 1e-6
         let analytic = densitometer.jacobian(amounts)
@@ -138,17 +143,29 @@ struct PaperPrintTests {
 
     @Test(arguments: [[1.8, 0.4, 1.2], [0.1, 0.0, 0.05], [2.0, 2.0, 2.0]])
     func amountsAreRecoveredFromReflectionDensity(_ amounts: [Double]) throws {
-        let densitometer = Self.dyeSet.densitometer(Self.responsivities([620, 530, 440]))
-        let target = zip(densitometer.densities(amounts), densitometer.minimumDensities).map { $0 - $1 }
-        let solved = try densitometer.amounts(forDensityAboveMinimum: target, from: [0, 0, 0])
+        let densitometer = Self.dyeSet.densitometer(Self.statusA)
+        let solved = try densitometer.amounts(forDensityAboveMinimum: densitometer.densityAboveMinimum(amounts), from: [0, 0, 0])
         #expect(zip(solved, amounts).allSatisfy { abs($0 - $1) < 1e-8 })
+    }
+
+    /// The fitted parameters are meant for the engine's own print curve.
+    @Test func fittedCurveIsTheEnginesPrintCurve() throws {
+        let film = try FilmModel(stock: .bundled(named: FitTool.defaultBaseStock))
+        for channel in 0..<3 {
+            let curve = PaperCurveFit(
+                dye: .cyan, gamma: film.printGamma[channel], range: film.printRange, center: 0.25, shape: film.printShape, rms: 0,
+                maxAbs: 0, anyParameterAtBound: false, termination: .exactFit)
+            for x in stride(from: -2.0, through: 2, by: 0.25) {
+                let engine = film.printDensity(SIMD3(repeating: x - 0.25))[channel] - film.printDmin
+                #expect(abs(curve.amount(at: x) - engine) < 1e-12)
+            }
+        }
     }
 
     /// The neutral tells the readings apart, and the right one gives back the amounts the sheet was drawn from.
     @Test(arguments: PaperDyeCurves.allCases)
     func knownPaperIsRecovered(_ reading: PaperDyeCurves) throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let report = try Self.report(Self.paper(reading, statusA: statusA), statusA: statusA)
+        let report = try Self.report(Self.paper(reading))
         #expect(report.dyeCurves == reading && report.dyeCurvesChosenBy == .neutralCheck)
         let check = try #require(report.neutralChecks.first { $0.dyeCurves == reading })
         #expect(check.maxAbsResidual < 1e-6)
@@ -178,18 +195,16 @@ struct PaperPrintTests {
     }
 
     @Test func withoutANeutralTheReadingIsAssumedOrGiven() throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let paper = try Self.paper(.singlePass, statusA: statusA, drawsNeutral: false)
-        let assumed = try Self.report(paper, statusA: statusA)
+        let paper = try Self.paper(.singlePass, drawsNeutral: false)
+        let assumed = try Self.report(paper)
         #expect(assumed.dyeCurves == .fallback && assumed.dyeCurvesChosenBy == .assumption && assumed.neutralChecks.isEmpty)
         #expect(PaperPrintSummary.text(assumed).contains("unchecked"))
-        let given = try Self.report(paper, statusA: statusA, dyeCurves: .singlePass)
+        let given = try Self.report(paper, dyeCurves: .singlePass)
         #expect(given.dyeCurves == .singlePass && given.dyeCurvesChosenBy == .commandLine)
     }
 
     @Test func paperPrintingDensityFollowsThePapersOwnSensitivity() throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let printing = try Self.report(Self.paper(.singlePass, statusA: statusA), statusA: statusA).negative
+        let printing = try Self.report(Self.paper(.singlePass)).negative
         let engine = try #require(printing.conversions.engine)
         #expect(printing.stock == "test-negative")
         #expect(engine.neutralScale.maxAbs.allSatisfy { $0 < 0.02 })
@@ -218,8 +233,7 @@ struct PaperPrintTests {
 
     /// Red reaches its toe at an exposure where blue isn't drawn.
     @Test func minimumDensityComesFromTheWholeCurve() throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let paper = try Self.paper(.singlePass, statusA: statusA)
+        let paper = try Self.paper(.singlePass)
         var rows = [["log_exposure_lux_s", "red", "green", "blue"]]
         let (curves, x) = (paper.characteristic.curves, paper.characteristic.curves[0].x)
         for i in x.indices { rows.append(["\(x[i])"] + curves.map { $0.name == "blue" && i < 25 ? "" : "\($0.y[i])" }) }
@@ -227,7 +241,7 @@ struct PaperPrintTests {
             kind: .characteristic, entry: paper.characteristic.entry, file: "t.csv",
             data: Data(rows.map { $0.joined(separator: ",") + "\n" }.joined().utf8))
         let report = try Self.report(
-            Self.stock("test-paper", .reflectionPaper, [clipped, paper.spectralSensitivity, paper.spectralDyeDensity]), statusA: statusA)
+            Self.stock("test-paper", .reflectionPaper, [clipped, paper.spectralSensitivity, paper.spectralDyeDensity]))
         #expect(report.neutralScale.count == x.count - 25)
         #expect(report.chartMinimumDensity[0] == curves[0].y.min())
         #expect((report.neutralScale.first?.statusA[0] ?? 0) > 0.01)
@@ -235,8 +249,7 @@ struct PaperPrintTests {
 
     /// 3.0 D is the glare limit; read as "above base" this chart's neutral passes it.
     @Test func impossibleReadingIsDroppedNotFatal() throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let paper = try Self.paper(.reflectionIncludingBase, statusA: statusA)
+        let paper = try Self.paper(.reflectionIncludingBase)
         let strong = Self.dyes.map { $0.map { 2.6 * $0 } }
         func drawn(_ singlePass: [Double]) -> [Double] {
             singlePass.map {
@@ -249,7 +262,7 @@ struct PaperPrintTests {
             .spectralDyeDensity, ["wavelength_nm"] + Self.dyeNames + ["visual_neutral"], x: Self.grid,
             [strong[2], strong[1], strong[0], neutral].map(drawn))
         let report = try Self.report(
-            Self.stock("test-paper", .reflectionPaper, [paper.characteristic, paper.spectralSensitivity, chart]), statusA: statusA)
+            Self.stock("test-paper", .reflectionPaper, [paper.characteristic, paper.spectralSensitivity, chart]))
         #expect(report.dyeCurves == .reflectionIncludingBase)
         #expect(!report.neutralChecks.contains { $0.dyeCurves == .reflectionAboveBase })
     }
@@ -267,17 +280,15 @@ struct PaperPrintTests {
     }
 
     @Test func onlyReflectionPapersAreAccepted() throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let paper = try Self.paper(.singlePass, statusA: statusA)
+        let paper = try Self.paper(.singlePass)
         let film = Self.stock("film", .printFilm, paper.charts)
-        #expect(throws: PaperPrintError.notAReflectionPaper("film")) { try Self.report(film, statusA: statusA) }
+        #expect(throws: PaperPrintError.notAReflectionPaper("film")) { try Self.report(film) }
     }
 
     @Test func glareAboveTheSheetsBlackIsReported() throws {
-        let statusA = Self.responsivities([620, 530, 440])
-        let paper = try Self.paper(.singlePass, statusA: statusA)
+        let paper = try Self.paper(.singlePass)
         #expect {
-            try Self.report(paper, statusA: statusA, reflection: PaperReflection(surfaceReflectance: 0.02))
+            try Self.report(paper, reflection: PaperReflection(surfaceReflectance: 0.02))
         } throws: { error in
             guard case .densityOutOfReach(_, 0.02) = error as? PaperPrintError else { return false }
             return true
@@ -335,8 +346,14 @@ struct PaperPrintTests {
     }
 
     static let badCommandLines: [([String], CommandLineError)] = [
-        (["--surface-reflectance", "1"], .invalidReflectance(option: "--surface-reflectance", text: "1")),
-        (["--surface-reflectance", "nan"], .invalidReflectance(option: "--surface-reflectance", text: "nan")),
+        (
+            ["--surface-reflectance", "1"],
+            .numberOutOfRange(option: "--surface-reflectance", text: "1", allowed: "at least 0 and below 1")
+        ),
+        (
+            ["--surface-reflectance", "nan"],
+            .numberOutOfRange(option: "--surface-reflectance", text: "nan", allowed: "at least 0 and below 1")
+        ),
         (
             ["--dye-curves", "both"],
             .invalidChoice(option: "--dye-curves", text: "both", allowed: PaperDyeCurves.allCases.map(\.rawValue))

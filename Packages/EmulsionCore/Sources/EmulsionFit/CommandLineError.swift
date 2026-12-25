@@ -10,7 +10,7 @@ enum CommandLineError: LocalizedError, Equatable {
     case missingOption(String, command: String)
     case invalidNumber(option: String, text: String)
     case invalidDate(option: String, text: String)
-    case invalidReflectance(option: String, text: String)
+    case numberOutOfRange(option: String, text: String, allowed: String)
     case invalidChoice(option: String, text: String, allowed: [String])
     case noSuchDirectory(String)
     case noBundledData
@@ -27,7 +27,7 @@ enum CommandLineError: LocalizedError, Equatable {
         case .missingOption(let option, let command): return "\(command) needs \(option)."
         case .invalidNumber(let option, let text): return "\(option) must be a finite number, not \"\(text)\"."
         case .invalidDate(let option, let text): return "\(option) must be a date as YYYY-MM-DD, not \"\(text)\"."
-        case .invalidReflectance(let option, let text): return "\(option) must be at least 0 and below 1, not \"\(text)\"."
+        case .numberOutOfRange(let option, let text, let allowed): return "\(option) must be \(allowed), not \"\(text)\"."
         case .invalidChoice(let option, let text, let allowed):
             return "\(option) must be one of \(allowed.joined(separator: ", ")), not \"\(text)\"."
         case .noSuchDirectory(let path): return "No directory at \(path)."
