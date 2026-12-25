@@ -5,7 +5,7 @@ enum PaperSensitivity {
     /// The layer each printing-density channel exposes: red, green, blue.
     static let layers = ["cyan_forming_layer", "magenta_forming_layer", "yellow_forming_layer"]
     /// Assumed: an unfiltered tungsten lamp.
-    static let enlargerKelvin = PlanckianIlluminant.tungstenCCT
+    static let enlargerKelvin = PlanckianIlluminant.cieAKelvin
 
     /// Peak-normalized; zero where the sheet draws no sensitivity.
     static func responsivities(chart: DigitizedChart, stock: String, grid: [Double] = SpectralResponsivities.grid)
