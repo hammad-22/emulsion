@@ -1,4 +1,5 @@
-#if os(iOS)
+// Xcode 26 CI uses Swift 6.3 and an SDK without the iOS 27.1 camera directions.
+#if os(iOS) && compiler(>=6.4)
     import AVFoundation
     import AVKit
     import UIKit

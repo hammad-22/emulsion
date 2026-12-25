@@ -5,7 +5,7 @@ public struct CameraCapabilities: Sendable, Equatable {
     public let lens: CameraLens
     public let zoomFactor: Double
     /// The active camera; nil only when a source doesn't say.
-    let camera: CameraIdentity?
+    public let camera: CameraIdentity?
     /// What a camera switch chooses from, best first; one stands for all the rear lenses.
     let cameras: [CameraIdentity]
     /// What `CaptureFormatChoice.automatic` captures.

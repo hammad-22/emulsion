@@ -14,7 +14,7 @@
 
         func configure() throws(CameraError) {
             guard !isConfigured else { return }
-            let rear = AVCaptureDevice.devices(.rearLenses, at: .back)
+            let rear = AVCaptureDevice.devices(AVCaptureDevice.DeviceType.rearLenses, at: .back)
             deviceGroups = ([rear] + AVCaptureDevice.frontCameras.map { [$0] }).compactMap { group in
                 let lenses = group.compactMap { device in CameraLens(device.deviceType).map { ($0, device) } }
                 return lenses.isEmpty ? nil : Dictionary(lenses, uniquingKeysWith: { first, _ in first })

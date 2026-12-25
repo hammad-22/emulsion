@@ -268,6 +268,23 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 5))
     }
 
+    /// Both are ultra wide, so the lens alone doesn't say that the camera changed.
+    @MainActor
+    func testSwitchingCameraClosesAnOpenExposureScale() {
+        let app = XCUIApplication()
+        app.launch()
+        let ultraWide = app.buttons["Ultra Wide, 0.5×"]
+        guard ultraWide.waitForExistence(timeout: 10) else { return XCTFail("The rear ultra-wide lens is offered") }
+        ultraWide.tap()
+        app.buttons["ISO"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.exposureScale].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Take Photo"].exists)
+
+        app.buttons["Switch Camera"].tap()
+
+        XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 5), "the shutter is back")
+    }
+
     @MainActor
     func testRearCameraTurnedTowardTheViewerIsMirrored() {
         let app = XCUIApplication()

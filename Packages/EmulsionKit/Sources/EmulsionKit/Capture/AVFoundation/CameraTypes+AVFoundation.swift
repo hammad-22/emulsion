@@ -75,7 +75,11 @@
 
         /// iPhone Duo's physical front cameras, one above each display.
         static var foldingFrontCameras: [Self] {
-            if #available(iOS 27.1, *) { [.builtInOuterUltraWideCamera, .builtInInnerUltraWideCamera] } else { [] }
+            // Xcode 26 CI uses Swift 6.3 and an SDK without the iOS 27.1 types.
+            #if compiler(>=6.4)
+                if #available(iOS 27.1, *) { return [.builtInOuterUltraWideCamera, .builtInInnerUltraWideCamera] }
+            #endif
+            return []
         }
     }
 
