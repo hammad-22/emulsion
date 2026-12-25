@@ -190,6 +190,22 @@ struct HighlightMapStorageTests {
         #expect(saved.highlightMapFileName == nil && saved.highlightMeasurementFailure == record.highlightMeasurementFailure)
     }
 
+    /// The index on disk still names the map until the change is saved, so the map stays with it.
+    @Test func anOutdatedMapStaysWhenTheIndexCannotBeSaved() async throws {
+        let library = TestLibrary()
+        let photo = try await library.captureWithDarkFrames()
+        let file = try #require(library.store.highlightMapURL(for: photo))
+        try Self.markOutdated(file)
+        try library.lockIndex(true)
+        defer { try? library.lockIndex(false) }
+
+        let reopened = library.reopened()
+
+        #expect(reopened.lastError == .librarySaveFailed)
+        #expect(reopened.photo(photo.id)?.highlightMapFileName == file.lastPathComponent)
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
     /// An outdated gain-map import is measured again when it is opened, through the import's lazy path.
     @Test(.enabled(if: Self.isMac)) func anOutdatedGainMapIsMeasuredAgainWhenOpened() async throws {
         let library = TestLibrary()

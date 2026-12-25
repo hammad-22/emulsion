@@ -35,6 +35,7 @@ extension PhotoStore {
             }
         } catch {
             report(error)
+            return
         }
         for file in outdated.values { try? FileManager.default.removeItem(at: file) }
     }

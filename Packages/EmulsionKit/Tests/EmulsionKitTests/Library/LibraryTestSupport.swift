@@ -29,6 +29,12 @@ extension TestLibrary {
         try FileManager.default.createDirectory(at: store.indexURL, withIntermediateDirectories: false)
     }
 
+    /// A locked index still loads but can't be saved; the folder's other files can be written and removed. Unlock it
+    /// after the test.
+    func lockIndex(_ isLocked: Bool) throws {
+        try FileManager.default.setAttributes([.immutable: isLocked], ofItemAtPath: store.indexURL.path(percentEncoded: false))
+    }
+
     func addPhotos(_ count: Int) async throws -> [PhotoRecord] {
         var photos: [PhotoRecord] = []
         for _ in 0..<count { photos.append(try await store.add(TestPhoto.jpeg, fileExtension: "jpg")) }
