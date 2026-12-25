@@ -1,0 +1,47 @@
+import XCTest
+
+/// Needs an iPhone Duo set partly open before the run; skipped in any other pose.
+final class CameraFoldUITests: XCTestCase {
+    @MainActor
+    func testNoControlSitsUnderTheFoldOrTheCameraCutout() throws {
+        continueAfterFailure = true
+        for (name, presentation) in [("", []), (" largest text", XCUIApplication.Presentation.largestText)] {
+            let app = XCUIApplication()
+            app.launchArguments = [LaunchArgument.reservedRegions] + presentation
+            app.launch()
+            XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 10))
+            let fold = app.descendants(matching: .any)[AccessibilityID.foldRegion].firstMatch
+            guard fold.waitForExistence(timeout: 5) else { throw XCTSkip("Set an iPhone Duo partly open before the run.") }
+            let cutout = app.descendants(matching: .any)[AccessibilityID.cutoutRegion].firstMatch
+            XCTAssertTrue(cutout.exists)
+            XCTAssertTrue(app.buttons["Warm Light"].waitForExistence(timeout: 5))
+
+            sleep(1)
+            keepScreenshot(app, named: "Fold 1 Camera\(name)")
+            try expectControls(of: app, clearOf: [fold.frame, cutout.frame])
+
+            app.buttons["ISO"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.exposureScale].waitForExistence(timeout: 5))
+            sleep(1)
+            keepScreenshot(app, named: "Fold 2 Exposure scale\(name)")
+            try expectControls(of: app, clearOf: [fold.frame, cutout.frame])
+        }
+    }
+
+    @MainActor
+    private func expectControls(of app: XCUIApplication, clearOf regions: [CGRect]) throws {
+        var checked = 0
+        func visit(_ element: any XCUIElementSnapshot) {
+            let isControl = element.elementType == .button || element.elementType == .staticText
+            if isControl || element.identifier == AccessibilityID.exposureScale {
+                checked += 1
+                for region in regions {
+                    XCTAssertTrue(element.frame.intersection(region).isEmpty, "\(element.label) \(element.frame) is under \(region)")
+                }
+            }
+            element.children.forEach(visit)
+        }
+        visit(try app.snapshot())
+        XCTAssertGreaterThan(checked, 10, "The camera's controls were found")
+    }
+}

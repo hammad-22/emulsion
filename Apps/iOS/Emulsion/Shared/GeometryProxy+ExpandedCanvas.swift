@@ -7,4 +7,10 @@ extension GeometryProxy {
         return !reservedRegions(kind: .division, options: .includeInactive).isEmpty
             || (horizontalSizeClass == .regular && verticalSizeClass == .regular)
     }
+
+    /// The active fold when it runs from top to bottom, in this view's own coordinates and layout direction.
+    var verticalFold: CGRect? {
+        guard #available(iOS 27.1, *) else { return nil }
+        return reservedRegions(kind: .division).map(\.frame).first { $0.height > $0.width }
+    }
 }

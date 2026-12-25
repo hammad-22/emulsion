@@ -6,6 +6,7 @@ enum LaunchArgument {
     static let library = "--library"
     static let sampleLibrary = "--sample-library"
     static let sampleGrid = "--sample-grid"
+    static let reservedRegions = "--reserved-regions"
     static let viewfinderTiming = "--viewfinder-timing"
     /// Read as a `UserDefaults` key: launch with `-camera-scenario <name>`.
     static let cameraScenario = "camera-scenario"

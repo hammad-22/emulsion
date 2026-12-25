@@ -24,10 +24,10 @@ struct CameraContent: View {
             usesCompactVerticalRuler: usesFoldedControls
         ) {
             if alwaysShowsRecipes {
-                HStack(spacing: FilmLabLayout.compact) {
+                ViewfinderBesideRecipes(recipeWidth: verticalRecipeWidth) {
                     viewfinder
-                    recipeStrip(axis: .vertical)
-                        .frame(width: verticalRecipeWidth)
+                } recipes: { width in
+                    recipeStrip(axis: .vertical, maximumChipWidth: width - 2 * FilmLabLayout.compact)
                         .padding(.vertical, FilmLabLayout.inset)
                 }
             } else {
@@ -119,8 +119,11 @@ struct CameraContent: View {
         }
     }
 
-    private func recipeStrip(axis: Axis) -> some View {
-        RecipeStrip(model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis) {
+    private func recipeStrip(axis: Axis, maximumChipWidth: CGFloat = RecipeStrip.preferredMaximumChipWidth) -> some View {
+        RecipeStrip(
+            model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis,
+            maximumChipWidth: maximumChipWidth
+        ) {
             model.recipe = $0
         }
     }
@@ -145,4 +148,29 @@ struct CameraContent: View {
 
     private var isWide: Bool { horizontalSizeClass == .regular || verticalSizeClass == .compact }
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
+}
+
+/// Partly open, an iPhone Duo folds between the two: the viewfinder ends before the fold and the recipes start after it.
+private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
+    let recipeWidth: CGFloat
+    @ViewBuilder let viewfinder: Viewfinder
+    @ViewBuilder let recipes: (_ width: CGFloat) -> Recipes
+
+    private static var minimumRecipeWidth: CGFloat { 96 }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let fold = geometry.verticalFold.flatMap { hasRoom(beside: $0, in: geometry.size) ? $0 : nil }
+            let width = min(recipeWidth, fold.map { geometry.size.width - $0.maxX } ?? recipeWidth)
+            HStack(spacing: fold?.width ?? FilmLabLayout.compact) {
+                viewfinder.frame(width: fold?.minX)
+                recipes(width).frame(width: width)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func hasRoom(beside fold: CGRect, in size: CGSize) -> Bool {
+        fold.minX > 0 && size.width - fold.maxX >= Self.minimumRecipeWidth
+    }
 }
