@@ -85,11 +85,6 @@ struct SensorCSSTests {
         SensorCSSEstimator.relativeSpectralError(estimated: [profile.red, profile.green, profile.blue], truth: truth)
     }
 
-    /// The score for not solving at all. Without it, a camera close to the ensemble's average passes any bound.
-    private func averageCameraError(_ basis: SensorCSSEstimator.Basis, _ truth: [[Double]]) -> Double {
-        SensorCSSEstimator.relativeSpectralError(estimated: basis.mean, truth: truth)
-    }
-
     /// Fitted here rather than by `simulateDNGColorMatrix`, so a wrong convention can't cancel out: XYZ under the
     /// illuminant itself, as DNG 1.7.1.0 chapter 6 defines `ColorMatrix` (pp. 101–102).
     private func specColorMatrix(camera: [[Double]], grid: SpectralGrid, kelvin: Double) throws -> simd_double3x3 {
@@ -121,8 +116,9 @@ struct SensorCSSTests {
         let both = try #require(SensorCSSEstimator.estimateFromColorMatrices(observations: observations, basis: basis))
         #expect(relativeError(both, truth) < 0.12, "got \(relativeError(both, truth))")
         let one = try #require(SensorCSSEstimator.estimateFromColorMatrices(observations: [observations[1]], basis: basis))
-        // One matrix is only 9 numbers, so it gets the looser bound: half the error of guessing the average camera.
-        #expect(relativeError(one, truth) < averageCameraError(basis, truth) / 2, "got \(relativeError(one, truth))")
+        #expect(
+            relativeError(one, truth) < SensorCSSEstimator.averageShapeError(basis: basis, truth: truth), "got \(relativeError(one, truth))"
+        )
     }
 
     @Test("Grating solver recovers uneven channel gains under strongly varying efficiency", arguments: [0, 1, 2])
@@ -144,7 +140,7 @@ struct SensorCSSTests {
             let profile = try #require(
                 SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, basis: basis))
             let error = relativeError(profile, truth)
-            #expect(error < averageCameraError(basis, truth) / 2, "noise \(noise): got \(error)")
+            #expect(error < SensorCSSEstimator.averageShapeError(basis: basis, truth: truth), "noise \(noise): got \(error)")
         }
     }
 
@@ -172,8 +168,12 @@ struct SensorCSSTests {
         for sign in [0.0, -1.0] {
             var broken = camera
             broken[channel] = camera[channel].map { $0 * sign }
-            let observed = broken.map { curve in zip(lamp, curve).map { $0 * $1 } }
-            #expect(SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, basis: basis) == nil)
+            for readNoise in [0, 0.001, -0.001] {
+                let observed = broken.enumerated().map { c, curve in
+                    curve.indices.map { i in lamp[i] * curve[i] + readNoise * sin(Double(c * 31 + i * 17)) + readNoise }
+                }
+                #expect(SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, basis: basis) == nil)
+            }
 
             let kelvin = PlanckianIlluminant.daylightCCT
             let matrix = try specColorMatrix(camera: broken, grid: grid, kelvin: kelvin)

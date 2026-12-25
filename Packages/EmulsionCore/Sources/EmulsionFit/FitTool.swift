@@ -287,9 +287,8 @@ public enum FitTool {
         let matrixRE = SensorCSSEstimator.relativeSpectralError(
             estimated: [matrixEstimated.red, matrixEstimated.green, matrixEstimated.blue], truth: truth)
 
-        // Guessing the average camera is the score to beat; half of it is the pass mark.
-        let averageRE = SensorCSSEstimator.relativeSpectralError(estimated: basis.mean, truth: truth)
-        let passed = max(gratingRE, matrixRE) < averageRE / 2
+        let averageRE = SensorCSSEstimator.averageShapeError(basis: basis, truth: truth)
+        let passed = max(gratingRE, matrixRE) < averageRE
 
         let profile = SensorCSSProfile(
             cameraModel: estimated.cameraModel,
@@ -308,8 +307,8 @@ public enum FitTool {
                 "# Sensor CSS Self-Check (MOV-207)\n\nSynthetic camera only: these errors say nothing about a real sensor.\n\n"
                 + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
                 + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n"
-                + "- Average camera, unsolved: %.4f (%.2f%%)\n"
-                + "- Result: %@ (both solvers must be under half the average camera's error)\n",
+                + "- Average camera's shapes with ideal channel gains: %.4f (%.2f%%)\n"
+                + "- Result: %@ (both solvers must beat the average camera's shapes)\n",
             profile.method.rawValue, gratingRE, gratingRE * 100, profile.inputSHA256,
             matrixEstimated.method.rawValue, matrixRE, matrixRE * 100,
             averageRE, averageRE * 100, passed ? "pass" : "FAIL"

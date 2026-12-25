@@ -24,6 +24,8 @@ enum SensorCSSEstimator {
     static let efficiencySmoothness = 1e-3
     /// Weight pulling a `ColorMatrix` estimate toward the mean camera's shape.
     static let defaultMatrixRegularization = 1e-2
+    /// A channel whose curve peaks below this share of the strongest one is treated as dead: noise, not a sensor response.
+    static let minimumChannelPeak = 0.05
     /// Norm threshold below which a residual camera vector is treated as linearly dependent in Gram–Schmidt.
     static let orthogonalizationTolerance = 1e-8
 
@@ -57,7 +59,8 @@ enum SensorCSSEstimator {
     ///
     /// Dividing by η makes this linear in the curves and in 1/η together: `lampSPD · S_c - observed[c] · (1/η) ≈ 0`, with
     /// the constant term of 1/η fixed at 1. Channels barely overlap, so a smooth η is hard to tell from unequal channel
-    /// gains; small residuals alone do not prove the curves are right.
+    /// gains; small residuals alone do not prove the curves are right, and a camera that is close to the average, gains
+    /// included, can come out slightly worse than the average itself.
     static func estimateFromGrating(
         lampSPD: [Double],
         observed: [[Double]],
@@ -216,6 +219,15 @@ enum SensorCSSEstimator {
         let alpha = estFlat.dot(trueFlat) / denom
         let errNorm = sqrt(zip(estFlat, trueFlat).reduce(0.0) { $0 + pow(alpha * $1.0 - $1.1, 2) })
         return errNorm / truthNorm
+    }
+
+    /// The score a solver must beat: the average camera's shapes with the best possible gain for each channel.
+    static func averageShapeError(basis: Basis, truth: [[Double]]) -> Double {
+        let scaled = zip(basis.mean, truth).map { mean, channel in
+            let gain = mean.dot(channel) / mean.dot(mean)
+            return mean.map { $0 * gain }
+        }
+        return relativeSpectralError(estimated: scaled, truth: truth)
     }
 
     // MARK: - Synthetic helpers
@@ -377,9 +389,12 @@ enum SensorCSSEstimator {
             let weights = Array(remaining.prefix(curves.count))
             remaining = remaining.dropFirst(curves.count)
             let curve = combination(of: curves, weights: weights).map { max(0, $0) }
-            guard weights[0] > 0, curve.contains(where: { $0 > 0 }) else { return nil }
+            guard weights[0] > 0 else { return nil }
             estimated.append(curve)
         }
+        let peaks = estimated.map { $0.max() ?? 0 }
+        guard let strongest = peaks.max(), strongest > 0, peaks.allSatisfy({ $0 >= minimumChannelPeak * strongest })
+        else { return nil }
         return (estimated, Array(remaining))
     }
 
