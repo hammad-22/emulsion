@@ -19,17 +19,24 @@ public struct RenderedPhoto: View {
     private let contentMode: ContentMode
     private let showsOriginal: Bool
     private let allowsZoom: Bool
+    private let maxPixels: CGFloat
 
     @Environment(\.renderService) private var renderService
     @Environment(\.displayScale) private var displayScale
     @Environment(\.renderVariant) private var renderVariant
+    @Environment(\.previewScope) private var scope
     @State private var image: CGImage?
     @State private var failed = false
     @State private var renderScale: CGFloat = 1
     @State private var order = RenderOrder()
 
-    public init(url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, allowsZoom: Bool = false)
-    {
+    /// `maxPixels` caps the longest side rendered: `RenderService.thumbnailMaxDimension` keeps a large grid cell's render
+    /// in the thumbnail cache.
+    public init(
+        url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, allowsZoom: Bool = false,
+        maxPixels: CGFloat = .infinity
+    ) {
+        self.maxPixels = maxPixels
         self.url = url
         self.adjustments = adjustments
         self.contentMode = contentMode
@@ -54,7 +61,7 @@ public struct RenderedPhoto: View {
     /// latest render of the edit. An original never borrows an edited frame.
     @ViewBuilder private func content(_ request: Request) -> some View {
         if let image = Self.shownImage(
-            rendered: image, thumbnail: cachedThumbnail(request), latestEdit: latestEdit(request), failed: failed)
+            rendered: scope?.image ?? image, thumbnail: cachedThumbnail(request), latestEdit: latestEdit(request), failed: failed)
         {
             photo(image)
         } else if failed {
@@ -108,36 +115,41 @@ public struct RenderedPhoto: View {
 
     /// Longest side of the frame in pixels, so the preview is sharp but no larger than shown.
     private func pixels(for size: CGSize) -> CGFloat {
-        max(size.width, size.height) * displayScale * renderScale
+        min(maxPixels, max(size.width, size.height) * displayScale * renderScale)
     }
 
     private func render(_ request: Request) async {
         guard request.pixels > 0 else { return }
-        let ticket = order.begin()
+        let ticket = scope?.begin() ?? order.begin()
         do {
             guard let (adjustments, variant) = Self.shownEdit(request) else {
                 let original = try await renderService.original(request.url, maxDimension: request.pixels)
-                guard order.shouldShow(ticket) else { return }
-                (image, failed) = (original, false)
+                await present(original, ticket: ticket)
                 return
             }
             let (rendered, refinement) = try await renderService.refinableImage(
                 request.url, adjustments, maxDimension: request.pixels, variant: variant)
-            guard order.shouldShow(ticket) else { return }
-            image = rendered
-            failed = false
+            guard await present(rendered, ticket: ticket) else { return }
             // Made without the photo's measured clipped light (MOV-148) or its map being measured (MOV-158): once it lands,
             // render the edit again.
             guard let refinement else { return }
             await refinement.value
             try Task.checkCancellation()
             let refined = try await renderService.image(request.url, adjustments, maxDimension: request.pixels, variant: variant)
-            guard order.shouldShow(ticket) else { return }
-            image = refined
+            await present(refined, ticket: ticket)
         } catch is CancellationError {
         } catch {
             failed = image == nil
         }
+    }
+
+    /// False when a newer frame is already shown.
+    @discardableResult private func present(_ frame: CGImage, ticket: Int) async -> Bool {
+        let isShown = if let scope { await scope.present(frame, ticket: ticket) } else { order.shouldShow(ticket) }
+        guard isShown else { return false }
+        image = frame
+        failed = false
+        return true
     }
 
     /// The edit to render and how: the request's own, or while showing the original, the lab's comparison edit in
