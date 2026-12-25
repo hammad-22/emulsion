@@ -4,7 +4,6 @@ import Testing
 
 @testable import EmulsionKit
 
-@Suite(.timeLimit(.minutes(1)))
 struct RenderServiceViewfinderPreparationTests {
     /// Returning to the camera while a capture is saved to Photos: the shutter waits for this call.
     @Test func aPreparedViewfinderDoesNotWaitForAnExport() async throws {
@@ -18,14 +17,14 @@ struct RenderServiceViewfinderPreparationTests {
         try await service.prepareViewfinder()
 
         finish.signal()
-        await export.value
+        #expect(await export.value == .success, "prepared while the export still ran")
     }
 }
 
 extension RenderService {
-    /// Holds the actor as a full-size export does.
-    fileprivate func occupy(started: AsyncStream<Void>.Continuation, until finish: DispatchSemaphore) {
+    /// Holds the actor as a full-size export does; times out if the test waits for it.
+    fileprivate func occupy(started: AsyncStream<Void>.Continuation, until finish: DispatchSemaphore) -> DispatchTimeoutResult {
         started.yield()
-        finish.wait()
+        return finish.wait(timeout: .now() + .seconds(5))
     }
 }
