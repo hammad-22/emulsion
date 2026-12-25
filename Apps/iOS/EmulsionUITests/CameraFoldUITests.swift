@@ -10,12 +10,7 @@ final class CameraFoldUITests: XCTestCase {
             (" right to left", XCUIApplication.Presentation.rightToLeft),
         ]
         for (name, presentation) in presentations {
-            let app = XCUIApplication()
-            app.launchArguments = [LaunchArgument.reservedRegions] + presentation
-            app.launch()
-            XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 10))
-            let fold = app.descendants(matching: .any)[AccessibilityID.foldRegion].firstMatch
-            guard fold.waitForExistence(timeout: 5) else { throw XCTSkip("Set an iPhone Duo partly open before the run.") }
+            let (app, fold) = try launchPartlyOpen(presentation)
             let cutout = app.descendants(matching: .any)[AccessibilityID.cutoutRegion].firstMatch
             XCTAssertTrue(cutout.exists)
             XCTAssertTrue(app.buttons["Warm Light"].waitForExistence(timeout: 5))
@@ -34,15 +29,9 @@ final class CameraFoldUITests: XCTestCase {
 
     @MainActor
     func testExposureRulerWorksBesideTheFold() throws {
-        let app = XCUIApplication()
-        app.launchArguments = [LaunchArgument.reservedRegions]
-        app.launch()
+        let (app, _) = try launchPartlyOpen()
         let shutter = app.buttons["Shutter Speed"]
-        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
-        guard app.descendants(matching: .any)[AccessibilityID.foldRegion].waitForExistence(timeout: 5) else {
-            throw XCTSkip("Set an iPhone Duo partly open before the run.")
-        }
-
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
         let center = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let twoStops: CGFloat = 2 * 28
         center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -twoStops)))
@@ -52,6 +41,17 @@ final class CameraFoldUITests: XCTestCase {
         XCTAssertTrue(auto.isHittable, "The whole ruler is on screen")
         auto.tap()
         expect(shutter, toHaveValue: "Auto")
+    }
+
+    @MainActor
+    private func launchPartlyOpen(_ presentation: [String] = []) throws -> (app: XCUIApplication, fold: XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = [LaunchArgument.reservedRegions] + presentation
+        app.launch()
+        XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 10))
+        let fold = app.descendants(matching: .any)[AccessibilityID.foldRegion].firstMatch
+        guard fold.waitForExistence(timeout: 1) else { throw XCTSkip("Set an iPhone Duo partly open before the run.") }
+        return (app, fold)
     }
 
     @MainActor

@@ -26,8 +26,8 @@ struct CameraContent: View {
             if alwaysShowsRecipes {
                 ViewfinderBesideRecipes(recipeWidth: verticalRecipeWidth) {
                     viewfinder
-                } recipes: { width in
-                    recipeStrip(axis: .vertical, maximumChipWidth: width - 2 * FilmLabLayout.compact)
+                } recipes: {
+                    recipeStrip(axis: .vertical)
                         .padding(.vertical, FilmLabLayout.inset)
                 }
             } else {
@@ -119,10 +119,9 @@ struct CameraContent: View {
         }
     }
 
-    private func recipeStrip(axis: Axis, maximumChipWidth: CGFloat = RecipeStrip.preferredMaximumChipWidth) -> some View {
+    private func recipeStrip(axis: Axis) -> some View {
         RecipeStrip(
-            model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis,
-            maximumChipWidth: maximumChipWidth
+            model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis
         ) {
             model.recipe = $0
         }
@@ -154,34 +153,27 @@ struct CameraContent: View {
 private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
     let recipeWidth: CGFloat
     @ViewBuilder let viewfinder: Viewfinder
-    @ViewBuilder let recipes: (_ width: CGFloat) -> Recipes
+    @ViewBuilder let recipes: Recipes
 
-    /// Fits a recipe swatch at the default text size.
+    /// Leaves a swatch 88 of its default 92 points inside the strip's padding.
     private static var minimumRecipeWidth: CGFloat { 104 }
-
-    private struct Widths {
-        var viewfinder: CGFloat?
-        var spacing = FilmLabLayout.compact
-        var recipes: CGFloat
-    }
 
     var body: some View {
         GeometryReader { geometry in
-            let widths = widths(in: geometry.size.width, fold: geometry.activeFold(along: .vertical))
-            HStack(spacing: widths.spacing) {
-                viewfinder.frame(width: widths.viewfinder)
-                recipes(widths.recipes).frame(width: widths.recipes)
+            let split = split(of: geometry.size.width, fold: geometry.activeFold(along: .vertical))
+            HStack(spacing: split.spacing) {
+                viewfinder.frame(width: split.viewfinderWidth)
+                recipes.frame(width: split.recipeWidth)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func widths(in width: CGFloat, fold: CGRect?) -> Widths {
-        guard let fold, fold.minX > recipeWidth + FilmLabLayout.compact, fold.minX < width else { return Widths(recipes: recipeWidth) }
-        let afterFold = width - fold.maxX
-        guard afterFold >= Self.minimumRecipeWidth else {
-            return Widths(viewfinder: fold.minX - FilmLabLayout.compact - recipeWidth, recipes: recipeWidth)
-        }
-        return Widths(viewfinder: fold.minX, spacing: fold.width, recipes: min(recipeWidth, afterFold))
+    private func split(of width: CGFloat, fold: CGRect?) -> (viewfinderWidth: CGFloat?, spacing: CGFloat, recipeWidth: CGFloat) {
+        let spacing = FilmLabLayout.compact
+        guard let fold, fold.minX > recipeWidth + spacing else { return (nil, spacing, recipeWidth) }
+        let widthAfterFold = width - fold.maxX
+        guard widthAfterFold >= Self.minimumRecipeWidth else { return (fold.minX - spacing - recipeWidth, spacing, recipeWidth) }
+        return (fold.minX, fold.width, min(recipeWidth, widthAfterFold))
     }
 }

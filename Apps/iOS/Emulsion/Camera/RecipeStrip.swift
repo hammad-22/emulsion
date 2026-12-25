@@ -8,7 +8,6 @@ struct RecipeStrip: View {
     let recipes: [Recipe]
     let selection: Recipe
     let axis: Axis
-    let maximumChipWidth: CGFloat
     let select: (Recipe) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,7 +15,6 @@ struct RecipeStrip: View {
     @State private var visibleIDs: Set<Recipe.ID> = []
     @State private var initialWaitExpired = false
 
-    static let preferredMaximumChipWidth: CGFloat = 128
     private static let minimumVisibleFraction = 0.05
     private static let initialPreviewTimeout: Duration = .milliseconds(750)
 
@@ -87,7 +85,7 @@ struct RecipeStrip: View {
         ForEach(recipes) { recipe in
             RecipeChip(
                 recipe: recipe, previewImage: previews[recipe.id], isMirrored: model.facesViewer, isSelected: recipe.id == selection.id,
-                scrollAxis: axis, maximumWidth: maximumChipWidth
+                scrollAxis: axis
             ) {
                 select(recipe)
             }
@@ -110,25 +108,27 @@ private struct RecipeChip: View {
     let isMirrored: Bool
     let isSelected: Bool
     let scrollAxis: Axis
-    let maximumWidth: CGFloat
     let action: () -> Void
 
     @ScaledMetric private var preferredWidth = 92.0
+    private static let maximumWidth = 128.0
 
     var body: some View {
         Button(action: action) {
-            let width = min(preferredWidth, maximumWidth)
+            let width = min(preferredWidth, Self.maximumWidth)
             VStack(spacing: FilmLabLayout.hairline) {
                 preview
-                    .frame(width: width, height: width)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(idealWidth: width, maxWidth: width)
                     .clipped()
                     .mask { visiblePreviewMask }
                 Text(recipe.name)
                     .font(.caption.weight(isSelected ? .semibold : .medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                    .frame(width: width)
+                    .frame(idealWidth: width, maxWidth: width)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

@@ -45,11 +45,12 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                     let fold = usesVerticalControls ? geometry.activeFold(along: .horizontal) : nil
                     let layout =
                         fold.map { AnyLayout(VStackLayout(spacing: $0.height)) } ?? AnyLayout(HStackLayout(spacing: FilmLabLayout.inset))
+                    let rail = cameraRail(isBelowFold: fold != nil)
                     layout {
                         content.frame(height: fold?.minY)
                         ViewThatFits(in: .vertical) {
-                            cameraRail(isBelowFold: fold != nil)
-                            ScrollView { cameraRail(isBelowFold: fold != nil) }.scrollIndicators(.hidden)
+                            rail
+                            ScrollView { rail }.scrollIndicators(.hidden)
                         }
                         .frame(minWidth: minimumRailWidth)
                         .fixedSize(horizontal: true, vertical: false)
