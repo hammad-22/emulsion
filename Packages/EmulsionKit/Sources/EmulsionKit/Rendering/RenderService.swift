@@ -67,7 +67,7 @@ public actor RenderService {
     nonisolated let measuredHighlightsSetting = Mutex(false)
     /// Each photo's stored highlight energy map file, registered by the photo store, and the map once read.
     nonisolated let highlightMaps = Mutex(HighlightMaps())
-    /// Per RAW photo with a map, its as-shot white-balance sample and the transform last fitted (MOV-158).
+    /// Per RAW photo with a map, its as-shot white-balance sample and the transforms last used (MOV-158).
     var whiteBalanceFits: [URL: WhiteBalanceFit] = [:]
     /// The open photo's fit queued for when its white balance control rests.
     var queuedWhiteBalanceFit: (url: URL, whiteBalance: CameraWhiteBalance, task: Task<Void, Never>)?
