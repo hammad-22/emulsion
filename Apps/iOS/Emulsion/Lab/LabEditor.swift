@@ -41,7 +41,7 @@
 
         func body(content: Content) -> some View {
             content
-                .environment(\.renderVariant, lab?.render.variant ?? .standard)
+                .environment(\.renderVariant, lab?.render ?? .standard)
                 .overlay(alignment: .topLeading) {
                     if showsNumbers, let lab { LabNumbersOverlay(measurements: lab.measurements) }
                 }

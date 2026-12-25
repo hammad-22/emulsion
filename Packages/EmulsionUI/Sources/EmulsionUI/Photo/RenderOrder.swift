@@ -9,7 +9,7 @@ struct RenderOrder {
     }
 
     mutating func shouldShow(_ ticket: Int) -> Bool {
-        guard ticket > shown else { return false }
+        guard ticket >= shown else { return false }
         shown = ticket
         return true
     }
