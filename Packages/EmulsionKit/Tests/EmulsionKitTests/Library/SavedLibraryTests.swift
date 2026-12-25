@@ -34,6 +34,17 @@ struct SavedLibraryTests {
                           "lightLeak": 0.6, "lightLeakVariation": 4242}}]
         """
 
+    /// 25 Dec 2026, with every setting of recipe format 5.
+    private static let withColorMixer = """
+        [{"id": "\(id)", "created": 788000000, "fileName": "\(id).jpg", "isRAW": false,
+          "adjustments": {"exposure": 0.5, "warmth": 0.2, "tint": -0.1, "color": 0.3, "highlights": 0.4, "shadows": -0.2,
+                          "grain": 0.25, "halation": 0.6, "backing": "none", "process": "film", "seed": 7012428,
+                          "stock": "tungsten", "ratingStops": -0.5, "highlightEnergyStops": 8.5, "scanToning": 0.75,
+                          "lightLeak": 0.6, "lightLeakVariation": 4242,
+                          "colorMixer": {"green": {"hue": -0.6, "saturation": -0.5, "luminance": 0.15},
+                                         "blue": {"hue": 0.3, "saturation": 0.5, "luminance": -0.4}}}}]
+        """
+
     @Test func anIndexFromBeforeProcessesPrintsAsFilm() async throws {
         try await check(Self.beforeProcesses, opensAs: Self.sharedSettings)
     }
@@ -46,17 +57,28 @@ struct SavedLibraryTests {
     }
 
     @Test func anIndexWithTheLightLeakOpensUnchanged() async throws {
-        var expected = Self.sharedSettings
+        try await check(Self.withLightLeak, opensAs: Self.lightLeakSettings)
+    }
+
+    @Test func anIndexWithTheColorMixerOpensUnchanged() async throws {
+        var expected = Self.lightLeakSettings
+        expected.colorMixer[.green] = .init(hue: -0.6, saturation: -0.5, luminance: 0.15)
+        expected.colorMixer[.blue] = .init(hue: 0.3, saturation: 0.5, luminance: -0.4)
+        try await check(Self.withColorMixer, opensAs: expected)
+    }
+
+    private static var lightLeakSettings: Adjustments {
+        var expected = sharedSettings
         (expected.backing, expected.stock, expected.seed) = (.unbacked, .tungsten, 7_012_428)
         (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (-0.5, 8.5, 0.75)
         (expected.lightLeak, expected.lightLeakVariation) = (0.6, 4_242)
-        try await check(Self.withLightLeak, opensAs: expected)
+        return expected
     }
 
     /// `sharedSettings` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
     @Test func everySettingHasAFrozenValue() {
         #expect(
-            Mirror(reflecting: Adjustments()).children.count == 18,
+            Mirror(reflecting: Adjustments()).children.count == 19,
             "a new setting needs a line in `sharedSettings`, at the value that prints as before it existed")
     }
 
@@ -79,14 +101,14 @@ struct SavedLibraryTests {
         #expect(reopened.photo(id)?.adjustments == expected)
     }
 
-    /// The settings all three indexes share, with every later setting at the value that prints as before it existed.
+    /// The settings all the indexes share, with every later setting at the value that prints as before it existed.
     private static var sharedSettings: Adjustments {
         var a = Adjustments()
         (a.exposure, a.warmth, a.tint, a.color) = (0.5, 0.2, -0.1, 0.3)
         (a.highlights, a.shadows, a.grain, a.halation) = (0.4, -0.2, 0.25, 0.6)
         (a.process, a.backing, a.stock, a.seed, a.whiteBalance) = (.film, .remJet, .standard, 428, nil)
         (a.ratingStops, a.highlightEnergyStops, a.scanToning) = (0, 0, 0)
-        (a.lightLeak, a.lightLeakVariation) = (0, 0)
+        (a.lightLeak, a.lightLeakVariation, a.colorMixer) = (0, 0, ColorMixer())
         return a
     }
 }

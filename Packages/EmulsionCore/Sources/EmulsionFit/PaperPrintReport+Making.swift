@@ -14,8 +14,7 @@ extension PaperPrintReport {
         guard let characteristic = paper.characteristic.aligned(SpectralResponsivities.Channel.allCases.map(\.rawValue)),
             !characteristic.x.isEmpty
         else { throw PaperPrintError.missingCurve(stock: paper.id, curve: "characteristic red, green and blue") }
-        // From the whole curves: a channel's toe can lie outside the exposures all three share.
-        let lowest = SpectralResponsivities.Channel.allCases.map { paper.characteristic.curve(named: $0.rawValue)?.y.min() ?? 0 }
+        let lowest = paper.characteristic.lowestDensities
 
         let base = try baseCurve(minimumDensities: lowest, statusA: responsivities, reflection: reflection)
         let checks = neutralChecks(paper.spectralDyeDensity, base: base, reflection: reflection)
@@ -43,7 +42,7 @@ extension PaperPrintReport {
             surfaceReflectance: reflection.surfaceReflectance, dyeCurves: reading,
             dyeCurvesChosenBy: dyeCurves == nil ? checked.choice : .commandLine, neutralChecks: checks,
             chartMinimumDensity: lowest, modelMinimumDensity: densitometer.minimumDensities, baseWavelengths: base.x,
-            baseReflectance: base.y, curves: curves, curveResiduals: residuals(scale.map(\.statusA), fitted),
+            baseReflectance: base.y, curves: curves, curveResiduals: .init(measured: scale.map(\.statusA), modeled: fitted),
             engineForm: try engineForm(scale: scale, densitometer: densitometer),
             negative: try printing(negative, on: paper, statusM: statusM),
             internalReflectanceTable: reflection.internalReflectanceTable(), neutralScale: scale)
@@ -61,9 +60,9 @@ extension PaperPrintReport {
         throws(PaperPrintError) -> DigitizedCurve
     {
         var points: [(nanometers: Double, reflectance: Double)] = []
-        for (weights, density) in zip(statusA.channels, minimumDensities) {
+        for (nanometers, density) in zip(statusA.centroids, minimumDensities) {
             let reflectance = try reflection.baseReflectance(forMinimumDensity: density)
-            points.append((weights.dot(statusA.wavelengths) / weights.reduce(0, +), reflectance))
+            points.append((nanometers, reflectance))
         }
         points.sort { $0.nanometers < $1.nanometers }
         return DigitizedCurve(name: "base", x: points.map(\.nanometers), y: points.map(\.reflectance))
@@ -160,8 +159,8 @@ extension PaperPrintReport {
             }
         }
         return EngineForm(
-            matrix: matrix, baseReflectance: bases, neutralScale: residuals(densities[0], modeled[0]),
-            lattice: residuals(densities[1], modeled[1]))
+            matrix: matrix, baseReflectance: bases, neutralScale: .init(measured: densities[0], modeled: modeled[0]),
+            lattice: .init(measured: densities[1], modeled: modeled[1]))
     }
 
     private static func printing(_ negative: Negative, on paper: DigitizedStock, statusM: SpectralResponsivities) throws
@@ -184,14 +183,5 @@ extension PaperPrintReport {
         return NegativePrinting(
             stock: negative.report.stock, conversions: conversions,
             matrixChangeFromAcademy: zip(engine.matrix, academy).flatMap { row, academyRow in zip(row, academyRow).map { $0 - $1 } }.maxAbs)
-    }
-
-    /// Per channel over rows of (red, green, blue).
-    private static func residuals(_ measured: [[Double]], _ modeled: [[Double]]) -> PrintingDensityConversion.Residuals {
-        let perChannel = SpectralResponsivities.Channel.allCases.indices.map { channel in
-            zip(measured, modeled).map { $0[channel] - $1[channel] }
-        }
-        return PrintingDensityConversion.Residuals(
-            sampleCount: measured.count, rms: perChannel.map(\.rms), maxAbs: perChannel.map(\.maxAbs))
     }
 }

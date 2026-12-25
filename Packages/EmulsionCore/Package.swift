@@ -28,7 +28,7 @@ let package = Package(
         .testTarget(
             name: "EmulsionCoreTests", dependencies: ["EmulsionCore", "EmulsionFixtures", "EmulsionLooks"],
             resources: [.copy("References"), .copy("Goldens"), .copy("Scenes")]),
-        .testTarget(name: "EmulsionFitTests", dependencies: ["EmulsionFit", "EmulsionCore"]),
+        .testTarget(name: "EmulsionFitTests", dependencies: ["EmulsionFit", "EmulsionCore", "EmulsionFixtures"]),
         .testTarget(name: "EmulsionMeasureTests", dependencies: ["EmulsionMeasure"]),
     ],
     swiftLanguageModes: [.v6]

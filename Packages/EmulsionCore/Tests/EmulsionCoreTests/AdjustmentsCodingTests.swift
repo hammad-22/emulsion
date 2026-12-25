@@ -36,6 +36,7 @@ struct AdjustmentsCodingTests {
         let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
         #expect(saved.stock == .standard && saved.ratingStops == 0 && saved.highlightEnergyStops == 0 && saved.scanToning == 0)
         #expect(saved.lightLeak == 0 && saved.lightLeakVariation == 0)
+        #expect(saved.colorMixer.isNeutral)
     }
 
     /// An edit saved by a later version with a stock this one doesn't know prints with the standard stock and keeps
@@ -55,7 +56,7 @@ struct AdjustmentsCodingTests {
 
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 18, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 19, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -81,6 +82,7 @@ extension Adjustments {
         a.scanToning = 0.9
         a.lightLeak = 0.4
         a.lightLeakVariation = 77
+        a.colorMixer[.green] = .init(hue: 0.1, saturation: -0.2, luminance: 0.3)
         a.process = .digicam
         return a
     }

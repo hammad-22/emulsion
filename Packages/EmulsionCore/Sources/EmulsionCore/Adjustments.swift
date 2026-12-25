@@ -40,6 +40,8 @@ public struct Adjustments: Codable, Hashable, Sendable {
     /// Light leak amount (0…1; 0 off) and which leak (`lightLeakVariationRange`); artistic (`LightLeak`).
     public var lightLeak: Double = 0
     public var lightLeakVariation = 0
+    /// Hue, saturation and luminance per color band of the scene; both processes, artistic.
+    public var colorMixer = ColorMixer()
 
     public init() {}
 
@@ -90,6 +92,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
         a.scanToning = scanToning.clamped(to: Self.amountRange)
         a.lightLeak = lightLeak.clamped(to: Self.amountRange)
         a.lightLeakVariation = lightLeakVariation.clamped(to: Self.lightLeakVariationRange)
+        a.colorMixer = colorMixer.clamped()
         return a
     }
 
@@ -137,6 +140,7 @@ extension Adjustments {
         try decode(.scanToning, into: &scanToning)
         try decode(.lightLeak, into: &lightLeak)
         try decode(.lightLeakVariation, into: &lightLeakVariation)
+        try decode(.colorMixer, into: &colorMixer)
         // A backing, stock or process a later version added is unknown here: keep the default (rem-jet, the standard
         // stock, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
         func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
