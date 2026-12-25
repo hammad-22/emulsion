@@ -80,6 +80,61 @@ final class PerformanceProbe: XCTestCase {
         }
     }
 
+    /// A slider drag at an editor preview (MOV-187), halation split from grain: each step rendered from the preview, which
+    /// reuses its glow, and from the same preview without a cache, alternating so both see the same machine load.
+    /// Opt-in: EMULSION_PERF=1.
+    func testSliderDragGlowTimings() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["EMULSION_PERF"] != nil, "set EMULSION_PERF=1 to run")
+        let r = try Renderer()
+        let (w, h, steps) = (1600, 1200, 40)
+        let scene = Fixtures.image(width: 64, height: 48, space: SceneFixtures.linear) { x, y in
+            SIMD3(Float(x) / 16, Float(y) / 24, 0.18)
+        }
+        .samplingLinear().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / 64, y: CGFloat(h) / 48))
+        .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+        let preview = try r.materialize(Negative(image: scene, contract: .sceneReferred, clipLevel: 2))
+        let uncached = preview.with(image: preview.image, clippedHighlights: preview.clippedHighlights)
+        var halation = Adjustments.neutral
+        halation.halation = 0.5
+        var grain = Adjustments.neutral
+        grain.grain = 0.5
+        var both = halation
+        both.grain = 0.5
+        let drags: [(String, (inout Adjustments, Double) -> Void)] = [
+            ("Exposure (glow reused)", { $0.exposure = $1 }), ("Color (glow rebuilt)", { $0.color = $1 }),
+        ]
+        var load = [Double](repeating: 0, count: 3)
+        getloadavg(&load, 3)
+        print(String(format: "%dx%d, %d steps, load average %.0f", w, h, steps, load[0]))
+        for (look, base) in [
+            ("grain only", grain), ("halation only", halation), ("both", both), ("tungsten 800", CuratedLooks.tungsten800),
+        ] {
+            for (drag, change) in drags {
+                var times: (kept: [Double], rebuilt: [Double]) = ([], [])
+                for step in 0..<steps {
+                    var a = base
+                    change(&a, Double(step) / Double(steps))
+                    func milliseconds(_ negative: Negative) throws -> Double {
+                        try Self.milliseconds(runs: 1) { _ = try r.cgImage(try r.render(negative, a)).dataProvider?.data }[0]
+                    }
+                    if step.isMultiple(of: 2) {
+                        times.rebuilt.append(try milliseconds(uncached))
+                        times.kept.append(try milliseconds(preview))
+                    } else {
+                        times.kept.append(try milliseconds(preview))
+                        times.rebuilt.append(try milliseconds(uncached))
+                    }
+                }
+                // The first two steps of a drag see the key and keep the glow.
+                let (kept, rebuilt) = (times.kept.dropFirst(2).sorted(), times.rebuilt.dropFirst(2).sorted())
+                print(
+                    String(
+                        format: "%@, %@: median %.1f ms with the cache, %.1f ms without (fastest %.1f, %.1f)", look, drag,
+                        kept[kept.count / 2], rebuilt[rebuilt.count / 2], kept[0], rebuilt[0]))
+            }
+        }
+    }
+
     /// RAW develop without the exposure anchor (before), measuring it (after), given the anchor an
     /// earlier develop reported (known anchor, MOV-134), and at a white balance (MOV-10),
     /// developed and materialized, for the first DNG of each native size in EMULSION_RAW_SAMPLES.

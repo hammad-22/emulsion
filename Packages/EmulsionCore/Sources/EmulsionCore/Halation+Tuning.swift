@@ -89,10 +89,10 @@ extension Halation {
 extension Kernels {
     /// `halationGlow` under the lab's `tuning`: the same graph, with a `measured` map too, with the tuned
     /// clipped-highlight evidence, frame width, working grid and kernel.
-    func tunedHalationGlow(
+    func tunedHalationGlowGrid(
         of scene: CIImage, model: FilmModel, saturation: Double, estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?,
         measured: MeasuredHighlights?, pitch: Double, tuning: HalationTuning
-    ) throws -> CIImage {
+    ) throws -> HalationGlow {
         let tuned = try estimate.map {
             (
                 energy: Halation.tunedHighlightEnergy($0.energy, tuning: tuning),
