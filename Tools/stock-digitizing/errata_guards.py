@@ -7,10 +7,9 @@ digitizing of future stocks fails fast instead of silently corrupting curves.
 
 from __future__ import annotations
 
-import json
 import math
-import pathlib
 import re
+import statistics
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence
 
@@ -94,12 +93,23 @@ KNOWN_ERRATA: tuple[DatasheetErratum, ...] = (
     ),
 )
 
-BLOCKED_MODERN_FUJI_RC_PIBS: frozenset[str] = frozenset(
-    {"AF3-0252E7", "AF3-0250U2", "AF3-0254U"}
+_SHIFTED_CHARACTERISTIC = (
+    "draws the G and B characteristic curves shifted in log H from R to avoid overlapping; digitize.py does "
+    "not undo chart shifts (the CSV, manifest spans and overlay would all need the same offset), so this chart "
+    "can't be traced yet."
 )
-
-# Characteristic charts whose G and B curves are drawn offset from R on purpose (captioned).
-SHIFTED_CHARACTERISTIC_DOCUMENTS: frozenset[str] = frozenset({"KB-505E", "KB-0707E"})
+_RELATIVE_SPECTRAL_SENSITIVITY = (
+    "plots Spectral Sensitivity on a 0–1 relative axis that doesn't say whether it is linear or log; "
+    "legacy AF3-198E implies a log axis (a 1.0 scale bar) but does not print it."
+)
+# Charts that can't be digitized quantitatively, by (document, chart kind).
+REFUSED_CHARTS: dict[tuple[str, str], str] = {
+    ("KB-505E", "characteristic"): _SHIFTED_CHARACTERISTIC,
+    ("KB-0707E", "characteristic"): _SHIFTED_CHARACTERISTIC,
+    ("AF3-0252E7", "spectralSensitivity"): _RELATIVE_SPECTRAL_SENSITIVITY,
+    ("AF3-0250U2", "spectralSensitivity"): _RELATIVE_SPECTRAL_SENSITIVITY,
+    ("AF3-0254U", "spectralSensitivity"): _RELATIVE_SPECTRAL_SENSITIVITY,
+}
 
 
 def validate_axis_ticks(
@@ -131,10 +141,7 @@ def validate_axis_ticks(
         )
 
     slopes = [abs(dv / dp) for dv, dp in zip(val_diffs, px_diffs)]
-    sorted_slopes = sorted(slopes)
-    median_slope = sorted_slopes[len(sorted_slopes) // 2]
-    if median_slope <= 0:
-        raise ErrataValidationError(f"{axis_name}: non-positive axis scale.")
+    median_slope = statistics.median_high(slopes)
     for i, slope in enumerate(slopes):
         rel_err = abs(slope - median_slope) / median_slope
         if rel_err > max_slope_ratio_deviation:
@@ -185,18 +192,9 @@ def validate_source_document(document: str, revision: str, chart_kind: str) -> N
                 "the March 2018 revision reused T-Max 100's MTF and Spectral Sensitivity."
             )
 
-    if chart_kind == "characteristic" and doc_norm in SHIFTED_CHARACTERISTIC_DOCUMENTS:
-        raise ErrataValidationError(
-            f"Fujifilm {document} draws the G and B characteristic curves shifted in log H from R to avoid "
-            "overlapping; digitize.py does not undo chart shifts (the CSV, manifest spans and overlay would all "
-            "need the same offset), so this chart can't be traced yet."
-        )
-
-    if chart_kind == "spectralSensitivity" and doc_norm in BLOCKED_MODERN_FUJI_RC_PIBS:
-        raise ErrataValidationError(
-            f"Fujifilm {document} plots Spectral Sensitivity on an uncertain 0–1 relative scale; "
-            "legacy AF3-198E implies a log axis (a 1.0 scale bar) but does not print it."
-        )
+    reason = REFUSED_CHARTS.get((doc_norm, chart_kind))
+    if reason:
+        raise ErrataValidationError(f"Fujifilm {document} {reason}")
 
 
 def validate_chart_output(
@@ -219,9 +217,8 @@ def validate_chart_output(
     validate_dye_normalization(curves, declared)
 
 
-def validate_charts_config(config_path: pathlib.Path | str) -> list[str]:
-    """Validate every stock and chart axis in Tools/stock-digitizing/charts.json."""
-    config = json.loads(pathlib.Path(config_path).read_text(encoding="utf-8"))
+def validate_charts_config(config: Mapping[str, object]) -> list[str]:
+    """Validate every stock and chart axis of the parsed Tools/stock-digitizing/charts.json."""
     checked: list[str] = []
     for stock in config.get("stocks", []):
         stock_id = stock["id"]

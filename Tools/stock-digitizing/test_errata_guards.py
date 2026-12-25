@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import subprocess
 import sys
@@ -49,7 +50,7 @@ class ErrataGuardsTests(unittest.TestCase):
         for good_revision in ("April 2019", "Apr 2019", "2019-04", "July 2018", "2018-07"):
             guards.validate_source_document("F-4001", good_revision, "spectralSensitivity")
 
-        with self.assertRaisesRegex(guards.ErrataValidationError, "0–1 relative scale"):
+        with self.assertRaisesRegex(guards.ErrataValidationError, "0–1 relative axis"):
             guards.validate_source_document("AF3-0252E7", "Oct 2025", "spectralSensitivity")
         # Legacy AF3-212E is allowed.
         guards.validate_source_document("AF3-212E", "2000s", "spectralSensitivity")
@@ -97,8 +98,8 @@ class ErrataGuardsTests(unittest.TestCase):
             self.assertIn("No module named", proc.stderr)
 
     def test_existing_charts_json_passes_all_guards(self) -> None:
-        charts_path = pathlib.Path(__file__).with_name("charts.json")
-        checked = guards.validate_charts_config(charts_path)
+        config = json.loads(pathlib.Path(__file__).with_name("charts.json").read_text())
+        checked = guards.validate_charts_config(config)
         self.assertGreaterEqual(len(checked), 9)
 
     def test_registry_covers_all_documented_errata(self) -> None:
