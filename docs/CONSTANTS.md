@@ -600,7 +600,7 @@ size and 256 px, and the chart files, at white balances from 2000 K to 50000 K.
 | --- | --- | --- |
 | `pixelSteps`, `darkFloor` | 2 half-float steps (2^-10) of the pixel's own brightest channel, plus 5e-4 | Measured worst across a critical warning: 2.2e-4 above two steps, near a hard edge on the Bayer file. A limit relative to each channel's own value is wrong: a near-black channel of a bright pixel moves by up to 61 of its own steps. |
 | `meanTolerance` | 5e-4 of the brightest channel's mean | Measured worst 2.5e-4 on any channel's frame mean. Real errors at 4200 K move it more: 5 K gives 9.7e-4, 0.003 stops gives 2.1e-3 (`aSlightlyWrongDevelopIsNotRounding`). |
-| `patchTolerance`, `patchFloor` | 0.006, relative to the larger of the value and 0.01 | Measured worst 2.9e-3 on any chart patch and channel, so an error in one dark patch shows. |
+| `patchTolerance`, `patchFloor` | 0.003, relative to the larger of the patch's brightest channel and 0.01 | Measured worst 1.5e-3 on any chart patch, so an error in one dark patch shows. |
 | `anchorToleranceStops` | 2e-5 | Measured worst 6.9e-6 stops. |
 
 ### RAWDevelopRealFileTests

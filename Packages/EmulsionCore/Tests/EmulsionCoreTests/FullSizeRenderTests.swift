@@ -147,11 +147,16 @@ func everyRAWDevelopIsAnOwnedBuffer(_ mosaic: SyntheticDNG.Mosaic, maxDimension:
 /// through a context like the renderer's (Core Image's half-float working format already moves Bayer decodes more).
 @Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, CameraWhiteBalance(temperature: 3200, tint: 10)])
 func developIsTheDecodeInHalfFloat(_ mosaic: SyntheticDNG.Mosaic, whiteBalance: CameraWhiteBalance?) throws {
-    let dng = RAWDevelopChart.dng(mosaic, chart: RAWDevelopTests.chart, baselineStops: 1)
-    let developed = try EmulsionTestCase.sharedRenderer.developer.develop(dng, whiteBalance: whiteBalance).image
-    let decoded = try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image
-    let difference = DevelopDifference(
-        RAWDevelopSupport.linearThroughRendererContext(developed), RAWDevelopSupport.linearThroughRendererContext(decoded))
+    let chart = RAWDevelopTests.chart
+    let dng = RAWDevelopChart.dng(mosaic, chart: chart, baselineStops: 1)
+    let developed = RAWDevelopSupport.linearThroughRendererContext(
+        try EmulsionTestCase.sharedRenderer.developer.develop(dng, whiteBalance: whiteBalance).image)
+    let decoded = RAWDevelopSupport.linearThroughRendererContext(
+        try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image)
+    let difference = DevelopDifference(developed, decoded)
     #expect(difference.worstPixel <= 1, "\(difference)")
     #expect(difference.worstMean <= RAWDevelopSupport.halfFloatStep, "\(difference)")
+    expectSamePatches(
+        chart.means(of: developed, width: chart.width, height: chart.height),
+        chart.means(of: decoded, width: chart.width, height: chart.height))
 }

@@ -97,20 +97,17 @@ struct ExposureAnchorDevelopTests {
     func concurrentDevelopsAgree(_ mosaic: SyntheticDNG.Mosaic) async throws {
         let data = RAWDevelopChart.dng(
             mosaic, chart: Self.chart, baselineStops: Self.fortyEightBaselineStops, profile: Self.fortyEight)
-        let results = try await withThrowingTaskGroup(of: (anchor: Double, pixels: [SIMD3<Double>]).self) { group in
+        let results = try await withThrowingTaskGroup(of: RAWDevelopSupport.Developed.self) { group in
             for _ in 0..<Self.concurrentDevelops {
-                group.addTask {
-                    let negative = try Self.developer.develop(data)
-                    return (negative.exposureAnchorStops, Fixtures.linear(negative.image))
-                }
+                group.addTask { RAWDevelopSupport.Developed(chart: Self.chart, try Self.developer.develop(data)) }
             }
             return try await group.reduce(into: []) { $0.append($1) }
         }
         let first = try #require(results.first)
-        #expect(first.anchor != 0)
+        #expect(first.negative.exposureAnchorStops != 0)
         for result in results {
-            expectSameAnchor(result.anchor, first.anchor)
-            expectSameDevelop(result.pixels, first.pixels)
+            expectSameAnchor(result.negative.exposureAnchorStops, first.negative.exposureAnchorStops)
+            expectSameDevelop(result, first)
         }
     }
 

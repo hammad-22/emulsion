@@ -14,15 +14,25 @@ struct DevelopDifference {
     static let pixelSteps = 2.0
     static let darkFloor = 5e-4
     static let meanTolerance = 5e-4
-    static let patchTolerance = 0.006
+    static let patchTolerance = 0.003
     static let patchFloor = 0.01
     static let anchorToleranceStops = 2e-5
 
     var isRounding: Bool { worstPixel <= 1 && worstMean <= Self.meanTolerance }
 
+    /// The worst patch mean, relative to that patch's brightest channel.
+    static func worstPatch(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double {
+        guard areComparable(a, b) else { return .infinity }
+        return zip(a, b).map { abs($0 - $1).max() / max($1.max(), patchFloor) }.max() ?? .infinity
+    }
+
+    /// SIMD's `max()` skips NaN, so without this a broken channel would pass unnoticed.
+    private static func areComparable(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Bool {
+        a.count == b.count && !b.isEmpty && (a + b).allSatisfy { $0.sum().isFinite }
+    }
+
     init(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) {
-        // SIMD's `max()` skips NaN, so a broken channel would pass unnoticed.
-        guard a.count == b.count, !b.isEmpty, (a + b).allSatisfy({ $0.sum().isFinite }) else {
+        guard Self.areComparable(a, b) else {
             (worstPixel, worstMean) = (.infinity, .infinity)
             return
         }
@@ -39,28 +49,21 @@ func expectSameAnchor(_ a: Double, _ b: Double, _ context: String = "", sourceLo
     #expect(abs(a - b) < DevelopDifference.anchorToleranceStops, "\(context) \(a) and \(b) stops", sourceLocation: sourceLocation)
 }
 
-func expectSameDevelop(
-    _ a: [SIMD3<Double>], _ b: [SIMD3<Double>], _ context: String = "", sourceLocation: SourceLocation = #_sourceLocation
-) {
-    let difference = DevelopDifference(a, b)
-    #expect(difference.isRounding, "\(context) \(difference)", sourceLocation: sourceLocation)
-}
-
-/// Patch means average the rounding out, so they are held to a tighter limit, relative to each patch.
+/// Patch means average the rounding out, so they are held to a tighter limit.
 func expectSamePatches(
     _ a: [SIMD3<Double>], _ b: [SIMD3<Double>], _ context: String = "", sourceLocation: SourceLocation = #_sourceLocation
 ) {
-    #expect((a + b).allSatisfy { $0.sum().isFinite }, "\(context) not finite", sourceLocation: sourceLocation)
-    let worst = RAWDevelopSupport.worstRelativeDifference(a, b, floor: DevelopDifference.patchFloor)
+    let worst = DevelopDifference.worstPatch(a, b)
     #expect(worst <= DevelopDifference.patchTolerance, "\(context) worst patch \(worst)", sourceLocation: sourceLocation)
 }
 
-/// `a` is `b` times `gain`.
+/// `a` is `b` times `gain`: every pixel, and every patch, where a dark one's error can't hide.
 func expectSameDevelop(
     _ a: RAWDevelopSupport.Developed, _ b: RAWDevelopSupport.Developed, gain: Double = 1, _ context: String = "",
     sourceLocation: SourceLocation = #_sourceLocation
 ) {
-    expectSameDevelop(a.pixels, b.pixels.map { $0 * gain }, context, sourceLocation: sourceLocation)
+    let difference = DevelopDifference(a.pixels, b.pixels.map { $0 * gain })
+    #expect(difference.isRounding, "\(context) \(difference)", sourceLocation: sourceLocation)
     expectSamePatches(a.means, b.means.map { $0 * gain }, context, sourceLocation: sourceLocation)
 }
 
@@ -86,6 +89,13 @@ struct DevelopDifferenceTests {
             wrong[2][channel] = broken
             #expect(!DevelopDifference(wrong, Self.frame).isRounding)
             #expect(!DevelopDifference(Self.frame, wrong).isRounding)
+            #expect(DevelopDifference.worstPatch(wrong, Self.frame) == .infinity)
         }
+    }
+
+    @Test func aDarkPatchOffByTwoPercentIsNotRounding() {
+        var wrong = Self.frame
+        wrong[1] *= 1.02
+        #expect(DevelopDifference.worstPatch(wrong, Self.frame) > DevelopDifference.patchTolerance)
     }
 }

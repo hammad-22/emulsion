@@ -21,8 +21,8 @@ struct RAWDecoderTests {
         nil, tungsten, CameraWhiteBalance(temperature: 4200, tint: 25), CameraWhiteBalance(temperature: 9000, tint: -40), nil,
     ]
 
-    static func worstDifference(_ a: CIImage, _ b: CIImage) -> Double {
-        zip(Fixtures.linear(a), Fixtures.linear(b)).map { abs($0 - $1).max() }.max() ?? .nan
+    static func developed(_ negative: Negative) -> RAWDevelopSupport.Developed {
+        RAWDevelopSupport.Developed(chart: CameraWhiteBalanceTests.chart, negative)
     }
 
     @Test(arguments: SyntheticDNG.Mosaic.allCases)
@@ -30,14 +30,14 @@ struct RAWDecoderTests {
         let data = Self.file(mosaic)
         let untouched = try #require(CIRAWFilter(imageData: data, identifierHint: Developer.dngTypeIdentifier))
         Developer.bypassAppleRendering(untouched)
-        let reference = Developer.normalized(try #require(untouched.outputImage))
+        let reference = Self.developed(
+            Negative(image: Developer.normalized(try #require(untouched.outputImage)), contract: .sceneReferred))
         let decoder = try #require(Self.developer.rawDecoder(data, maxDimension: nil, anchor: .none))
 
-        expectSameDevelop(Fixtures.linear(try decoder.decode(whiteBalance: nil).image), Fixtures.linear(reference))
-        let moved = try decoder.decode(whiteBalance: Self.tungsten)
-        #expect(Self.worstDifference(moved.image, reference) > 0.1, "the white balance changes the develop")
-        expectSameDevelop(
-            Fixtures.linear(try decoder.decode(whiteBalance: nil).image), Fixtures.linear(reference), "back at as shot:")
+        expectSameDevelop(Self.developed(try decoder.decode(whiteBalance: nil)), reference)
+        let moved = Self.developed(try decoder.decode(whiteBalance: Self.tungsten))
+        #expect(zip(moved.means, reference.means).contains { abs($0 - $1).max() > 0.1 }, "the white balance changes the develop")
+        expectSameDevelop(Self.developed(try decoder.decode(whiteBalance: nil)), reference, "back at as shot:")
     }
 
     @Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, 256] as [CGFloat?])
@@ -47,8 +47,7 @@ struct RAWDecoderTests {
         for whiteBalance in Self.whiteBalances {
             let kept = try decoder.negative(whiteBalance: whiteBalance)
             let fresh = try Self.developer.develop(data, maxDimension: maxDimension, whiteBalance: whiteBalance)
-            expectSameDevelop(
-                Fixtures.linear(kept.image), Fixtures.linear(fresh.image), "white balance \(String(describing: whiteBalance)):")
+            expectSameDevelop(Self.developed(kept), Self.developed(fresh), "white balance \(String(describing: whiteBalance)):")
             expectSameAnchor(kept.exposureAnchorStops, fresh.exposureAnchorStops)
             #expect(kept.asShotWhiteBalance == fresh.asShotWhiteBalance)
             #expect(kept.contract == .sceneReferred)
