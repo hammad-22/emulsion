@@ -193,7 +193,7 @@ struct DyeSetTests {
 
     @Test func bundledManifestListsEveryStandardsTable() throws {
         let manifest = try StandardsManifest.bundled()
-        #expect(manifest.files.map(\.file).sorted() == StandardsTables.files.sorted())
+        #expect(manifest.files.map(\.file).sorted() == (StandardsTables.files + StandardsTables.statusAFiles).sorted())
         #expect(manifest.files.allSatisfy { $0.sha256.count == 64 && $0.source.hasPrefix("https://") })
     }
 
