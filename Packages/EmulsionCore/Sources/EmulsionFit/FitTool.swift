@@ -242,9 +242,10 @@ public enum FitTool {
                 Usage:
                   emulsion-fit sensor [--out <dir>] [--help]
 
-                Runs the clean-room camera spectral sensitivity (CSS) estimation self-check (MOV-207):
-                  1. Makabe et al. (2025) diffraction-grating joint camera subspace + Fourier efficiency (b_η = 7) solver.
-                  2. Regularized DNG ColorMatrix1/2 (D50 PCS) fallback solver over the same clean synthetic camera basis.
+                Checks the camera spectral sensitivity (CSS) solvers on a synthetic camera (MOV-207). It does not read
+                real captures or DNG files yet.
+                  1. Diffraction grating: camera curves and grating efficiency, solved together.
+                  2. DNG ColorMatrix1/2 fallback, over the same synthetic camera basis.
 
                 When --out <dir> is provided, writes deterministic sensor-css-profile.json and sensor-css-summary.md.
 
@@ -271,18 +272,10 @@ public enum FitTool {
         let gratingRE = SensorCSSEstimator.relativeSpectralError(
             estimated: [estimated.red, estimated.green, estimated.blue], truth: truth)
 
-        let matrixObs = [
-            SensorCSSEstimator.MatrixObservation(
-                illuminantKelvin: PlanckianIlluminant.tungstenCCT,
-                colorMatrix: SensorCSSEstimator.simulateDNGColorMatrix(
-                    camera: truth, grid: grid, illuminantKelvin: PlanckianIlluminant.tungstenCCT)
-            ),
-            SensorCSSEstimator.MatrixObservation(
-                illuminantKelvin: PlanckianIlluminant.daylightCCT,
-                colorMatrix: SensorCSSEstimator.simulateDNGColorMatrix(
-                    camera: truth, grid: grid, illuminantKelvin: PlanckianIlluminant.daylightCCT)
-            ),
-        ]
+        let matrixObs = [PlanckianIlluminant.tungstenCCT, PlanckianIlluminant.daylightCCT].compactMap { kelvin in
+            SensorCSSEstimator.simulateDNGColorMatrix(camera: truth, grid: grid, illuminantKelvin: kelvin)
+                .map { SensorCSSEstimator.MatrixObservation(illuminantKelvin: kelvin, colorMatrix: $0) }
+        }
         guard
             let matrixEstimated = SensorCSSEstimator.estimateFromColorMatrices(
                 observations: matrixObs, basis: basis, cameraModel: "synthetic-bayer-camera"
@@ -307,7 +300,7 @@ public enum FitTool {
         )
         let summary = String(
             format:
-                "# Sensor CSS Self-Check (MOV-207)\n\n"
+                "# Sensor CSS Self-Check (MOV-207)\n\nSynthetic camera only: these errors say nothing about a real sensor.\n\n"
                 + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
                 + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n",
             profile.method.rawValue, gratingRE, gratingRE * 100, profile.inputSHA256,

@@ -5,8 +5,8 @@ struct SensorCSSProfile: Codable, Sendable, Equatable {
     static let supportedFormatVersion = 1
 
     enum Method: String, Codable, Sendable, Equatable {
-        case makabeGrating2025 = "makabe-grating-2025"
-        case dngMatrixFallback = "dng-matrix-fallback"
+        case diffractionGrating = "diffraction-grating"
+        case dngColorMatrix = "dng-color-matrix"
     }
 
     let formatVersion: Int

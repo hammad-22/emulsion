@@ -6,7 +6,7 @@ import simd
 
 @Suite("iPhone sensor CSS estimation (MOV-207)")
 struct SensorCSSTests {
-    @Test("Makabe 2025 diffraction-grating solver recovers synthetic camera CSS within < 3% RE under unknown efficiency")
+    @Test("Diffraction-grating solver recovers synthetic camera CSS within < 3% RE under unknown efficiency")
     func gratingSolverRecoversSyntheticCSS() throws {
         let grid = SpectralGrid.standard
         let basis = try #require(
@@ -33,7 +33,7 @@ struct SensorCSSTests {
             estimated: [profile.red, profile.green, profile.blue],
             truth: truth
         )
-        #expect(re < 0.03, "expected Makabe grating RE < 3%, got \(re * 100)%")
+        #expect(re < 0.03, "expected grating RE < 3%, got \(re * 100)%")
         #expect(profile.formatVersion == SensorCSSProfile.supportedFormatVersion)
         #expect(profile.inputSHA256.count == 64)
         #expect(profile.channelRMSResiduals.count == 3)
@@ -81,63 +81,78 @@ struct SensorCSSTests {
         #expect(noisyRE < 0.04, "noisy grating RE should stay < 4%, got \(noisyRE * 100)%")
     }
 
-    @Test("Regularized DNG ColorMatrix1/2 (D50 PCS) fallback recovers held-out cameras within < 12% median RE")
-    func colorMatrixFallbackRecoversHeldOutCameras() throws {
+    /// A camera outside the training ensemble's peaks, with unequal channel gains like a raw sensor's.
+    private func unevenCamera(_ grid: SpectralGrid) -> [[Double]] {
+        let camera = SensorCSSEstimator.syntheticCamera(
+            grid: grid, redCenter: 612, greenCenter: 529, blueCenter: 464, redWidth: 34, greenWidth: 45, blueWidth: 31)
+        return zip(camera, [0.5, 1.0, 0.7]).map { channel, gain in channel.map { $0 * gain } }
+    }
+
+    private func relativeError(_ profile: SensorCSSProfile, _ truth: [[Double]]) -> Double {
+        SensorCSSEstimator.relativeSpectralError(estimated: [profile.red, profile.green, profile.blue], truth: truth)
+    }
+
+    /// The score for not solving at all. Without it, a camera close to the ensemble's average passes any bound.
+    private func averageCameraError(_ basis: SensorCSSEstimator.Basis, _ truth: [[Double]]) -> Double {
+        SensorCSSEstimator.relativeSpectralError(estimated: basis.mean, truth: truth)
+    }
+
+    /// Fitted here rather than by `simulateDNGColorMatrix`, so a wrong convention can't cancel out: XYZ under the
+    /// illuminant itself, as DNG 1.7.1.0 chapter 6 defines `ColorMatrix` (pp. 101–102).
+    private func specColorMatrix(camera: [[Double]], grid: SpectralGrid, kelvin: Double) throws -> simd_double3x3 {
+        let context = SpectralContext(grid: grid, illuminantKelvin: kelvin)
+        let light = grid.wavelengths.map { PlanckianIlluminant.relativePower(nanometers: $0, kelvin: kelvin) }
+        let reflectances = UpsamplingComparison.syntheticReflectances(on: grid)
+        let xyz = reflectances.map { context.integrate(reflectance: $0) }
+        let rows = try camera.map { channel in
+            let rgb = reflectances.map { r in grid.wavelengths.indices.reduce(0.0) { $0 + channel[$1] * light[$1] * r[$1] } }
+            let row = try #require(
+                NormalEquations.solveLeastSquares(columns: [xyz.map(\.x), xyz.map(\.y), xyz.map(\.z)], rhs: rgb))
+            return SIMD3(row[0], row[1], row[2])
+        }
+        return simd_double3x3(rows: rows)
+    }
+
+    @Test("ColorMatrix fallback follows the DNG convention, at any scale of each matrix", arguments: [0.01, 1.0, 40.0])
+    func colorMatrixFallbackFollowsDNGConvention(secondMatrixScale: Double) throws {
         let grid = SpectralGrid.standard
         let basis = try #require(
-            SensorCSSEstimator.buildBasis(
-                grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid), maxComponents: 5)
-        )
-
-        let heldOutCameras: [[[Double]]] = [
-            SensorCSSEstimator.syntheticCamera(
-                grid: grid, redCenter: 606, greenCenter: 535, blueCenter: 456, redWidth: 36, greenWidth: 42, blueWidth: 34),
-            SensorCSSEstimator.syntheticCamera(
-                grid: grid, redCenter: 601, greenCenter: 533, blueCenter: 454, redWidth: 35, greenWidth: 41, blueWidth: 33),
-            SensorCSSEstimator.syntheticCamera(
-                grid: grid, redCenter: 609, greenCenter: 539, blueCenter: 459, redWidth: 37, greenWidth: 43, blueWidth: 35),
-        ]
-
-        var errors: [Double] = []
-        for cam in heldOutCameras {
-            let obs = [
-                SensorCSSEstimator.MatrixObservation(
-                    illuminantKelvin: PlanckianIlluminant.tungstenCCT,
-                    colorMatrix: SensorCSSEstimator.simulateDNGColorMatrix(
-                        camera: cam, grid: grid, illuminantKelvin: PlanckianIlluminant.tungstenCCT)
-                ),
-                SensorCSSEstimator.MatrixObservation(
-                    illuminantKelvin: PlanckianIlluminant.daylightCCT,
-                    colorMatrix: SensorCSSEstimator.simulateDNGColorMatrix(
-                        camera: cam, grid: grid, illuminantKelvin: PlanckianIlluminant.daylightCCT)
-                ),
-            ]
-            let profile = try #require(
-                SensorCSSEstimator.estimateFromColorMatrices(observations: obs, basis: basis, cameraModel: "held-out")
-            )
-            #expect(profile.channelRMSResiduals.count == 3)
-            #expect(profile.channelRMSResiduals.allSatisfy { $0.isFinite && $0 < 0.05 })
-            let re = SensorCSSEstimator.relativeSpectralError(
-                estimated: [profile.red, profile.green, profile.blue], truth: cam)
-            errors.append(re)
-        }
-
-        let sorted = errors.sorted()
-        let medianRE = sorted[sorted.count / 2]
-        #expect(medianRE < 0.12, "expected DNG ColorMatrix fallback median RE < 12%, got \(medianRE * 100)%")
-
-        // Single-illuminant observation should also succeed cleanly.
-        let singleObs = [
+            SensorCSSEstimator.buildBasis(grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)))
+        let truth = unevenCamera(grid)
+        let observations = try [
+            (PlanckianIlluminant.tungstenCCT, 1.0), (PlanckianIlluminant.daylightCCT, secondMatrixScale),
+        ].map { kelvin, scale in
             SensorCSSEstimator.MatrixObservation(
-                illuminantKelvin: PlanckianIlluminant.daylightCCT,
-                colorMatrix: SensorCSSEstimator.simulateDNGColorMatrix(
-                    camera: heldOutCameras[0], grid: grid, illuminantKelvin: PlanckianIlluminant.daylightCCT)
-            )
-        ]
-        let singleProfile = try #require(
-            SensorCSSEstimator.estimateFromColorMatrices(observations: singleObs, basis: basis, cameraModel: "single-illuminant")
-        )
-        #expect(singleProfile.channelRMSResiduals.allSatisfy { $0.isFinite })
+                illuminantKelvin: kelvin, colorMatrix: scale * (try specColorMatrix(camera: truth, grid: grid, kelvin: kelvin)))
+        }
+        let both = try #require(SensorCSSEstimator.estimateFromColorMatrices(observations: observations, basis: basis))
+        #expect(relativeError(both, truth) < 0.12, "got \(relativeError(both, truth))")
+        let one = try #require(SensorCSSEstimator.estimateFromColorMatrices(observations: [observations[1]], basis: basis))
+        // One matrix is only 9 numbers, so it gets the looser bound: half the error of guessing the average camera.
+        #expect(relativeError(one, truth) < averageCameraError(basis, truth) / 2, "got \(relativeError(one, truth))")
+    }
+
+    @Test("Grating solver recovers uneven channel gains under strongly varying efficiency", arguments: [0, 1, 2])
+    func gratingSolverHandlesEfficiencyAndGains(efficiency: Int) throws {
+        let grid = SpectralGrid.standard
+        let basis = try #require(
+            SensorCSSEstimator.buildBasis(grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)))
+        let truth = unevenCamera(grid)
+        let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
+        let eta = grid.normalizedCoordinates.map { u in
+            [1.0, 0.6 + 0.35 * u, exp(-0.5 * pow((u + 0.3) / 0.7, 2))][efficiency]
+        }
+        for noise in [0, 0.01] {
+            let observed = truth.enumerated().map { c, channel in
+                channel.indices.map { i in
+                    lamp[i] * eta[i] * channel[i] * (1 + noise * sin(Double(c * 31 + i * 17)))
+                }
+            }
+            let profile = try #require(
+                SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, basis: basis))
+            let error = relativeError(profile, truth)
+            #expect(error < averageCameraError(basis, truth) / 2, "noise \(noise): got \(error)")
+        }
     }
 
     @Test("Invalid inputs, edge cases, and malformed profile JSON are rejected cleanly")
@@ -177,14 +192,14 @@ struct SensorCSSTests {
 
         // SensorCSSProfile Decodable rejects unsupported formatVersion and mismatched channel lengths.
         let badVersionJSON = """
-            {"formatVersion":99,"cameraModel":"x","method":"makabe-grating-2025","wavelengthsNanometers":[400],
+            {"formatVersion":99,"cameraModel":"x","method":"diffraction-grating","wavelengthsNanometers":[400],
             "red":[1],"green":[1],"blue":[1],"channelRMSResiduals":[0,0,0],"inputSHA256":"abc","provenance":"p"}
             """
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(SensorCSSProfile.self, from: Data(badVersionJSON.utf8))
         }
         let badLengthJSON = """
-            {"formatVersion":1,"cameraModel":"x","method":"makabe-grating-2025","wavelengthsNanometers":[400,500],
+            {"formatVersion":1,"cameraModel":"x","method":"diffraction-grating","wavelengthsNanometers":[400,500],
             "red":[1],"green":[1,1],"blue":[1,1],"channelRMSResiduals":[0,0,0],"inputSHA256":"abc","provenance":"p"}
             """
         #expect(throws: DecodingError.self) {
@@ -207,7 +222,7 @@ struct SensorCSSTests {
         func run() throws -> Data {
             let outcome = try FitTool.perform(try FitCommand(arguments: ["sensor", "--out", dir.path]))
             #expect(outcome.succeeded)
-            #expect(outcome.text.contains("dng-matrix-fallback"))
+            #expect(outcome.text.contains("dng-color-matrix"))
             return try Data(contentsOf: dir.appending(path: "sensor-css-profile.json"))
         }
         let first = try run()
