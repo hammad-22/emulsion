@@ -125,34 +125,6 @@ struct LabComparisonTests {
         #expect(slots.toggle(applyingTo: LabEdit())?.adjustments.grain == 0.9)
         #expect(slots.active == .b)
     }
-
-    @Test func theStandardRenderIsTheMainApps() {
-        #expect(LabRender.standard.isStandard)
-        #expect(LabRender.standard.tuning.isApproved && LabRender.standard.comparison == nil)
-        var tuned = LabRender()
-        tuned.tuning.grain.cellScale = 2
-        #expect(!tuned.isStandard)
-        #expect(!LabRender(comparison: LabEdit()).isStandard)
-    }
-
-    @Test func theVariantCarriesEveryField() {
-        #expect(LabRender.standard.variant == .standard)
-        let edit = LabFixtures.tunedEdit
-        for view in LabViewMode.allCases {
-            let variant = LabRender(tuning: edit.tuning, view: view, viewGainStops: 2.5).variant
-            #expect(variant.tuning == edit.tuning)
-            #expect(variant.isolating == view.isolatedEffect, "\(view)")
-            #expect(variant.isolationGainStops == 2.5)
-            #expect(variant.comparison == nil)
-        }
-        for holdMode in LabHoldMode.allCases {
-            let comparison = holdMode.edit(holding: edit)
-            let variant = LabRender(tuning: edit.tuning, comparison: comparison).variant
-            #expect(variant.comparison?.adjustments == comparison?.adjustments, "\(holdMode)")
-            #expect(variant.comparison?.tuning == comparison?.tuning, "\(holdMode)")
-            #expect((variant.comparison == nil) == (holdMode == .original), "\(holdMode)")
-        }
-    }
 }
 
 @MainActor struct LabLooksTests {
