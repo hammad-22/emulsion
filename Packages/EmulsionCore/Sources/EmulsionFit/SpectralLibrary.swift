@@ -4,13 +4,10 @@ import Foundation
 struct SpectralSample: Sendable, Equatable {
     let entry: SpectralLibraryManifest.Entry
     let values: [Double]
-
-    var id: String { entry.id }
-    var kind: SpectralLibraryManifest.EntryKind { entry.kind }
 }
 
 /// Licence-checked, SHA-256-pinned local spectra (USGS v7 reflectances, owner-measured lamps; MOV-208), never committed.
-struct SpectralLibrary: Sendable, Equatable {
+struct SpectralLibrary: Sendable {
     static let environmentVariable = "EMULSION_SPECTRAL_LIBRARY"
     static let siblingFolderName = "spectral-library"
     /// USGS v7 ASCII marks deleted channels (bad bands) with -1.23e34 (data release metadata, doi:10.5066/F7RR1WDJ).
@@ -18,11 +15,6 @@ struct SpectralLibrary: Sendable, Equatable {
 
     let grid: SpectralGrid
     let samples: [SpectralSample]
-
-    var reflectances: [SpectralSample] { samples.filter { $0.kind == .reflectance } }
-    var illuminants: [SpectralSample] { samples.filter { $0.kind == .illuminant } }
-
-    func sample(id: String) -> SpectralSample? { samples.first { $0.id == id } }
 
     static var defaultDirectory: URL {
         directory(
@@ -38,20 +30,14 @@ struct SpectralLibrary: Sendable, Equatable {
 
     static func load(from directory: URL, grid: SpectralGrid = .standard) throws(FitError) -> SpectralLibrary {
         let manifest = try SpectralLibraryManifest.load(from: directory.appending(path: SpectralLibraryManifest.fileName))
-        return try load(from: directory, manifest: manifest, grid: grid)
-    }
-
-    static func load(
-        from directory: URL, manifest: SpectralLibraryManifest, grid: SpectralGrid = .standard
-    ) throws(FitError) -> SpectralLibrary {
-        try manifest.validateEntries(file: directory.appending(path: SpectralLibraryManifest.fileName).path)
         var samples: [SpectralSample] = []
         for entry in manifest.entries {
             let fileURL = directory.appending(path: entry.file)
             let text = try DigitizedStock.readVerifiedText(fileURL, sha256: entry.sha256)
             var wavelengthText: String?
-            if let wavelengthFile = entry.wavelengthFile, let wavelengthSHA256 = entry.wavelengthSHA256 {
-                wavelengthText = try DigitizedStock.readVerifiedText(directory.appending(path: wavelengthFile), sha256: wavelengthSHA256)
+            if let wavelengths = entry.wavelengths {
+                wavelengthText = try DigitizedStock.readVerifiedText(
+                    directory.appending(path: wavelengths.file), sha256: wavelengths.sha256)
             }
             let values = try parseAndResample(
                 text: text, wavelengthText: wavelengthText, unit: entry.wavelengthUnit ?? .nanometers, kind: entry.kind,
@@ -66,7 +52,6 @@ struct SpectralLibrary: Sendable, Equatable {
         text: String, wavelengthText: String? = nil, unit: SpectralLibraryManifest.WavelengthUnit,
         kind: SpectralLibraryManifest.EntryKind, grid: SpectralGrid, file: String
     ) throws(FitError) -> [Double] {
-        let unitScale = unit == .micrometers ? 1000.0 : 1.0
         let rows: [(wavelength: Double, value: Double)]
         if let wavelengthText {
             let wavelengths = try numericRows(wavelengthText, columns: 1, file: file).map { $0[0] }
@@ -78,8 +63,8 @@ struct SpectralLibrary: Sendable, Equatable {
         } else {
             rows = try numericRows(text, columns: 2, file: file).map { ($0[0], $0[1]) }
         }
-        let kept = rows.filter { $0.wavelength > usgsDeletedChannelThreshold && $0.value > usgsDeletedChannelThreshold }
-        let wavelengths = kept.map { $0.wavelength * unitScale }
+        let kept = rows.filter { $0.value > usgsDeletedChannelThreshold }
+        let wavelengths = kept.map { $0.wavelength * unit.nanometersPerUnit }
         let values = kept.map(\.value)
 
         guard wavelengths.count >= 2 else {

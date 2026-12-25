@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Testing
 
@@ -13,10 +12,10 @@ struct SpectralLibraryTests {
             PlanckianIlluminant.studioTungstenCCT, PlanckianIlluminant.daylightCCT,
         ]
         for kelvin in temperatures {
-            let atReference = PlanckianIlluminant.relativePower(nanometers: PlanckianIlluminant.referenceNanometers, kelvin: kelvin)
-            #expect(abs(atReference - 1) < 1e-12, "kelvin=\(kelvin) gave \(atReference)")
             let spectrum = PlanckianIlluminant.spectrum(on: .standard, kelvin: kelvin)
             #expect(spectrum.count == SpectralGrid.standard.count)
+            // 560 nm is index 36.
+            #expect(abs(spectrum[36] - 1) < 1e-12, "kelvin=\(kelvin) gave \(spectrum[36])")
             #expect(spectrum.allSatisfy { $0.isFinite && $0 > 0 })
         }
     }
@@ -75,21 +74,20 @@ struct SpectralLibraryTests {
             [
                 entry(
                     id: "usgs-synthetic", file: "spectrum.txt", sha: spectrumSHA, license: "public-domain",
-                    extra: #""wavelengthFile": "wavelengths.txt", "wavelengthSHA256": "\#(wavelengthSHA)", "wavelengthUnit": "um""#),
+                    extra: #""wavelengths": {"file": "wavelengths.txt", "sha256": "\#(wavelengthSHA)"}, "wavelengthUnit": "um""#),
                 entry(id: "owner-lamp", file: "lamp.csv", sha: lampSHA, kind: "illuminant", license: "owner-measured"),
             ], in: directory)
 
         let library = try SpectralLibrary.load(from: directory)
-        #expect(library.reflectances.map(\.id) == ["usgs-synthetic"])
-        #expect(library.illuminants.map(\.id) == ["owner-lamp"])
+        #expect(library.samples.map(\.entry.id) == ["usgs-synthetic", "owner-lamp"])
 
-        let reflectance = try #require(library.sample(id: "usgs-synthetic"))
+        let reflectance = library.samples[0]
         #expect(reflectance.values.count == SpectralGrid.standard.count)
         // 550 nm is index 34; the deleted 400 nm channel is interpolated across (0.35 → 0.55 µm).
         #expect(abs(reflectance.values[34] - 0.40) < 1e-12)
         #expect(abs(reflectance.values[4] - (0.10 + 0.30 * 50 / 200)) < 1e-12)
 
-        let lamp = try #require(library.sample(id: "owner-lamp"))
+        let lamp = library.samples[1]
         #expect(lamp.values.allSatisfy { $0 >= 0 })
         #expect(lamp.values[14] > 0.95 && lamp.values[14] <= 1)
     }
@@ -135,7 +133,7 @@ struct SpectralLibraryTests {
 
     @Test("Refuses a wavelength file without its digest")
     func refusesUnpinnedWavelengthFile() throws {
-        try expectRefused(entry(id: "unpinned", file: "sample.csv", sha: flatSHA, extra: #""wavelengthFile": "w.txt""#))
+        try expectRefused(entry(id: "unpinned", file: "sample.csv", sha: flatSHA, extra: #""wavelengths": {"file": "w.txt"}"#))
     }
 
     @Test("Refuses a SHA-256 mismatch")
@@ -153,13 +151,14 @@ struct SpectralLibraryTests {
 
     @Test(
         "Local spectral library loads when present",
-        .enabled(if: FileManager.default.fileExists(atPath: SpectralLibrary.defaultDirectory.path)))
+        .enabled(if: SpectralLibraryTests.localLibraryAvailable))
     func localSpectralLibraryLoads() throws {
         #expect(try !SpectralLibrary.load(from: SpectralLibrary.defaultDirectory).samples.isEmpty)
     }
 
+    static let localLibraryAvailable = SpectralLibrary.defaultDirectory.isExistingDirectory
     private static let flatText = "wavelength_nm,value\n380,0.5\n780,0.5\n"
-    private let flatSHA = SHA256.hash(data: Data(flatText.utf8)).map { String(format: "%02x", $0) }.joined()
+    private let flatSHA = DigitizedChart.sha256(of: Data(flatText.utf8))
 
     private func entry(
         id: String, file: String, sha: String, kind: String = "reflectance", license: String = "public-domain",
@@ -195,6 +194,6 @@ struct SpectralLibraryTests {
     private func write(_ text: String, _ name: String, in directory: URL) throws -> String {
         let data = Data(text.utf8)
         try data.write(to: directory.appending(path: name), options: .atomic)
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return DigitizedChart.sha256(of: data)
     }
 }

@@ -22,16 +22,27 @@ struct SpectralLibraryManifest: Decodable, Sendable, Equatable {
     enum WavelengthUnit: String, Decodable, Sendable, Equatable {
         case nanometers = "nm"
         case micrometers = "um"
+
+        var nanometersPerUnit: Double {
+            switch self {
+            case .nanometers: 1
+            case .micrometers: 1000
+            }
+        }
+    }
+
+    struct PinnedFile: Decodable, Sendable, Equatable {
+        let file: String
+        let sha256: String
     }
 
     struct Entry: Decodable, Sendable, Equatable {
         let id: String
-        /// Two columns (wavelength, value) per row, or one value per row when `wavelengthFile` is given.
+        /// Two columns (wavelength, value) per row, or one value per row when `wavelengths` is given.
         let file: String
         let sha256: String
         /// One wavelength per row, as USGS v7 ASCII ships them (e.g. `splib07a_Wavelengths_ASD_0.35-2.5_microns_2151_ch.txt`).
-        let wavelengthFile: String?
-        let wavelengthSHA256: String?
+        let wavelengths: PinnedFile?
         let kind: EntryKind
         let source: String
         let license: String
@@ -39,9 +50,6 @@ struct SpectralLibraryManifest: Decodable, Sendable, Equatable {
         /// per-spectrum flag, so whoever adds an entry checks its source and records what they found.
         let copyrighted: Bool
         let wavelengthUnit: WavelengthUnit?
-        let notes: String?
-
-        var verifiedLicense: AllowedLicense? { AllowedLicense(rawValue: license) }
     }
 
     let formatVersion: Int
@@ -58,30 +66,23 @@ struct SpectralLibraryManifest: Decodable, Sendable, Equatable {
         guard manifest.formatVersion == supportedFormatVersion else {
             throw .invalidManifest(file: url.path, reason: "unsupported formatVersion \(manifest.formatVersion).")
         }
+        if let problem = manifest.problem {
+            throw .invalidManifest(file: url.path, reason: problem)
+        }
         return manifest
     }
 
-    func validateEntries(file: String) throws(FitError) {
+    private var problem: String? {
         var seenIDs: Set<String> = []
         for entry in entries {
-            guard !entry.id.isEmpty else {
-                throw .invalidManifest(file: file, reason: "entry has an empty id.")
-            }
-            guard seenIDs.insert(entry.id).inserted else {
-                throw .invalidManifest(file: file, reason: "duplicate entry id \"\(entry.id)\".")
-            }
-            guard (entry.wavelengthFile == nil) == (entry.wavelengthSHA256 == nil) else {
-                throw .invalidManifest(file: file, reason: "entry \"\(entry.id)\" needs both wavelengthFile and wavelengthSHA256.")
-            }
-            guard !entry.copyrighted else {
-                throw .invalidManifest(
-                    file: file, reason: "entry \"\(entry.id)\" is marked copyrighted and cannot be loaded under MOV-94.")
-            }
-            guard entry.verifiedLicense != nil else {
+            if entry.id.isEmpty { return "entry has an empty id." }
+            if !seenIDs.insert(entry.id).inserted { return "duplicate entry id \"\(entry.id)\"." }
+            if entry.copyrighted { return "entry \"\(entry.id)\" is marked copyrighted and cannot be loaded under MOV-94." }
+            if AllowedLicense(rawValue: entry.license) == nil {
                 let allowed = AllowedLicense.allCases.map(\.rawValue).joined(separator: ", ")
-                throw .invalidManifest(
-                    file: file, reason: "entry \"\(entry.id)\" has unapproved license \"\(entry.license)\" (allowed: \(allowed)).")
+                return "entry \"\(entry.id)\" has unapproved license \"\(entry.license)\" (allowed: \(allowed))."
             }
         }
+        return nil
     }
 }
