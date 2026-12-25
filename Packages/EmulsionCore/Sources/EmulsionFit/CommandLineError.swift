@@ -10,6 +10,8 @@ enum CommandLineError: LocalizedError, Equatable {
     case missingOption(String, command: String)
     case invalidNumber(option: String, text: String)
     case invalidDate(option: String, text: String)
+    case invalidReflectance(option: String, text: String)
+    case invalidChoice(option: String, text: String, allowed: [String])
     case noSuchDirectory(String)
     case noBundledData
     case noReferenceData(String)
@@ -25,6 +27,9 @@ enum CommandLineError: LocalizedError, Equatable {
         case .missingOption(let option, let command): return "\(command) needs \(option)."
         case .invalidNumber(let option, let text): return "\(option) must be a finite number, not \"\(text)\"."
         case .invalidDate(let option, let text): return "\(option) must be a date as YYYY-MM-DD, not \"\(text)\"."
+        case .invalidReflectance(let option, let text): return "\(option) must be at least 0 and below 1, not \"\(text)\"."
+        case .invalidChoice(let option, let text, let allowed):
+            return "\(option) must be one of \(allowed.joined(separator: ", ")), not \"\(text)\"."
         case .noSuchDirectory(let path): return "No directory at \(path)."
         case .noBundledData: return "This build has no bundled stock manifests; pass --manifests <dir>."
         case .noReferenceData(let path):

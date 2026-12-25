@@ -34,11 +34,13 @@ struct DyeSumCheck: Sendable, Equatable {
     var meetsTarget: Bool { maxAbsResidual <= Self.targetMaxResidual }
 
     static func acceptance(_ chart: DigitizedChart, filmType: StockManifest.FilmType) -> DyeSumCheck? {
-        let comparison =
-            switch filmType {
-            case .cameraNegative: Comparison(subtractsMinimumDensity: true)
-            case .printFilm: Comparison(wavelengths: imageDyeWavelengths)
-            }
+        let comparison: Comparison
+        switch filmType {
+        case .cameraNegative: comparison = Comparison(subtractsMinimumDensity: true)
+        case .printFilm: comparison = Comparison(wavelengths: imageDyeWavelengths)
+        // Reflection densities don't add; `PaperPrintReport` checks them after inversion.
+        case .reflectionPaper: return nil
+        }
         return compared(chart, comparison)
     }
 
@@ -52,36 +54,17 @@ struct DyeSumCheck: Sendable, Equatable {
                     ("full overlap", Comparison()),
                     ("scales = 1, 400–700", Comparison(wavelengths: imageDyeWavelengths, fixedScales: [1, 1, 1])),
                 ]
+            case .reflectionPaper: []
             }
         return comparisons.compactMap { label, comparison in compared(chart, comparison).map { (label, $0) } }
     }
 
     static func compared(_ chart: DigitizedChart, _ comparison: Comparison) -> DyeSumCheck? {
         guard let samples = samples(chart, comparison) else { return nil }
-        guard let scales = comparison.fixedScales ?? bestNonNegativeScales(samples) else { return nil }
+        let scales = comparison.fixedScales ?? NormalEquations.solveNonNegativeLeastSquares(columns: samples.dyes, rhs: samples.neutral)
         return DyeSumCheck(
             comparison: comparison, neutral: samples.neutralName, scales: scales, wavelengths: samples.wavelengths,
             residuals: residuals(samples, scales))
-    }
-
-    /// Exact: the convex optimum is the unconstrained fit on some subset of the three dyes.
-    private static func bestNonNegativeScales(_ samples: Samples) -> [Double]? {
-        var best: (scales: [Double], cost: Double)?
-        for subset in 0..<(1 << dyes.count) {
-            let active = dyes.indices.filter { subset & (1 << $0) != 0 }
-            var scales = [Double](repeating: 0, count: dyes.count)
-            if !active.isEmpty {
-                guard
-                    let solution = NormalEquations.solveLeastSquares(
-                        columns: active.map { samples.dyes[$0] }, rhs: samples.neutral),
-                    solution.allSatisfy({ $0 >= 0 })
-                else { continue }
-                for (index, value) in zip(active, solution) { scales[index] = value }
-            }
-            let cost = residuals(samples, scales).sumOfSquares
-            if best.map({ cost < $0.cost }) ?? true { best = (scales, cost) }
-        }
-        return best?.scales
     }
 
     private struct Samples {

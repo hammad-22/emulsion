@@ -62,27 +62,14 @@ struct NegativeDyeSet: Sendable, Equatable {
 
         /// Newton's method with the analytic Jacobian (JᵀJ δ = −Jᵀr, exact for a square J).
         func amounts(forDensityAboveMinimum target: [Double], from start: [Double]) throws(DyeSetError) -> [Double] {
-            var amounts = start
-            var steps = 0
-            while true {
+            try DyeAmountSolver.solve(target: target, from: start) { amounts in
                 let density = dyeSet.spectralDensity(amounts)
-                let residual = zip(densityAboveMinimum(spectralDensity: density), target).map { $0 - $1 }
-                if residual.maxAbs <= NegativeDyeSet.convergenceTolerance { return amounts }
-                guard steps < NegativeDyeSet.iterationLimit,
-                    let step = NormalEquations.solveLeastSquares(columns: jacobianColumns(density), rhs: residual.map { -$0 })
-                else { throw .dyeAmountsDidNotConverge(target: target, residual: residual.maxAbs) }
-                amounts = zip(amounts, step).map { $0 + $1 }
-                steps += 1
+                return (densityAboveMinimum(spectralDensity: density), jacobian(spectralDensity: density))
             }
         }
 
         private func densityAboveMinimum(spectralDensity: [Double]) -> [Double] {
             zip(responsivities.densities(of: spectralDensity), minimumDensities).map { $0 - $1 }
-        }
-
-        private func jacobianColumns(_ spectralDensity: [Double]) -> [[Double]] {
-            let j = jacobian(spectralDensity: spectralDensity)
-            return dyeSet.dyes.indices.map { k in j.map { $0[k] } }
         }
 
         private func jacobian(spectralDensity: [Double]) -> [[Double]] {

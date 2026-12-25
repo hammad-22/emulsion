@@ -7,9 +7,10 @@ enum FitCommand: Equatable {
     case check(manifests: URL?, data: URL?)
     case negative(NegativeOptions)
     case dyes(StockOptions)
+    case paper(PaperOptions)
     case upsample(out: URL?)
 
-    /// What `negative` and `dyes` share: the stock, where to write, and where its data and the standards tables are.
+    /// What `negative`, `dyes` and `paper` share: the stock, where to write, and where its data and the standards tables are.
     struct StockOptions: Equatable {
         static let names: Set<String> = ["--stock", "--out", "--data", "--manifests", "--standards"]
 
@@ -31,6 +32,15 @@ enum FitCommand: Equatable {
         var bundledDefault: URL? = nil
     }
 
+    struct PaperOptions: Equatable {
+        var shared: StockOptions
+        /// The camera negative printed on the paper.
+        var negative = FittedStock.defaultSourceStock
+        var surfaceReflectance = PaperReflection.glossySurfaceReflectance
+        /// nil: whichever best rebuilds the sheet's neutral.
+        var dyeCurves: PaperDyeCurves?
+    }
+
     /// `--manifests`, when the command takes it.
     var manifestsDirectory: URL? {
         switch self {
@@ -38,6 +48,7 @@ enum FitCommand: Equatable {
         case .list(let manifests, _), .check(let manifests, _): manifests
         case .negative(let options): options.shared.manifests
         case .dyes(let options): options.manifests
+        case .paper(let options): options.shared.manifests
         }
     }
 
@@ -48,6 +59,7 @@ enum FitCommand: Equatable {
         case .list(_, let data), .check(_, let data): data
         case .negative(let options): options.shared.data
         case .dyes(let options): options.data
+        case .paper(let options): options.shared.data
         }
     }
 
@@ -60,17 +72,23 @@ enum FitCommand: Equatable {
                                 [--mid-gray-log-exposure <log10 lux-s>] [--fit-date YYYY-MM-DD] [--name <text>]
                                 [--bundled-default <file>]
           emulsion-fit dyes --stock <id> --out <dir> [--standards <dir>] [--data <dir>] [--manifests <dir>]
+          emulsion-fit paper --stock <id> --out <dir> [--negative <id>] [--standards <dir>] [--data <dir>] [--manifests <dir>]
+                             [--surface-reflectance <0 to 1>]
+                             [--dye-curves \(PaperDyeCurves.allCases.map(\.rawValue).joined(separator: "|"))]
           emulsion-fit upsample [--out <dir>]
 
         --data       reference data: the traced curve CSVs, <dir>/<stock>/<chart>.csv. They are not published:
                      re-trace them with Tools/stock-digitizing/digitize.py. Default: $\(DigitizedStock.referenceDataEnvironmentVariable),
-                     else ~/\(DigitizedStock.defaultReferenceDataPath). check, negative and dyes need it;
+                     else ~/\(DigitizedStock.defaultReferenceDataPath). check, negative, dyes and paper need it;
                      list shows sample counts when it exists.
         --manifests  stock manifests (default: the bundled ones).
-        --standards  standards tables (negative and dyes; not published). Default: $\(StandardsTables.environmentVariable),
+        --standards  standards tables (negative, dyes and paper; not published). Default: $\(StandardsTables.environmentVariable),
                      else \(StandardsTables.siblingFolderName)/ beside the reference data.
         --bundled-default  negative, \(FittedStock.defaultSourceStock) only: also write the engine's bundled default
                      (named "\(FittedStock.bundledDefaultName)", no film brand in its provenance) to <file>.
+        --negative   paper: the camera negative printed on it (default \(FittedStock.defaultSourceStock)).
+        --surface-reflectance  paper: glare off the surface (default \(PaperReflection.glossySurfaceReflectance), glossy; assumed).
+        --dye-curves  paper: what the sheet's dye chart plots (default: whichever best rebuilds its neutral).
         """
 
     init(arguments: [String]) throws(CommandLineError) {
@@ -81,6 +99,7 @@ enum FitCommand: Equatable {
             case "list", "check": ["--data", "--manifests"]
             case "negative": StockOptions.names.union(["--base", "--mid-gray-log-exposure", "--fit-date", "--name", "--bundled-default"])
             case "dyes": StockOptions.names
+            case "paper": StockOptions.names.union(["--negative", "--surface-reflectance", "--dye-curves"])
             case "upsample": ["--out"]
             default: throw .unknownCommand(command)
             }
@@ -92,6 +111,7 @@ enum FitCommand: Equatable {
         case "check": self = .check(manifests: manifests, data: data)
         case "upsample": self = .upsample(out: options["--out"].map(Self.directory))
         case "dyes": self = .dyes(try Self.stockOptions(options, command: command))
+        case "paper": self = .paper(try Self.paperOptions(options, command: command))
         case "negative":
             self = .negative(
                 NegativeOptions(
@@ -119,6 +139,24 @@ enum FitCommand: Equatable {
         return StockOptions(
             stock: stock, out: directory(out), manifests: options["--manifests"].map(directory), data: options["--data"].map(directory),
             standards: options["--standards"].map(directory))
+    }
+
+    private static func paperOptions(_ options: [String: String], command: String) throws(CommandLineError) -> PaperOptions {
+        var paper = PaperOptions(shared: try stockOptions(options, command: command))
+        if let negative = options["--negative"] { paper.negative = negative }
+        if let text = options["--surface-reflectance"] {
+            guard let value = Double(text), (0..<1).contains(value) else {
+                throw .invalidReflectance(option: "--surface-reflectance", text: text)
+            }
+            paper.surfaceReflectance = value
+        }
+        if let text = options["--dye-curves"] {
+            guard let value = PaperDyeCurves(rawValue: text) else {
+                throw .invalidChoice(option: "--dye-curves", text: text, allowed: PaperDyeCurves.allCases.map(\.rawValue))
+            }
+            paper.dyeCurves = value
+        }
+        return paper
     }
 
     private static func options(_ arguments: [String], allowed: Set<String>, command: String) throws(CommandLineError) -> [String: String] {
