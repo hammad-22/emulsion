@@ -8,7 +8,8 @@ import Testing
     private let meter = ScopeMeter()
 
     private static func luma(_ code: ScopeChart.Code) -> Int {
-        Int((0.2126 * Double(code.red) + 0.7152 * Double(code.green) + 0.0722 * Double(code.blue)).rounded())
+        let luma = ScopeChart.luma(red: Double(code.red), green: Double(code.green), blue: Double(code.blue))
+        return Int(luma.rounded())
     }
 
     /// The scope a plain loop over the chart's own codes gives.

@@ -27,6 +27,14 @@ enum ScopeChart {
         (191, 191, 191), (191, 191, 0), (0, 191, 191), (0, 191, 0), (191, 0, 191), (191, 0, 0), (0, 0, 191), (0, 0, 0),
     ]
 
+    /// Rec. 709 luminance weights. One typed step each: Swift 6.3 gives up on the sum as a single expression.
+    static func luma(red: Double, green: Double, blue: Double) -> Double {
+        let red: Double = 0.2126 * red
+        let green: Double = 0.7152 * green
+        let blue: Double = 0.0722 * blue
+        return red + green + blue
+    }
+
     static func pixel(_ image: CGImage, x: Int, y: Int) throws -> Code {
         let data = try #require(image.dataProvider?.data)
         let bytes = try #require(CFDataGetBytePtr(data))

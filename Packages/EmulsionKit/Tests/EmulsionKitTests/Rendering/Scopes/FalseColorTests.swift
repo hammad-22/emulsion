@@ -42,8 +42,8 @@ import Testing
         let bars = try ScopeChart.image(width: 8, height: 1) { x, _ in ScopeChart.bars[x] }
         let painted = try await ScopeMeter().falseColor(bars)
         for (x, bar) in ScopeChart.bars.enumerated() {
-            let luminance =
-                0.2126 * Self.linear(Int(bar.red)) + 0.7152 * Self.linear(Int(bar.green)) + 0.0722 * Self.linear(Int(bar.blue))
+            let luminance = ScopeChart.luma(
+                red: Self.linear(Int(bar.red)), green: Self.linear(Int(bar.green)), blue: Self.linear(Int(bar.blue)))
             try Self.expect(ScopeChart.pixel(painted, x: x, y: 0), is: Self.zone(luminance: max(luminance, 1e-9)), "bar \(x)")
         }
     }
