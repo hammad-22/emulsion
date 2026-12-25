@@ -11,13 +11,25 @@ struct RenderServiceViewfinderPreparationTests {
         try await service.prepareViewfinder()
         let started = AsyncStream.makeStream(of: Void.self)
         let finish = DispatchSemaphore(value: 0)
-        let export = Task { await service.occupy(started: started.continuation, until: finish) }
-        for await _ in started.stream { break }
-
-        try await service.prepareViewfinder()
-
-        finish.signal()
+        let threads = OwnThreads()
+        let export = Task(executorPreference: threads) {
+            await service.occupy(started: started.continuation, until: finish)
+        }
+        try await withTaskExecutorPreference(threads) {
+            for await _ in started.stream { break }
+            try await service.prepareViewfinder()
+            finish.signal()
+        }
         #expect(await export.value == .success, "prepared while the export still ran")
+    }
+}
+
+/// Runs each job on a new thread. On CI's three cores the shared pool keeps a task waiting for most of a minute behind
+/// the other tests, longer than `occupy` holds the actor.
+private final class OwnThreads: TaskExecutor {
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        Thread.detachNewThread { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
     }
 }
 
