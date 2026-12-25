@@ -17,7 +17,6 @@ struct PhotoEditor: View {
     @State private var comparison = Comparison.edit
     @State private var zoom = 1.0
     let exporting: Bool
-    @Binding var failure: String?
     let rate: (UUID, Int) -> Void
     @State private var editScope = PreviewScope()
     @State private var originalScope = PreviewScope()

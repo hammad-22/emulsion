@@ -74,7 +74,7 @@ struct LibraryScreen: View {
                         session: session, frames: frames, copied: $copied,
                         inspector: $inspector, strip: $strip, open: open,
                         export: export, saveToPhotos: saveToPhotos, delete: { pendingDeletion = [session.photo.id] },
-                        exporting: exporting, failure: $failure, rate: rate
+                        exporting: exporting, rate: rate
                     )
                     .id(session.photo.id)
                 } else if store.photos.isEmpty {
@@ -211,7 +211,7 @@ struct LibraryScreen: View {
     }
 
     private var actions: LibraryActions {
-        var actions = LibraryActions { importing = true }
+        var actions = LibraryActions(importFiles: busy ? nil : { importing = true })
         if let session {
             actions.showLibrary = browse
             if !exporting {
@@ -270,6 +270,7 @@ struct LibraryScreen: View {
     @concurrent private static func write(_ data: Data, to url: URL) async throws {
         try data.write(to: url, options: .atomic)
     }
+
     private func importFiles(_ urls: [URL]) {
         busy = true
         browse()

@@ -83,7 +83,6 @@ private struct AdjustmentSection: View {
                         display: group == .whiteBalance ? control.formatted(value.wrappedValue) : nil, colors: track(control))
                     if let label = control.shuffleAccessibilityLabel, control.canShuffle(session.adjustments) {
                         Button(label, systemImage: "shuffle") { session.adjustments = control.shuffled(session.adjustments) }
-                            .disabled(!control.canShuffle(session.adjustments))
                     }
                 }
             }.padding(.top, 8)

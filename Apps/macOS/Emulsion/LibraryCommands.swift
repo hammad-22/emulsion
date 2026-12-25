@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What the menu bar can do in the window now; nil actions are dimmed.
 struct LibraryActions {
-    let importFiles: () -> Void
+    let importFiles: (() -> Void)?
     var showLibrary: (() -> Void)?
     var export: ((Renderer.ExportFormat) -> Void)?
     var saveToPhotos: (() -> Void)?
