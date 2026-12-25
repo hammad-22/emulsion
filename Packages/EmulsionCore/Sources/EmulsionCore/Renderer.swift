@@ -168,30 +168,38 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// `developed` fitted within `longestEdge` and materialized, with `clippedLight` attached if given (ENGINE.md).
-    public func preview(_ developed: Negative, longestEdge: CGFloat, clippedLight: ClippedLight? = nil) throws -> Negative {
+    public func preview(
+        _ developed: Negative, longestEdge: CGFloat, clippedLight: ClippedLight? = nil, atItsWhiteBalance: Bool = true
+    ) throws -> Negative {
         let preview = try materialize(resized(developed, longestEdge: longestEdge))
-        return try clippedLight.map { try attaching($0, to: preview) } ?? preview
+        return try clippedLight.map { try attaching($0, to: preview, atItsWhiteBalance: atItsWhiteBalance) } ?? preview
     }
 
-    /// A preview with `clippedLight` resized to it and its surround, without rendering the image again.
-    public func attaching(_ clippedLight: ClippedLight, to preview: Negative) throws -> Negative {
+    /// A preview with `clippedLight` and its surround resized to it, without rendering the image again. For light measured
+    /// at another white balance the surround is the preview's own: a held one can turn the estimate on or off (MOV-190).
+    public func attaching(_ clippedLight: ClippedLight, to preview: Negative, atItsWhiteBalance: Bool = true) throws -> Negative {
         guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
-        let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
-            var highlights = try kernels.clippedHighlights(
-                of: preview.image, clipLevel: clipLevel, light: try kernels.fitted(clippedLight.image, to: extent), keep: materialized)
-            highlights.fullSizeLight = clippedLight.image
-            return highlights
+        var highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
+            ClippedHighlights(
+                light: try materialized(try kernels.fitted(clippedLight.image, to: extent)),
+                surround: clippedLight.surround.stretched(to: extent), fullSizeLight: clippedLight.image)
+        }
+        if !atItsWhiteBalance {
+            highlights.surround = try kernels.surround(
+                of: highlights.light, scene: preview.image, clipLevel: clipLevel, keep: materialized)
         }
         return preview.with(image: preview.image, clippedHighlights: highlights)
     }
 
-    /// The clipped light of a full-size develop, kept at most `ClippedLight.longEdge` long; nil without a clip level.
+    /// The clipped light, kept at most `ClippedLight.longEdge` long, and surround of a full-size develop; nil without a clip level.
     public func measureClippedLight(of full: Negative) throws -> ClippedLight? {
         guard let clipLevel = full.clipLevel, clipLevel > 0 else { return nil }
         let light = try kernels.clippedLight(of: full.image, clipLevel: clipLevel)
         let scale = min(1, ClippedLight.longEdge / max(full.size.width, full.size.height))
         let kept = full.image.extent.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
-        return ClippedLight(image: try materialized(try kernels.fitted(light, to: kept)))
+        return ClippedLight(
+            image: try materialized(try kernels.fitted(light, to: kept)),
+            surround: try kernels.surround(of: light, scene: full.image, clipLevel: clipLevel, keep: materialized))
     }
 
     /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
