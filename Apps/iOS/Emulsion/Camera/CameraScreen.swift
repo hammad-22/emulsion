@@ -8,7 +8,7 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CameraModel?
     @State private var showsLibrary = false
-    @State private var autoSaveAlert: UIAlertController?
+    @State private var showsAutoSaveError = false
     @Namespace private var libraryTransition
 
     var body: some View {
@@ -16,14 +16,14 @@ struct CameraScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 CameraContent(
-                    model: model, showsLibrary: $showsLibrary, showsAutoSaveError: autoSaveAlert != nil, transition: libraryTransition
+                    model: model, showsLibrary: $showsLibrary, showsAutoSaveError: showsAutoSaveError, transition: libraryTransition
                 )
                 .allowsHitTesting(!showsLibrary)
                 .accessibilityHidden(showsLibrary)
                 .outerDisplayPreview(of: model)
             }
         }
-        .autoSaveErrorAlert(model?.autoSaver, shown: $autoSaveAlert)
+        .autoSaveErrorAlert(model?.autoSaver, isShowing: $showsAutoSaveError)
         .environment(\.colorScheme, .dark)
         .tint(.white)
         #if LAB

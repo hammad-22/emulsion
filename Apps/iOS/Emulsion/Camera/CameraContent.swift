@@ -57,7 +57,7 @@ struct CameraContent: View {
             if event.phase == .ended { Task { await model.pressHardwareShutter() } }
         }
         .sensoryFeedback(.impact(flexibility: .rigid), trigger: model.captureCount)
-        .modifier(CameraAlerts(model: model, store: store, showsLibrary: showsLibrary, showsAutoSaveError: showsAutoSaveError))
+        .modifier(CameraAlerts(model: model, store: store, showsLibrary: showsLibrary))
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -158,13 +158,12 @@ struct CameraContent: View {
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
 }
 
-/// The camera's and the library's errors, one at a time and never during an auto-save error's alert: iOS drops an
-/// alert asked for while another shows, which would leave its error set and the hardware shutter off.
+/// The camera's and the library's errors, one at a time: iOS drops an alert asked for while another shows, which would leave
+/// its error set and the hardware shutter off.
 private struct CameraAlerts: ViewModifier {
     let model: CameraModel
     let store: PhotoStore
     let showsLibrary: Bool
-    let showsAutoSaveError: Bool
     @State private var shownError: CameraError?
 
     func body(content: Content) -> some View {
@@ -179,9 +178,9 @@ private struct CameraAlerts: ViewModifier {
             }
             .background {
                 // Presenting from here while the library covers the camera would dismiss the cover.
-                if !showsLibrary && !showsAutoSaveError && shownError == nil { Color.clear.libraryErrorAlert(store) }
+                if !showsLibrary && shownError == nil { Color.clear.libraryErrorAlert(store) }
             }
     }
 
-    private var nextError: CameraError? { store.lastError == nil && !showsAutoSaveError ? model.error : nil }
+    private var nextError: CameraError? { store.lastError == nil ? model.error : nil }
 }
