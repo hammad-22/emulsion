@@ -90,6 +90,43 @@ struct RenderServiceCacheTests {
         #expect(preview.glowCache?.reuseCount == 2, "the second step keeps the glow, the rest reuse it")
     }
 
+    /// The glow follows white balance: after each change, and after the clipped light is measured there (`opened`), renders
+    /// that reuse a glow equal a fresh service's, which has none to reuse (MOV-187, MOV-190).
+    @Test(arguments: [false, true])
+    func aWhiteBalanceDragRebuildsTheGlow(opened: Bool) async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        if opened { service.open(url) }
+        var edit = Adjustments.clippedHighlightEstimate
+        #expect(edit.halation > 0)
+        for kelvin in [3000.0, 6500, 4000] {
+            edit.whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 0)
+            for exposure in [0, 0.25, 0.5] {
+                edit.exposure = exposure
+                _ = try await service.image(url, edit, maxDimension: 1024)
+            }
+            await service.clippedLightMeasurement(for: url)?.value
+            var last: CGImage?
+            for exposure in [0, 0.25, 0.5] {
+                edit.exposure = exposure
+                last = try await service.image(url, edit, maxDimension: 1024)
+            }
+            let preview = try await service.negative(
+                url, maxDimension: 1024, whiteBalance: edit.whiteBalance, clippedLight: nil, measured: false)
+            #expect(try #require(preview.glowCache).reuseCount > 0, "\(kelvin) K reuses its own glow")
+
+            let fresh = TestLibrary().renderService
+            if opened {
+                fresh.open(url)
+                _ = try await fresh.image(url, edit, maxDimension: 1024)
+                await fresh.clippedLightMeasurement(for: url)?.value
+            }
+            let expected = try await fresh.image(url, edit, maxDimension: 1024)
+            #expect(TestPixels.difference(try #require(last), expected).max == 0, "\(kelvin) K")
+        }
+    }
+
     @Test func editorPreviewsAreCappedInSize() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.large, fileExtension: "jpg"))
