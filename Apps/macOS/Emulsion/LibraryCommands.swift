@@ -1,11 +1,11 @@
-import EmulsionCore
 import SwiftUI
 
 /// What the menu bar can do in the window now; nil actions are dimmed.
 struct LibraryActions {
     let importFiles: (() -> Void)?
     var showLibrary: (() -> Void)?
-    var export: ((Renderer.ExportFormat) -> Void)?
+    var export: ((PhotoExport) -> Void)?
+    var exportForGrading: ((PhotoExport) -> Void)?
     var saveToPhotos: (() -> Void)?
     var selectAll: (() -> Void)?
     var delete: (() -> Void)?
@@ -24,6 +24,8 @@ struct LibraryCommands: Commands {
             Divider()
             item("Export JPEG…", actions?.export.map { export in { export(.jpeg) } }).keyboardShortcut("e")
             item("Export HEIC…", actions?.export.map { export in { export(.heic) } }).keyboardShortcut("e", modifiers: [.shift, .command])
+            item("Export Negative (DPX)…", actions?.exportForGrading.map { export in { export(.negative) } })
+            item("Export Print LUT…", actions?.exportForGrading.map { export in { export(.printLUT) } })
             item("Save to Photos", actions?.saveToPhotos).keyboardShortcut("s", modifiers: [.shift, .command])
         }
         CommandMenu("Photo") {
