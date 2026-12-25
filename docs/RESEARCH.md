@@ -18,10 +18,10 @@
 - **Barely verified on real material.** The test suite uses synthetic images. Real RAW files have been checked once, opt-in (25 DNGs, MOV-79); no real log clip has been run, and we have no iPhone performance numbers yet.
 - **Known input-correctness gaps (found in review, to fix first):**
   - RAW decoding clipped highlights near 1.0. Measured cause: Apple's gamut mapping, not `extendedDynamicRangeAmount`. Fixed in MOV-79, which also found that most iPhone ProRAW files read from memory never reached the RAW decoder.
-  - Video legal/full signal range isn't handled.
+  - Video legal/full signal range wasn't handled. Fixed in MOV-80.
   - Apple Log 2 (iPhone 17 Pro) is missing.
-  - JPEG/HEIC highlights posterize when re-printed.
-  - Integer grain seeds all produce the same grain.
+  - JPEG/HEIC highlights posterized when re-printed. Fixed in MOV-82.
+  - Integer grain seeds all produced the same grain. Fixed (see §3).
 
 **The seven findings that matter most:**
 1. **Kodak publishes the data needed for a far more realistic film model:** the color sensitivity of each film layer, the dyes each layer forms, and the contrast curves. Our current model approximates these; the next version should be built from them. This is the biggest quality upgrade available.
@@ -57,6 +57,8 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 
 ## 3. What the engine does today
 
+*Snapshot of 28 October 2026 (`b560b6a`). The bug list below was checked again on 25 December 2026; `docs/ENGINE.md` describes the current engine.*
+
 | Stage | Today | Plain-language effect |
 | --- | --- | --- |
 | Input | RAW (Apple's processing turned off), Apple Log, S-Log3, ARRI LogC3/LogC4, V-Log, DaVinci Intermediate, ACEScct, HLG, JPEG/HEIC | Every source becomes "the light the camera saw" |
@@ -77,14 +79,14 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 - No video pipeline yet; output is limited to Display P3.
 
 **Bugs and risks found by the review:**
-- RAW highlight headroom was clipped by Apple's gamut mapping (fixed in MOV-79).
-- Video legal/full range isn't handled.
-- Apple Log 2 isn't supported.
-- JPEG/HEIC highlights posterize and saturated colors shift after the inversion.
-- Integer grain seeds give identical grain.
-- Preview/export grain differs by up to about ±27%.
-- Halation follows luminance rather than red-layer exposure.
-- Wide-gamut video is clipped per channel inside the film model.
+- **Fixed** (MOV-79, #41): RAW highlight headroom was clipped by Apple's gamut mapping.
+- **Fixed** (MOV-80, #10): video legal/full range wasn't handled. Inputs now declare it (`SignalRange`, `VideoSignal.swift`).
+- **Still true** (MOV-81): Apple Log 2 isn't supported (no case in `InputColorSpace`).
+- **Fixed** (MOV-82, #25): JPEG/HEIC highlights posterized and saturated colors shifted after the inversion. Photos are now printed relative to themselves; only colors near the P3 boundary still lose a little chroma (`docs/ENGINE.md`, "Input contracts").
+- **Fixed** (in the first public snapshot, `cadf2d0`; extended to seeds up to 2^23 in #74): integer grain seeds gave identical grain (`SeededHash.h`; test `neighbouringSeedsGiveIndependentGrain`).
+- **Still true**: preview and export grain differ (up to about ±27% when this was written). The current grain measures a σ ratio of 0.80 for a 1600 px preview against a 4000 px export at the same size; the test allows 35% (`previewAndExportCarryMatchingGrain`).
+- **Fixed** (MOV-102, #74): halation followed luminance. Its source is now the layers' exposure, returned to the red layer with 3% as much to the green (kernel `halationSource`, `Halation.layerReturn`).
+- **Still true**: wide-gamut light that drives a layer's exposure negative is clipped per layer inside the film model (`exposeLayers` in `Emulsion.ci.metal`).
 
 ---
 
