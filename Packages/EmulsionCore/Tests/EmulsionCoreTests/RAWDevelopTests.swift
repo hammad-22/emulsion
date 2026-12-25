@@ -51,18 +51,6 @@ struct RAWDevelopTests {
         #expect(try Self.developer.develop(data as Data).contract == .displayReferred)
     }
 
-    /// The hint is only for files that carry DNGVersion, in either byte order; a cut-off or non-TIFF file has no directory.
-    @Test func dngVersionIsReadFromTheFirstDirectory() throws {
-        let dng = try #require(TIFFDirectory(RAWDevelopChart.dng(.bayerRGGB, chart: Self.chart, baselineStops: 0)))
-        #expect(dng.tags.contains(TIFFDirectory.dngVersionTag))
-        let entry: [UInt8] = [0xC6, 0x12, 0, 1, 0, 0, 0, 4, 1, 4, 0, 0]
-        let bigEndian = Data([0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1] + entry)
-        #expect(TIFFDirectory(bigEndian)?.tags == [TIFFDirectory.dngVersionTag])
-        #expect(TIFFDirectory(bigEndian.prefix(10)) == nil)
-        #expect(TIFFDirectory(Data("II".utf8)) == nil)
-        #expect(TIFFDirectory(Data([0xFF, 0xD8, 0xFF, 0xE0])) == nil)
-    }
-
     /// Puts the brightest unclipped neutral (camera 0.72) at 5.76, above 4.0.
     static let headroomBaselineStops = 3.0
 

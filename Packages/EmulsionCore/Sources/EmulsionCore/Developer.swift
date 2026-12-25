@@ -79,26 +79,9 @@ public struct Developer {
         self.context = context
     }
 
-    public static func isRAW(_ data: Data) -> Bool { rawTypeIdentifier(of: data) != nil }
+    public static func isRAW(_ data: Data) -> Bool { rawFilter(data) != nil }
 
     static let dngTypeIdentifier = "com.adobe.raw-image"
-
-    /// The RAW type of `data`, or nil when it isn't RAW. Read from memory, ImageIO types many
-    /// DNGs as plain TIFF (23 of 25 ProRAW files tested, MOV-79) and CIRAWFilter then decodes
-    /// them as TIFF too (BaselineExposure ignored, values capped at 1.0), so a file that isn't
-    /// RAW on its own is asked again with a DNG hint. The hint also turns ordinary TIFFs into
-    /// RAW, so a TIFF without the DNGVersion tag every DNG carries isn't asked.
-    private static func rawTypeIdentifier(of data: Data) -> String? {
-        func type(hint: CFDictionary?) -> String? {
-            guard let source = CGImageSourceCreateWithData(data as CFData, hint),
-                let type = CGImageSourceGetType(source) as String?, UTType(type)?.conforms(to: .rawImage) == true
-            else { return nil }
-            return type
-        }
-        if let type = type(hint: nil) { return type }
-        if let directory = TIFFDirectory(data), !directory.tags.contains(TIFFDirectory.dngVersionTag) { return nil }
-        return type(hint: [kCGImageSourceTypeIdentifierHint: dngTypeIdentifier] as CFDictionary)
-    }
 
     /// `maxDimension` develops a smaller image for fast previews. RAW files whose DNG profile
     /// brightens through a gain table get the same `exposureAnchorStops` at any size and any
@@ -184,9 +167,22 @@ public struct Developer {
         exposureAnchorStops.map { .known(stops: $0) } ?? .measured
     }
 
-    /// Apple's RAW decoder for `data`, or nil when it isn't RAW.
+    /// Apple's RAW decoder for `data`, or nil when it isn't RAW. Read from memory, ImageIO types many
+    /// DNGs as plain TIFF (23 of 25 ProRAW files tested, MOV-79) and CIRAWFilter then decodes
+    /// them as TIFF too (BaselineExposure ignored, values capped at 1.0), so a file that isn't
+    /// RAW on its own is asked again with a DNG hint. The hint also turns ordinary TIFFs into RAW,
+    /// which the decoder then can't open: it reports them empty (measured, macOS 27.2).
     private static func rawFilter(_ data: Data) -> CIRAWFilter? {
-        rawTypeIdentifier(of: data).flatMap { CIRAWFilter(imageData: data, identifierHint: $0) }
+        func filter(hint: String?) -> CIRAWFilter? {
+            let options = hint.map { [kCGImageSourceTypeIdentifierHint: $0] as CFDictionary }
+            guard let source = CGImageSourceCreateWithData(data as CFData, options),
+                let type = CGImageSourceGetType(source) as String?, UTType(type)?.conforms(to: .rawImage) == true
+            else { return nil }
+            return CIRAWFilter(imageData: data, identifierHint: type)
+        }
+        if let raw = filter(hint: nil) { return raw }
+        guard let raw = filter(hint: dngTypeIdentifier), raw.nativeSize != .zero else { return nil }
+        return raw
     }
 
     /// Decodes at most `maxDimension` on the long edge (nil: full size), in RAW draft mode when
