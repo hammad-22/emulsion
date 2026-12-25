@@ -43,6 +43,8 @@ struct PhotoGrid: View {
                     ForEach(store.photos) { cell($0) }
                 }
             }
+            // Without its own identity, the lazy grid keeps the other layout's cells when the contact sheet is switched on.
+            .id(rolls == nil)
             .padding(.horizontal, rolls == nil ? 0 : FilmLabLayout.inset)
             .coordinateSpace(name: gridSpace)
             .onPreferenceChange(CellFrames.self) { cellFrames = $0 }
