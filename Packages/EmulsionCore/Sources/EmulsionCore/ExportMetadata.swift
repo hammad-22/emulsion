@@ -66,7 +66,8 @@ public struct ExportMetadata {
     /// Reads the file's header, not its pixels; empty when the file has none or can't be read.
     public init(contentsOf url: URL, includingLocation: Bool) {
         var (type, properties) = Self.header(of: url)
-        // Measured (macOS 27.2): ImageIO's RAW reader leaves out the capture time's UTC offset; its TIFF reader has it.
+        // Measured (macOS 27.2): ImageIO's RAW reader leaves out the capture time's UTC offset. Its TIFF reader has it,
+        // but reads only RAW files that start with a preview image, as ProRAW does; others export without the offset.
         if type?.conforms(to: .rawImage) == true {
             let exif = kCGImagePropertyExifDictionary as String
             let asTIFF = Self.header(of: url, hint: .tiff).properties[exif] as? [String: Any] ?? [:]

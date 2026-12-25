@@ -243,7 +243,8 @@ import UniformTypeIdentifiers
         return data as Data
     }
 
-    /// A synthetic DNG whose first directory is rewritten at the end of the file with an added Exif directory.
+    /// A synthetic DNG laid out like ProRAW: the first directory holds a preview, the camera tags and an Exif directory,
+    /// and points to the RAW image's directory. New parts go at the end of the file.
     private static func rawWithCaptureDate() throws -> Data {
         let camera = SyntheticDNG.sRGBCameraFromXYZ
         let neutral = SyntheticDNG.neutral(chromaticity: SyntheticDNG.d65Chromaticity, cameraFromXYZ: camera)
@@ -266,6 +267,8 @@ import UniformTypeIdentifiers
             file[offset..<offset + size].reversed().reduce(0) { $0 << 8 | Int($1) }
         }
 
+        func tag(of entry: Data) -> Int { Int(entry[0]) | Int(entry[1]) << 8 }
+
         // TIFF 6.0 and Exif 2.31: 12-byte entries in tag order; type 2 is text, type 4 a 32-bit offset.
         let entrySize = 12
         let texts: [(tag: UInt16, text: String)] = [(0x9003, "2026:11:16 14:30:05"), (0x9011, "-05:00")]
@@ -279,8 +282,26 @@ import UniformTypeIdentifiers
         var entries = (0..<integer(at: first, size: 2)).map { index in
             Data(file[(first + 2 + index * entrySize)..<(first + 2 + (index + 1) * entrySize)])
         }
-        entries.append(entry(tag: 0x8769, type: 4, count: 1, value: exifOffset))
-        entries.sort { Int($0[0]) | Int($0[1]) << 8 < Int($1[0]) | Int($1[1]) << 8 }
+        // The camera tags (Make, Model and the DNG tags) move up with the preview; the RAW directory keeps its own.
+        entries.removeAll { ![0x010F, 0x0110].contains(tag(of: $0)) && tag(of: $0) < 0xC612 }
+        let preview = 16
+        let bitsPerSample = append(bytes(UInt16(8)) + bytes(UInt16(8)) + bytes(UInt16(8)))
+        let previewPixels = append(Data(count: preview * preview * 3))
+        entries += [
+            entry(tag: 0x00FE, type: 4, count: 1, value: 1),  // NewSubfileType: preview
+            entry(tag: 0x0100, type: 4, count: 1, value: preview),
+            entry(tag: 0x0101, type: 4, count: 1, value: preview),
+            entry(tag: 0x0102, type: 3, count: 3, value: bitsPerSample),
+            entry(tag: 0x0103, type: 3, count: 1, value: 1),  // uncompressed
+            entry(tag: 0x0106, type: 3, count: 1, value: 2),  // RGB
+            entry(tag: 0x0111, type: 4, count: 1, value: previewPixels),
+            entry(tag: 0x0115, type: 3, count: 1, value: 3),
+            entry(tag: 0x0116, type: 4, count: 1, value: preview),
+            entry(tag: 0x0117, type: 4, count: 1, value: preview * preview * 3),
+            entry(tag: 0x014A, type: 4, count: 1, value: first),  // SubIFDs: the RAW image
+            entry(tag: 0x8769, type: 4, count: 1, value: exifOffset),
+        ]
+        entries.sort { tag(of: $0) < tag(of: $1) }
         let newFirst = append(directory(entries))
         file.replaceSubrange(4..<8, with: bytes(UInt32(newFirst)))
         return file
