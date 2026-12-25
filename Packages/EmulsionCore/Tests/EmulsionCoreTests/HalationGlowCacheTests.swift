@@ -25,10 +25,7 @@ struct HalationGlowCacheTests {
 
     /// The same preview, never keeping a glow.
     private static func uncached(_ preview: Negative) -> Negative {
-        Negative(
-            image: preview.image, contract: preview.contract, clipLevel: preview.clipLevel,
-            clippedHighlights: preview.clippedHighlights, highlightEnergy: preview.highlightEnergy,
-            whiteBalanceTransform: preview.whiteBalanceTransform)
+        preview.with(image: preview.image, clippedHighlights: preview.clippedHighlights)
     }
 
     /// The render's half-float pixels, rendered as the app does, read back exactly.
@@ -102,12 +99,11 @@ struct HalationGlowCacheTests {
     /// attachments of one map, and another map or white balance transform rebuilds it.
     @Test func aMeasuredMapSharesTheGlowUntilItChanges() throws {
         let scene = HighlightTruthScenes.nightLamps()
-        let image = { (pixels: [SIMD3<Float>]) in
-            MeasuredHalationTests.image(pixels, width: scene.width, height: scene.height, space: Fixtures.linearSRGB)
-        }
         let captures = [scene.capture(darkFrames: [5], addsNoise: true), scene.capture(darkFrames: [5, 10], addsNoise: true)]
         let preview = try Self.renderer.materialize(
-            Negative(image: image(captures[0].main), contract: .sceneReferred, clipLevel: HighlightTruthScenes.clipLevel))
+            Negative(
+                image: SimulatedFrames.image(captures[0].main, scene: scene), contract: .sceneReferred,
+                clipLevel: HighlightTruthScenes.clipLevel))
         let cache = try #require(preview.glowCache)
         let look = CuratedLooks.nightGlow
         let warmer = WhiteBalanceTransform(

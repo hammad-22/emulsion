@@ -15,8 +15,9 @@ extension Kernels {
 
     /// The halation glow over `scene` (with a `measured` highlight energy map, the true light `trueLight(_:)` gives): its
     /// layer exposure, else boosted by the clipped-highlight `estimate`, convolved with the profile
-    /// (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are coarser) (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation"). With a map, the estimate only raises the
-    /// map's lower bounds. `tuning`: the lab build's (`Halation+Tuning`).
+    /// (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (docs/FILM-THEORY.md §6.1, docs/ENGINE.md
+    /// "Halation"). With a map, the estimate only raises the map's lower bounds. `tuning`: the lab build's
+    /// (`Halation+Tuning`).
     func halationGlowGrid(
         of scene: CIImage, model: FilmModel, saturation: Double,
         estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil, measured: MeasuredHighlights? = nil,

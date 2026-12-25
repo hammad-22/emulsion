@@ -13,13 +13,9 @@ extension Renderer {
         }
         guard let cache = negative.glowCache else { return try make().overImage }
         let key = HalationGlowCache.Key(
-            edit: a.glowInputs, tuning: tuning, highlightEnergy: negative.highlightEnergy,
+            edit: a.glowInputs, tuning: tuning, highlightLight: negative.highlightEnergy?.lightDigest,
             whiteBalanceTransform: negative.whiteBalanceTransform, measuredMaxReturn: measuredMaxReturn)
-        return try cache.glow(for: key, make: make) { glow in
-            var rendered = glow
-            rendered.cells = try materialized(glow.cells)
-            return rendered
-        }.overImage
+        return try cache.glow(for: key, make: make, render: materialized).overImage
     }
 
     /// The clipped-highlight estimate halation reads, if the edit uses it: from a preview's attached clipped highlights,

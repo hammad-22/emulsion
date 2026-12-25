@@ -64,7 +64,6 @@ public final class Renderer: @unchecked Sendable {
 
     private func renderFilm(_ negative: Negative, _ a: Adjustments, tuning: LabTuning) throws -> CIImage {
         let extent = negative.image.extent
-        // A measured map gives the film the true light (MOV-158).
         let measured = try measuredHighlights(of: negative, a)
         var scene = try exposedScene(negative, measured: measured, a)
         // Core Image keeps a computed scene (a leak, true light) in half float when the film and the glow both read it,
@@ -135,12 +134,8 @@ public final class Renderer: @unchecked Sendable {
         let buffered = negative.image.pixelBuffer.map { CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_64RGBAHalf } ?? false
         if buffered, negative.clippedHighlights != nil { return negative }
         let image = buffered ? negative.image : try materialized(negative.image)
-        guard let clipLevel = negative.clipLevel, clipLevel > 0 else {
-            return negative.with(image: image, clippedHighlights: nil, glowCache: HalationGlowCache())
-        }
-        return negative.with(
-            image: image, clippedHighlights: try kernels.clippedHighlights(of: image, clipLevel: clipLevel),
-            glowCache: HalationGlowCache())
+        let highlights = try negative.clipLevel.flatMap { $0 > 0 ? try kernels.clippedHighlights(of: image, clipLevel: $0) : nil }
+        return negative.with(image: image, clippedHighlights: highlights, glowCache: HalationGlowCache())
     }
 
     /// `developed` fitted within `longestEdge` and materialized, with `clippedLight` attached if given (ENGINE.md).

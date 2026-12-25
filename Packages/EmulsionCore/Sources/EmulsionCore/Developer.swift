@@ -51,7 +51,7 @@ public struct Negative: @unchecked Sendable {
     }
 
     /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
-    /// highlights at that image's size. A kept glow belongs to one image and its highlights, so it is never carried over.
+    /// highlights at that image's size. It keeps no glow without a new `glowCache`: a kept one belongs to one image.
     func with(image: CIImage, clippedHighlights: ClippedHighlights?, glowCache: HalationGlowCache? = nil) -> Negative {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,

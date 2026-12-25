@@ -1,3 +1,5 @@
+import CoreImage
+import CryptoKit
 import Synchronization
 
 /// One preview's rendered glow grid, reused while an edit changes nothing the glow reads (MOV-187; docs/ENGINE.md,
@@ -7,7 +9,8 @@ final class HalationGlowCache: Sendable {
     struct Key: Equatable {
         let edit: Adjustments
         let tuning: HalationTuning
-        let highlightEnergy: HighlightEnergyMap?
+        /// The map's digest, not the map: a map can be 16 MB, and the cache lives as long as its preview.
+        let highlightLight: SHA256Digest?
         let whiteBalanceTransform: WhiteBalanceTransform?
         let measuredMaxReturn: Double
     }
@@ -20,10 +23,10 @@ final class HalationGlowCache: Sendable {
 
     private let state = Mutex(State())
 
-    /// The glow for `key`: the kept one, else `make`'s. It is rendered (`render`) and kept only when the same key comes
+    /// The glow for `key`: the kept one, else `make`'s. Its cells are rendered (`render`) and kept only when the same key comes
     /// twice in a row, so thumbnails and drags that change the glow at every step pay nothing for the cache.
     func glow(
-        for key: Key, make: () throws -> HalationGlow, render: (HalationGlow) throws -> HalationGlow
+        for key: Key, make: () throws -> HalationGlow, render: (CIImage) throws -> CIImage
     ) throws -> HalationGlow {
         let (isRepeated, kept) = state.withLock { state -> (Bool, HalationGlow?) in
             guard state.key == key else {
@@ -35,9 +38,10 @@ final class HalationGlowCache: Sendable {
         }
         if let kept { return kept }
         guard isRepeated else { return try make() }
-        let rendered = try render(make())
-        state.withLock { if $0.key == key { $0.glow = rendered } }
-        return rendered
+        var glow = try make()
+        glow.cells = try render(glow.cells)
+        state.withLock { [glow] in if $0.key == key { $0.glow = glow } }
+        return glow
     }
 
     /// Renders that reused the kept glow; for tests.
