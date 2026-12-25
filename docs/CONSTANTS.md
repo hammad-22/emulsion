@@ -414,7 +414,7 @@ zero-filling the dyes instead changes the results). The minimum density always h
 - **Solving for amounts**: Newton's method with the analytic Jacobian (each step solves
   JᵀJ δ = −Jᵀr, the Newton step for a square, nonsingular J); the spectral density is computed once
   per step, for both the residual and the Jacobian. Converged when every channel misses its target by
-  at most 1e-10 D. From the previous neutral-scale sample's amounts Newton converges quadratically in a
+  at most 1e-10 D (`DyeAmountSolver`, shared with `PaperDyeSet`). From the previous neutral-scale sample's amounts Newton converges quadratically in a
   handful of steps; 50 iterations at most.
 
 ## SpectralResponsivities
@@ -443,6 +443,98 @@ table it transcribes, where from, and the digest. The tables stay local (MOV-94)
   rows before its ` nm,Red,Green,Blue` header.
 - **APD**: SMPTE ST 2065-2:2020 element a, at 2 nm, linear between samples, zero outside.
 - **RP 180**: SMPTE RP 180-1999 Table 1, at 10 nm, linear between samples, zero outside.
+- **Status A** (prints and slides, viewed directly): ISO 5-3:1995 Table 3, same layout and handling as
+  Status M. Read by `loadStatusA` only when a command needs it, so the negative commands run without it.
+
+## PaperReflection
+
+The Williams–Clapper reflectance of a dyed gelatin layer on a diffuse white base, lit at 45° and read at
+0° (`FILM-THEORY.md` §4.3; Judd 1942; Hébert & Hersch 2006). For single-pass density d, t = 10^(−d):
+
+    R(d) = r_s + C·ρ·t^m / (1 − ρ·r(t)),  r(t) = ∫₀^(π/2) t^(2/cos θ)·R₁₀(θ)·sin 2θ dθ
+
+- **m** = 1 + 1/cos(asin(sin 45°/n)): the thicknesses crossed in and out. **C** = T(45°)·T(0°)/n².
+  T and R₁₀ are unpolarized Fresnel; R₁₀ = 1 past the critical angle.
+- **n** = 1.53, photographic gelatin. n = 1.50 is used only to check against published values.
+- **r_s** = 0.001 (glossy): assumed, no sheet gives one. It limits density to −log10 r_s = 3.0. About
+  0.0012 more reproduces the published matte loss of 0.05 D at 2.00.
+- **Quadrature**: Gauss–Legendre, 48 nodes on each side of the critical angle, with squared substitutions
+  that cluster nodes at grazing light and at the critical angle. Measured: within 1e-11 of adaptive
+  quadrature for t from 1e-6 to 1, at both indices.
+- **Inverse**: Newton's method kept inside a bisection bracket, to 1e-12 D. Below the bare base's density
+  ln R continues in a straight line in d, so R and its slope stay continuous: solving for three dyes with
+  unwanted absorptions can ask for a slightly negative amount near paper white.
+- **Engine table**: r(t) at 65 even steps of u = 1 − √(1 − t), read linearly in u. Measured: density error
+  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001.
+
+## PaperDyeSet
+
+A paper's dyes as single-pass densities, D(λ) = Σ_k c_k·ε_k(λ), over a base ρ(λ). Its densitometer
+integrates R(λ) through Status A, with the analytic Jacobian
+∂D_i/∂c_k = −Σ Π_i (dR/dd) ε_k / (ln 10 · Σ Π_i R).
+
+## PaperDyeCurves
+
+Paper sheets don't say what their dye charts plot. Three readings: `reflectionAboveBase`,
+`reflectionIncludingBase` and `singlePass`. Each is inverted to single-pass density, the three dyes are
+fitted to the sheet's neutral over 400–700 nm (non-negative least squares), and the sum is turned back
+into what the sheet plots. The reading with the lowest RMS is used, unless `--dye-curves` names one.
+A reading whose densities the paper couldn't show (past −log10 r_s) is dropped. The choice is marked
+`inconclusiveNeutralCheck` when another reading comes within 0.01 D RMS (the synthetic paper's smallest gap
+is 0.017) or the best misses the neutral by more than 0.05 D anywhere.
+Without a neutral on the sheet the choice is an assumption, `reflectionAboveBase`, and the report says so.
+All readings take the plotted densities at their true level; a peak-normalized chart only approximates
+that, because the reflection equation isn't linear.
+
+## PaperSensitivity
+
+Paper printing density: 10^(log sensitivity) of the cyan-, magenta- and yellow-forming layers (red, green,
+blue) times a 2856 K Planckian lamp, peak-normalized and zero where the sheet draws nothing, gaps between
+two peaks included. The lamp is
+assumed; the enlarger's color filters are left out.
+
+## PaperPrintReport
+
+What `emulsion-fit paper` computes from a sheet whose manifest says `"filmType": "reflectionPaper"`.
+
+- **Base**: each channel's lowest traced density gives a base reflectance, placed at that channel's Status A
+  centroid; linear between the three, held outside. Assumed: no sheet publishes the base's spectrum.
+- **Neutral scale**: at every characteristic sample, the dye amounts whose Status A density above minimum
+  equals the chart's. Each dye is normalized to a single-pass peak of 1, so its amount is the
+  single-pass density at that peak.
+- **Curves** (`PaperCurveFit`): the engine's Richards print curve without its base, per dye:
+  range·(1 + exp(−4·gamma/range·(x − center)))^(−1/shape). `curveResiduals` reads the fitted curves back
+  through the dyes and Status A.
+- **Engine form**: per channel, single-pass density M·c over a flat base, as MOV-213's stage would compute
+  it; M is fitted with neutral-scale rows weighted 10 against a 9×9×9 lattice (as `PrintingDensityConversion`).
+  Residuals are reflection densities against the full spectral model.
+- **Negative**: the paper printing density conversion for one camera negative, and how far its matrix moves
+  from the cinema (APD) one.
+
+Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a new `charts.json` entry with
+`"filmType": "reflectionPaper"`), keep the CSVs in the reference-data folder, then
+
+    (cd Packages/EmulsionCore && swift test --filter localStatusATableLoads)
+    (cd Packages/EmulsionCore && swift run -c release emulsion-fit paper --stock <paper id> --manifests <dir> --out /tmp/paper)
+
+`--manifests` must also hold the negative's manifest (copy the bundled one). The JSON report contains traced samples: never commit it.
+
+**E-4070 (run 25 Dec 2026, r_s 0.001).** Not checked against real prints.
+
+- **Dye chart**: the sheet draws no neutral, so `neutralChecks` is empty. `reflectionIncludingBase` is ruled
+  out: yellow and magenta fall below 0.01 D, under the paper's own minimum density (0.08–0.10).
+  `reflectionAboveBase` and `singlePass` both remain, and the default is still an assumption.
+- **What the choice changes**: between those two, neutrals differ by at most 0.0013 D. Colors (each
+  layer's exposure moved by 0 or ±0.3 log10 around −1.25) differ by RMS 0.04 / 0.10 / 0.07 D and at most
+  0.08 / 0.22 / 0.15 D in Status A red / green / blue.
+- **Status A residuals** of the fitted curves (`reflectionAboveBase`): RMS 0.006 / 0.003 / 0.004, max
+  0.018 / 0.008 / 0.014 D. Per-channel engine form: neutrals within 0.023 / 0.016 / 0.003 D, colors
+  within 0.07 / 0.08 / 0.02 D.
+- **Falling shoulder**: the sheet draws red falling 0.02 D past its maximum. The fitted curves only rise, so
+  they can't follow it, and `emulsion-fit check` allows a fall this small on paper.
+- **r_s** can't exceed 0.00175 on this sheet: its highest density is 2.756.
+- **Check**: a separate SciPy version of the reflection model, with its own dye inversion, reads the
+  report's dye amounts back to the chart within 0.0014 D.
 
 ## NeutralScale
 
@@ -533,7 +625,8 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
   to three decimals, and the digitizer resamples onto grid points up to half a pixel beyond the traced
   ends), and characteristic curves that never fall by more than one chart pixel of density below their
   running maximum: a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
-  2383 chart).
+  2383 chart). Past its maximum, a reflection paper may fall 0.03 D (`paperShoulderFall`,
+  engineering choice): E-4070 draws red falling 0.020 D past its maximum.
 
 # Tests (EmulsionCoreTests, EmulsionFitTests)
 
@@ -848,5 +941,9 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   p₁ ≥ −1; a zero gradient at the start makes the damped system singular (plateau ending at 0.2); the
   line fit checks SE(slope) = σ / √Σ(x − x̄)²; a parameter held on its bound counts as fixed, so its
   standard errors and degrees of freedom match the model without it.
+- `PaperReflectionTests`: expected values recomputed in SciPy (adaptive quadrature plus the exponential
+  integral E₃ for the totally reflected part); 0.596 at n = 1.50 is Judd's.
+- `PaperPrintTests`: a paper drawn from known dye amounts, plotted under each `PaperDyeCurves` reading, must
+  come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.

@@ -38,7 +38,7 @@ struct UpsamplingComparisonReport: Codable, Equatable, Sendable {
             "# Spectral Upsampling Comparison (MOV-205)",
             "",
             "Grid: \(Int(gridStartNanometers))–\(Int(gridEndNanometers)) nm "
-                + "(\(Int(gridStepNanometers)) nm step) · Illuminant: Planckian \(Int(illuminantKelvin)) K · "
+                + "(\(Int(gridStepNanometers)) nm step) · Illuminant: Planckian \(Int(illuminantKelvin.rounded())) K · "
                 + "Observer: Wyman–Sloan–Shirley (2013) analytic CIE 1931 2°.",
             "RGB primaries use the illuminant-relative white point (not standard D65).",
             "",

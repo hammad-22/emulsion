@@ -68,12 +68,12 @@ struct MeasuredWhiteBalanceTests {
         for frame in asShotMeasurement.report.darkFrames {
             #expect(frame.isRegistered && hypot(frame.registrationShiftX, frame.registrationShiftY) < 1, "\(scene.name): \(frame)")
         }
-        let decoder = try #require(developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
+        let decoder = try #require(try developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
         let anchor = decoder.exposureAnchorStops
         let truthDecoder = try #require(
-            developer.rawDecoder(unclipped, maxDimension: HighlightMeasurer.measurementLongEdge, exposureAnchorStops: anchor))
+            try developer.rawDecoder(unclipped, maxDimension: HighlightMeasurer.measurementLongEdge, exposureAnchorStops: anchor))
         let sampleDecoder = try #require(
-            developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
+            try developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
         let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
         let renderer = EmulsionTestCase.sharedRenderer
         let width = scene.width
@@ -231,11 +231,11 @@ struct MeasuredWhiteBalanceTests {
         }
         let map = try #require(try Self.developer.measureHighlights(main: main, darkFrames: darkFrames)).map
         let renderer = EmulsionTestCase.sharedRenderer
-        let fullDecoder = try #require(Self.developer.rawDecoder(main))
+        let fullDecoder = try #require(try Self.developer.rawDecoder(main))
         let anchor = fullDecoder.exposureAnchorStops
-        let previewDecoder = try #require(Self.developer.rawDecoder(main, maxDimension: edge, exposureAnchorStops: anchor))
+        let previewDecoder = try #require(try Self.developer.rawDecoder(main, maxDimension: edge, exposureAnchorStops: anchor))
         let sampleDecoder = try #require(
-            Self.developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
+            try Self.developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
         let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
         var look = CuratedLooks.nightGlow
         look.grain = 0

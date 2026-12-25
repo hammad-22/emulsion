@@ -16,18 +16,12 @@ final class PerformanceProbe: XCTestCase {
         a.highlights = 0.3
         a.seed = 2
         for (w, h) in [(1600, 1200), (4032, 3024), (8064, 6048)] {
-            /// A smooth 64×48 tile scaled up to the timed size.
-            func upscaled(_ space: CGColorSpace, _ color: (Int, Int) -> SIMD3<Float>) -> CIImage {
-                Fixtures.image(width: 64, height: 48, space: space, color)
-                    .samplingLinear().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / 64, y: CGFloat(h) / 48))
-                    .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
-            }
-            let scene = upscaled(SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
+            let scene = Self.upscaled(w, h, SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
             // Clipped at 2.0, so the Tungsten 800 look's clipped-highlight estimate is timed on its live path.
             try time(r, Negative(image: scene, contract: .sceneReferred, clipLevel: 2), "", full: a, w, h)
-            // A JPEG/HEIC: developed and materialized once (not timed), then rendered.
-            let picture = upscaled(DisplayFixtures.displayP3) { x, y in SIMD3(Float(x) / 63, Float(y) / 47, 0.5) }
-            try time(r, try r.materialize(try r.developer.sceneFromDisplay(picture)), "display-referred ", full: a, w, h)
+            // A JPEG/HEIC: developed and materialized once (not timed), then rendered in full each time (no kept glow).
+            let picture = Self.upscaled(w, h, DisplayFixtures.displayP3) { x, y in SIMD3(Float(x) / 63, Float(y) / 47, 0.5) }
+            try time(r, try r.materialize(try r.developer.sceneFromDisplay(picture)).withoutGlowCache, "display-referred ", full: a, w, h)
             // A viewfinder frame: estimated every frame, by the preview inverse or the per-pixel solve.
             try time(r, r.developer.viewfinderNegative(from: picture), "viewfinder ", full: a, w, h)
             let solved = try r.developer.sceneFromDisplay(picture).image
@@ -66,17 +60,64 @@ final class PerformanceProbe: XCTestCase {
             (1600, 1200, "preview", RenderIntent.preview), (4032, 3024, "12 MP → 5 MP export (JPEG)", .export),
             (4032, 3024, "12 MP → 5 MP as a preview (no JPEG)", .preview),
         ] {
-            let scene = Fixtures.image(width: 64, height: 48, space: SceneFixtures.linear) { x, y in
-                SIMD3(Float(x) / 16, Float(y) / 24, 0.18)
-            }
-            .samplingLinear().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / 64, y: CGFloat(h) / 48))
-            .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+            let scene = Self.upscaled(w, h, SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
             let negative = try r.materialize(Negative(image: scene, contract: .sceneReferred))
             let times = try Self.milliseconds(runs: 5) {
                 let cg = try r.cgImage(try r.render(negative, look, intent: intent))
                 _ = cg.dataProvider?.data
             }
             print(String(format: "digicam %dx%d %@: median %.1f ms (first %.1f)", w, h, label, times.dropFirst().sorted()[2], times[0]))
+        }
+    }
+
+    /// A slider drag at an editor preview (MOV-187), halation split from grain: each step rendered from the preview, which
+    /// reuses its glow, and from the same preview without a cache, alternating so both see the same machine load.
+    /// Opt-in: EMULSION_PERF=1.
+    func testSliderDragGlowTimings() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["EMULSION_PERF"] != nil, "set EMULSION_PERF=1 to run")
+        let r = try Renderer()
+        let (w, h, steps) = (1600, 1200, 40)
+        let scene = Self.upscaled(w, h, SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
+        let preview = try r.materialize(Negative(image: scene, contract: .sceneReferred, clipLevel: 2))
+        let uncached = preview.withoutGlowCache
+        var halation = Adjustments.neutral
+        halation.halation = 0.5
+        var grain = Adjustments.neutral
+        grain.grain = 0.5
+        var both = halation
+        both.grain = 0.5
+        let drags: [(String, (inout Adjustments, Double) -> Void)] = [
+            ("Exposure (glow reused)", { $0.exposure = $1 }), ("Color (glow rebuilt)", { $0.color = $1 }),
+        ]
+        var load = [Double](repeating: 0, count: 3)
+        getloadavg(&load, 3)
+        print(String(format: "%dx%d, %d steps, load average %.0f", w, h, steps, load[0]))
+        for (look, base) in [
+            ("grain only", grain), ("halation only", halation), ("both", both), ("tungsten 800", CuratedLooks.tungsten800),
+        ] {
+            for (drag, change) in drags {
+                var times: (kept: [Double], rebuilt: [Double]) = ([], [])
+                for step in 0..<steps {
+                    var a = base
+                    change(&a, Double(step) / Double(steps))
+                    func milliseconds(_ negative: Negative) throws -> Double {
+                        try Self.milliseconds(runs: 1) { _ = try r.cgImage(try r.render(negative, a)).dataProvider?.data }[0]
+                    }
+                    if step.isMultiple(of: 2) {
+                        times.rebuilt.append(try milliseconds(uncached))
+                        times.kept.append(try milliseconds(preview))
+                    } else {
+                        times.kept.append(try milliseconds(preview))
+                        times.rebuilt.append(try milliseconds(uncached))
+                    }
+                }
+                // The first two steps of a drag see the key and keep the glow.
+                let (kept, rebuilt) = (times.kept.dropFirst(2).sorted(), times.rebuilt.dropFirst(2).sorted())
+                print(
+                    String(
+                        format: "%@, %@: median %.1f ms with the cache, %.1f ms without (fastest %.1f, %.1f)", look, drag,
+                        kept[kept.count / 2], rebuilt[rebuilt.count / 2], kept[0], rebuilt[0]))
+            }
         }
     }
 
@@ -121,6 +162,13 @@ final class PerformanceProbe: XCTestCase {
                 }
             }
         }
+    }
+
+    /// A smooth 64×48 tile scaled up to the timed size.
+    private static func upscaled(_ w: Int, _ h: Int, _ space: CGColorSpace, _ color: (Int, Int) -> SIMD3<Float>) -> CIImage {
+        Fixtures.image(width: 64, height: 48, space: space, color)
+            .samplingLinear().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / 64, y: CGFloat(h) / 48))
+            .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
     }
 
     /// Wall-clock milliseconds of each of `runs` calls of `body`.

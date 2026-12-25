@@ -20,10 +20,6 @@ struct CameraScreen: View {
                     .outerDisplayPreview(of: model)
             }
         }
-        // Presenting from here while the library covers the camera would dismiss the cover.
-        .background {
-            if !showsLibrary { Color.clear.libraryErrorAlert(store) }
-        }
         .environment(\.colorScheme, .dark)
         .tint(.white)
         #if LAB

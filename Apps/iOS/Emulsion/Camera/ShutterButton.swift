@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ShutterButton: View {
     let isEnabled: Bool
-    let captureCount: Int
     let action: () -> Void
 
     static let diameter: CGFloat = 88
@@ -22,6 +21,5 @@ struct ShutterButton: View {
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.5)
         .accessibilityLabel("Take Photo")
-        .sensoryFeedback(.impact(flexibility: .rigid), trigger: captureCount)
     }
 }
