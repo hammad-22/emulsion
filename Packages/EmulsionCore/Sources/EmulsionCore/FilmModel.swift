@@ -6,7 +6,7 @@ import simd
 ///   scene light ─▶ negative layers (sensitivity crosstalk) ─▶ characteristic curves → dye amounts
 ///               ─▶ printing density (dye amounts through the printing-density matrix)
 ///               ─▶ print exposure through the negative (printer lights)
-///               ─▶ print H&D curves → print dye density (unwanted absorptions)
+///               ─▶ print H&D curves → print dye density (approximate dye crosstalk)
 ///               ─▶ viewing: light = 10^−(density − paper white)
 ///
 /// All math is in linear Display P3 scene light and log10 exposure / optical density. The
@@ -45,7 +45,8 @@ public struct FilmModel: Sendable, Equatable {
     /// is shorter and sharper: whites arrive cleanly and bright colors keep their chroma
     /// longer instead of being squeezed together over many stops.
     public let printShape: Double
-    /// Unwanted absorptions of the print dyes (density cross-contamination), rows sum to 1.
+    /// Stand-in for the print dyes' unwanted absorptions: a mix of integral densities, rows sum to 1. Approximated:
+    /// hand-tuned, not measured from a print stock (docs/FILM-THEORY.md, section 7).
     public let printDyes: simd_double3x3
 
     /// Highlight chroma retention (the one non-physical step). Per-layer shoulders flatten bright saturated light (neon,
