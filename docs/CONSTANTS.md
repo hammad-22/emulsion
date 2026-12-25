@@ -734,7 +734,9 @@ flat so chroma subsampling and compression leave their centres alone, and wider 
 swapped orientation shows up. Largest code-value error at a block centre, in 8-bit steps, measured on
 Xcode 27.2 at quality 0.95: JPEG 0.88, HEIC 0.18 (8-bit rounding alone is up to 0.5). The camera
 JPEG is stored landscape, tagged "rotate 90° clockwise to view", with a GPS position: the export must
-be upright (the develop already rotated the pixels) and carry no location.
+be upright (the develop already rotated the pixels) and carry no location. A JPEG's Exif `ColorSpace`
+must be 65535 (uncalibrated), as in Display P3 HEICs from an iPhone 15 Pro Max: Core Image's default
+is 1, sRGB, which contradicts the ICC profile (MOV-129).
 
 ## VideoSignalTests
 

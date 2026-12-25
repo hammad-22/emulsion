@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// The capture metadata an export keeps: date, camera and exposure (MOV-91), and the location only on request
 /// (MOV-126). Orientation is left out because the develop already turned the pixels upright.
 public struct ExportMetadata {
-    /// EXIF capture date, exposure and lens keys; excludes `ColorSpace` (MOV-129) and `UserComment` (the lab's `comment`).
+    /// EXIF capture date, exposure and lens keys; excludes `ColorSpace` (the export's own) and `UserComment` (the lab's `comment`).
     private static let allowedExifKeys: Set<String> = [
         kCGImagePropertyExifDateTimeOriginal as String,
         kCGImagePropertyExifDateTimeDigitized as String,
@@ -104,11 +104,12 @@ public struct ExportMetadata {
         self.imageProperties = imageProperties
     }
 
-    func adding(comment: String?) -> [String: Any] {
-        guard let comment else { return imageProperties }
+    func adding(comment: String?, exifColorSpace: Int?) -> [String: Any] {
         var properties = imageProperties
         var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
-        exif[kCGImagePropertyExifUserComment as String] = comment
+        if let comment { exif[kCGImagePropertyExifUserComment as String] = comment }
+        if let exifColorSpace { exif[kCGImagePropertyExifColorSpace as String] = exifColorSpace }
+        guard !exif.isEmpty else { return properties }
         properties[kCGImagePropertyExifDictionary as String] = exif
         return properties
     }

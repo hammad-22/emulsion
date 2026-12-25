@@ -235,12 +235,16 @@ public final class Renderer: @unchecked Sendable {
 
     public enum ExportFormat: String, CaseIterable, Codable, Sendable { case jpeg, heic }
 
+    /// Exif's "uncalibrated" color space, which an iPhone 15 Pro Max writes for its Display P3 photos. Core Image tags
+    /// every JPEG as 1, sRGB, unless told otherwise (MOV-129); it leaves the tag out of a HEIC.
+    private static let uncalibratedExifColorSpace = 65535
+
     /// Display P3 file with the look baked in. It carries only `metadata`, never the image's own properties
     /// (MOV-126), and `comment`, the lab build's settings (MOV-179), as the Exif user comment.
     public func export(
         _ image: CIImage, format: ExportFormat, quality: Double = 0.95, comment: String? = nil, metadata: ExportMetadata = .empty
     ) throws -> Data {
-        let properties = metadata.adding(comment: comment)
+        let properties = metadata.adding(comment: comment, exifColorSpace: format == .jpeg ? Self.uncalibratedExifColorSpace : nil)
         switch format {
         case .jpeg: return try jpegData(image, colorSpace: Self.outputSpace, quality: quality, properties: properties)
         case .heic:
