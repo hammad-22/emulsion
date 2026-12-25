@@ -6,7 +6,6 @@ struct CaptureFormatBar: View {
     let model: CameraModel
 
     @Environment(AppSettings.self) private var settings
-    @Environment(\.isOuterDisplayAvailable) private var isOuterDisplayAvailable
 
     var body: some View {
         HStack {
@@ -17,8 +16,6 @@ struct CaptureFormatBar: View {
                 #endif
                 flash(capabilities)
                 resolution(capabilities)
-                if isOuterDisplayAvailable { outerDisplay }
-                if model.canSwitchCamera { switchCamera }
             }
         }
         .frame(minHeight: FilmLabLayout.minimumControlHeight)
@@ -28,38 +25,10 @@ struct CaptureFormatBar: View {
 
     private func flash(_ capabilities: CameraCapabilities) -> some View {
         let mode = model.flashMode
-        return iconButton(mode.symbol, isOn: mode == .on) { model.cycleFlashMode() }
+        return CameraIconButton(symbol: mode.symbol, isOn: mode == .on) { model.cycleFlashMode() }
             .disabled(!model.acceptsInput || capabilities.flashModes.count < 2)
             .accessibilityLabel("Flash")
             .accessibilityValue(mode.title)
-    }
-
-    private var switchCamera: some View {
-        iconButton("arrow.triangle.2.circlepath.camera") { Task { await model.switchCamera() } }
-            .disabled(!model.acceptsInput)
-            .accessibilityLabel("Switch Camera")
-            .accessibilityValue(model.facesViewer ? "Facing you" : "Facing away")
-    }
-
-    private var outerDisplay: some View {
-        let isOn = settings.showsOuterDisplayPreview
-        return iconButton(isOn ? "person.crop.rectangle.fill" : "person.crop.rectangle", isOn: isOn) {
-            settings.showsOuterDisplayPreview.toggle()
-        }
-        .accessibilityLabel("Outer Display Preview")
-        .accessibilityValue(isOn ? "On" : "Off")
-        .accessibilityHint("Shows the person you're photographing the picture and a shutter button")
-    }
-
-    private func iconButton(_ symbol: String, isOn: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(isOn ? Color.yellow : Color.primary)
-                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 
     private func resolutionHint(supportsFull: Bool, flashMode: CameraFlashMode) -> LocalizedStringKey {

@@ -77,10 +77,16 @@ struct CameraContent: View {
                                 .transition(.opacity)
                         }
                     } else if !isWide {
-                        zoomPicker
-                            .frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
-                            .padding(.horizontal, usesFoldedControls ? FilmLabLayout.inset : 0)
-                            .transition(.opacity)
+                        // The header has no room for these on a folded Duo without shrinking the viewfinder.
+                        ZStack(alignment: .bottom) {
+                            zoomPicker
+                                .frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
+                            CameraDirectionControls(model: model)
+                                .shadow(color: .black, radius: LensPicker.labelShadowRadius)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                        .padding(.horizontal, FilmLabLayout.inset)
+                        .transition(.opacity)
                     }
                 }
                 .padding(.bottom, FilmLabLayout.gap)

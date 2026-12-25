@@ -76,7 +76,10 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
 
     private var cameraRail: some View {
         VStack(spacing: FilmLabLayout.gap) {
-            CaptureFormatBar(model: model)
+            HStack {
+                CaptureFormatBar(model: model)
+                CameraDirectionControls(model: model)
+            }
             Spacer(minLength: 0)
             if usesVerticalControls {
                 HStack(spacing: FilmLabLayout.compact) {
