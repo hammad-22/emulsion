@@ -19,7 +19,7 @@ struct ExposureScale: View {
     private static let horizontalStops = -4...4
     private static let verticalStops = -6...6
     static let fullRulerLength = stopSpacing * 11
-    /// Keeps the ruler no taller than the readouts and zoom beside it, so opening it doesn't make the controls scroll.
+    /// Fits below the fold of a half-open iPhone Duo at the default text size, so opening the ruler doesn't make the controls scroll.
     static let shortRulerLength = stopSpacing * 5
     private static let tickWidth: CGFloat = 1.5
     private static let centerTickHeight: CGFloat = 20

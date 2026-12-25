@@ -50,6 +50,22 @@ final class CameraFoldUITests: XCTestCase {
     }
 
     @MainActor
+    func testReadoutDragWorksAtLargestText() throws {
+        let (app, _) = try launchPartlyOpen(XCUIApplication.Presentation.largestText)
+        let shutter = app.buttons["Shutter Speed"]
+        for camera in ["back", "front"] {
+            if camera == "front" {
+                app.buttons["Switch Camera"].tap()
+                XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 5))
+            }
+            sleep(1)
+            expect(shutter, toHaveValue: "Auto")
+            drag(shutter, stops: 2)
+            expect(shutter, toHaveValue: "1/125")
+        }
+    }
+
+    @MainActor
     func testRecipesStayStillWhenTheShutterValueGetsLonger() throws {
         let (app, _) = try launchPartlyOpen(Self.xxxLargeText)
         let recipe = app.buttons["Warm Light"]
