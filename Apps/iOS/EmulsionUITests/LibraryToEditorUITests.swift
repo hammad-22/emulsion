@@ -104,6 +104,8 @@ final class LibraryToEditorUITests: XCTestCase {
         let app = try launchSampleLibrary()
         defer { removeSamples(app) }
         app.photos.firstMatch.tap()
+        let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Edited photo' OR label == 'Selected photo'"))
+        XCTAssertTrue(photo.firstMatch.waitForExistence(timeout: 30))
         let location = app.buttons["Include Location"]
 
         app.buttons["More"].tap()
