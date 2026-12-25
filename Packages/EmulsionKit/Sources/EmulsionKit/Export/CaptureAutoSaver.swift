@@ -63,16 +63,21 @@ public final class CaptureAutoSaver {
         guard let photo = store.photo(id) else { return }
         developing = id
         do {
-            let result = await Result {
-                try await store.renderService.export(
-                    store.url(for: photo), photo.adjustments, format: settings.format, includeLocation: settings.includeLocationOnExport)
+            let developed: Result<Data, any Error>
+            do {
+                developed = .success(
+                    try await store.renderService.export(
+                        store.url(for: photo), photo.adjustments, format: settings.format, includeLocation: settings.includeLocationOnExport
+                    ))
+            } catch {
+                developed = .failure(error)
             }
             await developedGate?()
             // Paused meanwhile: the render may have failed or lost its GPU, and the photo is back in line.
             guard developing == id else { return }
             developing = nil
             guard settings.autoSave, store.photo(id) != nil else { return }
-            try await addToPhotos(result.get(), photo.created)
+            try await addToPhotos(developed.get(), photo.created)
         } catch PhotoLibrarySaver.Failure.denied {
             settings.turnOffAutoSave()
             errorMessage = PhotoLibrarySaver.Failure.denied.localizedDescription

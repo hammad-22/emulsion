@@ -1,5 +1,13 @@
 # Decisions
 
+## 25 December 2026: light leaks on JPEG and HEIC print as on RAW (delegated, pending owner review, MOV-191)
+
+Where a leak supplies the light, a JPEG or HEIC now prints it through the film like a RAW, instead of keeping the photo's
+own tone and colour on it. Leaks on these photos get brighter and richer, and lose a green cast; RAW, and photos without a
+leak, are unchanged. Film's white is dimmer than a photo's pure white, so pure white under a strong leak settles to film's
+white, as on RAW. The engine identifier stays the same (`docs/RECIPES.md`, "When a version changes": nothing is released
+yet). The before and after pictures are in the pull request.
+
 ## 25 December 2026: old photos print with the current engine (delegated, pending owner review, MOV-178)
 
 Saved looks and photo edits from any earlier version always open. After an engine update an old photo prints with the new
