@@ -1,7 +1,8 @@
-import EmulsionCore
+import CoreGraphics
 import Foundation
 import Testing
 
+@testable import EmulsionCore
 @testable import EmulsionKit
 
 /// What the render service keeps between renders and launches (MOV-163).
@@ -101,6 +102,41 @@ struct RenderServiceCacheTests {
         let bytes = stored.reduce(0) { $0 + $1.size }
         #expect(bytes <= Self.trimLimit)
         #expect(!stored.isEmpty, "trimming keeps the most recent")
+    }
+
+    /// The editor's renders of one preview share its halation glow, so an Exposure drag makes it once (MOV-187).
+    @Test func anExposureDragReusesThePreviewsGlow() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let service = library.renderService
+        var edit = Adjustments()
+        for step in 1...4 {
+            edit.exposure = Double(step) / 4
+            _ = try await service.image(url, edit, maxDimension: 1024)
+        }
+
+        let preview = try await service.negative(url, maxDimension: 1024, whiteBalance: nil, clippedLight: nil, measured: false)
+        #expect(await service.developCount == 1)
+        #expect(preview.glowCache?.reuseCount == 2, "the second step keeps the glow, the rest reuse it")
+    }
+
+    /// Each white balance develops a new preview, so a drag never shows the glow of another one: its renders equal a
+    /// fresh service's, which has none to reuse (MOV-187, MOV-190).
+    @Test func aWhiteBalanceDragRebuildsTheGlow() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        var edit = Adjustments.clippedHighlightEstimate
+        for kelvin in [nil, 3000.0, 6500, nil] {
+            edit.whiteBalance = kelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
+            var reusing: CGImage?
+            for exposure in [0, 0.25, 0.5] {
+                edit.exposure = exposure
+                reusing = try await service.image(url, edit, maxDimension: 1024)
+            }
+            let expected = try await TestLibrary().renderService.image(url, edit, maxDimension: 1024)
+            #expect(TestPixels.difference(try #require(reusing), expected).max == 0, "\(kelvin ?? 0) K")
+        }
     }
 
     @Test func editorPreviewsAreCappedInSize() async throws {

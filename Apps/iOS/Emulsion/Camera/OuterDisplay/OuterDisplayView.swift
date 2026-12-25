@@ -21,7 +21,7 @@ struct OuterDisplayView: View {
             .accessibilityIdentifier(AccessibilityID.outerDisplayViewfinder)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
-                ShutterButton(isEnabled: model.acceptsInput, captureCount: model.captureCount) {
+                ShutterButton(isEnabled: model.acceptsInput) {
                     Task { await model.capture() }
                 }
                 .accessibilityIdentifier(AccessibilityID.outerDisplayShutter)
