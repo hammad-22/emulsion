@@ -101,15 +101,19 @@ final class AccessibilityUITests: XCTestCase {
         // The material fades in over the frozen picture.
         sleep(2)
         try keepProof(app, named: "Camera paused")
-        XCTAssertFalse(app.buttons["Viewfinder"].exists, "The covered viewfinder isn't offered to VoiceOver")
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        XCTAssertFalse(viewfinder.exists, "The covered viewfinder isn't offered to VoiceOver")
         for text in [title, app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Another app'")).firstMatch] {
             let contrast = try XCTUnwrap(text.screenshot().textContrast(in: CGRect(origin: .zero, size: text.frame.size)))
             XCTAssertGreaterThanOrEqual(contrast, 4.5, "\(text.label) measures \(contrast):1")
             print("Measured contrast \(contrast):1 for \"\(text.label)\"")
         }
-        // Unfolded, the Duo keeps the recipes beside the picture instead of behind a button.
+        // Unfolded, the Duo keeps the recipes and zoom beside the picture.
         let recipe = app.buttons["Recipe"]
-        if recipe.exists { XCTAssertFalse(recipe.isEnabled, "Recipes would open behind the message") }
+        if recipe.exists {
+            XCTAssertFalse(recipe.isEnabled, "Recipes would open behind the message")
+            XCTAssertFalse(app.buttons["Wide, 1×"].exists, "The covered zoom isn't offered to VoiceOver")
+        }
     }
 
     @MainActor
