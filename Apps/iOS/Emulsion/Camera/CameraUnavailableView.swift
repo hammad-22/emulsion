@@ -21,16 +21,18 @@ struct CameraUnavailableView: View {
         } description: {
             Text(description)
         } actions: {
-            switch reason {
-            case .denied:
-                Button("Open Settings") { openURL(Self.settingsURL) }
-                    .buttonStyle(.glass)
-            case .restricted:
-                EmptyView()
-            case .unavailable(let retry):
-                Button("Try Again", action: retry)
-                    .buttonStyle(.glass)
+            Group {
+                switch reason {
+                case .denied:
+                    Button("Open Settings") { openURL(Self.settingsURL) }
+                case .restricted:
+                    EmptyView()
+                case .unavailable(let retry):
+                    Button("Try Again", action: retry)
+                }
             }
+            .buttonStyle(.glass)
+            .controlSize(.large)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

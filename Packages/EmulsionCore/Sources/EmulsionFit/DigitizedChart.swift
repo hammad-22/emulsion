@@ -15,6 +15,7 @@ struct DigitizedChart: Sendable, Equatable {
                 [
                     ["wavelength_nm", "yellow", "magenta", "cyan", "midscale_neutral", "minimum_density"],
                     ["wavelength_nm", "yellow", "magenta", "cyan", "visual_neutral"],
+                    ["wavelength_nm", "midscale_neutral", "minimum_density"],
                 ]
             }
         }

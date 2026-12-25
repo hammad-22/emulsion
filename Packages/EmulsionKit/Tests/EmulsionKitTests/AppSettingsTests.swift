@@ -33,11 +33,30 @@ struct AppSettingsTests {
         #expect(library.settingsDefaults.string(forKey: "captureFormat") == "both")
     }
 
+    @Test func contactSheetIsOffUntilChosenThenPersists() {
+        let library = TestLibrary()
+        #expect(!library.settings.showsContactSheet)
+
+        library.settings.showsContactSheet = true
+
+        #expect(library.reopenedSettings().showsContactSheet)
+    }
+
     @Test func unknownCaptureFormatFallsBackToAutomatic() {
         let library = TestLibrary()
         library.settingsDefaults.set("film", forKey: "captureFormat")
 
         #expect(library.reopenedSettings().captureFormat == .automatic)
+    }
+
+    @Test func includeLocationOnExportIsOffByDefaultAndPersists() {
+        let library = TestLibrary()
+        #expect(!library.settings.includeLocationOnExport)
+
+        library.settings.includeLocationOnExport = true
+
+        #expect(library.reopenedSettings().includeLocationOnExport)
+        #expect(library.settingsDefaults.bool(forKey: "includeLocationOnExport"))
     }
 }
 

@@ -24,7 +24,7 @@ public final class Renderer: @unchecked Sendable {
     /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
     /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
     /// docs/ENGINE.md). Each render clears the caches after itself.
-    private let context: CIContext
+    let context: CIContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
     /// caching context's per-frame cache write and clear (+0.8 ms per 1600 px frame, Mac).
     private let viewfinderContext: CIContext
@@ -64,17 +64,8 @@ public final class Renderer: @unchecked Sendable {
 
     private func renderFilm(_ negative: Negative, _ a: Adjustments, tuning: LabTuning) throws -> CIImage {
         let extent = negative.image.extent
-        let measured = try measuredHighlights(of: negative, a)
-        var scene = try exposedScene(negative, measured: measured, a)
-        // Core Image keeps a computed scene (a leak, true light) in half float when the film and the glow both read it,
-        // but computes it in float for the film alone. An intermediate keeps a render with a kept glow bit-identical.
-        if a.halation > 0, negative.glowCache != nil, scene !== negative.image { scene = scene.insertingIntermediate(cache: true) }
-        // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
-        // (`Kernels.printGrain`).
-        let glow =
-            a.halation > 0
-            ? try halationGlow(negative, scene: scene, measured: measured, a, tuning: tuning.halation) : nil
-        var image = try filmPrint(negative, exposed: scene, glow: glow, a, tuning: tuning.halation)
+        let (exposure, glow) = try exposedFilm(negative, a, tuning: tuning.halation)
+        var image = try filmPrint(negative, exposure: exposure, glow: glow, a, tuning: tuning.halation)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
@@ -85,36 +76,66 @@ public final class Renderer: @unchecked Sendable {
         return image.cropped(to: extent)
     }
 
+    /// What the film is exposed to: the scene light and its halation glow, nil with halation off.
+    func exposedFilm(_ negative: Negative, _ a: Adjustments, tuning: HalationTuning = .approved) throws -> (
+        exposure: Exposure, glow: CIImage?
+    ) {
+        let measured = try measuredHighlights(of: negative, a)
+        var exposure = try exposure(of: negative, measured: measured, a)
+        // Core Image keeps a computed scene (a leak, true light) in half float when the film and the glow both read it,
+        // but computes it in float for the film alone. An intermediate keeps a render with a kept glow bit-identical.
+        if a.halation > 0, negative.glowCache != nil, exposure.light !== negative.image {
+            exposure.light = exposure.light.insertingIntermediate(cache: true)
+        }
+        // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
+        // (`Kernels.printGrain`).
+        let glow =
+            a.halation > 0
+            ? try halationGlow(negative, scene: exposure.light, measured: measured, a, tuning: tuning) : nil
+        return (exposure, glow)
+    }
+
     /// The scene light the negative is exposed to: the developed light, or with a measured highlight energy map its true
     /// light (MOV-158), plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
     func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
-        try exposedScene(negative, measured: measuredHighlights(of: negative, a), a)
+        try exposure(of: negative, measured: measuredHighlights(of: negative, a), a).light
     }
 
-    private func exposedScene(_ negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> CIImage {
+    /// The scene light with the light leak, and as it was before it.
+    typealias Exposure = (light: CIImage, unleaked: CIImage)
+
+    private func exposure(of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> Exposure {
         let light = try measured.map(kernels.trueLight) ?? negative.image
-        guard a.lightLeak > 0 else { return light }
-        return try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation)
+        guard a.lightLeak > 0 else { return (light, light) }
+        return (try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation), light)
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
-    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
-    /// into the exposure and printer-light arguments. `exposed` is `exposedScene(negative, a)` when the caller has it.
+    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. `exposure` is the scene light under `a` when the
+    /// caller has it. A display-referred photo with a light leak has its own kernel, so renders without a leak are unchanged.
     func filmPrint(
-        _ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
+        _ negative: Negative, exposure: Exposure? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
     ) throws -> CIImage {
-        let scene = try exposed ?? exposedScene(negative, a)
+        let (scene, unleaked) = try exposure ?? self.exposure(of: negative, measured: measuredHighlights(of: negative, a), a)
         let extent = scene.extent
         let model = a.model
-        let film = model.kernelArguments(
-            lights: a.printerLights + model.ratingPrinterLights(stops: a.ratingStops), exposure: a.exposure + a.ratingStops,
-            saturation: a.printSaturation)
+        let film = a.filmArguments
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
         // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
+        func halation(_ amount: Double) -> [CIVector] {
+            Halation.kernelArguments(
+                for: model, amount: amount, backing: a.backing, maxReturn: maxReturn(for: negative, a), tuning: tuning)
+        }
+        if relative, a.lightLeak > 0 {
+            return try kernels.run(
+                kernels.filmSystemRelativeLeaked, extent,
+                [scene, negative.image, unleaked, glow ?? CIImage(color: .clear)] + film + ends
+                    + halation(glow == nil ? 0 : a.halation))
+        }
         guard let glow else {
             return try kernels.run(
                 relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent,
@@ -123,8 +144,7 @@ public final class Renderer: @unchecked Sendable {
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
             (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
-                + Halation.kernelArguments(
-                    for: model, amount: a.halation, backing: a.backing, maxReturn: maxReturn(for: negative, a), tuning: tuning))
+                + halation(a.halation))
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is
@@ -139,30 +159,38 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// `developed` fitted within `longestEdge` and materialized, with `clippedLight` attached if given (ENGINE.md).
-    public func preview(_ developed: Negative, longestEdge: CGFloat, clippedLight: ClippedLight? = nil) throws -> Negative {
+    public func preview(
+        _ developed: Negative, longestEdge: CGFloat, clippedLight: ClippedLight? = nil, atItsWhiteBalance: Bool = true
+    ) throws -> Negative {
         let preview = try materialize(resized(developed, longestEdge: longestEdge))
-        return try clippedLight.map { try attaching($0, to: preview) } ?? preview
+        return try clippedLight.map { try attaching($0, to: preview, atItsWhiteBalance: atItsWhiteBalance) } ?? preview
     }
 
-    /// A preview with `clippedLight` resized to it and its surround, without rendering the image again.
-    public func attaching(_ clippedLight: ClippedLight, to preview: Negative) throws -> Negative {
+    /// A preview with `clippedLight` and its surround resized to it, without rendering the image again. For light measured
+    /// at another white balance the surround is the preview's own: a held one can turn the estimate on or off (MOV-190).
+    public func attaching(_ clippedLight: ClippedLight, to preview: Negative, atItsWhiteBalance: Bool = true) throws -> Negative {
         guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
-        let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
-            var highlights = try kernels.clippedHighlights(
-                of: preview.image, clipLevel: clipLevel, light: try kernels.fitted(clippedLight.image, to: extent), keep: materialized)
-            highlights.fullSizeLight = clippedLight.image
-            return highlights
+        var highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
+            ClippedHighlights(
+                light: try materialized(try kernels.fitted(clippedLight.image, to: extent)),
+                surround: clippedLight.surround.stretched(to: extent), fullSizeLight: clippedLight.image)
+        }
+        if !atItsWhiteBalance {
+            highlights.surround = try kernels.surround(
+                of: highlights.light, scene: preview.image, clipLevel: clipLevel, keep: materialized)
         }
         return preview.with(image: preview.image, clippedHighlights: highlights, glowCache: HalationGlowCache())
     }
 
-    /// The clipped light of a full-size develop, kept at most `ClippedLight.longEdge` long; nil without a clip level.
+    /// The clipped light, kept at most `ClippedLight.longEdge` long, and surround of a full-size develop; nil without a clip level.
     public func measureClippedLight(of full: Negative) throws -> ClippedLight? {
         guard let clipLevel = full.clipLevel, clipLevel > 0 else { return nil }
         let light = try kernels.clippedLight(of: full.image, clipLevel: clipLevel)
         let scale = min(1, ClippedLight.longEdge / max(full.size.width, full.size.height))
         let kept = full.image.extent.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
-        return ClippedLight(image: try materialized(try kernels.fitted(light, to: kept)))
+        return ClippedLight(
+            image: try materialized(try kernels.fitted(light, to: kept)),
+            surround: try kernels.surround(of: light, scene: full.image, clipLevel: clipLevel, keep: materialized))
     }
 
     /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
@@ -198,40 +226,37 @@ public final class Renderer: @unchecked Sendable {
 
     public enum ExportFormat: String, CaseIterable, Codable, Sendable { case jpeg, heic }
 
-    /// Display P3 file with the look baked in; source metadata (GPS etc.) is not carried over. `comment`, the lab
-    /// build's settings (MOV-179), is written as the Exif user comment, the only metadata added.
-    public func export(_ image: CIImage, format: ExportFormat, quality: Double = 0.95, comment: String? = nil) throws -> Data {
+    /// Display P3 file with the look baked in. It carries only `metadata`, never the image's own properties
+    /// (MOV-126), and `comment`, the lab build's settings (MOV-179), as the Exif user comment.
+    public func export(
+        _ image: CIImage, format: ExportFormat, quality: Double = 0.95, comment: String? = nil, metadata: ExportMetadata = .empty
+    ) throws -> Data {
+        let properties = metadata.adding(comment: comment)
         switch format {
-        case .jpeg: return try jpegData(image, colorSpace: Self.outputSpace, quality: quality, comment: comment)
+        case .jpeg: return try jpegData(image, colorSpace: Self.outputSpace, quality: quality, properties: properties)
         case .heic:
             defer { context.clearCaches() }
             guard
                 let data = try? context.heif10Representation(
-                    of: image.settingProperties(Self.properties(comment: comment)), colorSpace: Self.outputSpace,
+                    of: image.settingProperties(properties), colorSpace: Self.outputSpace,
                     options: Self.options(quality: quality))
             else { throw EmulsionError.renderFailed }
             return data
         }
     }
 
-    /// A JPEG of `image` in `colorSpace`, with the image's properties replaced by `comment` alone: Core Image writes
+    /// A JPEG of `image` in `colorSpace`, with the image's properties replaced by `properties`: Core Image writes
     /// them into the file, and they survive the render, so the source's metadata (GPS included) would otherwise be
     /// carried over (MOV-126).
     /// Through the caching context, like every render that may hold a full-size RAW decode (MOV-147).
-    func jpegData(_ image: CIImage, colorSpace: CGColorSpace, quality: Double, comment: String? = nil) throws -> Data {
+    func jpegData(_ image: CIImage, colorSpace: CGColorSpace, quality: Double, properties: [String: Any] = [:]) throws -> Data {
         defer { context.clearCaches() }
         guard
             let data = context.jpegRepresentation(
-                of: image.settingProperties(Self.properties(comment: comment)), colorSpace: colorSpace,
+                of: image.settingProperties(properties), colorSpace: colorSpace,
                 options: Self.options(quality: quality))
         else { throw EmulsionError.renderFailed }
         return data
-    }
-
-    /// No properties, or only an Exif user comment.
-    private static func properties(comment: String?) -> [AnyHashable: Any] {
-        guard let comment else { return [:] }
-        return [kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifUserComment as String: comment]]
     }
 
     private static func options(quality: Double) -> [CIImageRepresentationOption: Any] {

@@ -12,6 +12,8 @@ import Testing
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["EMULSION_PERF"] != nil))
 struct RenderQueueProbe {
     private static let thumbnailPixels: CGFloat = 300
+    /// The same grid after a rotation: another cell size within one develop size.
+    private static let rotatedThumbnailPixels: CGFloat = 330
     private static let previewPixels: CGFloat = 1600
     private static let queuedThumbnails = 8
     /// 12 MP (4032 × 3024) and 48 MP (8064 × 6048) charts.
@@ -86,12 +88,12 @@ struct RenderQueueProbe {
 
         let relaunched = library.reopened().renderService
         let time = try await Self.clock.measure {
-            for url in urls { _ = try await relaunched.image(url, .init(), maxDimension: Self.thumbnailPixels) }
+            for url in urls { _ = try await relaunched.image(url, .init(), maxDimension: Self.rotatedThumbnailPixels) }
         }
         print(
             String(
-                format: "Relaunched library, %d 12 MP thumbnails: %d develops, %.0f ms", urls.count, await relaunched.developCount,
-                time / .milliseconds(1)))
+                format: "Relaunched and rotated library, %d 12 MP thumbnails: %d develops, %.0f ms", urls.count,
+                await relaunched.developCount, time / .milliseconds(1)))
     }
 
     @Test func previewCacheAtA5KWindow() async throws {
