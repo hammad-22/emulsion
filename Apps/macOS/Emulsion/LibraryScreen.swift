@@ -11,7 +11,9 @@ struct LibraryScreen: View {
     @State private var exporting = false
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var collection = Collection.all
-    @State private var selectedID: UUID?
+    @State private var selection = PhotoSelection()
+    @State private var pendingDeletion: Set<UUID> = []
+    @State private var savedToPhotos = false
     @State private var thumbnailWidth = 282.0
     @State private var oldestFirst = false
     @State private var session: EditSession?
@@ -50,14 +52,16 @@ struct LibraryScreen: View {
         }
     }
 
+    /// In the order shown.
     private var frames: [LibraryFrame] {
         let ratingValues = PhotoRatings.decode(ratings)
-        return store.photos.enumerated().compactMap { index, photo in
+        let newestFirst: [LibraryFrame] = store.photos.enumerated().compactMap { index, photo in
             guard collection.includes(photo, rating: ratingValues[photo.id, default: 0]) || photo.id == session?.photo.id else {
                 return nil
             }
             return LibraryFrame(photo: photo, number: store.photos.count - index, rating: ratingValues[photo.id, default: 0])
         }
+        return oldestFirst ? newestFirst.reversed() : newestFirst
     }
 
     var body: some View {
@@ -67,9 +71,9 @@ struct LibraryScreen: View {
             Group {
                 if let session {
                     PhotoEditor(
-                        session: session, frames: oldestFirst ? Array(frames.reversed()) : frames, copied: $copied,
+                        session: session, frames: frames, copied: $copied,
                         inspector: $inspector, strip: $strip, open: open,
-                        export: export,
+                        export: export, saveToPhotos: saveToPhotos, delete: { pendingDeletion = [session.photo.id] },
                         exporting: exporting, failure: $failure, rate: rate
                     )
                     .id(session.photo.id)
@@ -77,8 +81,9 @@ struct LibraryScreen: View {
                     welcome
                 } else {
                     LibraryContactSheet(
-                        title: collection.title, symbol: collection.symbol, frames: frames, selection: $selectedID,
-                        thumbnailWidth: $thumbnailWidth, oldestFirst: $oldestFirst, open: open, rate: rate)
+                        title: collection.title, symbol: collection.symbol, frames: frames, selection: $selection,
+                        thumbnailWidth: $thumbnailWidth, oldestFirst: $oldestFirst, open: open, rate: rate,
+                        delete: { pendingDeletion = $0 })
                 }
             }
             .navigationTitle(collection.title)
@@ -86,14 +91,14 @@ struct LibraryScreen: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     if session != nil {
-                        Button("Library", systemImage: "square.grid.2x2") { browse() }.keyboardShortcut("1")
+                        Button("Library", systemImage: "square.grid.2x2") { browse() }
                     }
                 }
                 ToolbarItem {
                     if busy || (exporting && session == nil) {
                         ProgressView().controlSize(.small)
                     } else {
-                        Button("Import Files", systemImage: "square.and.arrow.down") { importing = true }.keyboardShortcut("i")
+                        Button("Import Files", systemImage: "square.and.arrow.down") { importing = true }
                     }
                 }
             }
@@ -105,6 +110,27 @@ struct LibraryScreen: View {
             session = nil
         }
         .onChange(of: collection) { browse() }
+        .onChange(of: frames.map(\.id)) { _, shown in selection.keep(shown) }
+        .focusedSceneValue(\.libraryActions, actions)
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty, !busy else { return false }
+            importFiles(files)
+            return true
+        }
+        .confirmationDialog(
+            "Delete ^[\(pendingDeletion.count) photo](inflect: true)?",
+            isPresented: Binding {
+                !pendingDeletion.isEmpty
+            } set: {
+                if !$0 { pendingDeletion = [] }
+            }, presenting: pendingDeletion
+        ) { ids in
+            Button("Delete", role: .destructive) { delete(ids) }
+        } message: { _ in
+            Text("The original files and their edits are removed from Emulsion.")
+        }
+        .alert("Saved to Photos", isPresented: $savedToPhotos) {}
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             do { importFiles(try result.get()) } catch { failure = error.localizedDescription }
         }
@@ -169,7 +195,7 @@ struct LibraryScreen: View {
     private func open(_ photo: PhotoRecord) {
         guard photo.id != session?.photo.id else { return }
         session?.close()
-        selectedID = photo.id
+        selection.click(photo.id, in: frames.map(\.id))
         session = EditSession(photo: photo, store: store)
         columns = .detailOnly
     }
@@ -182,6 +208,47 @@ struct LibraryScreen: View {
         session?.close()
         session = nil
         columns = .all
+    }
+
+    private var actions: LibraryActions {
+        var actions = LibraryActions { importing = true }
+        if let session {
+            actions.showLibrary = browse
+            if !exporting {
+                actions.export = export
+                actions.saveToPhotos = saveToPhotos
+            }
+            actions.delete = { pendingDeletion = [session.photo.id] }
+        } else {
+            if !frames.isEmpty { actions.selectAll = { selection.selectAll(frames.map(\.id)) } }
+            if !selection.ids.isEmpty { actions.delete = { pendingDeletion = selection.ids } }
+        }
+        return actions
+    }
+
+    /// Deleting the open photo moves to the next one, or back to the library after the last.
+    private func delete(_ ids: Set<UUID>) {
+        if let session, ids.contains(session.photo.id) {
+            let index = frames.firstIndex { $0.id == session.photo.id } ?? 0
+            let neighbor = frames.dropFirst(index + 1).first ?? frames.prefix(index).last
+            if let neighbor { open(neighbor.photo) } else { browse() }
+        }
+        Task {
+            await store.delete(ids)
+            for id in ids where store.photo(id) == nil { rate(id, 0) }
+        }
+    }
+
+    private func saveToPhotos() {
+        guard let session else { return }
+        exporting = true
+        Task {
+            defer { exporting = false }
+            do {
+                try await session.saveToPhotos(format: .heic)
+                savedToPhotos = true
+            } catch { failure = error.localizedDescription }
+        }
     }
 
     private func export(_ format: Renderer.ExportFormat) {

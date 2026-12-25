@@ -12,6 +12,8 @@ struct PhotoEditor: View {
     let open: (PhotoRecord) -> Void
     @Environment(\.scenePhase) private var scenePhase
     let export: (Renderer.ExportFormat) -> Void
+    let saveToPhotos: () -> Void
+    let delete: () -> Void
     @State private var comparison = Comparison.edit
     @State private var zoom = 1.0
     let exporting: Bool
@@ -20,20 +22,14 @@ struct PhotoEditor: View {
     @State private var editScope = PreviewScope()
     @State private var originalScope = PreviewScope()
     @State private var loupe = false
-    @State private var audition: StockAudition?
+    @State private var audition: Audition?
+    @State private var holdsOriginal = false
     @State private var reset = false
     @FocusState private var viewerFocused: Bool
 
     private enum Comparison { case edit, original, both }
 
     private var index: Int { frames.firstIndex { $0.id == session.photo.id } ?? 0 }
-
-    private var preview: Adjustments {
-        guard let audition else { return session.adjustments }
-        var edit = session.adjustments.converted(to: audition.stock == nil ? .digicam : .film)
-        edit.stock = audition.stock ?? edit.stock
-        return edit
-    }
 
     var body: some View {
         HSplitView {
@@ -48,9 +44,9 @@ struct PhotoEditor: View {
                     RatingControl(rating: frames.first { $0.id == session.photo.id }?.rating ?? 0) { rate(session.photo.id, $0) }
                     Spacer()
                     if comparison != .original {
-                        Text("⌥ Drag for exposure").foregroundStyle(.secondary).font(.caption)
+                        Text("Hold for original  ·  ⌥ Drag for exposure").foregroundStyle(.secondary).font(.caption)
                     }
-                    TestStripButton(session: session).buttonStyle(.glass)
+                    TestStripButton(session: session).buttonStyle(.glass).disabled(comparison == .original)
                 }.padding(.horizontal, 18).padding(.bottom, 12)
                 if strip { filmstrip }
             }
@@ -73,8 +69,10 @@ struct PhotoEditor: View {
         .tint(Color.printAmber)
         .toolbar {
             ToolbarItemGroup {
-                LooksButton(session: session)
-                StampMenu(session: session, copied: $copied)
+                Group {
+                    LooksButton(session: session)
+                    StampMenu(session: session, copied: $copied)
+                }.disabled(comparison == .original)
                 Button("Reset Edits", systemImage: "arrow.counterclockwise") { reset = true }.disabled(!session.isEdited)
             }
             ToolbarItemGroup {
@@ -83,9 +81,14 @@ struct PhotoEditor: View {
             }
             ToolbarItem {
                 Menu("Export", systemImage: "square.and.arrow.up") {
-                    Button("Export JPEG…") { export(.jpeg) }.keyboardShortcut("e")
+                    Button("Export JPEG…") { export(.jpeg) }
                     Button("Export HEIC…") { export(.heic) }
+                    Divider()
+                    Button("Save to Photos", action: saveToPhotos)
                 }.disabled(exporting)
+            }
+            ToolbarItem {
+                Button("Delete Photo", systemImage: "trash", action: delete)
             }
         }
         .confirmationDialog("Reset all adjustments?", isPresented: $reset) {
@@ -147,17 +150,22 @@ struct PhotoEditor: View {
     private func canvas(original: Bool) -> some View {
         GeometryReader { proxy in
             ScrollView([.horizontal, .vertical]) {
-                RenderedPhoto(url: session.url, adjustments: preview, showsOriginal: original)
-                    .modifier(ViewerTools(scope: original ? originalScope : editScope, session: session, original: original, loupe: loupe))
-                    .frame(width: proxy.size.width * zoom, height: proxy.size.height * zoom)
-                    .accessibilityLabel(original ? "Original photo" : "Edited photo")
-                    .accessibilityAddTraits(.isImage)
-                    .onTapGesture(count: 2) { zoom = zoom == 1 ? 2 : 1 }
+                RenderedPhoto(
+                    url: session.url, adjustments: audition?.adjustments ?? session.adjustments, showsOriginal: original || holdsOriginal
+                )
+                .modifier(ViewerTools(scope: original ? originalScope : editScope, session: session, original: original, loupe: loupe))
+                .frame(width: proxy.size.width * zoom, height: proxy.size.height * zoom)
+                .modifier(HoldForOriginal(isHolding: $holdsOriginal, isEnabled: !original))
+                .accessibilityLabel(original || holdsOriginal ? "Original photo" : "Edited photo")
+                .accessibilityAddTraits(.isImage)
+                .onTapGesture(count: 2) { zoom = zoom == 1 ? 2 : 1 }
             }
             .defaultScrollAnchor(.center)
             .overlay(alignment: .topLeading) {
-                if let audition, !original {
-                    Text(audition.label)
+                if holdsOriginal, !original {
+                    Text("Original").padding(8).glassEffect().padding(8).allowsHitTesting(false)
+                } else if let audition, !original {
+                    Text("Preview · \(audition.name)")
                         .padding(8).glassEffect().padding(8).allowsHitTesting(false)
                 } else if comparison == .both {
                     Text(original ? "Original" : "Edit").font(.caption.bold()).padding(6)
@@ -200,5 +208,28 @@ struct PhotoEditor: View {
             .task { proxy.scrollTo(session.photo.id, anchor: .center) }
         }
     }
+}
 
+/// Press and hold the photo to see the original, as on iPhone.
+private struct HoldForOriginal: ViewModifier {
+    @Binding var isHolding: Bool
+    let isEnabled: Bool
+    @GestureState private var isPressed = false
+    /// Long enough that a double-click or an Option-drag doesn't flash the original.
+    private let holdDuration = 0.3
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(hold, isEnabled: isEnabled)
+            .onChange(of: isPressed) { _, isPressed in isHolding = isPressed }
+    }
+
+    private var hold: some Gesture {
+        LongPressGesture(minimumDuration: holdDuration)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($isPressed) { value, isPressed, _ in
+                // An Option-drag that starts slowly is changing exposure, not asking for the original.
+                if case .second(true, _) = value, !NSEvent.modifierFlags.contains(.option) { isPressed = true }
+            }
+    }
 }
