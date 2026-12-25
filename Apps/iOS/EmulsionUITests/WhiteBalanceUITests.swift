@@ -10,38 +10,38 @@ final class WhiteBalanceUITests: XCTestCase {
         if app.alerts.buttons["OK"].waitForExistence(timeout: 2) { app.alerts.buttons["OK"].tap() }
         let photo = app.photos.firstMatch
         guard photo.waitForExistence(timeout: 2) else { throw XCTSkip("Needs a RAW photo in the library.") }
-        photo.tap()
-        app.buttons["Adjust"].tap()
-        let ruler = app.otherElements[AccessibilityID.adjustmentRuler]
-        XCTAssertTrue(ruler.waitForExistence(timeout: 5))
-        app.buttons["Adjustment group"].tap()
+        app.openFirstPhoto()
+        _ = app.showAdjustments()
+        app.adjustmentPicker.tap()
         keepScreenshot(app, named: "WB 0 Adjustment groups")
-        guard app.buttons["White Balance"].waitForExistence(timeout: 2) else {
+        // The compact panel's menu picks the group, Duo's vertical panel's the control.
+        let whiteBalance = app.buttons.matching(NSPredicate(format: "label IN {'White Balance', 'Temperature'}")).firstMatch
+        guard whiteBalance.waitForExistence(timeout: 2) else {
             throw XCTSkip("The first photo isn't RAW: white balance doesn't apply to it.")
         }
-        app.buttons["White Balance"].tap()
+        whiteBalance.tap()
 
-        XCTAssertEqual(ruler.label, "Temperature")
-        let asShot = try XCTUnwrap(ruler.value as? String)
+        let temperature = app.ruler("Temperature")
+        XCTAssertTrue(temperature.waitForExistence(timeout: 5))
+        let asShot = try XCTUnwrap(temperature.value as? String)
         XCTAssertTrue(asShot.hasSuffix("kelvin"), "VoiceOver hears the unit: \(asShot)")
         let reset = app.buttons["Reset Edits"]
         XCTAssertFalse(reset.isEnabled, "As shot is not an edit")
         sleep(2)
         keepScreenshot(app, named: "WB 1 As shot")
 
-        drag(ruler, from: 0.3, to: 0.7)
-        XCTAssertNotEqual(ruler.value as? String, asShot)
+        temperature.scrub(by: -120)
+        XCTAssertNotEqual(temperature.value as? String, asShot)
         XCTAssertTrue(reset.isEnabled)
         sleep(2)
         keepScreenshot(app, named: "WB 2 Temperature lowered")
 
-        ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).doubleTap()
-        XCTAssertEqual(ruler.value as? String, asShot, "A double tap returns the ruler to as shot")
+        temperature.doubleTapRuler()
+        XCTAssertEqual(temperature.value as? String, asShot, "A double tap returns the ruler to as shot")
         XCTAssertFalse(reset.isEnabled, "Back at as shot the photo is unedited")
 
-        app.buttons["White Balance Tint"].tap()
-        XCTAssertEqual(ruler.label, "White Balance Tint")
-        drag(ruler, from: 0.7, to: 0.3)
+        let tint = app.selectRuler("White Balance Tint", in: "White Balance")
+        tint.scrub(by: 120)
         XCTAssertTrue(reset.isEnabled)
         sleep(2)
         keepScreenshot(app, named: "WB 3 Tint raised")
@@ -49,7 +49,7 @@ final class WhiteBalanceUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        XCTAssertEqual(ruler.label, "White Balance Tint", "The panel keeps its group when the layout changes")
+        XCTAssertTrue(tint.exists, "The panel keeps its ruler when the layout changes")
         keepScreenshot(app, named: "WB 4 Landscape")
         XCUIDevice.shared.orientation = .portrait
         reset.tap()
@@ -72,11 +72,5 @@ final class WhiteBalanceUITests: XCTestCase {
         XCTAssertEqual(tint.value as? String, "+8")
         keepScreenshot(app, named: "WB 5 Inspector")
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
-    }
-
-    @MainActor
-    private func drag(_ ruler: XCUIElement, from start: CGFloat, to end: CGFloat) {
-        ruler.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.7))
-            .press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.7)))
     }
 }
