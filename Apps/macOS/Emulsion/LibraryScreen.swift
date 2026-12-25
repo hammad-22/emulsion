@@ -217,6 +217,7 @@ struct LibraryScreen: View {
             actions.showLibrary = browse
             if !exporting {
                 actions.export = export
+                if session.hasNegative { actions.exportForGrading = export }
                 actions.saveToPhotos = saveToPhotos
             }
             actions.delete = { pendingDeletion = [session.photo.id] }
@@ -252,17 +253,18 @@ struct LibraryScreen: View {
         }
     }
 
-    private func export(_ format: Renderer.ExportFormat) {
+    private func export(_ kind: PhotoExport) {
         guard let session else { return }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [format == .jpeg ? .jpeg : .heic]
+        panel.allowedContentTypes = [kind.contentType]
+        if let note = kind.note { panel.message = note }
         panel.nameFieldStringValue = "Emulsion-\(session.photo.id.uuidString.prefix(8))"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         exporting = true
         Task { [adjustments = session.adjustments] in
             defer { exporting = false }
             do {
-                let data = try await renderer.export(session.url, adjustments, format: format)
+                let data = try await kind.data(of: session.url, adjustments, from: renderer)
                 try await Self.write(data, to: url)
             } catch { failure = error.localizedDescription }
         }

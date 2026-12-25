@@ -287,6 +287,10 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
+A failed measurement is an error and is never saved (MOV-224). Before that it was saved as 0, which
+is also a real value (files without a gain table), so a saved 0 without `failuresAreErrors` is
+measured once more and saved again.
+
 ## Adjustments defaults
 
 Grain seeds are whole numbers below 1024: small whole numbers keep float precision exact in the grain
@@ -343,9 +347,9 @@ warmer, the way Warmth does.
   relaunched library shows them without developing every visible photo again; the system may
   delete the folder when space is short.
 - A file's name covers the photo (its URL) and, hashed, its file's size and modification date, the
-  whole edit and the size, so any change misses instead of showing a stale thumbnail. A folder per
-  build (app version and executable), so a new engine never shows an old build's renders; other
-  builds' folders are removed on the first write.
+  whole edit and the rendered size (`RenderService.previewDimension`), so any change misses instead
+  of showing a stale thumbnail. A folder per build (app version and executable), so a new engine
+  never shows an old build's renders; other builds' folders are removed on the first write.
 - Bounded at `byteLimit`: past it, the least recently shown files (by modification date, touched on
   every read) are deleted down to three quarters of it.
 - JPEG at quality 0.9 is a deliberate, artistic trade: a stored thumbnail is not bit-identical to a

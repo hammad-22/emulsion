@@ -4,6 +4,8 @@ public enum EmulsionError: LocalizedError, Equatable {
     case unsupportedPhoto, unsupportedVideoFormat, renderFailed, kernelsMissing
     /// A stock the engine can't print with; the reason (developer English) is `failureReason`.
     case invalidStock(String)
+    /// A film scan file that can't be read; the reason (developer English) is `failureReason`.
+    case unreadableScan(String)
     case libraryUnreadable, librarySaveFailed, libraryDeleteFailed, lockedCaptureImportFailed
     case invalidRecipe, recipeVersionUnsupported, recipeModelUnsupported, recipesUnreadable, recipeSaveFailed
     case unreadableHighlightEnergyMap
@@ -35,6 +37,7 @@ public enum EmulsionError: LocalizedError, Equatable {
         case .renderFailed: return String(localized: "The photo couldn't be rendered.", bundle: .module)
         case .kernelsMissing: return String(localized: "Emulsion's image kernels are missing from the app bundle.", bundle: .module)
         case .invalidStock: return String(localized: "This film stock can't be used.", bundle: .module)
+        case .unreadableScan: return String(localized: "This film scan can't be read.", bundle: .module)
         case .libraryUnreadable:
             return String(
                 localized:
@@ -52,8 +55,10 @@ public enum EmulsionError: LocalizedError, Equatable {
     }
 
     public var failureReason: String? {
-        guard case .invalidStock(let reason) = self else { return nil }
-        return reason
+        switch self {
+        case .invalidStock(let reason), .unreadableScan(let reason): return reason
+        default: return nil
+        }
     }
 
     /// Description and failure reason together, for logs and developer tools.

@@ -42,6 +42,8 @@ struct CameraControls: View {
 
     private var recipe: some View {
         RecipeButton(recipe: model.recipe, isShowingRecipes: isShowingRecipes, toggle: toggleRecipes)
+            // The recipes would open behind the pause message.
+            .disabled(toggleRecipes != nil && model.visibleInterruption != nil)
     }
 
     private var library: some View {

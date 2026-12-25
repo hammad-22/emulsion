@@ -174,7 +174,7 @@ public final class PhotoStore {
 
     func restoreExposureAnchors(of photos: [PhotoRecord]) {
         for photo in photos {
-            if let anchor = photo.exposureAnchor { renderService.restoreExposureAnchor(anchor, for: url(for: photo)) }
+            if let anchor = photo.exposureAnchor, anchor.isReliable { renderService.restoreExposureAnchor(anchor, for: url(for: photo)) }
         }
     }
 
