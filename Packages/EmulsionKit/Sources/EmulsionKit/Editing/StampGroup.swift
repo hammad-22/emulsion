@@ -24,6 +24,7 @@ extension EditSession {
             edit.warmth = source.warmth
             edit.tint = source.tint
             edit.color = source.color
+            edit.colorMixer = source.colorMixer
         }
         if groups.contains(.texture) {
             edit.grain = source.grain

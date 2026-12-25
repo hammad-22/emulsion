@@ -945,3 +945,20 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
+
+# Color mixer (EmulsionCore)
+
+## ColorMixer
+
+- **Band centers** (`Band.centerDegrees`, OKLab hue): **artistic**. sRGB red, yellow, green, cyan, blue
+  and magenta compute to 29°, 110°, 143°, 195°, 264° and 328°; the centers stay near them, with orange
+  at 50° so it sits on the ColorChecker's published skin patches (44° dark, 46° light) and blue at 255°
+  for skies (the ColorChecker's blue sky is at 258°).
+- **Reach, strengths and fades** (`hueReach` 0.35, `luminanceStops` 1, `neutralChroma` 0.08): **artistic**.
+  Below 0.5 the hue curve alone keeps opposed neighbors in order, but restoring a color's purity after the
+  turn shifts its OKLab hue a little. Over all 256 settings with every hue at an end, the lowest slope of
+  output over input hue at chroma/lightness 0.2 is 0.05 at a reach of 0.35, −0.01 at 0.4 and −0.06 at 0.45
+  (**measured**, lightness 0.6). Published light skin is at chroma/lightness
+  0.085, just past the fade.
+- **`steepestSlope`** 2: below the 3 that keeps a cubic monotone (Fritsch and Carlson, 1980), so opposed
+  hues are squeezed but never merged.

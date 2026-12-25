@@ -21,16 +21,17 @@ extension Renderer {
     /// The clipped-highlight estimate halation reads, if the edit uses it: from a preview's attached clipped highlights,
     /// else the clipped scene's own (never the leak's). With a measured map it only raises the map's lower bounds
     /// (MOV-158).
-    private func clippedHighlightEstimate(
+    func clippedHighlightEstimate(
         _ negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments
     ) throws -> (energy: SIMD4<Double>, highlights: ClippedHighlights)? {
         guard a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         else { return nil }
-        let highlights =
+        var highlights =
             try negative.clippedHighlights
             ?? kernels.clippedHighlights(
                 of: measured?.clippedScene ?? negative.image, clipLevel: clipLevel, light: measured?.light)
+        highlights.colorMixer = a.colorMixer
         return (energy, highlights)
     }
 }
