@@ -148,7 +148,11 @@ public struct FilmModel: Sendable, Equatable {
         let halated = Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero), layerReturn: k)
         // The light the layers see, with the halation's change of exposure (for chroma retention).
         let s = light + inverseSensitivity * simd_max(halated - exposure, .zero)
-        let perLayer = system(logExposure: Self.logExposure(halated), lights: lights)
+        return retained(system(logExposure: Self.logExposure(halated), lights: lights), light: s, lights: lights)
+    }
+
+    /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention.
+    func retained(_ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         let m = max(s.max(), Self.layerExposureFloor)
         let stops = log2(m / 0.18)
         let white = Self.retentionWhiteShare(stops: stops)
@@ -209,7 +213,11 @@ public struct FilmModel: Sendable, Equatable {
 
     /// The photochemical chain from the layers' log exposure.
     func system(logExposure: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
-        let dNeg = negativePrintingDensity(logExposure)
+        printed(density: negativePrintingDensity(logExposure), lights: lights)
+    }
+
+    /// The print of a negative of printing density `dNeg` above its minimum.
+    func printed(density dNeg: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         // More negative density → less light reaches the print.
         let logP = printerLights + lights - dNeg
         let dPrint = printDyes * printDensity(logP)

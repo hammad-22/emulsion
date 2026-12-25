@@ -76,7 +76,7 @@ struct DyeSetDataTests {
         let runs = try (0..<2).map { _ in
             let out = FileManager.default.temporaryDirectory.appending(path: "emulsion-dyes-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: out) }
-            _ = try FitTool.perform(.dyes(.init(stock: Self.stock, out: out, standards: Self.standardsDirectory)))
+            _ = try FitTool.perform(.dyes(.init(shared: .init(stock: Self.stock, out: out, standards: Self.standardsDirectory))))
             return try ["dye-set.json", "dye-set.md", "neutral-scale.csv"].map {
                 try Data(contentsOf: out.appending(path: "\(Self.stock).\($0)"))
             }

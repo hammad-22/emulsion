@@ -7,6 +7,8 @@ public enum EmulsionError: LocalizedError, Equatable {
     case libraryUnreadable, librarySaveFailed, libraryDeleteFailed, lockedCaptureImportFailed
     case invalidRecipe, recipeVersionUnsupported, recipeModelUnsupported, recipesUnreadable, recipeSaveFailed
     case unreadableHighlightEnergyMap
+    /// The edit has no simulated negative to export: a non-film process, or a finished picture printed relative to itself.
+    case noNegativeToExport
     /// A map stored in a format this version no longer renders (MOV-158: version 1 held stops over Apple's rebuilt
     /// clipped light); measure the photo again.
     case outdatedHighlightEnergyMap
@@ -16,6 +18,8 @@ public enum EmulsionError: LocalizedError, Equatable {
             return String(localized: "This photo's highlight measurement is from an older version and is measured again.", bundle: .module)
         case .unreadableHighlightEnergyMap:
             return String(localized: "This photo's highlight measurement couldn't be read.", bundle: .module)
+        case .noNegativeToExport:
+            return String(localized: "Only RAW and log photos with a film look have a negative to export.", bundle: .module)
         case .invalidRecipe: return String(localized: "This look file is invalid or contains unsupported adjustments.", bundle: .module)
         case .recipeVersionUnsupported:
             return String(localized: "This look uses an unsupported file version. Try updating Emulsion.", bundle: .module)

@@ -10,26 +10,26 @@ extension Color {
 /// Stock specimens use a fixed base development so slider drags only render the main viewer.
 struct StockShelf: View {
     let session: EditSession
-    @Binding var audition: StockAudition?
+    @Binding var audition: Audition?
 
     var body: some View {
         HStack(spacing: 8) {
-            specimen("Daylight", detail: "Film", stock: .standard)
-            specimen("Tungsten", detail: "Film", stock: .tungsten)
-            specimen("Digicam", detail: "Digital", stock: nil)
+            specimen(String(localized: "Daylight"), detail: "Film", stock: .standard)
+            specimen(String(localized: "Tungsten"), detail: "Film", stock: .tungsten)
+            specimen(String(localized: "Digicam"), detail: "Digital", stock: nil)
         }
         .environment(\.previewScope, nil)
         .onDisappear { audition = nil }
     }
 
-    private func specimen(_ title: LocalizedStringKey, detail: LocalizedStringKey, stock: FilmStockChoice?) -> some View {
+    private func specimen(_ title: String, detail: LocalizedStringKey, stock: FilmStockChoice?) -> some View {
         let current = session.adjustments
         let selected = current.process == .digicam ? stock == nil : stock == current.stock
         var base = Adjustments.defaults(for: stock == nil ? .digicam : .film)
         base.stock = stock ?? .standard
+        var edit = current.converted(to: stock == nil ? .digicam : .film)
+        edit.stock = stock ?? edit.stock
         return Button {
-            var edit = current.converted(to: stock == nil ? .digicam : .film)
-            if let stock { edit.stock = stock }
             session.adjustments = edit
             audition = nil
         } label: {
@@ -53,19 +53,17 @@ struct StockShelf: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { hovering in
-            if hovering, !selected { audition = StockAudition(stock: stock) } else if audition?.stock == stock { audition = nil }
+            if hovering, !selected {
+                audition = Audition(name: title, adjustments: edit)
+            } else if audition?.name == title {
+                audition = nil
+            }
         }
     }
 }
 
-struct StockAudition {
-    let stock: FilmStockChoice?
-
-    var label: LocalizedStringKey {
-        switch stock {
-        case .standard: "Preview · Daylight"
-        case .tungsten: "Preview · Tungsten"
-        case nil: "Preview · Digicam"
-        }
-    }
+/// An edit shown in the viewer while the pointer rests on its swatch; the photo's own edit doesn't change.
+struct Audition {
+    let name: String
+    let adjustments: Adjustments
 }
