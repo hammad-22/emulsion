@@ -215,7 +215,8 @@ struct MeasuredHalationTests {
         let trueLight = try Self.kernels.trueLight(measured)
         let combined = Fixtures.linear(
             try Self.kernels.measuredHalationSource(of: trueLight, measured, exposure: exposure, estimate: (energy, highlights)))
-        let m = Fixtures.linear(try Self.kernels.run(Self.kernels.halationSource, image.extent, [trueLight] + exposure))
+        let halationLight = try Self.kernels.halationLight(of: trueLight, measured)
+        let m = Fixtures.linear(try Self.kernels.run(Self.kernels.halationSource, image.extent, [halationLight] + exposure))
         let e = Fixtures.linear(try Self.kernels.estimatedHalationSource(of: image, (energy, highlights), exposure: exposure))
         let lamp = try #require(scene.regions.first { $0.name.hasPrefix("lamp r8") })
         var (worst, flagged, estimateWins) = (0.0, 0, 0)

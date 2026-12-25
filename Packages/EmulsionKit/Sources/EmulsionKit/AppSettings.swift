@@ -20,6 +20,7 @@ public final class AppSettings {
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
         static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
         static let captureFormat = "captureFormat", showsContactSheet = "showsContactSheet"
+        static let includeLocationOnExport = "includeLocationOnExport"
     }
 
     public var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
@@ -28,6 +29,10 @@ public final class AppSettings {
     public var captureFormat: CaptureFormatChoice { didSet { defaults.set(captureFormat.rawValue, forKey: Key.captureFormat) } }
     /// The library as a contact sheet of rolls (`PhotoRoll`) instead of one grid.
     public var showsContactSheet: Bool { didSet { defaults.set(showsContactSheet, forKey: Key.showsContactSheet) } }
+    /// Whether exported photos include the original file's GPS location (MOV-91); off by default (MOV-126).
+    public var includeLocationOnExport: Bool {
+        didSet { defaults.set(includeLocationOnExport, forKey: Key.includeLocationOnExport) }
+    }
     /// A snapshot, so it survives the recipe being deleted from the saved looks.
     public var recipe: Recipe { didSet { defaults.set(try? recipe.encoded(), forKey: Key.recipe) } }
 
@@ -59,6 +64,7 @@ public final class AppSettings {
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic
         showsContactSheet = defaults.bool(forKey: Key.showsContactSheet)
+        includeLocationOnExport = defaults.bool(forKey: Key.includeLocationOnExport)
         recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
         renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
     }

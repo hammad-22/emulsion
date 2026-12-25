@@ -48,6 +48,16 @@ struct AppSettingsTests {
 
         #expect(library.reopenedSettings().captureFormat == .automatic)
     }
+
+    @Test func includeLocationOnExportIsOffByDefaultAndPersists() {
+        let library = TestLibrary()
+        #expect(!library.settings.includeLocationOnExport)
+
+        library.settings.includeLocationOnExport = true
+
+        #expect(library.reopenedSettings().includeLocationOnExport)
+        #expect(library.settingsDefaults.bool(forKey: "includeLocationOnExport"))
+    }
 }
 
 @MainActor

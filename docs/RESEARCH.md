@@ -68,7 +68,7 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 | Output | Display P3 stills: JPEG (8-bit) and HEIC (10-bit) | Wide-gamut iPhone output |
 
 **Measured** (synthetic images, Mac GPU):
-- The GPU result matches the reference math within 0.6 of one 8-bit step, but only for mildly saturated colors. The gamut-mapping step (`fitP3`) has no reference implementation yet.
+- The GPU result matches the reference math within 0.6 of one 8-bit step, for mildly saturated colors. The gamut-mapping step (`fitP3`) is checked on its own against a double-precision reference (`GamutFitTests`).
 - Gray stays near-neutral (OKLab chroma < 0.03) from −6 to +6 stops, and exactly neutral at mid-gray.
 - Every camera log decodes its published mid-gray code to 0.18 within 0.02%. Apple Log and LogC4 are checked by round-trip.
 - Render times (Apple M4 Max, 32-core GPU; warm medians, render plus readback, no encoding): about 4–7 ms at 1600×1200, 19–20 ms at 12 MP, 92–96 ms at 48 MP.

@@ -5,7 +5,7 @@ import SwiftUI
 
 struct GradeInspector: View {
     @Bindable var session: EditSession
-    @Binding var audition: StockAudition?
+    @Binding var audition: Audition?
     /// False while only the original is shown, so nothing changes out of sight.
     let isEditable: Bool
     @State private var filmLab = false
@@ -17,6 +17,7 @@ struct GradeInspector: View {
             ScrollView {
                 VStack(spacing: 14) {
                     StockShelf(session: session, audition: $audition)
+                    LookShelf(session: session, audition: $audition)
                     ForEach(AdjustmentGroup.available(whiteBalanceAsShot: session.asShotWhiteBalance)) { group in
                         Divider()
                         AdjustmentSection(session: session, group: group)
@@ -82,7 +83,6 @@ private struct AdjustmentSection: View {
                         display: group == .whiteBalance ? control.formatted(value.wrappedValue) : nil, colors: track(control))
                     if let label = control.shuffleAccessibilityLabel, control.canShuffle(session.adjustments) {
                         Button(label, systemImage: "shuffle") { session.adjustments = control.shuffled(session.adjustments) }
-                            .disabled(!control.canShuffle(session.adjustments))
                     }
                 }
             }.padding(.top, 8)
