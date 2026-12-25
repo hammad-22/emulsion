@@ -1,0 +1,70 @@
+import CoreImage
+import EmulsionFixtures
+import Foundation
+import Testing
+
+@testable import EmulsionCore
+
+/// The editor preview's clipped-highlight glow against the export's at the as-shot and other white balances (MOV-190),
+/// on a synthetic DNG: five clipped lamps on mid-gray, which 3000 K's blue gain puts on the lit surround's slope.
+@Suite(.serialized)
+struct PreviewExportGlowTests {
+    private static let look: Adjustments = {
+        var look = Adjustments.neutral
+        (look.halation, look.backing, look.highlightEnergyStops) = (1, .unbacked, 4)
+        return look
+    }()
+    /// The preview's added glow within this share of the export's, in layer exposure and in display red excess.
+    private static let glowTolerance = 0.02
+    private static let rimTolerance = 0.05
+
+    @Test(arguments: [nil, 5000, 3000] as [Double?])
+    func previewGlowMatchesTheExports(kelvin: Double?) throws {
+        let scene = HighlightTruthScenes.colorChartLamps().upsampled(by: 2)
+        let data = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
+        let whiteBalance = kelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
+        let renderer = EmulsionTestCase.sharedRenderer
+        let export = try renderer.developer.develop(data, whiteBalance: whiteBalance)
+        let edge = CGFloat(scene.width / 2)
+        let decoder = try #require(
+            renderer.developer.rawDecoder(data, maxDimension: edge, exposureAnchorStops: export.exposureAnchorStops))
+        let preview = try renderer.preview(
+            decoder.negative(whiteBalance: whiteBalance), longestEdge: edge, clippedLight: renderer.measureClippedLight(of: export))
+
+        let glow = (preview: try Self.addedGlow(preview), export: try Self.addedGlow(export))
+        let rim = (preview: try Self.addedRedExcess(preview), export: try Self.addedRedExcess(export))
+        let gaps = (glow: glow.preview / glow.export - 1, rim: rim.preview / rim.export - 1)
+        print(
+            String(
+                format: "MOV-190 %@: glow preview %.1f export %.1f (%+.2f%%), red excess %.1f %.1f (%+.2f%%)",
+                kelvin.map { "\(Int($0)) K" } ?? "as shot", glow.preview, glow.export, 100 * gaps.glow, rim.preview, rim.export,
+                100 * gaps.rim))
+        #expect(glow.export > 0 && abs(gaps.glow) < Self.glowTolerance, "glow \(glow)")
+        #expect(rim.export > 0 && abs(gaps.rim) < Self.rimTolerance, "red excess \(rim)")
+    }
+
+    /// The red layer exposure the estimate adds to the glow, summed over the frame, per share of the frame's area.
+    private static func addedGlow(_ negative: Negative) throws -> Double {
+        let kernels = EmulsionTestCase.kernels
+        let clipLevel = try #require(negative.clipLevel)
+        let energy = try #require(Halation.highlightEnergy(stops: look.highlightEnergyStops, clipLevel: clipLevel))
+        let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: negative.image, clipLevel: clipLevel)
+        func mean(_ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?) throws -> Double {
+            let glow = try kernels.halationGlow(
+                of: negative.image, model: look.model, saturation: look.printSaturation, estimate: estimate)
+            return EmulsionTestCase.mean(Fixtures.linear(glow).map(\.x))
+        }
+        return try (mean((energy, highlights)) - mean(nil)) * 1000
+    }
+
+    /// The red excess the estimate adds to the render, mean display codes × 1000, before any JPEG coding.
+    private static func addedRedExcess(_ negative: Negative) throws -> Double {
+        var plain = look
+        plain.highlightEnergyStops = 0
+        func mean(_ look: Adjustments) throws -> Double {
+            EmulsionTestCase.mean(
+                EmulsionTestCase.codes(try EmulsionTestCase.sharedRenderer.render(negative, look)).map(HalationRim.redExcess))
+        }
+        return try (mean(look) - mean(plain)) * 1000
+    }
+}
