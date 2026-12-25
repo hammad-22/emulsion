@@ -79,13 +79,14 @@ public final class EditSession {
     }
 
     /// Develops at full resolution with the current edit and adds the result to Photos.
-    public func saveToPhotos(format: Renderer.ExportFormat) async throws {
-        try await PhotoLibrarySaver.save(exportData(format: format))
+    public func saveToPhotos(format: Renderer.ExportFormat, includeLocation: Bool = false) async throws {
+        try await PhotoLibrarySaver.save(exportData(format: format, includeLocation: includeLocation))
     }
 
     /// What `saveToPhotos` adds to Photos.
-    func exportData(format: Renderer.ExportFormat) async throws -> Data {
-        try await store.renderService.export(url, adjustments, format: format, tuning: exportTuning)
+    func exportData(format: Renderer.ExportFormat, includeLocation: Bool = false) async throws -> Data {
+        try await store.renderService.export(
+            url, adjustments, format: format, tuning: exportTuning, includeLocation: includeLocation)
     }
 
     private func scheduleSave() {
