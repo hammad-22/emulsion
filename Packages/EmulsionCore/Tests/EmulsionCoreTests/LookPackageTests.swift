@@ -98,6 +98,23 @@ import simd
                 == Self.cube(.neutral, from: .appleLog, to: .rec709, size: 33).values)
     }
 
+    /// The color mixer works on one pixel's color, so a look that uses it keeps it in the LUT.
+    @Test func theColorMixerIsInTheLUT() throws {
+        let mixed = RegressionCase.adjust {
+            $0.colorMixer[.orange] = .init(hue: 0.3, saturation: -0.4, luminance: 0.2)
+            $0.colorMixer[.blue] = .init(hue: -0.4, saturation: 0.3, luminance: -0.6)
+        }
+        let signals = Self.light.map { Self.signal($0, in: .arriLogC3) }
+        let direct = try Self.direct(signals, mixed, from: .arriLogC3)
+        let largest = { (look: Adjustments) in
+            let lut = try Self.cube(look, from: .arriLogC3, to: .displayP3, size: 65)
+            return zip(signals, direct).map { ColorDifference.deltaE2000(displayP3: lut.apply($0 * 1023), $1) }.max() ?? .infinity
+        }
+        let (withMixer, withoutMixer) = (try largest(mixed), try largest(.neutral))
+        #expect(withMixer < 2.5, "\(withMixer)")
+        #expect(withoutMixer > 5, "\(withoutMixer)")
+    }
+
     @Test func digicamLooksAndDisplayInputsHaveNoLUT() {
         #expect(!Self.filmLooks.contains { $0.adjustments.process == .digicam })
         let digicam = RegressionCase.adjust { $0.process = .digicam }
