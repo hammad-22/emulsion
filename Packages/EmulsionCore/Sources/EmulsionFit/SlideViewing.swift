@@ -7,7 +7,7 @@ struct SlideViewing: Codable, Sendable, Equatable {
         var kelvin: Double {
             switch self {
             case .lightTable: 5000
-            case .tungstenProjector: 3200
+            case .tungstenProjector: PlanckianIlluminant.studioTungstenCCT
             case .xenonProjector: 5400
             }
         }
