@@ -161,6 +161,39 @@ The digicam process's kernels (`Kernels/Digicam.ci.metal`) are linked into the s
 film kernels (`Tools/build-kernels.sh`). Each property is named like its Metal function, without the
 `digicam` prefix.
 
+# Film scans (EmulsionCore)
+
+## ADXEncoding
+
+Printing density above the film base (Academy Printing Density minus its minimum) as integer codes,
+all sourced from SMPTE ST 2065-3:2020
+(<https://pub.smpte.org/doc/st2065-3/20200909-pub/st2065-3-2020.pdf>):
+
+- **Base 95 / 1520, 500 / 8000 codes per unit density, k = (1.00, 0.92, 0.95)** for red, green, blue:
+  Eqs. 1–2. ADX10 therefore tops out at 1.856 / 2.017 / 1.954 density.
+- **Rounding**: the standard's ROUND is floor(x + 0.5), so halves round up, also below zero. Reducing
+  ADX16 to ADX10 instead sends halves to the even code (Eq. 4); widening multiplies by 16 (Eq. 3).
+- Codes below the base are valid. They decode to negative density, which is kept.
+- No matrix is applied: decoded values are channel-dependent density, what the print film sees.
+- Decode in `Double` or `Float`. Half floats are too coarse for 16-bit codes.
+
+## DPXFormat
+
+Header offsets and codes are sourced from SMPTE ST 268-1:2014
+(<https://pub.smpte.org/pub/st268/st0268-2014_stable2015.pdf>). `DPXImage` reads one R, G, B element
+(descriptor 50), 10-bit filled by method A or 16-bit, in either byte order; a second element is a matte
+and is ignored. Everything else is rejected with a reason.
+
+- **Padding bits**: in a 10-bit word the two padding bits are the lowest (Table 7) and red is on top.
+- **Byte order**: `SDPX` in the file's own order. A 10-bit word is swapped as 32 bits, a 16-bit sample
+  as 16 bits. The 16-bit case is our reading of "packed sequentially"; no real little-endian scan has
+  been checked.
+- **Rows** start on a 32-bit word. The header's end-of-line padding is added before rounding up to a
+  word, so it does not matter whether a file counts the alignment bytes there.
+- **ADX** is 13 in both the transfer and colorimetric fields (Table 7). It is a hint: we have no
+  sample showing that scanners fill it in.
+- **Untrusted input**: a file is read only when its real length holds every row its header promises.
+
 # Test fixtures (EmulsionFixtures)
 
 ## SyntheticDNG
