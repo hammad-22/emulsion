@@ -38,7 +38,7 @@ struct RAWDecoderTests {
         let untouched = try #require(CIRAWFilter(imageData: data, identifierHint: Developer.dngTypeIdentifier))
         Developer.bypassAppleRendering(untouched)
         let reference = Developer.normalized(try #require(untouched.outputImage))
-        let decoder = try #require(Self.developer.rawDecoder(data, maxDimension: nil, anchor: .none))
+        let decoder = try #require(try Self.developer.rawDecoder(data, maxDimension: nil, anchor: .none))
 
         #expect(Self.worstDifference(try decoder.decode(whiteBalance: nil).image, reference) == 0)
         let moved = try decoder.decode(whiteBalance: Self.tungsten)
@@ -50,7 +50,7 @@ struct RAWDecoderTests {
     @Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, 256] as [CGFloat?])
     func everyWhiteBalanceMatchesADevelopFromTheFile(mosaic: SyntheticDNG.Mosaic, maxDimension: CGFloat?) throws {
         let data = Self.file(mosaic)
-        let decoder = try #require(Self.developer.rawDecoder(data, maxDimension: maxDimension))
+        let decoder = try #require(try Self.developer.rawDecoder(data, maxDimension: maxDimension))
         for whiteBalance in Self.whiteBalances {
             let kept = try decoder.negative(whiteBalance: whiteBalance)
             let fresh = try Self.developer.develop(data, maxDimension: maxDimension, whiteBalance: whiteBalance)
@@ -66,7 +66,7 @@ struct RAWDecoderTests {
     }
 
     @Test func theAnchorIsMeasuredOnceAndKeptAcrossWhiteBalances() throws {
-        let decoder = try #require(Self.developer.rawDecoder(Self.file(.bayerRGGB)))
+        let decoder = try #require(try Self.developer.rawDecoder(Self.file(.bayerRGGB)))
         let anchor = decoder.exposureAnchorStops
         #expect(abs(anchor - 2) < 0.01, "a ×4 gain table is 2 stops, measured \(anchor)")
         #expect(try decoder.negative(whiteBalance: Self.tungsten).exposureAnchorStops == anchor)
@@ -74,14 +74,14 @@ struct RAWDecoderTests {
     }
 
     @Test func aGivenAnchorIsUsedInsteadOfMeasuring() throws {
-        let decoder = try #require(Self.developer.rawDecoder(Self.file(.linearRGB), exposureAnchorStops: 1.25))
+        let decoder = try #require(try Self.developer.rawDecoder(Self.file(.linearRGB), exposureAnchorStops: 1.25))
         #expect(decoder.exposureAnchorStops == 1.25)
         #expect(try decoder.negative().exposureAnchorStops == 1.25)
     }
 
     @Test func aPhotoThatIsNotRAWHasNoDecoderOrAsShotWhiteBalance() throws {
         let jpeg = try EmulsionTestCase.sharedRenderer.export(SceneFixtures.flat(0.18, width: 64, height: 64), format: .jpeg)
-        #expect(Self.developer.rawDecoder(jpeg) == nil)
+        #expect(try Self.developer.rawDecoder(jpeg) == nil)
         #expect(Developer.asShotWhiteBalance(of: jpeg) == nil)
     }
 

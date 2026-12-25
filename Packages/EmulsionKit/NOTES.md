@@ -265,6 +265,10 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
+A failed measurement is an error and is never saved (MOV-224). Before that it was saved as 0, which
+is also a real value (files without a gain table), so a saved 0 without `failuresAreErrors` is
+measured once more and saved again.
+
 ## Adjustments defaults
 
 Grain seeds are whole numbers below 1024: small whole numbers keep float precision exact in the grain
