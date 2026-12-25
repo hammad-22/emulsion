@@ -116,4 +116,12 @@
             }
         }
     }
+
+    extension AVCaptureSession {
+        /// Multitasking access only takes effect if set before the start. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
+        func startRunningBesideOtherApps() {
+            if isMultitaskingCameraAccessSupported { isMultitaskingCameraAccessEnabled = true }
+            startRunning()
+        }
+    }
 #endif
