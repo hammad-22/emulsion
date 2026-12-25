@@ -6,8 +6,10 @@ import SwiftUI
 
 struct CameraContent: View {
     let model: CameraModel
-    @Binding var showsLibrary: Bool
+    let showsLibrary: Bool
     let transition: Namespace.ID
+    let openLibrary: () -> Void
+    let openLatestPhoto: () -> Void
 
     @Environment(PhotoStore.self) private var store
     @Environment(RecipeStore.self) private var savedLooks
@@ -68,7 +70,9 @@ struct CameraContent: View {
         case .unavailable:
             CameraUnavailableView(reason: .unavailable { Task { await model.start() } })
         case .idle, .starting, .running, .interrupted:
-            ViewfinderView(model: model, dismissOverlay: showsOverlayRecipes ? { setRecipesVisible(false) } : nil) {
+            ViewfinderView(
+                model: model, dismissOverlay: showsOverlayRecipes ? { setRecipesVisible(false) } : nil, openLatestPhoto: openLatestPhoto
+            ) {
                 Group {
                     if showsOverlayRecipes {
                         if usesFoldedControls {
@@ -134,7 +138,7 @@ struct CameraContent: View {
     private func controls(axis: Axis) -> some View {
         let toggle: (() -> Void)? = alwaysShowsRecipes ? nil : { toggleRecipes() }
         return CameraControls(
-            model: model, axis: axis, showsLibrary: $showsLibrary, transition: transition,
+            model: model, axis: axis, transition: transition, openLibrary: openLibrary,
             isShowingRecipes: showsRecipes || alwaysShowsRecipes, toggleRecipes: toggle)
     }
 

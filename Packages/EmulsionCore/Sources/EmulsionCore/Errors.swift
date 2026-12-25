@@ -6,7 +6,7 @@ public enum EmulsionError: LocalizedError, Equatable {
     case invalidStock(String)
     /// A film scan file that can't be read; the reason (developer English) is `failureReason`.
     case unreadableScan(String)
-    case libraryUnreadable, librarySaveFailed, libraryDeleteFailed
+    case libraryUnreadable, librarySaveFailed, libraryDeleteFailed, lockedCaptureImportFailed
     case invalidRecipe, recipeVersionUnsupported, recipeModelUnsupported, recipesUnreadable, recipeSaveFailed
     case unreadableHighlightEnergyMap
     /// The edit has no simulated negative to export: a non-film process, or a finished picture printed relative to itself.
@@ -45,6 +45,10 @@ public enum EmulsionError: LocalizedError, Equatable {
                 bundle: .module)
         case .librarySaveFailed:
             return String(localized: "Your changes couldn't be saved. Check that there's free storage space.", bundle: .module)
+        case .lockedCaptureImportFailed:
+            return String(
+                localized: "Some Lock Screen photos couldn't be added to your library. They're kept, and Emulsion will try again.",
+                bundle: .module)
         case .libraryDeleteFailed:
             return String(localized: "The photo was removed from the library, but its original file couldn't be deleted.", bundle: .module)
         }

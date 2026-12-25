@@ -261,6 +261,22 @@ a fixed, plausible `CaptureInfo` (sizes, exposure) for the JPEG it returns.
   within `exposureAnchorSaveDelay` are batched, so opening a library of unmeasured RAWs writes the
   index about once a second, not once per photo.
 
+## Lock Screen capture
+
+The iOS app's capture extension (MOV-122) runs `CameraModel` on the Lock Screen. Apple keeps it apart from
+the app: no network, no shared container, and its own folders are erased when it closes.
+
+- **Photos out:** the extension's `PhotoStore(lockedCaptureSession:)` is an ordinary library (originals plus
+  `library.json`) inside the session folder the system copies to the app. `importLockedCaptures(from:)` copies
+  each original and its record, so the photo keeps its ID, date and recipe, and places it by capture date. An
+  original whose record was never written (the system ended the extension mid-save) is imported with the default
+  look. A session is deleted only after its import succeeded. Until then the library remembers its photo IDs
+  (`imported-locked-captures.json`), so a session offered again adds nothing, not even a photo deleted since.
+  A session whose index can't be read is kept and tried again when the app becomes active.
+- **Settings in:** `LockedCaptureSettings` (recipe and resolution) travels in `CameraCaptureIntent.appContext`,
+  which Apple limits to 4 KB. A recipe too large for it is left out, and the extension uses its defaults. It is
+  one way: choices made on the Lock Screen last for that session. Saved looks aren't listed there.
+
 ## PhotoRecord and StoredExposureAnchor
 
 Only a record's ID and file name are required: any other field missing from the index gets a

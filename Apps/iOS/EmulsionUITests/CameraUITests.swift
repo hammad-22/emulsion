@@ -94,6 +94,29 @@ final class CameraUITests: XCTestCase {
         }
     }
 
+    /// Take a photo, swipe to its editor, go back to the library, then the camera (MOV-122).
+    @MainActor
+    func testSwipingTheViewfinderOpensTheLatestPhotoInTheEditor() {
+        let app = XCUIApplication()
+        app.launch()
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        XCTAssertTrue(shutter.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        shutter.tap()
+        XCTAssertTrue(shutter.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+
+        viewfinder.swipeRight()
+
+        XCTAssertTrue(app.buttons["Save to Photos"].waitForExistence(timeout: 10), "The editor opened")
+        keepScreenshot(app, named: "Editor opened by swiping the viewfinder")
+        app.buttons["BackButton"].tap()
+        let camera = app.buttons["Camera"]
+        XCTAssertTrue(camera.waitForExistence(timeout: 5), "The library is behind the editor")
+        camera.tap()
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testZoomCanBeDraggedBetweenLenses() {
         let app = XCUIApplication()

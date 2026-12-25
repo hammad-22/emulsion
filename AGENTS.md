@@ -20,7 +20,7 @@ iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolc
   - `Sources/EmulsionMeasure/` + `Sources/emulsion-measure/`: offline measurement of film scans against renders (`emulsion-measure` CLI, `docs/MEASURING.md`). Not a library product either.
 - `Packages/EmulsionKit/`: shared app logic for iOS and Mac (library, `RenderService`, camera capture, editor controls, settings, export, sample photos). No UI.
 - `Packages/EmulsionUI/`: shared SwiftUI components (rendered photo, sliders, photo import).
-- `Apps/iOS/`: the iOS app (`Emulsion.xcodeproj`, sources in `Emulsion/`, UI walkthrough in `EmulsionUITests/`). Opens on the camera; the library and editor are behind it. The `Emulsion Lab` scheme builds an experimental copy that installs beside it (`Apps/iOS/AGENTS.md`, "Lab build").
+- `Apps/iOS/`: the iOS app (`Emulsion.xcodeproj`, sources in `Emulsion/`, UI walkthrough in `EmulsionUITests/`). Opens on the camera; the library and editor are behind it. `EmulsionCapture/` is the Lock Screen camera extension and `EmulsionControls/` the control that opens it. The `Emulsion Lab` scheme builds an experimental copy that installs beside it (`Apps/iOS/AGENTS.md`, "Lab build").
 - `Apps/macOS/`: minimal native Mac shell on the same packages (`Emulsion.xcodeproj`); library, edit and compare.
 - `Tools/`: `build-kernels.sh` rebuilds the metallibs; `build-slot.sh` queues builds across sessions; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references and `halation-kernel/` derives the halation profile and tabulates the engine's kernel (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
 

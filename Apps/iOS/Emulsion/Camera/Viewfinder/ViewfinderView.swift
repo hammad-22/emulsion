@@ -5,6 +5,7 @@ import SwiftUI
 struct ViewfinderView<Accessory: View>: View {
     let model: CameraModel
     let dismissOverlay: (() -> Void)?
+    let openLatestPhoto: () -> Void
     @ViewBuilder let accessory: Accessory
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,6 +18,7 @@ struct ViewfinderView<Accessory: View>: View {
     @State private var isMirrored = false
     /// Larger frames cost render time without visible gain on a phone.
     private let maxPixels: CGFloat = 1920
+    private let swipeDistance: CGFloat = 60
 
     var body: some View {
         image
@@ -46,6 +48,7 @@ struct ViewfinderView<Accessory: View>: View {
         Color.clear
             .contentShape(.rect)
             .onTapGesture { activate(at: $0) }
+            .gesture(swipeToLatestPhoto)
             .accessibilityElement()
             .accessibilityLabel("Viewfinder")
             .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the center" : "Double-tap to dismiss filters")
@@ -76,6 +79,14 @@ struct ViewfinderView<Accessory: View>: View {
             display.show(frame, isMirrored: mirrors, animated: !reduceMotion)
             if isMirrored != mirrors { isMirrored = mirrors }
             if aspectRatio != frame.aspectRatio { aspectRatio = frame.aspectRatio }
+        }
+    }
+
+    private var swipeToLatestPhoto: some Gesture {
+        DragGesture(minimumDistance: swipeDistance).onEnded { drag in
+            // The photo being taken isn't in the library yet.
+            guard !model.isCapturing, abs(drag.translation.width) > 2 * abs(drag.translation.height) else { return }
+            openLatestPhoto()
         }
     }
 

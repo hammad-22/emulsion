@@ -10,11 +10,43 @@
 		E10000000000000000000B01 /* EmulsionCore in Frameworks */ = {isa = PBXBuildFile; productRef = E10000000000000000000D01 /* EmulsionCore */; };
 		E10000000000000000000B02 /* EmulsionKit in Frameworks */ = {isa = PBXBuildFile; productRef = E10000000000000000000D02 /* EmulsionKit */; };
 		E10000000000000000000B03 /* EmulsionUI in Frameworks */ = {isa = PBXBuildFile; productRef = E10000000000000000000D03 /* EmulsionUI */; };
+		E10000000000000000000B11 /* EmulsionCore in Frameworks */ = {isa = PBXBuildFile; productRef = E10000000000000000000D11 /* EmulsionCore */; };
+		E10000000000000000000B12 /* EmulsionKit in Frameworks */ = {isa = PBXBuildFile; productRef = E10000000000000000000D12 /* EmulsionKit */; };
+		E10000000000000000000B13 /* EmulsionUI in Frameworks */ = {isa = PBXBuildFile; productRef = E10000000000000000000D13 /* EmulsionUI */; };
+		E10000000000000000000B14 /* EmulsionCapture.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = E10000000000000000000F03 /* EmulsionCapture.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E10000000000000000000B15 /* EmulsionControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E10000000000000000000F04 /* EmulsionControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E10000000000000000000A05 /* Embed ExtensionKit Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				E10000000000000000000B14 /* EmulsionCapture.appex in Embed ExtensionKit Extensions */,
+			);
+			name = "Embed ExtensionKit Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E10000000000000000000A06 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E10000000000000000000B15 /* EmulsionControls.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		E10000000000000000000F01 /* Emulsion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Emulsion.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E10000000000000000000F02 /* EmulsionUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EmulsionUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E10000000000000000000F03 /* EmulsionCapture.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = EmulsionCapture.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E10000000000000000000F04 /* EmulsionControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = EmulsionControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,11 +57,55 @@
 			remoteGlobalIDString = E10000000000000000000701;
 			remoteInfo = Emulsion;
 		};
+		E10000000000000000001002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000000000000000000801 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E10000000000000000000703;
+			remoteInfo = EmulsionCapture;
+		};
+		E10000000000000000001003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000000000000000000801 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E10000000000000000000704;
+			remoteInfo = EmulsionControls;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		E10000000000000000000511 /* Exceptions for "Camera" folder in "EmulsionCapture" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				CameraScreen.swift,
+				LockedCaptures.swift,
+			);
+			target = E10000000000000000000703 /* EmulsionCapture */;
+		};
+		E10000000000000000000512 /* Exceptions for "EmulsionCapture" folder in "EmulsionCapture" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E10000000000000000000703 /* EmulsionCapture */;
+		};
+		E10000000000000000000513 /* Exceptions for "EmulsionControls" folder in "EmulsionControls" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E10000000000000000000704 /* EmulsionControls */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		E10000000000000000000501 /* Emulsion */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Emulsion; sourceTree = "<group>"; };
 		E10000000000000000000502 /* EmulsionUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = EmulsionUITests; sourceTree = "<group>"; };
+		E10000000000000000000503 /* CameraLaunch */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CameraLaunch; sourceTree = "<group>"; };
+		E10000000000000000000504 /* EmulsionCapture */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000512 /* Exceptions for "EmulsionCapture" folder in "EmulsionCapture" target */, ); path = EmulsionCapture; sourceTree = "<group>"; };
+		E10000000000000000000505 /* EmulsionControls */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000513 /* Exceptions for "EmulsionControls" folder in "EmulsionControls" target */, ); path = EmulsionControls; sourceTree = "<group>"; };
+		E10000000000000000000506 /* Camera */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000511 /* Exceptions for "Camera" folder in "EmulsionCapture" target */, ); name = "Camera (Lock Screen)"; path = Emulsion/Camera; sourceTree = "<group>"; };
+		E10000000000000000000507 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "Shared (Lock Screen)"; path = Emulsion/Shared; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -50,6 +126,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E10000000000000000000A22 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E10000000000000000000B11 /* EmulsionCore in Frameworks */,
+				E10000000000000000000B12 /* EmulsionKit in Frameworks */,
+				E10000000000000000000B13 /* EmulsionUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E10000000000000000000A32 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -57,6 +150,11 @@
 			isa = PBXGroup;
 			children = (
 				E10000000000000000000501 /* Emulsion */,
+				E10000000000000000000503 /* CameraLaunch */,
+				E10000000000000000000504 /* EmulsionCapture */,
+				E10000000000000000000506 /* Camera */,
+				E10000000000000000000507 /* Shared */,
+				E10000000000000000000505 /* EmulsionControls */,
 				E10000000000000000000502 /* EmulsionUITests */,
 				E10000000000000000000602 /* Products */,
 			);
@@ -67,6 +165,8 @@
 			children = (
 				E10000000000000000000F01 /* Emulsion.app */,
 				E10000000000000000000F02 /* EmulsionUITests.xctest */,
+				E10000000000000000000F03 /* EmulsionCapture.appex */,
+				E10000000000000000000F04 /* EmulsionControls.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -82,12 +182,17 @@
 				E10000000000000000000A01 /* Sources */,
 				E10000000000000000000A02 /* Frameworks */,
 				E10000000000000000000A03 /* Resources */,
+				E10000000000000000000A05 /* Embed ExtensionKit Extensions */,
+				E10000000000000000000A06 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E10000000000000000001102 /* PBXTargetDependency */,
+				E10000000000000000001103 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				E10000000000000000000503 /* CameraLaunch */,
 				E10000000000000000000501 /* Emulsion */,
 			);
 			name = Emulsion;
@@ -121,6 +226,57 @@
 			productReference = E10000000000000000000F02 /* EmulsionUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		E10000000000000000000703 /* EmulsionCapture */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E10000000000000000000C04 /* Build configuration list for PBXNativeTarget "EmulsionCapture" */;
+			buildPhases = (
+				E10000000000000000000A21 /* Sources */,
+				E10000000000000000000A22 /* Frameworks */,
+				E10000000000000000000A23 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E10000000000000000000503 /* CameraLaunch */,
+				E10000000000000000000504 /* EmulsionCapture */,
+				E10000000000000000000506 /* Camera */,
+				E10000000000000000000507 /* Shared */,
+			);
+			name = EmulsionCapture;
+			packageProductDependencies = (
+				E10000000000000000000D11 /* EmulsionCore */,
+				E10000000000000000000D12 /* EmulsionKit */,
+				E10000000000000000000D13 /* EmulsionUI */,
+			);
+			productName = EmulsionCapture;
+			productReference = E10000000000000000000F03 /* EmulsionCapture.appex */;
+			productType = "com.apple.product-type.extensionkit-extension";
+		};
+		E10000000000000000000704 /* EmulsionControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E10000000000000000000C05 /* Build configuration list for PBXNativeTarget "EmulsionControls" */;
+			buildPhases = (
+				E10000000000000000000A31 /* Sources */,
+				E10000000000000000000A32 /* Frameworks */,
+				E10000000000000000000A33 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E10000000000000000000503 /* CameraLaunch */,
+				E10000000000000000000505 /* EmulsionControls */,
+			);
+			name = EmulsionControls;
+			packageProductDependencies = (
+			);
+			productName = EmulsionControls;
+			productReference = E10000000000000000000F04 /* EmulsionControls.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -137,6 +293,12 @@
 					E10000000000000000000702 = {
 						CreatedOnToolsVersion = 27.0;
 						TestTargetID = E10000000000000000000701;
+					};
+					E10000000000000000000703 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					E10000000000000000000704 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -161,6 +323,8 @@
 			targets = (
 				E10000000000000000000701 /* Emulsion */,
 				E10000000000000000000702 /* EmulsionUITests */,
+				E10000000000000000000703 /* EmulsionCapture */,
+				E10000000000000000000704 /* EmulsionControls */,
 			);
 		};
 /* End PBXProject section */
@@ -174,6 +338,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E10000000000000000000A13 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E10000000000000000000A23 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E10000000000000000000A33 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -220,6 +398,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E10000000000000000000A21 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E10000000000000000000A31 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -227,6 +419,16 @@
 			isa = PBXTargetDependency;
 			target = E10000000000000000000701 /* Emulsion */;
 			targetProxy = E10000000000000000001001 /* PBXContainerItemProxy */;
+		};
+		E10000000000000000001102 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E10000000000000000000703 /* EmulsionCapture */;
+			targetProxy = E10000000000000000001002 /* PBXContainerItemProxy */;
+		};
+		E10000000000000000001103 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E10000000000000000000704 /* EmulsionControls */;
+			targetProxy = E10000000000000000001003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -523,6 +725,218 @@
 			};
 			name = "Release Lab";
 		};
+		E10000000000000000000E11 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionCapture/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Emulsion;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Emulsion captures RAW photos with your camera.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.capture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E10000000000000000000E12 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionCapture/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Emulsion;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Emulsion captures RAW photos with your camera.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.capture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E10000000000000000000E13 /* Debug Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionCapture/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Emulsion Lab";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Emulsion captures RAW photos with your camera.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab.capture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Debug Lab";
+		};
+		E10000000000000000000E14 /* Release Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionCapture/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Emulsion Lab";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Emulsion captures RAW photos with your camera.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab.capture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Release Lab";
+		};
+		E10000000000000000000E21 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Emulsion;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E10000000000000000000E22 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Emulsion;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E10000000000000000000E23 /* Debug Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Emulsion Lab";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab.controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Debug Lab";
+		};
+		E10000000000000000000E24 /* Release Lab */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmulsionControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Emulsion Lab";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hammad.emulsion.lab.controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Release Lab";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -559,6 +973,28 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		E10000000000000000000C04 /* Build configuration list for PBXNativeTarget "EmulsionCapture" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E10000000000000000000E11 /* Debug */,
+				E10000000000000000000E12 /* Release */,
+				E10000000000000000000E13 /* Debug Lab */,
+				E10000000000000000000E14 /* Release Lab */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E10000000000000000000C05 /* Build configuration list for PBXNativeTarget "EmulsionControls" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E10000000000000000000E21 /* Debug */,
+				E10000000000000000000E22 /* Release */,
+				E10000000000000000000E23 /* Debug Lab */,
+				E10000000000000000000E24 /* Release Lab */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -586,6 +1022,18 @@
 			productName = EmulsionKit;
 		};
 		E10000000000000000000D03 /* EmulsionUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EmulsionUI;
+		};
+		E10000000000000000000D11 /* EmulsionCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EmulsionCore;
+		};
+		E10000000000000000000D12 /* EmulsionKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EmulsionKit;
+		};
+		E10000000000000000000D13 /* EmulsionUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = EmulsionUI;
 		};

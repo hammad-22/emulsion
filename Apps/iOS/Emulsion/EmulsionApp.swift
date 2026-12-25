@@ -14,6 +14,7 @@ struct EmulsionApp: App {
                 .environment(store)
                 .environment(recipes)
                 .environment(settings)
+                .lockedCaptures(store: store, settings: settings)
                 #if LAB
                     .labApp(store: store, recipes: recipes)
                 #endif
