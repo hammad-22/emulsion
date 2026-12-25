@@ -148,8 +148,9 @@ private struct CameraAlerts: ViewModifier {
             .onChange(of: nextError, initial: true) { _, error in
                 if let error { shownError = error }
             }
-            .onChange(of: shownError) { _, error in
-                if error == nil { model.error = nil }
+            .onChange(of: shownError) { dismissed, error in
+                // A newer error, set while this one or a library alert was up, still has to show.
+                if error == nil && model.error == dismissed { model.error = nil }
             }
             .background {
                 // Presenting from here while the library covers the camera would dismiss the cover.
