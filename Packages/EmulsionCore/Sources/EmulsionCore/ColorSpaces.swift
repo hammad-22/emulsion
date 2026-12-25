@@ -80,6 +80,16 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
         return ColorMath.decode(e * scale + offset, curve: curve)
     }
 
+    /// The formula input that decodes to `light`, by bisection: the curves rise over 0…1.
+    package func formulaInput(ofLight light: Double) -> Double {
+        var (lo, hi) = (0.0, 1.0)
+        for _ in 0..<50 {
+            let mid = (lo + hi) / 2
+            if ColorMath.decode(mid, curve: transferCurve) < light { lo = mid } else { hi = mid }
+        }
+        return (lo + hi) / 2
+    }
+
     package typealias Primaries = (r: SIMD2<Double>, g: SIMD2<Double>, b: SIMD2<Double>, white: SIMD2<Double>)
     static let d65 = SIMD2(0.3127, 0.3290)
 

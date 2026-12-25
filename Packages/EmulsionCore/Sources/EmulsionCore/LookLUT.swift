@@ -13,7 +13,7 @@ package enum LookLUTOutput: String, CaseIterable, Sendable {
         }
     }
 
-    var contract: String {
+    package var contract: String {
         switch self {
         case .rec709: "Rec.709 primaries, D65, gamma 2.4 (BT.1886 with a zero black), full range"
         case .displayP3: "Display P3 primaries, D65, sRGB curve, full range"
@@ -46,10 +46,16 @@ extension InputColorSpace {
 }
 
 extension Adjustments {
-    /// This edit without what isn't a function of one pixel's color: what a LUT can hold.
+    /// The effects that aren't a function of one pixel's color, so no LUT holds them.
+    package static let spatialEffects: [(name: String, amount: WritableKeyPath<Adjustments, Double> & Sendable)] = [
+        ("grain", \.grain), ("halation", \.halation), ("light leak", \.lightLeak), ("Highlights", \.highlights),
+        ("Shadows", \.shadows),
+    ]
+
+    /// This edit without its spatial effects: what a LUT can hold.
     var pointwise: Adjustments {
-        var a = clamped()
-        (a.grain, a.halation, a.highlights, a.shadows, a.lightLeak) = (0, 0, 0, 0, 0)
+        var a = self
+        for effect in Self.spatialEffects { a[keyPath: effect.amount] = 0 }
         return a
     }
 }
@@ -57,7 +63,7 @@ extension Adjustments {
 extension Renderer {
     /// `look` from `input`'s signal to `output`'s, spatial effects left out (docs/ENGINE.md, "Look packages"). The
     /// input is what the camera maker's formula takes (`InputColorSpace.formulaRange`). Film process only.
-    func lookLUT(
+    package func lookLUT(
         _ look: Adjustments, title: String, from input: InputColorSpace, to output: LookLUTOutput, size: Int
     ) throws -> CubeLUT {
         guard look.process == .film, InputColorSpace.lookLUTInputs.contains(input) else { throw EmulsionError.noNegativeToExport }
@@ -69,7 +75,7 @@ extension Renderer {
             comments: [
                 "Input: \(input.title), full range.",
                 "Output: \(output.contract).",
-                "Not included: grain, halation, light leak, Highlights, Shadows.",
+                "Not included: \(Adjustments.spatialEffects.map(\.name).joined(separator: ", ")).",
             ],
             size: size,
             values: try context.floats(of: image, in: image.extent, colorSpace: output.renderSpace).map(output.encode))

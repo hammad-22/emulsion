@@ -1,7 +1,8 @@
 import EmulsionCore
+import EmulsionLooks
 import Foundation
 
-let usage = "usage: emulsion-looks --out <dir> [--size 33|65]\n"
+let usage = "usage: emulsion-looks --out <dir> [--size \(LookPackage.sizes.map(String.init).joined(separator: "|"))]\n"
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data(message.utf8))

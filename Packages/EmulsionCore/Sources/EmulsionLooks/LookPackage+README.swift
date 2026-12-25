@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 
 extension LookPackage {
@@ -27,7 +28,7 @@ extension LookPackage {
         check the clip's data levels (video or full) first.
 
         OUTPUTS
-        \(outputs.map { "  - \($0.title): \($0.contract)." }.joined(separator: "\n"))
+        \(LookLUTOutput.allCases.map { "  - \($0.title): \($0.contract)." }.joined(separator: "\n"))
         The looks are made for Display P3. The Rec.709 files show the same colors where Rec.709 can, and clip the
         more saturated ones, which can shift their hue.
 
@@ -39,6 +40,9 @@ extension LookPackage {
         Don't also convert the clip with color management or a Color Space Transform before the LUT, and don't convert
         it to a display after: the LUT does both. Set the timeline output to match the LUT's output. Adjust exposure
         and balance in a node before the LUT. Use tetrahedral or trilinear interpolation.
+
+        ACCURACY
+        \(Self.accuracyNote(size: size))
 
         BASELIGHT
         We have no checked steps for Baselight. The files are plain .cube text (red changes fastest). Apply one where the
@@ -54,29 +58,20 @@ extension LookPackage {
         """ + "\n"
     }
 
+    /// ΔE00 against the engine's own print, measured by `LookPackageTests` (docs/ENGINE.md, "Look packages").
+    private static func accuracyNote(size: Int) -> String {
+        size == 65
+            ? "Ordinary colors are within about 1 dE2000 of Emulsion's own print. Very bright, saturated light (neon, LEDs) can be off by up to about 9."
+            : "Ordinary colors are within about 2.5 dE2000 of Emulsion's own print. Very bright, saturated light (neon, LEDs) can be off by up to about 13. The 65-point package is closer."
+    }
+
     static func leftOut(of look: Adjustments) -> String {
-        let effects = [
-            ("grain", look.grain), ("halation", look.halation), ("light leak", look.lightLeak), ("Highlights", look.highlights),
-            ("Shadows", look.shadows),
-        ]
-        let used = effects.filter { $0.1 != 0 }.map(\.0)
+        let used = Adjustments.spatialEffects.filter { look[keyPath: $0.amount] != 0 }.map(\.name)
         return used.isEmpty ? "nothing" : used.joined(separator: ", ")
     }
 
     /// Where 18% gray sits, so a colorist can check the input with a gray card.
     static func inputNote(_ input: InputColorSpace) -> String {
         "18% gray at \(String(format: "%.3f", input.formulaInput(ofLight: 0.18)))"
-    }
-}
-
-extension InputColorSpace {
-    /// The formula input that decodes to `light`, by bisection: the curves rise over 0…1.
-    func formulaInput(ofLight light: Double) -> Double {
-        var (lo, hi) = (0.0, 1.0)
-        for _ in 0..<50 {
-            let mid = (lo + hi) / 2
-            if ColorMath.decode(mid, curve: transferCurve) < light { lo = mid } else { hi = mid }
-        }
-        return (lo + hi) / 2
     }
 }

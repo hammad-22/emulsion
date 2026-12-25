@@ -5,6 +5,7 @@ import Testing
 import simd
 
 @testable import EmulsionCore
+@testable import EmulsionLooks
 
 /// The looks as LUTs from a camera signal to a display (MOV-46), read back and applied as a grading tool does.
 @Suite struct LookPackageTests {
@@ -15,6 +16,13 @@ import simd
     static let light: [SIMD3<Double>] =
         Fixtures.linear(SceneFixtures.chart24()) + Fixtures.linear(SceneFixtures.skinLike())
         + (0...40).map { SIMD3(repeating: 0.18 * pow(2, -6 + Double($0) / 4)) }
+
+    /// Colored light (linear sRGB) from mid-gray to +7 stops: lamps, neon and LEDs, where the gamut fit bends hardest.
+    static let vividLight: [SIMD3<Double>] = {
+        let levels = [0, 0.03, 0.08, 0.16, 0.4, 0.7, 1]
+        let hues = levels.flatMap { r in levels.flatMap { g in levels.map { SIMD3(r, g, $0) } } }.filter { $0.max() == 1 }
+        return (0...7).flatMap { stop in hues.map { $0 * 0.18 * pow(2, Double(stop)) } }
+    }()
 
     /// `light` as `space`'s signal, by inverting the published decode.
     static func signal(_ light: SIMD3<Double>, in space: InputColorSpace) -> SIMD3<Double> {
@@ -34,7 +42,9 @@ import simd
     }
 
     /// Linear light of a Rec.709 gamma 2.4 signal.
-    static func rec709Light(_ signal: SIMD3<Double>) -> SIMD3<Double> { SIMD3((0..<3).map { pow(signal[$0], 2.4) }) }
+    static func rec709Light(_ signal: SIMD3<Double>) -> SIMD3<Double> {
+        SIMD3((0..<3).map { ColorMath.decode(signal[$0], curve: .bt1886) })
+    }
     static func displayP3(fromLinearSRGB light: SIMD3<Double>) -> SIMD3<Double> {
         let p3 = InputColorSpace.displayP3.toWorking.inverse * light
         return SIMD3((0..<3).map { Fixtures.encode(max(0, p3[$0])) })
@@ -44,12 +54,14 @@ import simd
     @Test(arguments: InputColorSpace.lookLUTInputs, LookPackage.sizes)
     func lutIsTheEnginesPrint(input: InputColorSpace, size: Int) throws {
         for look in Self.filmLooks {
-            let signals = Self.light.map { Self.signal($0, in: input) }
-            let direct = try Self.direct(signals, look.adjustments, from: input)
             let lut = try Self.cube(look.adjustments, from: input, to: .displayP3, size: size)
-            let differences = zip(signals, direct).map { ColorDifference.deltaE2000(displayP3: lut.apply($0 * 1023), $1) }
-            let summary = ColorDifference.Summary(differences)
-            #expect(summary.max <= (size == 65 ? 1.2 : 2.5), "\(look.name): \(summary)")
+            for (light, limit) in [(Self.light, size == 65 ? 1.2 : 2.5), (Self.vividLight, size == 65 ? 10 : 14)] {
+                let signals = light.map { Self.signal($0, in: input) }
+                let direct = try Self.direct(signals, look.adjustments, from: input)
+                let differences = zip(signals, direct).map { ColorDifference.deltaE2000(displayP3: lut.apply($0 * 1023), $1) }
+                let summary = ColorDifference.Summary(differences)
+                #expect(summary.max <= limit, "\(look.name): \(summary)")
+            }
         }
     }
 
@@ -101,7 +113,7 @@ import simd
     @Test func packageHoldsOneLUTPerLookInputAndOutputWithItsREADME() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let package = LookPackage(looks: Array(Self.filmLooks.prefix(2)), inputs: [.arriLogC3, .appleLog])
+        let package = LookPackage(looks: Array(Self.filmLooks.prefix(2)), inputs: [.arriLogC3, .appleLog], size: 33)
         let root = try package.write(to: directory, renderer: Self.renderer)
         let paths = try FileManager.default.subpathsOfDirectory(atPath: root.path(percentEncoded: false))
         #expect(Set(paths.filter { $0.hasSuffix(".cube") }) == Set(package.entries.map(\.path)))
@@ -110,9 +122,20 @@ import simd
         let text = try String(contentsOf: root.appending(path: package.entries[0].path), encoding: .utf8)
         #expect(text.hasPrefix("TITLE \"Everyday - ARRI LogC3 / AWG3 (EI 800) to Rec.709 Gamma 2.4\"\n# Input: "))
         #expect(try String(contentsOf: root.appending(path: "README.txt"), encoding: .utf8) == package.readme)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) == ["Emulsion Looks"])
         #expect(throws: (any Error).self, "an existing package is never overwritten") {
             try package.write(to: directory, renderer: Self.renderer)
         }
+    }
+
+    /// An interrupted or failed run must leave nothing that passes for a package or blocks the next run.
+    @Test func failedPackageLeavesNothingBehind() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // The first LUT writes; the second input has none.
+        let failing = LookPackage(looks: Array(Self.filmLooks.prefix(1)), inputs: [.appleLog, .rec709], size: 33)
+        #expect(throws: EmulsionError.noNegativeToExport) { try failing.write(to: directory, renderer: Self.renderer) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)).isEmpty)
     }
 
     @Test func everyFileNameIsUniqueAndPortable() {

@@ -22,10 +22,11 @@ let package = Package(
         // Offline scan-vs-render measurement tool (MOV-175); not a library product.
         .target(name: "EmulsionMeasure"),
         .executableTarget(name: "emulsion-measure", dependencies: ["EmulsionMeasure"]),
-        // Offline: writes the looks as LUT packages for grading applications (MOV-46).
-        .executableTarget(name: "emulsion-looks", dependencies: ["EmulsionCore"]),
+        // Offline: writes the looks as LUT packages for grading applications (MOV-46); not a library product.
+        .target(name: "EmulsionLooks", dependencies: ["EmulsionCore"]),
+        .executableTarget(name: "emulsion-looks", dependencies: ["EmulsionCore", "EmulsionLooks"]),
         .testTarget(
-            name: "EmulsionCoreTests", dependencies: ["EmulsionCore", "EmulsionFixtures"],
+            name: "EmulsionCoreTests", dependencies: ["EmulsionCore", "EmulsionFixtures", "EmulsionLooks"],
             resources: [.copy("References"), .copy("Goldens"), .copy("Scenes")]),
         .testTarget(name: "EmulsionFitTests", dependencies: ["EmulsionFit", "EmulsionCore"]),
         .testTarget(name: "EmulsionMeasureTests", dependencies: ["EmulsionMeasure"]),

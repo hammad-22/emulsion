@@ -273,7 +273,7 @@ The test limits on the largest difference are 2 inside the layers' gamut, 6 outs
 
 Not checked yet: nobody has opened the files in a grading tool (ffmpeg is the only other software that has read them). The Mac app's Export menu writes both files; the iOS app doesn't.
 
-#### Look packages (MOV-46)
+### Look packages (MOV-46)
 
 `emulsion-looks --out <dir> [--size 33|65]` writes the film looks as `.cube` LUTs for a grading application: a folder per display output, then per camera input, with a README. Each LUT is input transform → film process → output encoding (`Renderer.lookLUT`), the same kernels as the direct render. No app calls it yet.
 
@@ -286,16 +286,16 @@ Not checked yet: nobody has opened the files in a grading tool (ffmpeg is the on
 - **Not in a LUT:** grain, halation, light leak, Highlights and Shadows. The README says so and lists what each look loses.
 - **Not packaged:** the digicam look, whose character is mostly spatial, and RAW white balance (the tungsten look's 3200 K develop applies to RAW only).
 
-**Accuracy** (`LookPackageTests`: chart, skin and a gray wedge from −6 to +4 stops, trilinear, Display P3, against the direct render without spatial effects, ΔE00, five looks × eight inputs):
+**Accuracy** (`LookPackageTests`: trilinear, Display P3, against the direct render without spatial effects, ΔE00; the range over five looks × eight inputs):
 
-| Points | Mean, by look and input | Largest |
+| Light | 65 points (default, about 7 MB a file): mean, largest | 33 points (about 1 MB): mean, largest |
 | --- | --- | --- |
-| 33 (default, about 1 MB a file) | 0.09–0.73 | 2.2 |
-| 65 (about 7 MB a file) | 0.02–0.24 | 1.1 |
+| Chart, skin, gray wedge from −6 to +4 stops | 0.02–0.24, 1.1 | 0.09–0.73, 2.2 |
+| Colored light from mid-gray to +7 stops | 0.01–0.68, 9.0 | 0.04–1.58, 12.9 |
 
-The test limits are 2.5 and 1.2. LogC4 is the least accurate: it spreads the most stops over the same points. **Not checked:** nobody has loaded a package in Resolve or Baselight.
+The test limits on the largest are 1.2 and 10 at 65 points, 2.5 and 14 at 33. The largest errors are on very bright saturated light (neon, LEDs), where the gamut fit bends between the LUT's points; the README says so. ffmpeg's `lut3d` reads a file as we do (within 3e-7). **Not checked:** nobody has loaded a package in Resolve or Baselight.
 
-## Lab tuning (MOV-179)
+### Lab tuning (MOV-179)
 - **What:** `LabTuning`, an experimental per-render value for the internal lab build only: `Renderer.render(_:_:intent:tuning:)`. It is never stored in `Adjustments`, a `Recipe` or the library, and the digicam process ignores it. Its files (`LabTuning`, `PrintGrainTuning`, `HalationTuning`, `Halation+Tuning`, `Kernels+LabGrain`, `Renderer+LabViews`, `Adjustments+Lab`, kernels `printGrainLab` and `labDifference`) are separate so the lab can be removed whole.
 - **Approved means unchanged:** at `LabTuning.approved` (the defaults) the renderer runs `printGrain` itself (`LabTuning.effective(for:)`: approved for the digicam process or when already approved once the unrendered clip shares are set back, else clamped), so every render is bit-identical to one without the tuning (`LabTuningTests.approvedTuningTakesTheApprovedKernel`). Any other grain tuning runs `printGrainLab`, the same body (one macro, `PRINT_GRAIN_BODY`) with the shape as arguments; `printGrain` passes the macro its original constants, so its expansion is unchanged token for token. `ApprovedGrainKernelTests` guards that mechanically on every `swift test`: it expands the macro with `printGrain`'s arguments from the kernel source and compares it, whitespace aside, with `printGrain`'s body as it was before the lab kernel (captured byte for byte from the base branch, 69d8b69, re-captured when the lab merged onto it), and checks `printGrainTone` and the `printGrain…` constants the same way; no GPU or Metal toolchain needed. Re-capture that text from the base branch before merging onto a base whose `printGrain` differs. One-off measurements also compared 72 render digests (SHA-256 of the half-float render; the default look and the curated film looks, light leak off and 0.5, two seeds, 240, 1600 and 4032 px, a chromatic ramp clipped at 2.0 so halation and the clipped-highlight estimate run) with the pristine base: all identical when the macro was introduced, after the merge onto 69d8b69 and after halation was wired, with and without `tuning: .approved`. At the approved values the two kernels differ by float rounding only (worst 1.5e-5 relative, in ~70% of pixels), because Metal's fast math folds `printGrain`'s constants but not arguments; a shared function instead of the macro also changed `printGrain`'s rounding.
 - **Grain arguments** (all artistic, judged by eye; ranges in `PrintGrainTuning`; approved values in brackets):

@@ -232,8 +232,8 @@ What the writer puts in the header; the offsets and codes are `DPXFormat`'s (abo
   wasn't read.
 - **65 points per axis** (`Renderer.printLUTSize`): the larger of the two sizes on our roadmap, chosen
   for accuracy (the measured error is in `ENGINE.md`).
-- **33 or 65 points for look packages** (`LookPackage.sizes`): the roadmap's two sizes. 33 is the default because a
-  package holds 80 files.
+- **33 or 65 points for look packages** (`LookPackage.sizes`): the roadmap's two sizes. 65 is the default for
+  accuracy on bright saturated light; a package of 80 files is about 570 MB, or 74 MB at 33.
 
 ## Renderer
 
