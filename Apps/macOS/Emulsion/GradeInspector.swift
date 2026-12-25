@@ -144,6 +144,8 @@ private struct ColorMixerSection: View {
                             colors: setting.track(band))
                     }
                 }
+                // New rows per setting, so a value still being typed can't land in the setting switched to.
+                .id(setting)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Text(setting.title))
                 Button("Reset Color Mixer") { mixer = ColorMixer() }.disabled(mixer.isNeutral)
