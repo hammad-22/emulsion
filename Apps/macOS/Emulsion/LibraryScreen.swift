@@ -73,7 +73,7 @@ struct LibraryScreen: View {
                 if let session {
                     PhotoEditor(
                         session: session, frames: frames, copied: $copied,
-                        inspector: $inspector, strip: $strip, scopes: $scopes, open: open,
+                        inspector: $inspector, strip: $strip, scopes: scopes, open: open,
                         export: export, saveToPhotos: saveToPhotos, delete: { pendingDeletion = [session.photo.id] },
                         exporting: exporting, rate: rate
                     )

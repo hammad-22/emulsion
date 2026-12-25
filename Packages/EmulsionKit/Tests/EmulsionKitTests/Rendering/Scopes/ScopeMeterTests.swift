@@ -92,6 +92,21 @@ import Testing
         }
     }
 
+    @Test func transparentNeutralsStayNeutral() async throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(
+            CGContext(
+                data: nil, width: 4, height: 1, bitsPerComponent: 8, bytesPerRow: 16, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.5)
+        context.fill(CGRect(x: 0, y: 0, width: 2, height: 1))
+        let image = try #require(context.makeImage())
+        let vectorscope = try #require(await meter.measure(image, as: .vectorscope).first)
+        #expect(vectorscope[ScopeMeter.neutralChroma, ScopeMeter.neutralChroma] == 4)
+        let waveform = try #require(await meter.measure(image, as: .waveform).first)
+        #expect(waveform[3, 0] == 1, "transparent reads as black")
+    }
+
     @Test func aSupersededFrameIsStillMeasured() async throws {
         let chart = try ScopeChart.image(width: 4, height: 2) { _, _ in (10, 20, 30) }
         let meter = meter

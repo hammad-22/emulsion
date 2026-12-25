@@ -9,7 +9,7 @@ struct PhotoEditor: View {
     @Binding var copied: Recipe?
     @Binding var inspector: Bool
     @Binding var strip: Bool
-    @Binding var scopes: ScopeDisplay
+    @Bindable var scopes: ScopeDisplay
     let open: (PhotoRecord) -> Void
     @Environment(\.scenePhase) private var scenePhase
     let export: (PhotoExport) -> Void
@@ -179,6 +179,9 @@ struct PhotoEditor: View {
                     Text(original ? "Original" : "Edit").font(.caption.bold()).padding(6)
                         .background(.black.opacity(0.7), in: .capsule).padding(8)
                 }
+            }
+            .overlay(alignment: .bottom) {
+                if scopes.showsFalseColor { FalseColorKey().padding(10).allowsHitTesting(false) }
             }
         }
     }

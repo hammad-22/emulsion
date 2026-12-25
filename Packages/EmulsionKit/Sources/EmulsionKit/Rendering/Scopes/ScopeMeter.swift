@@ -41,7 +41,7 @@ public actor ScopeMeter {
             throw EmulsionError.renderFailed
         }
         let rgb = try texture(.rgba8Unorm, frame, gpu.device)
-        try render(CIImage(cgImage: frame), to: rgb, space, gpu.light, commands)
+        try render(Self.opaque(frame), to: rgb, space, gpu.light, commands)
         var source = try image(rgb)
         if kind != .parade {
             // Through 8 bits, so luma, Cb and Cr are whole codes before they become cell numbers.
@@ -97,7 +97,7 @@ public actor ScopeMeter {
         }
         // Read back from exact codes: Core Image linearizes a CGImage's shadows up to 3% off, enough to move a zone's edge.
         let rgb = try texture(.rgba8Unorm, frame, gpu.device)
-        try render(CIImage(cgImage: frame), to: rgb, space, gpu.light, commands)
+        try render(Self.opaque(frame), to: rgb, space, gpu.light, commands)
         commands.commit()
         // The texture's first row is Core Image's bottom one, as it was when rendered, so the photo stays upright.
         let source = try image(rgb, space)
@@ -161,6 +161,12 @@ extension ScopeMeter {
         return (
             (blue - y) / blueDifference * maxCode + Double(neutralChroma), (red - y) / redDifference * maxCode + Double(neutralChroma)
         )
+    }
+
+    /// An original can have transparency; it counts as black behind the photo, as in the histogram.
+    private static func opaque(_ frame: CGImage) -> CIImage {
+        let image = CIImage(cgImage: frame)
+        return image.composited(over: CIImage(color: .black).cropped(to: image.extent))
     }
 
     /// Luma, Cb and Cr in the red, green and blue channels.
