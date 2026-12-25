@@ -128,10 +128,14 @@ public final class LabSession {
 
     /// What a screen hands its photo views: the tuning, the comparison for the hold mode (nil: the original) and the
     /// view mode, normal for a digicam edit (one-effect views are film only).
-    public var render: LabRender {
+    public var render: RenderVariant {
         let edit = edit
         let view = edit.adjustments.process == .film ? viewMode : .normal
-        return LabRender(tuning: tuning, comparison: holdMode.edit(holding: edit), view: view, viewGainStops: viewGainStops)
+        let comparison = holdMode.edit(holding: edit).map {
+            RenderVariant.Comparison(adjustments: $0.adjustments, tuning: $0.tuning)
+        }
+        return RenderVariant(
+            tuning: tuning, comparison: comparison, isolating: view.isolatedEffect, isolationGainStops: viewGainStops)
     }
 
     public var readoutText: String {
