@@ -41,6 +41,7 @@ Tools/review-renders.sh [base-ref]                           # full-resolution b
 (cd Packages/EmulsionCore && swift run emulsion-fit dyes --stock <id> --out <dir>)  # dye set + printing density (MOV-88; local standards tables, `--standards`)
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
+python3 -I Tools/agent-evals/run.py                          # after changing agent instructions: commit first; uses Claude usage
 ```
 Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.
 
