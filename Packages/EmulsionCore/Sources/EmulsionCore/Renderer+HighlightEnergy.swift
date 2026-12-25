@@ -64,7 +64,8 @@ extension Renderer {
             energy: Halation.clippedRange(clipLevel: clipLevel), estimateScale: Halation.maxReturn / measuredMaxReturn,
             fullSizeLight: scale < 1 ? fullLight : nil, colorMixer: a.colorMixer)
         let added = try kernels.addedLight(of: measured, measuredLight: map.image(over:))
-        let measuredSource = try kernels.run(kernels.halationSource, extent, [try kernels.trueLight(measured)] + exposure)
+        let halationLight = try kernels.halationLight(of: kernels.trueLight(measured), measured)
+        let measuredSource = try kernels.run(kernels.halationSource, extent, [halationLight] + exposure)
         var estimatedSource: CIImage?
         if map.hasLowerBounds, a.usesClippedHighlightEstimate,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)

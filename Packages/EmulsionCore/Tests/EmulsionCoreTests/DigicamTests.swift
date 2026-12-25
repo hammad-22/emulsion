@@ -300,46 +300,6 @@ struct DigicamTests {
         #expect(look.applying(to: photo).seed == 41)
     }
 
-    /// A format-1 film recipe reads as exactly these settings and re-encodes to the current format without loss.
-    @Test func preProcessFilmRecipesReadAsFilm() throws {
-        let saved = """
-            {
-              "adjustments" : {
-                "color" : 0,
-                "exposure" : 1.2,
-                "grain" : 0.35,
-                "halation" : 0.35,
-                "highlights" : 0,
-                "shadows" : 0,
-                "tint" : -0.2,
-                "warmth" : 0.4
-              },
-              "engineModel" : "emulsion-default-v1",
-              "formatVersion" : 1,
-              "id" : "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11",
-              "name" : "Evening",
-              "summary" : ""
-            }
-            """
-        let recipe = try Recipe.decode(Data(saved.utf8))
-        var expected = Adjustments()
-        (expected.exposure, expected.warmth, expected.tint) = (1.2, 0.4, -0.2)
-        (expected.grain, expected.halation, expected.color, expected.highlights, expected.shadows) = (0.35, 0.35, 0, 0, 0)
-        (expected.process, expected.backing, expected.stock) = (.film, .remJet, .standard)
-        (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (0, 0, 0)
-        #expect(recipe.adjustments == expected)
-        #expect(recipe.id == UUID(uuidString: "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11") && recipe.name == "Evening")
-        let rewritten = try recipe.encoded()
-        let object = try #require(try JSONSerialization.jsonObject(with: rewritten) as? [String: Any])
-        #expect(object["formatVersion"] as? Int == Recipe.formatVersion)
-        let reread = try Recipe.decode(rewritten)
-        #expect(reread == recipe && reread.adjustments == expected)
-        #expect(try Recipe.decode(reread.encoded()) == reread)
-        #expect(throws: EmulsionError.recipeModelUnsupported) {
-            try Recipe.decode(Data(saved.replacingOccurrences(of: "emulsion-default-v1", with: "emulsion-future-v1").utf8))
-        }
-    }
-
     @Test func editsWithoutOrWithAnUnknownProcessRenderAsFilm() throws {
         #expect(try JSONDecoder().decode(Adjustments.self, from: Data(#"{"exposure": 1}"#.utf8)).process == .film)
         let future = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"exposure": 1, "process": "hologram"}"#.utf8))

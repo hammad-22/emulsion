@@ -132,13 +132,21 @@ extension Kernels {
         return try fitted(added(full, over: full.extent), to: scene.extent)
     }
 
-    /// The halation source of `trueLight` (`trueLight(_:)` of `measured`); where the map is only a lower bound and the
-    /// look has an `estimate` (of the clipped scene), the larger of it and the estimated source (`halationSourceLowerBound`).
+    /// `trueLight` (`trueLight(_:)` of `measured`, maybe with a light leak) with the light the darkest frame missed where
+    /// it saturated too (`HighlightEnergyMap.saturatedLiftImage(over:)`): what halation reads, never the film's exposure.
+    func halationLight(of trueLight: CIImage, _ measured: MeasuredHighlights) throws -> CIImage {
+        guard measured.map.liftsSaturatedLight else { return trueLight }
+        let missed = try addedLight(of: measured, measuredLight: measured.map.saturatedLiftImage(over:))
+        return try run(highlightTrueLight, trueLight.extent, [trueLight, missed, Halation.maxTrueLight])
+    }
+
+    /// The halation source of `trueLight`'s `halationLight`; where the map is only a lower bound and the look has an
+    /// `estimate` (of the clipped scene), the larger of it and the estimated source (`halationSourceLowerBound`).
     func measuredHalationSource(
         of trueLight: CIImage, _ measured: MeasuredHighlights, exposure: [Any],
         estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?, lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
-        let source = try run(halationSource, trueLight.extent, [trueLight] + exposure)
+        let source = try run(halationSource, trueLight.extent, [halationLight(of: trueLight, measured)] + exposure)
         guard measured.map.hasLowerBounds, let estimate else { return source }
         let estimated = try lowerBoundEstimate(measured, estimate, exposure: exposure, lit: lit)
         return try run(halationSourceLowerBound, trueLight.extent, [source, estimated, measured.map.image(over: trueLight.extent)])
@@ -154,15 +162,7 @@ extension Kernels {
         let (map, scale) = (measured.map, measured.estimateScale)
         let scene = try colorMixed(measured.clippedScene, measured.colorMixer)
         let unscaled = try estimatedHalationSource(of: scene, estimate, exposure: exposure, lit: lit)
-        let estimated =
-            scale == 1
-            ? unscaled
-            : unscaled.applyingFilter(
-                "CIColorMatrix",
-                parameters: [
-                    "inputRVector": CIVector(x: scale, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: scale, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: scale, w: 0),
-                ])
+        let estimated = scale == 1 ? unscaled : unscaled.lightScaled(by: scale)
         guard map.lowerBoundCeilingStops != nil else { return estimated }
         let ceiling = try trueLight(of: measured) { map.lowerBoundCeilingImage(over: $0) ?? .empty() }
         let capped = try run(halationSource, scene.extent, [ceiling] + exposure)

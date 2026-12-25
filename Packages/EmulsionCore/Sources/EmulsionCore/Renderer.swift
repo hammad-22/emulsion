@@ -24,7 +24,7 @@ public final class Renderer: @unchecked Sendable {
     /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
     /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
     /// docs/ENGINE.md). Each render clears the caches after itself.
-    private let context: CIContext
+    let context: CIContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
     /// caching context's per-frame cache write and clear (+0.8 ms per 1600 px frame, Mac).
     private let viewfinderContext: CIContext
@@ -64,6 +64,21 @@ public final class Renderer: @unchecked Sendable {
 
     private func renderFilm(_ negative: Negative, _ a: Adjustments, tuning: LabTuning) throws -> CIImage {
         let extent = negative.image.extent
+        let (scene, glow) = try exposedFilm(negative, a, tuning: tuning.halation)
+        var image = try filmPrint(negative, exposed: scene, glow: glow, a, tuning: tuning.halation)
+        if a.scanToning > 0 {
+            image = try kernels.scanToned(image, amount: a.scanToning)
+        }
+        if a.highlights != 0 || a.shadows != 0 {
+            image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
+        }
+        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed, tuning: tuning.grain) }
+        return image.cropped(to: extent)
+    }
+
+    /// What the film is exposed to: the scene light (`exposedScene`) and its halation glow, nil with halation off.
+    func exposedFilm(_ negative: Negative, _ a: Adjustments, tuning: HalationTuning = .approved) throws -> (scene: CIImage, glow: CIImage?)
+    {
         // A measured map gives the film the true light and replaces the estimate, which then only raises the map's lower
         // bounds (MOV-158).
         let measured = try measuredHighlights(of: negative, a)
@@ -75,16 +90,8 @@ public final class Renderer: @unchecked Sendable {
             a.halation > 0
             ? try kernels.halationGlow(
                 of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate, measured: measured,
-                tuning: tuning.halation) : nil
-        var image = try filmPrint(negative, exposed: scene, glow: glow, a, tuning: tuning.halation)
-        if a.scanToning > 0 {
-            image = try kernels.scanToned(image, amount: a.scanToning)
-        }
-        if a.highlights != 0 || a.shadows != 0 {
-            image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
-        }
-        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed, tuning: tuning.grain) }
-        return image.cropped(to: extent)
+                tuning: tuning) : nil
+        return (scene, glow)
     }
 
     /// The scene light the negative is exposed to: the developed light, or with a measured highlight energy map its true
@@ -116,17 +123,15 @@ public final class Renderer: @unchecked Sendable {
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
-    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
-    /// into the exposure and printer-light arguments. `exposed` is `exposedScene(negative, a)` when the caller has it.
+    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. `exposed` is `exposedScene(negative, a)`
+    /// when the caller has it.
     func filmPrint(
         _ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
     ) throws -> CIImage {
         let scene = try exposed ?? exposedScene(negative, a)
         let extent = scene.extent
         let model = a.model
-        let film = model.kernelArguments(
-            lights: a.printerLights + model.ratingPrinterLights(stops: a.ratingStops), exposure: a.exposure + a.ratingStops,
-            saturation: a.printSaturation)
+        let film = a.filmArguments
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
         // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
