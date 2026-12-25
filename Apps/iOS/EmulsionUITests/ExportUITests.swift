@@ -4,29 +4,41 @@ final class ExportUITests: XCTestCase {
     @MainActor
     func testShareSheetSavesThePhotoToFiles() throws {
         let app = try XCUIApplication.launchSampleLibrary()
+        emptyLibraryAfterwards(app)
         app.openFirstPhoto()
 
         app.buttons["More"].tap()
         app.buttons["Share…"].tap()
 
         let saveToFiles = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
-        for _ in 0..<3 where !saveToFiles.waitForExistence(timeout: 10) { app.swipeUp() }
-        XCTAssertTrue(saveToFiles.exists, "The share sheet offers Save to Files")
+        // The sheet lists it behind its own More when the row is full.
+        let moreActions = app.cells.matching(identifier: "actionGroupCell").matching(NSPredicate(format: "label == 'More'")).firstMatch
+        XCTAssertTrue(moreActions.waitForExistence(timeout: 30) || saveToFiles.exists, "The share sheet opens")
         keepScreenshot(app, named: "Export 1 Share sheet")
+        if !saveToFiles.exists { moreActions.tap() }
+        XCTAssertTrue(saveToFiles.waitForExistence(timeout: 10), "The share sheet offers Save to Files")
         saveToFiles.tap()
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 30), "The developed file reaches Files")
         keepScreenshot(app, named: "Export 2 Save to Files")
-        // Relaunching leaves the share sheet, wherever it was.
-        app.terminate()
-        app.launchArguments = LaunchArgument.libraryArguments
-        app.launch()
-        app.removeSamples()
+    }
+
+    /// Even after a failure: later tests skip a library that has photos.
+    @MainActor
+    private func emptyLibraryAfterwards(_ app: XCUIApplication) {
+        addTeardownBlock { @MainActor in
+            // Relaunching leaves the share sheet or alert, wherever it was.
+            app.terminate()
+            app.launchArguments = LaunchArgument.libraryArguments
+            app.launch()
+            app.removeSamples()
+        }
     }
 
     @MainActor
     func testCaptureIsSavedToPhotosOnceAllowed() throws {
         let app = XCUIApplication.launchLibrary()
+        emptyLibraryAfterwards(app)
         app.buttons["Settings"].tap()
         let autoSave = app.switches["Save Captures to Photos"].firstMatch
         XCTAssertTrue(autoSave.waitForExistence(timeout: 5))
@@ -61,6 +73,5 @@ final class ExportUITests: XCTestCase {
         autoSave.switches.firstMatch.tap()
         XCTAssertEqual(autoSave.value as? String, "0")
         app.buttons["Done"].tap()
-        app.removeSamples()
     }
 }
