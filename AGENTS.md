@@ -21,7 +21,7 @@ iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolc
 - `Packages/EmulsionUI/`: shared SwiftUI components (rendered photo, sliders, photo import).
 - `Apps/iOS/`: the iOS app (`Emulsion.xcodeproj`, sources in `Emulsion/`, UI walkthrough in `EmulsionUITests/`). Opens on the camera; the library and editor are behind it. The `Emulsion Lab` scheme builds an experimental copy that installs beside it (`Apps/iOS/AGENTS.md`, "Lab build").
 - `Apps/macOS/`: minimal native Mac shell on the same packages (`Emulsion.xcodeproj`); library, edit and compare.
-- `Tools/`: `build-kernels.sh` rebuilds the metallibs; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references and `halation-kernel/` derives the halation profile and tabulates the engine's kernel (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
+- `Tools/`: `build-kernels.sh` rebuilds the metallibs; `build-slot.sh` queues builds across sessions; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references and `halation-kernel/` derives the halation profile and tabulates the engine's kernel (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
 
 ## Commands
 Run these yourself to verify every change. A change isn't done until they pass.
@@ -42,7 +42,9 @@ Tools/review-renders.sh [base-ref]                           # full-resolution b
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
 (cd Packages/EmulsionCore && swift run emulsion-fit paper --stock <paper id> --out <dir>)  # photo paper: reflection inversion, single-pass dye curves (docs/CONSTANTS.md, "PaperPrintReport")
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
+python3 -I Tools/agent-evals/run.py                          # after changing agent instructions: commit first; uses Claude usage
 ```
+**Several sessions share this Mac:** run builds, test suites and `xcodebuild` through `Tools/build-slot.sh` (e.g. `(cd Packages/EmulsionKit && ../../Tools/build-slot.sh swift test)`), which waits for one of a few machine-wide slots. Run it in the background, since the wait counts toward a command's time limit, and do other work until your tool reports that it finished; never sit in a `sleep` or `until` loop watching a log.
 Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.
 
 ## The Apple way
@@ -161,4 +163,6 @@ Keep it under 200 lines: specific, true, no duplicates. Delete rules that no lon
 - **Formatting** is whatever `swift format` produces. Don't hand-format against it.
 
 ## Owner preferences
-Short answers that lead with the result. Plain language: explain jargon. Ask before outward-facing actions.
+- **Keep chat replies to the owner under 100 words**, however much you read to get there: the answer first, then at most three short points. Leave out file paths, constants and history unless asked; offer the detail in one line instead. Reports, PR descriptions and docs may be longer, and so may a plan the owner asks for: it names every hard rule that applies to the work.
+- Plain language: explain jargon.
+- Ask before outward-facing actions.
