@@ -264,12 +264,15 @@ package struct DNGColorMetadata: Sendable, Equatable {
     }
 
     /// The signature tags may be ASCII or BYTE (DNG 1.6); measured (macOS 27.2): ImageIO returns BYTE as an array of
-    /// numbers. Both read as the UTF-8 string before the terminating null.
+    /// numbers, read here as UTF-8 up to the terminating null. A signature that is present but unreadable reads as
+    /// U+FFFD, so it can't match an absent one and let CameraCalibration through.
     private static func signature(_ raw: Any?) -> String? {
+        guard let raw else { return nil }
         if let text = raw as? String { return text }
-        guard let array = raw as? [NSNumber] else { return nil }
+        let unreadable = "\u{FFFD}"
+        guard let array = raw as? [NSNumber] else { return unreadable }
         let bytes = array.compactMap { UInt8(exactly: $0.doubleValue) }
-        guard bytes.count == array.count else { return nil }
-        return String(validating: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        guard bytes.count == array.count else { return unreadable }
+        return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 }

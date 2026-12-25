@@ -96,6 +96,35 @@ struct DNGColorMetadataRobustnessTests {
         #expect(meta.calibrationIlluminant2 == nil)
     }
 
+    @Test(
+        "An unreadable camera signature never matches an absent profile signature",
+        arguments: [[0xFF, 0xFE, 0] as [Double], [300, 0], [65.5]])
+    func unreadableSignatureDropsCalibration(bytes: [Double]) throws {
+        let properties = try Self.properties(of: Self.dualIlluminantDNG()) { dng in
+            dng[kCGImagePropertyDNGCameraCalibrationSignature] = bytes.map { NSNumber(value: $0) }
+        }
+        let meta = try #require(DNGColorMetadata(properties: properties))
+        #expect(meta.cameraCalibration1 != nil)
+        let ignored = DNGColorMetadata(
+            colorMatrix1: meta.colorMatrix1,
+            colorMatrix2: meta.colorMatrix2,
+            calibrationIlluminant1: meta.calibrationIlluminant1,
+            calibrationIlluminant2: meta.calibrationIlluminant2,
+            asShotNeutral: meta.asShotNeutral)
+        let kelvin = DNGColorMetadata.CalibrationIlluminant.standardLightA.kelvin
+        #expect(meta.cameraToXYZD50(kelvin: kelvin) == ignored.cameraToXYZD50(kelvin: kelvin))
+    }
+
+    @Test("A malformed value under ImageIO's CameraCalibration key falls back to its ColorCalibration key")
+    func malformedCameraCalibrationKeyFallsBack() throws {
+        let properties = try Self.properties(of: Self.dualIlluminantDNG()) { dng in
+            dng[kCGImagePropertyDNGCameraCalibration1] = [NSNumber(value: 1)]
+        }
+        let meta = try #require(DNGColorMetadata(properties: properties))
+        let parsed = try #require(meta.cameraCalibration1)
+        #expect(simd_length(parsed.columns.0 - Self.cameraCalibration1.columns.0) < 1e-5)
+    }
+
     /// A value of any type ImageIO's dictionaries hold, or none, with numbers that are often non-finite or extreme.
     private static func hostileValue(using random: inout SplitMix) -> Any? {
         let extremes: [Double] = [.nan, .infinity, -.infinity, 1e308, -1e308, 1e-310, 0, -1, 65557, 21.5]
@@ -194,7 +223,10 @@ struct DNGColorMetadataRobustnessTests {
         for trial in 0..<400 {
             var bytes = file
             if trial.isMultiple(of: 4) {
-                bytes.removeLast(bytes.count - Int.random(in: 0..<metadataBytes, using: &random))
+                // A write cut short inside the metadata and zero-padded: ImageIO reads files this small as TIFF,
+                // so cutting the file itself would never reach the DNG reader.
+                let cut = Int.random(in: 0..<metadataBytes, using: &random)
+                bytes.replaceSubrange(cut..<metadataBytes, with: repeatElement(0, count: metadataBytes - cut))
             } else {
                 for _ in 0..<Int.random(in: 1...8, using: &random) {
                     bytes[Int.random(in: 0..<metadataBytes, using: &random)] = UInt8.random(in: 0...255, using: &random)
