@@ -235,7 +235,9 @@ the app: no network, no shared container, and its own folders are erased when it
   `library.json`) inside the session folder the system copies to the app. `importLockedCaptures(from:)` copies
   each original and its record, so the photo keeps its ID, date and recipe, and places it by capture date. An
   original whose record was never written (the system ended the extension mid-save) is imported with the default
-  look. IDs make a repeated import add nothing, so a session is deleted only after the import succeeded.
+  look. A session is deleted only after its import succeeded. Until then the library remembers its photo IDs
+  (`imported-locked-captures.json`), so a session offered again adds nothing, not even a photo deleted since.
+  A session whose index can't be read is kept and tried again when the app becomes active.
 - **Settings in:** `LockedCaptureSettings` (recipe and resolution) travels in `CameraCaptureIntent.appContext`,
   which Apple limits to 4 KB. A recipe too large for it is left out, and the extension uses its defaults. It is
   one way: choices made on the Lock Screen last for that session. Saved looks aren't listed there.

@@ -11,11 +11,9 @@ struct OpenCameraIntent: CameraCaptureIntent {
     static let title: LocalizedStringResource = "Open Camera"
     static let description = IntentDescription("Opens the Emulsion camera, ready to shoot.")
 
-    @Dependency private var launch: CameraLaunch
-
     @MainActor
     func perform() async throws -> some IntentResult {
-        launch.openCamera()
+        CameraLaunch.shared.openCamera()
         return .result()
     }
 }

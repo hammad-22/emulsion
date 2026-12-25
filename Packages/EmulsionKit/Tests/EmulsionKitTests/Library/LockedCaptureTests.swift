@@ -66,18 +66,65 @@ struct LockedCaptureTests {
         #expect(FileManager.default.fileExists(atPath: library.store.url(for: taken).path(percentEncoded: false)))
     }
 
-    @Test func theLatestPhotoIsNeverADeletedOne() async throws {
-        let library = TestLibrary()
-        let older = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+    @Test func aDeletedPhotoStaysDeletedWhenItsSessionIsOfferedAgain() async throws {
+        let (library, session) = (TestLibrary(), Session())
+        let taken = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        await library.store.delete(taken.id)
+
+        #expect(await library.reopened().importLockedCaptures(from: session.url))
+        #expect(library.reopened().photos.isEmpty)
+
+        library.store.forgetLockedCaptures(from: session.url)
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        #expect(library.store.photos.map(\.id) == [taken.id])
+    }
+
+    @Test func aSessionWhoseIndexCannotBeReadIsKept() async throws {
+        let (library, session) = (TestLibrary(), Session())
+        _ = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
+        let index = session.url.appending(path: StoredFileName.libraryIndex)
+        let saved = try Data(contentsOf: index)
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+
+        #expect(await library.store.importLockedCaptures(from: session.url) == false)
+        #expect(library.store.photos.isEmpty)
+
+        try FileManager.default.removeItem(at: index)
+        try saved.write(to: index)
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        #expect(library.store.photos.count == 1)
+    }
+
+    @Test func aCancelledImportIsNotAnError() async throws {
+        let (library, session) = (TestLibrary(), Session())
+        _ = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
+        let (store, folder) = (library.store, session.url)
+
+        let cancelled = Task { await store.importLockedCaptures(from: folder) }
+        cancelled.cancel()
+
+        #expect(await cancelled.value == false)
+        #expect(store.lastError == nil && store.photos.isEmpty)
+        #expect(await store.importLockedCaptures(from: session.url))
+        #expect(store.photos.count == 1)
+    }
+
+    @Test func aLockScreenPhotoTakenLaterIsTheLatest() async throws {
+        let (library, session) = (TestLibrary(), Session())
         let camera = CameraModel(source: MockCameraSource(), store: library.store, settings: library.settings)
         await camera.start()
         await camera.capture()
         let taken = try #require(camera.lastCapture)
         #expect(camera.latestPhoto?.id == taken.id)
+        let locked = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
 
-        await library.store.delete(taken.id)
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        #expect(camera.latestPhoto?.id == locked.id)
 
-        #expect(camera.latestPhoto?.id == older.id)
+        await library.store.delete([locked.id, taken.id])
+        #expect(camera.latestPhoto == nil)
         await camera.stop()
     }
 

@@ -1,4 +1,3 @@
-import AppIntents
 import EmulsionKit
 import EmulsionUI
 import SwiftUI
@@ -8,13 +7,6 @@ struct EmulsionApp: App {
     @State private var store = PhotoStore()
     @State private var recipes = RecipeStore()
     @State private var settings = AppSettings()
-    @State private var launch: CameraLaunch
-
-    init() {
-        let launch = CameraLaunch()
-        _launch = State(initialValue: launch)
-        AppDependencyManager.shared.add(dependency: launch)
-    }
 
     var body: some Scene {
         WindowGroup {
@@ -22,7 +14,6 @@ struct EmulsionApp: App {
                 .environment(store)
                 .environment(recipes)
                 .environment(settings)
-                .environment(launch)
                 .lockedCaptures(store: store, settings: settings)
                 #if LAB
                     .labApp(store: store, recipes: recipes)

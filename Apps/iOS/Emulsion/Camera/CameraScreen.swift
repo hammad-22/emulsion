@@ -6,7 +6,6 @@ import SwiftUI
 struct CameraScreen: View {
     @Environment(PhotoStore.self) private var store
     @Environment(AppSettings.self) private var settings
-    @Environment(CameraLaunch.self) private var launch
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CameraModel?
     @State private var showsLibrary = false
@@ -51,7 +50,7 @@ struct CameraScreen: View {
                 .libraryErrorAlert(store)
                 .navigationTransition(.zoom(sourceID: LibraryButton.transitionID, in: libraryTransition))
         }
-        .onChange(of: launch.requestCount) { showsLibrary = false }
+        .onChange(of: CameraLaunch.shared.requestCount) { showsLibrary = false }
         .onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
             if !showsLibrary { showLibrary() }
         }
@@ -62,5 +61,9 @@ struct CameraScreen: View {
         showsLibrary = true
     }
 
-    private var isLive: Bool { model != nil && scenePhase == .active && !showsLibrary }
+    private var isLive: Bool {
+        guard let model, scenePhase == .active else { return false }
+        // Stopping the camera under a capture would lose the photo.
+        return !showsLibrary || model.isCapturing
+    }
 }

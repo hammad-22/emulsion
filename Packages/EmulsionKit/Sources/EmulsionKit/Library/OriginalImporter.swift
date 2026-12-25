@@ -18,12 +18,10 @@ actor OriginalImporter {
 
     func prepare(_ originals: [Original], in folder: URL) async throws -> [PhotoRecord] {
         var added: [PhotoRecord] = []
-        // Nested staging names are never mistaken for recoverable library originals.
-        let staging = folder.appending(path: "\(StoredFileName.importStagingPrefix)\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: staging) }
         do {
             try Task.checkCancellation()
-            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+            let staging = try makeStagingFolder(in: folder)
+            defer { try? FileManager.default.removeItem(at: staging) }
             for original in originals {
                 try Task.checkCancellation()
                 let data: Data
@@ -56,6 +54,13 @@ actor OriginalImporter {
             if error is CancellationError { throw error }
             throw (error as? EmulsionError) ?? .librarySaveFailed
         }
+    }
+
+    /// Files in it are never mistaken for recoverable library originals. The caller removes it.
+    func makeStagingFolder(in folder: URL) throws -> URL {
+        let staging = folder.appending(path: "\(StoredFileName.importStagingPrefix)\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+        return staging
     }
 
     func remove(_ records: [PhotoRecord], from folder: URL) {

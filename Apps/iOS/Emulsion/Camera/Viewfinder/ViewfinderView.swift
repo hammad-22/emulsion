@@ -72,7 +72,8 @@ struct ViewfinderView<Accessory: View>: View {
 
     private var swipeToLatestPhoto: some Gesture {
         DragGesture(minimumDistance: swipeDistance).onEnded { drag in
-            guard abs(drag.translation.width) > 2 * abs(drag.translation.height) else { return }
+            // The photo being taken isn't in the library yet.
+            guard !model.isCapturing, abs(drag.translation.width) > 2 * abs(drag.translation.height) else { return }
             openLatestPhoto()
         }
     }

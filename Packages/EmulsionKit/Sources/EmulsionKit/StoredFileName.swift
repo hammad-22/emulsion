@@ -6,6 +6,8 @@ enum StoredFileName {
     static let libraryIndex = "library.json"
     static let unreadableLibraryIndexPrefix = "library-unreadable-"
     static let importStagingPrefix = ".import-"
+    /// Lock Screen photos already imported, by session, until the system deletes the session (MOV-122).
+    static let importedLockedCaptures = "imported-locked-captures.json"
     static let recipes = "recipes.json"
     static let thumbnailsFolder = "Thumbnails"
     static let thumbnailExtension = "jpg"
