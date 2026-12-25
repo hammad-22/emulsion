@@ -123,7 +123,7 @@ struct CameraDirectionTests {
         #expect(!model.facesViewer)
     }
 
-    @Test func aFoldDuringAPhotoWaitsForIt() async {
+    @Test func aFoldDuringAPhotoWaitsForIt() async throws {
         let library = TestLibrary()
         let hold = ShutterHold()
         let source = MockCameraSource(captureGate: hold.gate, frontCameras: [Self.outer, Self.inner])
@@ -133,7 +133,9 @@ struct CameraDirectionTests {
         await hold.waitUntilCaptureStarts()
 
         model.follow(Self.open)
-        await CameraTestSupport.settle { false }
+        // The change was queued first, so it is now waiting for the photo; one that didn't wait has reached the source.
+        await Task {}.value
+        #expect(try await source.select(.ultraWide, zoomFactor: 1).camera == Self.outer)
         #expect(model.capabilities?.camera == Self.outer)
 
         hold.release()
