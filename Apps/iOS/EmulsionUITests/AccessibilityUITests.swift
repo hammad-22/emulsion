@@ -47,7 +47,8 @@ final class AccessibilityUITests: XCTestCase {
         defer { app.removeSamples() }
         sleep(2)
         try keepProof(app, named: "Walkthrough 2 library")
-        let ruler = try openAdjustments(app)
+        app.openFirstPhoto()
+        let ruler = app.showAdjustments()
         XCTAssertEqual(ruler.value as? String, "0.0 EV")
         try keepProof(app, named: "Walkthrough 3 editor")
         try app.audit([.sufficientElementDescription, .trait, .hitRegion, .contrast])
@@ -63,7 +64,8 @@ final class AccessibilityUITests: XCTestCase {
         defer { app.removeSamples() }
         try keepProof(app, named: "Library AX5")
         try app.audit([.sufficientElementDescription, .trait, .textClipped])
-        let ruler = try openAdjustments(app)
+        app.openFirstPhoto()
+        let ruler = app.showAdjustments()
         XCTAssertTrue(ruler.isHittable)
         try keepProof(app, named: "Editor AX5")
         try app.audit([.sufficientElementDescription, .trait, .textClipped])
@@ -79,9 +81,9 @@ final class AccessibilityUITests: XCTestCase {
         let app = try XCUIApplication.launchSampleLibrary(XCUIApplication.Presentation.rightToLeft)
         defer { app.removeSamples() }
         try keepProof(app, named: "RTL library")
-        let ruler = try openAdjustments(app)
-        let start = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.7))
-        start.press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+        app.openFirstPhoto()
+        let ruler = app.showAdjustments()
+        ruler.scrub(bySteps: 12)
         let value = try XCTUnwrap(ruler.value as? String)
         XCTAssertNotEqual(value, "0.0 EV", "Dragging the ruler adjusts it right to left")
         try keepProof(app, named: "RTL editor")
@@ -89,15 +91,5 @@ final class AccessibilityUITests: XCTestCase {
         app.buttons["Looks"].tap()
         XCTAssertTrue(app.navigationBars["Looks"].waitForExistence(timeout: 5))
         try keepProof(app, named: "RTL looks")
-    }
-
-    @MainActor
-    private func openAdjustments(_ app: XCUIApplication) throws -> XCUIElement {
-        app.openFirstPhoto()
-        if app.buttons["Adjust"].exists { app.buttons["Adjust"].tap() }
-        let ruler = app.otherElements.matching(identifier: AccessibilityID.adjustmentRuler).firstMatch
-        XCTAssertTrue(ruler.waitForExistence(timeout: 5))
-        XCTAssertEqual(ruler.label, "Exposure")
-        return ruler
     }
 }

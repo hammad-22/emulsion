@@ -255,6 +255,22 @@ struct ColorMixerTests {
         }
     }
 
+    /// A photo's light leak compares the leaked light with the mixed light, not the photo's: with next to no leak, a brighter
+    /// band prints as it does without one.
+    @Test func aPhotosLeakStartsFromTheMixedLight() throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let photo = try renderer.materialize(try renderer.developer.sceneFromDisplay(DisplayFixtures.proofChart()))
+        var mixed = Adjustments.neutral
+        for band in ColorMixer.Band.allCases { mixed.colorMixer[band].luminance = 1 }
+        var leaked = mixed
+        leaked.lightLeak = 1e-4
+        let plain = EmulsionTestCase.codes(try renderer.render(photo, .neutral))
+        let without = EmulsionTestCase.codes(try renderer.render(photo, mixed))
+        let with = EmulsionTestCase.codes(try renderer.render(photo, leaked))
+        #expect(zip(plain, without).map { simd_reduce_max(simd_abs($0 - $1)) }.max() ?? 0 > 20, "the mixer shows")
+        #expect(zip(without, with).map { simd_reduce_max(simd_abs($0 - $1)) }.max() ?? 255 < 1)
+    }
+
     /// Lamps developed orange, like a neon sign that clips one channel, and their measured map (with lower bounds).
     private static func orangeLamps() -> (negative: Negative, map: HighlightEnergyMap) {
         let scene = HighlightTruthScenes.nightLamps()
