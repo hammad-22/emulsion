@@ -17,9 +17,9 @@ extension Halation {
     /// `MeasuredHalationTests.trueLightCapKeepsLayerExposureFinite`) and half float stays finite.
     static let maxTrueLight = 8192.0
     /// Stops halation lifts the light of cells where the darkest frame saturated too, whose reading is only its ceiling
-    /// (MOV-204). Fitted to the glow just outside 125 lights brighter than a 10-stop frame in simulated captures of CC0 HDR
-    /// panoramas: 1.5 leaves 0.32 stops rms against the true light's glow, no lift 0.54, 2 stops 0.39. Not checked on real
-    /// captures.
+    /// (MOV-204). A statistical fit to the glow just outside 125 lights over a 10-stop ceiling in views of CC0 HDR
+    /// panoramas: 0.32 stops rms off the true light's, against 0.54 without; it also helps at ceilings of 5 to 9 stops
+    /// (docs/ENGINE.md, "Measured clipped highlights"). Not checked on real captures.
     static let saturatedLiftStops = 1.5
 
     /// How strongly `light` counts as clipped, smoothstep(start, full, brightest channel): the weight inside

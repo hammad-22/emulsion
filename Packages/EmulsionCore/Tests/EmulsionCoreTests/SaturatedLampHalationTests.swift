@@ -93,6 +93,18 @@ struct SaturatedLampHalationTests {
         #expect(film == halation)
     }
 
+    /// Lights with no counterpart (light 0, share 1) keep the unmatched policy's estimate, unlifted.
+    @Test func unmatchedCellsAreNotLifted() throws {
+        let map = Self.scene.capture(darkFrames: [5, 10], addsNoise: false).map
+        let unmatched = HighlightEnergyMap(
+            width: map.width, height: map.height, imageWidth: map.imageWidth, imageHeight: map.imageHeight,
+            values: map.values.indices.map { $0 % 4 == 3 ? 1 : 0 }, source: .darkFrame, ceilingStops: map.ceilingStops,
+            clippedShare: map.clippedShare, lowerBoundShare: 0, unmatchedShare: 1)
+        #expect(unmatched.liftsSaturatedLight)
+        let (film, halation) = try Self.lights(unmatched)
+        #expect(film == halation)
+    }
+
     /// A preview adds the full size's light to halation, as `MeasuredPreviewConservationTests` checks for the film.
     @Test func previewsLiftTheFullSizeLight() throws {
         let renderer = EmulsionTestCase.sharedRenderer
