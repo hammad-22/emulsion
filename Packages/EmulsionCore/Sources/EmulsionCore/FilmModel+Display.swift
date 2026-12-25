@@ -115,6 +115,7 @@ extension FilmModel {
     /// the part of the layer's exposure that is the photo's, from what the layers receive (`exposeLayers`) with the leak
     /// and without. The offset belongs to the photo, so where the leak exposes the film instead, the film's own print is
     /// right. Where the leak makes retention turn that print to white, no channel keeps it.
+    /// Both sides take the leaked light's halation, so the leak's own halo counts as the photo's light.
     func photoShare(
         leaked: (light: SIMD3<Double>, exposure: SIMD3<Double>), unleaked: (light: SIMD3<Double>, exposure: SIMD3<Double>)
     ) -> SIMD3<Double> {
