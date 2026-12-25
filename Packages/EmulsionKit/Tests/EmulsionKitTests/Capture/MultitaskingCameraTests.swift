@@ -5,24 +5,25 @@
     @testable import EmulsionKit
 
     struct MultitaskingCameraTests {
-        @Test func aSessionThatSupportsItKeepsRunningBesideOtherApps() {
+        @Test func aSessionThatSupportsItIsAllowedBesideOtherAppsBeforeItStarts() {
             let session = SessionStub(supportsMultitasking: true)
-            session.keepRunningBesideOtherApps()
-            #expect(session.isMultitaskingCameraAccessEnabled)
+            session.startRunningBesideOtherApps()
+            #expect(session.calls == [.enableMultitasking, .start])
         }
 
-        /// AVFoundation raises when the property is set on a session that doesn't support it.
-        @Test func aSessionThatDoesNotSupportItIsLeftAlone() {
+        /// AVFoundation raises when access is set on a session that doesn't support it.
+        @Test func aSessionThatDoesNotSupportItOnlyStarts() {
             let session = SessionStub(supportsMultitasking: false)
-            session.keepRunningBesideOtherApps()
-            #expect(session.timesSet == 0)
+            session.startRunningBesideOtherApps()
+            #expect(session.calls == [.start])
         }
     }
 
     private final class SessionStub: AVCaptureSession {
+        enum Call { case enableMultitasking, disableMultitasking, start }
+
+        private(set) var calls: [Call] = []
         private let supportsMultitasking: Bool
-        private var isEnabled = false
-        private(set) var timesSet = 0
 
         init(supportsMultitasking: Bool) {
             self.supportsMultitasking = supportsMultitasking
@@ -31,11 +32,9 @@
 
         override var isMultitaskingCameraAccessSupported: Bool { supportsMultitasking }
         override var isMultitaskingCameraAccessEnabled: Bool {
-            get { isEnabled }
-            set {
-                isEnabled = newValue
-                timesSet += 1
-            }
+            get { calls.contains(.enableMultitasking) }
+            set { calls.append(newValue ? .enableMultitasking : .disableMultitasking) }
         }
+        override func startRunning() { calls.append(.start) }
     }
 #endif

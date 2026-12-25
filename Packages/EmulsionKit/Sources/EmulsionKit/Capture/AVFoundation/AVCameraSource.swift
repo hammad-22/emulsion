@@ -51,10 +51,7 @@
             if input == nil { try use(lens) }
             if subjectAreaChanges == nil { subjectAreaChanges = Task { await self.followSubjectAreaChanges() } }
             if sessionObservers.isEmpty { observeSession() }
-            if !session.isRunning {
-                session.keepRunningBesideOtherApps()
-                session.startRunning()
-            }
+            if !session.isRunning { session.startRunningBesideOtherApps() }
             return capabilities
         }
 
