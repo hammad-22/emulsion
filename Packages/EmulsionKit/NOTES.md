@@ -66,6 +66,23 @@ named after the type that points to it.
 - **Lens magnification** comes from the 35 mm equivalent focal lengths (AVCaptureDevice.h, iOS 26),
   or the field of view if one is unknown.
 
+## CameraDirections
+
+- An iPhone Duo has a camera above each display, so which way a camera points depends on the display
+  showing its picture. `CameraDirectionObserver` wraps `AVCaptureDeviceDirectionCoordinator` for one
+  view; an app with a picture on both displays keeps one per view. Follows Apple's
+  [Choosing a camera by the direction it faces](https://developer.apple.com/documentation/avkit/choosing-a-camera-by-the-direction-it-faces).
+- The source uses Duo's two physical front cameras, not the virtual one, which has only what both
+  share. iPhones with one display use their one front camera; before iOS 27.1 position decides.
+- When a fold turns the active front camera away from the viewer, the best camera that points at them
+  takes over, rear lenses first. The rear lenses are never swapped out by a fold, and a camera the
+  user chose stays until its direction changes. `CameraModel.follow` waits for a photo in flight.
+- Whether a front camera offers RAW is known only once it is connected. One that doesn't is reported
+  once, the previous camera returns, and the switch is hidden until the next fold.
+- `CaptureInfo.lens` records a Duo front camera as `ultraWide`, its device type; nothing says yet that
+  it was a front camera. RAW from Duo's front cameras, the time a switch takes and the outer display's
+  picture orientation are unverified: they need a Duo.
+
 ## CameraSource
 
 - `frames()`: viewfinder frames, newest only: a slow consumer skips frames instead of queueing them.

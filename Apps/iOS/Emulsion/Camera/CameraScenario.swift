@@ -7,6 +7,9 @@ import Foundation
         case denied, restricted, failed
         case inUse = "in-use"
         case multitasking, overheated, critical
+        /// An open iPhone Duo: turned around with the app on its outer display, or showing the outer-display preview.
+        case turnedAround = "turned-around"
+        case outerDisplay = "outer-display"
 
         static var launched: CameraScenario? {
             UserDefaults.standard.string(forKey: LaunchArgument.cameraScenario).flatMap(CameraScenario.init)
@@ -25,6 +28,8 @@ import Foundation
             }
             return source
         }
+
+        var directions: CameraDirections? { self == .turnedAround ? MockCameraSource.turnedAround : nil }
 
         private var startError: CameraError? {
             switch self {

@@ -250,6 +250,84 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchCameraFacesTheViewerAndBack() {
+        let app = XCUIApplication()
+        app.launch()
+        let switchCamera = app.buttons["Switch Camera"]
+        guard switchCamera.waitForExistence(timeout: 10) else { return XCTFail("Switch Camera is visible on the camera") }
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        let originalFrame = viewfinder.frame
+        XCTAssertEqual(switchCamera.value as? String, "Facing away")
+        keepScreenshot(app, named: "Camera 8 Facing away")
+
+        switchCamera.tap()
+        expect(switchCamera, toHaveValue: "Facing you")
+        XCTAssertFalse(app.buttons["Wide, 1×"].exists, "the front camera has one lens")
+        XCTAssertEqual(viewfinder.frame, originalFrame)
+        XCTAssertTrue(app.buttons["Take Photo"].isEnabled)
+        sleep(1)
+        keepScreenshot(app, named: "Camera 9 Facing you")
+
+        switchCamera.tap()
+        expect(switchCamera, toHaveValue: "Facing away")
+        XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRearCameraTurnedTowardTheViewerIsMirrored() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("turned-around")
+        app.launch()
+        let switchCamera = app.buttons["Switch Camera"]
+        guard switchCamera.waitForExistence(timeout: 10) else { return XCTFail("Switch Camera is visible on the camera") }
+
+        expect(switchCamera, toHaveValue: "Facing you")
+        XCTAssertTrue(app.buttons["Wide, 1×"].exists, "the rear lenses stay")
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        let reticle = app.descendants(matching: .any)[AccessibilityID.focusReticle]
+        XCTAssertTrue(reticle.waitForExistence(timeout: 1))
+        XCTAssertLessThan(reticle.frame.midX, viewfinder.frame.midX, "the reticle is where the finger was")
+        keepScreenshot(app, named: "Camera 10 Rear camera turned toward the viewer")
+    }
+
+    @MainActor
+    func testOuterDisplayPreviewCapturesAndTurnsOff() throws {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("outer-display")
+        app.launch()
+        let shutter = app.buttons[AccessibilityID.outerDisplayShutter]
+        guard shutter.waitForExistence(timeout: 10) else { return XCTFail("The outer-display preview has a shutter") }
+        let toggle = app.buttons["Outer Display Preview"]
+        XCTAssertEqual(toggle.value as? String, "On")
+        sleep(1)
+        keepScreenshot(app, named: "Camera 11 Outer display preview")
+
+        shutter.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: shutter)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.photos.firstMatch.waitForExistence(timeout: 5), "the outer shutter's photo is in the library")
+        app.photos.firstMatch.press(forDuration: 1)
+        app.buttons["Delete"].tap()
+        app.buttons["Delete 1 Photo"].tap()
+        app.buttons["Camera"].tap()
+
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertFalse(shutter.exists)
+        XCTAssertEqual(toggle.value as? String, "Off")
+        toggle.tap()
+        XCTAssertTrue(shutter.waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    private func expect(_ element: XCUIElement, toHaveValue value: String) {
+        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed, "value is \(value)")
+    }
+
+    @MainActor
     private func countPhotos(_ app: XCUIApplication, library: XCUIElement, photos: XCUIElementQuery) throws -> Int {
         XCTAssertTrue(library.waitForExistence(timeout: 5))
         library.tap()

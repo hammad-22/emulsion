@@ -19,13 +19,17 @@ public final class AppSettings {
     private enum Key {
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
         static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
-        static let captureFormat = "captureFormat"
+        static let captureFormat = "captureFormat", showsOuterDisplayPreview = "showsOuterDisplayPreview"
     }
 
     public var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
     public var format: Renderer.ExportFormat { didSet { defaults.set(format.rawValue, forKey: Key.format) } }
     public var resolution: Resolution { didSet { defaults.set(resolution.rawValue, forKey: Key.resolution) } }
     public var captureFormat: CaptureFormatChoice { didSet { defaults.set(captureFormat.rawValue, forKey: Key.captureFormat) } }
+    /// The viewfinder and shutter on an open iPhone Duo's outer display, for the person being photographed.
+    public var showsOuterDisplayPreview: Bool {
+        didSet { defaults.set(showsOuterDisplayPreview, forKey: Key.showsOuterDisplayPreview) }
+    }
     /// A snapshot, so it survives the recipe being deleted from the saved looks.
     public var recipe: Recipe { didSet { defaults.set(try? recipe.encoded(), forKey: Key.recipe) } }
 
@@ -56,6 +60,7 @@ public final class AppSettings {
         format = Renderer.ExportFormat(rawValue: defaults.string(forKey: Key.format) ?? "") ?? .heic
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic
+        showsOuterDisplayPreview = defaults.object(forKey: Key.showsOuterDisplayPreview) as? Bool ?? true
         recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
         renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
     }

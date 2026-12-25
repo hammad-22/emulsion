@@ -2,7 +2,7 @@
     import AVFoundation
     import os
 
-    /// The back cameras capturing RAW, following Apple's AVCam sample. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
+    /// The device's own cameras capturing RAW, following Apple's AVCam sample. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
     public actor AVCameraSource: CameraSource {
         private let sessionQueue = DispatchSerialQueue(label: "com.hammad.emulsion.capture-session")
         let frameQueue = DispatchQueue(label: "com.hammad.emulsion.viewfinder-frames")
@@ -14,7 +14,12 @@
         nonisolated let frameDelivery = FrameDelivery()
         nonisolated let eventDelivery = SourceStream.events()
         var isConfigured = false
+        /// The active group of `deviceGroups`.
         var devices: [CameraLens: AVCaptureDevice] = [:]
+        /// In `roster`'s order.
+        var deviceGroups: [[CameraLens: AVCaptureDevice]] = []
+        var roster = CameraRoster(groups: [])
+        private var directions = CameraDirections.byPosition
         private var verifiedNativeZoom: [CameraLens: [CGFloat]] = [:]
         private var isCapturingPhoto = false
         var isChangingExposure = false
@@ -72,6 +77,39 @@
             // The output queue can still deliver samples captured before the new zoom was configured.
             frameDelivery.discardFrames(before: session.synchronizationClock?.time)
             return capabilities
+        }
+
+        public func switchCamera() throws(CameraError) -> CameraCapabilities {
+            guard !isCapturingPhoto, !isChangingExposure, let camera = input?.device.identity,
+                let group = roster.opposite(of: camera, in: directions)
+            else { throw .unavailable }
+            try use(group: group)
+            return capabilities
+        }
+
+        public func follow(_ directions: CameraDirections) -> CameraCapabilities? {
+            let previous = self.directions
+            self.directions = directions
+            guard let camera = input?.device.identity else { return nil }
+            if !isCapturingPhoto, !isChangingExposure,
+                let group = roster.replacement(for: camera, from: previous, to: directions)
+            {
+                do { try use(group: group) } catch {
+                    logger.error("Couldn't follow the fold to another camera: \(error.localizedDescription)")
+                }
+            }
+            return capabilities
+        }
+
+        private func use(group: Int) throws(CameraError) {
+            let previous = (devices, verifiedNativeZoom)
+            devices = deviceGroups[group]
+            verifiedNativeZoom = [:]
+            do { try use(.wide) } catch {
+                (devices, verifiedNativeZoom) = previous
+                throw error
+            }
+            frameDelivery.discardFrames(before: session.synchronizationClock?.time)
         }
 
         public func readExposure() -> CameraExposure? {
@@ -212,7 +250,8 @@
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
                 exposure: input.flatMap { exposure(on: $0.device) },
                 flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off],
-                darkFrames: darkFrameCapabilities())
+                darkFrames: darkFrameCapabilities(), camera: input?.device.identity,
+                canSwitchCamera: input.map { roster.opposite(of: $0.device.identity, in: directions) != nil } ?? false)
         }
 
         private func supportedFlashModes(on device: AVCaptureDevice) -> [CameraFlashMode] {

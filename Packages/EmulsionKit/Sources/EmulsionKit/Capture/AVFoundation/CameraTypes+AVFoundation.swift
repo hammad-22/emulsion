@@ -36,6 +36,10 @@
 
     extension CameraLens {
         init?(_ type: AVCaptureDevice.DeviceType) {
+            if AVCaptureDevice.DeviceType.foldingFrontCameras.contains(type) {
+                self = .ultraWide
+                return
+            }
             switch type {
             case .builtInUltraWideCamera: self = .ultraWide
             case .builtInWideAngleCamera: self = .wide
@@ -66,7 +70,30 @@
         }
     }
 
+    extension AVCaptureDevice.DeviceType {
+        static let rearLenses: [Self] = [.builtInUltraWideCamera, .builtInWideAngleCamera, .builtInTelephotoCamera]
+
+        /// iPhone Duo's physical front cameras, one above each display.
+        static var foldingFrontCameras: [Self] {
+            if #available(iOS 27.1, *) { [.builtInOuterUltraWideCamera, .builtInInnerUltraWideCamera] } else { [] }
+        }
+    }
+
     extension AVCaptureDevice {
+        var identity: CameraIdentity { CameraIdentity(id: uniqueID, isFront: position == .front) }
+
+        static func devices(_ types: [DeviceType], at position: Position) -> [AVCaptureDevice] {
+            DiscoverySession(deviceTypes: types, mediaType: .video, position: position).devices
+        }
+
+        /// On Duo the ordinary front types return a virtual camera limited to what both physical ones share, so the
+        /// physical ones are used instead ("Choosing a camera by the direction it faces", AVKit).
+        static var frontCameras: [AVCaptureDevice] {
+            let folding = DeviceType.foldingFrontCameras
+            let physical = folding.isEmpty ? [] : devices(folding, at: .front)
+            return physical.isEmpty ? Array(devices([.builtInWideAngleCamera, .builtInUltraWideCamera], at: .front).prefix(1)) : physical
+        }
+
         var nativeZoomStops: [CGFloat] {
             activeFormat.secondaryNativeResolutionZoomFactors.filter {
                 $0 > 1 && $0 >= minAvailableVideoZoomFactor && $0 <= maxAvailableVideoZoomFactor

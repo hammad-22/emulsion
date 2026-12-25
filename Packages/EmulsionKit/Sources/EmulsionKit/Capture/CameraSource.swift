@@ -8,6 +8,11 @@ public protocol CameraSource: Sendable {
     func start(lens: CameraLens) async throws(CameraError) -> CameraCapabilities
     func stop() async
     func select(_ lens: CameraLens, zoomFactor: Double) async throws(CameraError) -> CameraCapabilities
+    /// Switches to the best camera pointing the other way.
+    func switchCamera() async throws(CameraError) -> CameraCapabilities
+    /// The viewfinder's directions, replacing a front camera they turn away (`CameraRoster.replacement`). Nil while the
+    /// camera has no lens.
+    func follow(_ directions: CameraDirections) async -> CameraCapabilities?
     func readExposure() async -> CameraExposure?
     func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities
     /// `framePoint` is 0…1 of the upright frame as displayed, top-left origin.

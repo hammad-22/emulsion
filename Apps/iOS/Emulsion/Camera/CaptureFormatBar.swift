@@ -6,6 +6,7 @@ struct CaptureFormatBar: View {
     let model: CameraModel
 
     @Environment(AppSettings.self) private var settings
+    @Environment(\.isOuterDisplayAvailable) private var isOuterDisplayAvailable
 
     var body: some View {
         HStack {
@@ -16,6 +17,8 @@ struct CaptureFormatBar: View {
                 #endif
                 flash(capabilities)
                 resolution(capabilities)
+                if isOuterDisplayAvailable { outerDisplay }
+                if model.canSwitchCamera { switchCamera }
             }
         }
         .frame(minHeight: FilmLabLayout.minimumControlHeight)
@@ -38,6 +41,38 @@ struct CaptureFormatBar: View {
         .disabled(!model.acceptsInput || capabilities.flashModes.count < 2)
         .accessibilityLabel("Flash")
         .accessibilityValue(mode.title)
+    }
+
+    private var switchCamera: some View {
+        Button {
+            Task { await model.switchCamera() }
+        } label: {
+            Image(systemName: "arrow.triangle.2.circlepath.camera")
+                .font(.body.weight(.semibold))
+                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.acceptsInput)
+        .accessibilityLabel("Switch Camera")
+        .accessibilityValue(model.facesViewer ? "Facing you" : "Facing away")
+    }
+
+    private var outerDisplay: some View {
+        let isOn = settings.showsOuterDisplayPreview
+        return Button {
+            settings.showsOuterDisplayPreview.toggle()
+        } label: {
+            Image(systemName: isOn ? "person.crop.rectangle.fill" : "person.crop.rectangle")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(isOn ? Color.yellow : Color.primary)
+                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Outer Display Preview")
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityHint("Shows the person you're photographing the picture and a shutter button")
     }
 
     private func resolutionHint(supportsFull: Bool, flashMode: CameraFlashMode) -> LocalizedStringKey {
