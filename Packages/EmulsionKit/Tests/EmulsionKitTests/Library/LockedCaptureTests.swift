@@ -80,6 +80,46 @@ struct LockedCaptureTests {
         #expect(library.store.photos.map(\.id) == [taken.id])
     }
 
+    @Test func aPhotoImportedBeforeTheListWasWrittenAlsoStaysDeleted() async throws {
+        let (library, session) = (TestLibrary(), Session())
+        let taken = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        // As if the app was ended between saving the library and the list.
+        try FileManager.default.removeItem(at: library.store.folder.appending(path: StoredFileName.importedLockedCaptures))
+        #expect(await library.store.importLockedCaptures(from: session.url))
+
+        await library.store.delete(taken.id)
+
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        #expect(library.store.photos.isEmpty)
+    }
+
+    @Test func aSessionIsKeptWhenItsImportCannotBeRemembered() async throws {
+        let (library, session) = (TestLibrary(), Session())
+        let taken = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
+        let list = library.store.folder.appending(path: StoredFileName.importedLockedCaptures)
+        try FileManager.default.createDirectory(at: list, withIntermediateDirectories: false)
+
+        #expect(await library.store.importLockedCaptures(from: session.url) == false)
+
+        try FileManager.default.removeItem(at: list)
+        #expect(await library.store.importLockedCaptures(from: session.url))
+        #expect(library.store.photos.map(\.id) == [taken.id])
+    }
+
+    @Test func whatAnInterruptedImportLeftBehindIsRemoved() async throws {
+        let (library, session) = (TestLibrary(), Session())
+        _ = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
+        let staging = library.store.folder.appending(path: StoredFileName.lockedCaptureStaging, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+        try TestPhoto.jpeg.write(to: staging.appending(path: "\(UUID().uuidString).jpg"))
+
+        #expect(await library.store.importLockedCaptures(from: session.url))
+
+        #expect(!FileManager.default.fileExists(atPath: staging.path(percentEncoded: false)))
+        #expect(library.reopened().photos.count == 1)
+    }
+
     @Test func aSessionWhoseIndexCannotBeReadIsKept() async throws {
         let (library, session) = (TestLibrary(), Session())
         _ = try await session.store(library).add(TestPhoto.jpeg, fileExtension: "jpg")
@@ -90,6 +130,10 @@ struct LockedCaptureTests {
 
         #expect(await library.store.importLockedCaptures(from: session.url) == false)
         #expect(library.store.photos.isEmpty)
+        #expect(library.store.lastError == .lockedCaptureImportFailed)
+        library.store.lastError = nil
+        #expect(await library.store.importLockedCaptures(from: session.url) == false)
+        #expect(library.store.lastError == nil, "Told once, though it's tried often")
 
         try FileManager.default.removeItem(at: index)
         try saved.write(to: index)
@@ -161,7 +205,7 @@ struct LockedCaptureTests {
 
         #expect(await library.store.importLockedCaptures(from: session.url) == false)
 
-        #expect(library.store.lastError == .librarySaveFailed)
+        #expect(library.store.lastError == .lockedCaptureImportFailed)
         #expect(library.store.photo(taken.id) == nil)
         #expect(!FileManager.default.fileExists(atPath: library.store.url(for: taken).path(percentEncoded: false)))
         #expect(FileManager.default.fileExists(atPath: session.url.appending(path: taken.fileName).path(percentEncoded: false)))

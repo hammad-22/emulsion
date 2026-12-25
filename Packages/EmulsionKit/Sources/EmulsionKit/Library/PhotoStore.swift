@@ -18,6 +18,8 @@ public final class PhotoStore {
     private var hasReportedSaveFailure = false
     /// Lock Screen sessions being imported, so a second window doesn't import one again meanwhile.
     @ObservationIgnored var lockedCaptureImports: Set<URL> = []
+    /// Sessions whose failed import the user was told about; they are tried again often.
+    @ObservationIgnored var reportedLockedCaptures: Set<URL> = []
     private var unsavedExposureAnchors: [UUID: StoredExposureAnchor] = [:]
     private var exposureAnchorSave: Task<Void, Never>?
     /// Callers waiting for the next anchor save; for tests, so they never wait on the clock.

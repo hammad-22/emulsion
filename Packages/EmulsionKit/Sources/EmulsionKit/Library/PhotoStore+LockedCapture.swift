@@ -14,54 +14,63 @@ extension PhotoStore {
         guard lockedCaptureImports.insert(session).inserted else { return false }
         defer { lockedCaptureImports.remove(session) }
         do {
-            let alreadyImported = Set(importedLockedCaptures()[session.lastPathComponent] ?? [])
-            let captured = try await importer.lockedCaptures(in: session).filter {
-                photo($0.id) == nil && !alreadyImported.contains($0.id)
-            }
-            guard !captured.isEmpty else { return true }
-            do {
-                try await importer.copy(captured, from: session, to: folder)
-                // No suspension until published, as in `insert`.
-                try commit { photos in
-                    for photo in captured {
-                        let older = photos.firstIndex { $0.created <= photo.created } ?? photos.endIndex
-                        photos.insert(photo, at: older)
-                    }
-                }
-            } catch {
-                await importer.remove(captured, from: folder)
-                throw error
-            }
-            restoreExposureAnchors(of: captured)
-            keepImportedLockedCaptures { $0[session.lastPathComponent] = Array(alreadyImported.union(captured.map(\.id))) }
+            let offered = try await importer.lockedCaptures(in: session)
+            let known = Set(try importedLockedCaptures()[session.lastPathComponent] ?? [])
+            let captured = offered.filter { photo($0.id) == nil && !known.contains($0.id) }
+            if !captured.isEmpty { try await add(captured, from: session) }
+            // Read again: another session may have finished meanwhile.
+            var imported = try importedLockedCaptures()
+            imported[session.lastPathComponent] = offered.map(\.id)
+            try keepImportedLockedCaptures(imported)
             return true
         } catch is CancellationError {
             return false
         } catch {
-            report(error as? EmulsionError ?? .librarySaveFailed)
+            if reportedLockedCaptures.insert(session).inserted { lastError = .lockedCaptureImportFailed }
             return false
         }
     }
 
+    private func add(_ captured: [PhotoRecord], from session: URL) async throws {
+        do {
+            try await importer.copy(captured, from: session, to: folder)
+            // No suspension until published, as in `insert`.
+            try commit { photos in
+                for photo in captured {
+                    let older = photos.firstIndex { $0.created <= photo.created } ?? photos.endIndex
+                    photos.insert(photo, at: older)
+                }
+            }
+        } catch {
+            await importer.remove(captured, from: folder)
+            throw error
+        }
+        restoreExposureAnchors(of: captured)
+    }
+
     /// Call once the session's folder is deleted.
     public func forgetLockedCaptures(from session: URL) {
-        keepImportedLockedCaptures { $0[session.lastPathComponent] = nil }
+        guard var imported = try? importedLockedCaptures(), imported.removeValue(forKey: session.lastPathComponent) != nil else { return }
+        // A leftover entry is harmless: it only names photos already imported.
+        try? keepImportedLockedCaptures(imported)
     }
 
     private var importedLockedCapturesURL: URL { folder.appending(path: StoredFileName.importedLockedCaptures) }
 
     /// Photo IDs by session, so a session the system offers again doesn't bring back a photo deleted since.
-    private func importedLockedCaptures() -> [String: [UUID]] {
-        guard let saved = try? Data(contentsOf: importedLockedCapturesURL) else { return [:] }
+    private func importedLockedCaptures() throws -> [String: [UUID]] {
+        let saved: Data
+        do {
+            saved = try Data(contentsOf: importedLockedCapturesURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        }
+        // A damaged list counts as empty: failing would block every later import.
         return (try? JSONDecoder().decode([String: [UUID]].self, from: saved)) ?? [:]
     }
 
-    private func keepImportedLockedCaptures(_ change: (inout [String: [UUID]]) -> Void) {
-        let saved = importedLockedCaptures()
-        var updated = saved
-        change(&updated)
-        guard updated != saved else { return }
-        try? JSONEncoder().encode(updated).write(to: importedLockedCapturesURL, options: .atomic)
+    private func keepImportedLockedCaptures(_ imported: [String: [UUID]]) throws {
+        try JSONEncoder().encode(imported).write(to: importedLockedCapturesURL, options: .atomic)
     }
 }
 
@@ -83,9 +92,11 @@ extension OriginalImporter {
         return PhotoRecord.records(for: files, saved: saved)
     }
 
-    /// A copy left by an interrupted import is replaced.
+    /// Always stages in the same folder, so what an interrupted import left behind is replaced.
     fileprivate func copy(_ records: [PhotoRecord], from session: URL, to folder: URL) throws {
-        let staging = try makeStagingFolder(in: folder)
+        let staging = folder.appending(path: StoredFileName.lockedCaptureStaging, directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: staging)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: staging) }
         for record in records {
             try Task.checkCancellation()

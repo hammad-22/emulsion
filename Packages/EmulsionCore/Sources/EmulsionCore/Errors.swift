@@ -4,7 +4,7 @@ public enum EmulsionError: LocalizedError, Equatable {
     case unsupportedPhoto, unsupportedVideoFormat, renderFailed, kernelsMissing
     /// A stock the engine can't print with; the reason (developer English) is `failureReason`.
     case invalidStock(String)
-    case libraryUnreadable, librarySaveFailed, libraryDeleteFailed
+    case libraryUnreadable, librarySaveFailed, libraryDeleteFailed, lockedCaptureImportFailed
     case invalidRecipe, recipeVersionUnsupported, recipeModelUnsupported, recipesUnreadable, recipeSaveFailed
     case unreadableHighlightEnergyMap
     /// A map stored in a format this version no longer renders (MOV-158: version 1 held stops over Apple's rebuilt
@@ -38,6 +38,10 @@ public enum EmulsionError: LocalizedError, Equatable {
                 bundle: .module)
         case .librarySaveFailed:
             return String(localized: "Your changes couldn't be saved. Check that there's free storage space.", bundle: .module)
+        case .lockedCaptureImportFailed:
+            return String(
+                localized: "Some Lock Screen photos couldn't be added to your library. They're kept, and Emulsion will try again.",
+                bundle: .module)
         case .libraryDeleteFailed:
             return String(localized: "The photo was removed from the library, but its original file couldn't be deleted.", bundle: .module)
         }
