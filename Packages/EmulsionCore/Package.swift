@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "EmulsionFixtures", targets: ["EmulsionFixtures"]),
         .executable(name: "emulsion-fit", targets: ["emulsion-fit"]),
         .executable(name: "emulsion-measure", targets: ["emulsion-measure"]),
+        .executable(name: "emulsion-looks", targets: ["emulsion-looks"]),
     ],
     targets: [
         .target(name: "EmulsionCore", resources: [.process("Resources")]),
@@ -21,6 +22,8 @@ let package = Package(
         // Offline scan-vs-render measurement tool (MOV-175); not a library product.
         .target(name: "EmulsionMeasure"),
         .executableTarget(name: "emulsion-measure", dependencies: ["EmulsionMeasure"]),
+        // Offline: writes the looks as LUT packages for grading applications (MOV-46).
+        .executableTarget(name: "emulsion-looks", dependencies: ["EmulsionCore"]),
         .testTarget(
             name: "EmulsionCoreTests", dependencies: ["EmulsionCore", "EmulsionFixtures"],
             resources: [.copy("References"), .copy("Goldens"), .copy("Scenes")]),
