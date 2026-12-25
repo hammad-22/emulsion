@@ -59,6 +59,18 @@ struct PrintingDensityConversion: Codable, Sendable, Equatable {
 
     var formula: String { model.formula }
 
+    /// Printing density above minimum that this conversion predicts for `point`.
+    func printingDensity(_ point: Point) -> [Double] {
+        let rows = matrix.indices.map { channel in matrix[channel] + (offset.map { [$0[channel]] } ?? []) }
+        return Self.predict(rows, model, point)
+    }
+
+    /// Each row (coefficients, then the offset where the model has one) applied to the model's inputs.
+    private static func predict(_ rows: [[Double]], _ model: Model, _ point: Point) -> [Double] {
+        let inputs = model.inputs(point)
+        return rows.map { $0.dot(inputs) }
+    }
+
     static func fit(
         _ model: Model, on fitSet: FitSet = .neutralScaleAndLattice, neutralScaleWeight: Double = 1, neutralScale: [Point],
         lattice: [Point]
@@ -76,10 +88,7 @@ struct PrintingDensityConversion: Codable, Sendable, Equatable {
             rows.append(row)
         }
         func residuals(_ points: [Point]) -> Residuals {
-            let perChannel = rows.indices.map { channel in
-                points.map { $0.printingDensity[channel] - rows[channel].dot(model.inputs($0)) }
-            }
-            return Residuals(sampleCount: points.count, rms: perChannel.map(\.rms), maxAbs: perChannel.map(\.maxAbs))
+            Residuals(perPoint: points.map { point in zip(point.printingDensity, predict(rows, model, point)).map { $0 - $1 } })
         }
         return PrintingDensityConversion(
             model: model, fittedOn: fitSet, neutralScaleWeight: neutralScaleWeight,
@@ -102,5 +111,13 @@ extension PrintingDensityConversion.Point {
         self.init(
             dyeAmounts: dyeAmounts, statusM: statusM.densityAboveMinimum(dyeAmounts),
             printingDensity: printingDensity.densityAboveMinimum(dyeAmounts))
+    }
+}
+
+extension PrintingDensityConversion.Residuals {
+    /// `perPoint`: each sample's red, green and blue residual.
+    init(perPoint: [[Double]]) {
+        let perChannel = SpectralResponsivities.Channel.allCases.indices.map { channel in perPoint.map { $0[channel] } }
+        self.init(sampleCount: perPoint.count, rms: perChannel.map(\.rms), maxAbs: perChannel.map(\.maxAbs))
     }
 }

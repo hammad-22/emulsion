@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "note": "Provenance of the standards tables emulsion-fit reads from --standards <dir>. The tables themselves are not committed (MOV-94); the loader checks each file's SHA-256 against this list.",
+  "note": "Provenance of the standards tables emulsion-fit reads from --standards <dir>. The tables themselves are not committed (MOV-94); the loader checks each file's SHA-256 against this list. s-2008-002-annex-c.json is optional: the Annex C cross-check skips when it is missing.",
   "files": [
     {
       "file": "iso5-3-1995-status-m.csv",
@@ -33,6 +33,14 @@
       "table": "Table 1, printing density responsivities at 10 nm, peak-normalized",
       "source": "https://pub.smpte.org/pub/rp180/rp0180-1999_stable2006.pdf",
       "sha256": "6da5a3c3abfa0a88ee98d5c60c541bafd8f557131ade992c3085fdd127a82897"
+    },
+    {
+      "file": "s-2008-002-annex-c.json",
+      "standard": "Academy S-2008-002",
+      "edition": "as distributed in aces-aswf/aces-core tag v1.0.3",
+      "table": "Annex C, measured Status M to APD transforms (3x3 matrix plus offset on total densities) for the 250D and 500T camera negatives; optional, and never published: the Academy's terms forbid distributing the values",
+      "source": "https://github.com/aces-aswf/aces-core/blob/v1.0.3/documents/LaTeX/TB-2014-005/S-2008-002.pdf",
+      "sha256": "d37a7601123c4a57e1d3b0f0ae02dc898c9e7af452bc34938fad45d068b179c2"
     }
   ]
 }
