@@ -42,7 +42,7 @@ Tools/review-renders.sh [base-ref]                           # full-resolution b
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
 ```
-**Several sessions share this Mac:** run builds, test suites and `xcodebuild` through `Tools/build-slot.sh` (e.g. `(cd Packages/EmulsionKit && ../../Tools/build-slot.sh swift test)`), which waits for one of a few machine-wide slots. Run it in the background, since the wait counts toward a command's time limit.
+**Several sessions share this Mac:** run builds, test suites and `xcodebuild` through `Tools/build-slot.sh` (e.g. `(cd Packages/EmulsionKit && ../../Tools/build-slot.sh swift test)`), which waits for one of a few machine-wide slots. Run it in the background, since the wait counts toward a command's time limit, and do other work until your tool reports that it finished; never sit in a `sleep` or `until` loop watching a log.
 Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.
 
 ## The Apple way
