@@ -153,6 +153,7 @@ import simd
         for look in Self.filmLooks { #expect(readme.contains("- \(look.name): ")) }
         for input in InputColorSpace.lookLUTInputs { #expect(readme.contains(input.title)) }
         for output in LookLUTOutput.allCases { #expect(readme.contains(output.title)) }
+        #expect(readme.contains("DaVinci Intermediate and ACEScct are grading spaces"))
         let names = readme + LookPackage().entries.map(\.title).joined()
         for brand in ["kodak", "fuji", "portra", "cinestill", "ektar", "eterna", "ilford", "vision3"] {
             #expect(!names.localizedCaseInsensitiveContains(brand))

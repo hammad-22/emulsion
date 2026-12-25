@@ -36,9 +36,12 @@ extension LookPackage {
         1. Project Settings > Color Management > Lookup Tables > Open LUT Folder.
         2. Copy this whole folder there.
         3. Click Update Lists.
-        4. On the Color page, apply one LUT to a node, with the clip still in its camera encoding.
-        Don't also convert the clip with color management or a Color Space Transform before the LUT, and don't convert
-        it to a display after: the LUT does both. Set the timeline output to match the LUT's output. Adjust exposure
+        4. On the Color page, apply one LUT to a node that receives the input named by its folder.
+        Camera inputs (all but the two below): don't convert the clip with color management or a Color Space Transform
+        before the LUT.
+        DaVinci Intermediate and ACEScct are grading spaces, not camera encodings. Convert the clip to that space first,
+        with color management or a Color Space Transform, then apply the LUT. Use these for a camera not listed here.
+        With any input, don't convert the picture to a display after the LUT: it already does that. Set the timeline output to match the LUT's output. Adjust exposure
         and balance in a node before the LUT. Use tetrahedral or trilinear interpolation.
 
         ACCURACY
@@ -46,7 +49,7 @@ extension LookPackage {
 
         BASELIGHT
         We have no checked steps for Baselight. The files are plain .cube text (red changes fastest). Apply one where the
-        image is still in the camera encoding, and treat the result as the output named above.
+        image is in the encoding its folder names, and treat the result as the output named above.
 
         NOT TESTED
         We haven't loaded these files in DaVinci Resolve or Baselight yet. Check one shot before you rely on them.
