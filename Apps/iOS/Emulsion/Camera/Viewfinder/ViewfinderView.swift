@@ -19,8 +19,6 @@ struct ViewfinderView<Accessory: View>: View {
 
     var body: some View {
         image
-            // The pause message covers the picture and its controls.
-            .accessibilityHidden(isPaused)
             .overlay { paused }
             .overlay(alignment: .topLeading) { timingOverlay }
             .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
@@ -40,6 +38,8 @@ struct ViewfinderView<Accessory: View>: View {
             .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
             .overlay { FocusReticle(point: model.focusPoint) }
+            // The pause message covers the picture; the accessory's controls stay reachable.
+            .accessibilityHidden(isPaused)
             .overlay(alignment: .bottom) { accessory }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
