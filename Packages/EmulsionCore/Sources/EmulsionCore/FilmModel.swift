@@ -380,6 +380,12 @@ extension FilmModel {
         try Self.require(
             timed,
             "the printer lights can't time mid-gray to \(middleGrayOut) (mid-gray prints at \(midGray), lights \(printerLights)).")
+        if paper != nil {
+            let white = neutralPrint(0.18 * pow(2, FilmLook.displayCeilingStops))
+            try Self.require(
+                white > FilmLook.displayShoulderKnee,
+                "the paper is too flat to print a finished photo's white (it prints at \(white)).")
+        }
     }
 
     private static func require(_ condition: Bool, _ reason: String) throws(EmulsionError) {

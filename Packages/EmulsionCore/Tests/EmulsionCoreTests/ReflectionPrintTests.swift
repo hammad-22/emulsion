@@ -49,6 +49,23 @@ struct ReflectionPrintTests {
         }
     }
 
+    /// A photo's shadows must stay in order even where the paper's black is above the film's toe knee.
+    @Test(arguments: SyntheticPaper.surfaces + [0.004, 0.01, 0.03])
+    func displayValuesMapInOrderOntoThePaper(_ surface: Double) throws {
+        let ends = try SyntheticPaper.model(surface: surface).softEnds
+        let values = stride(from: 0.0, through: 1, by: 0.0005).map { $0 }
+        let mapped = values.map(ends.compress)
+        #expect(mapped[0] > 0)
+        #expect(zip(mapped, mapped.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(zip(values, mapped).allSatisfy { abs(ends.expand($1) - $0) < 1e-9 })
+    }
+
+    @Test func aPaperTooFlatForPhotosIsRejected() throws {
+        var stock = try SyntheticPaper.stock(surface: SyntheticPaper.glossySurface)
+        stock.print.reflection?.gamma = SIMD3(repeating: 0.2)
+        FilmStockTests.expectRejection(of: stock, mentioning: "too flat")
+    }
+
     @Test func aMattePaperPrintsWeakerBlacks() throws {
         let black = SIMD3(repeating: 0.18 * pow(2, -10.0))
         let glossy = try SyntheticPaper.model(surface: SyntheticPaper.glossySurface).render(black)

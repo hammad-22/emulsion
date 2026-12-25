@@ -25,7 +25,7 @@ extension FilmModel {
             let white = model.neutralPrint(0.18 * pow(2, FilmLook.displayCeilingStops))
             let black = model.neutralPrint(0.18 * pow(2, FilmLook.displayFloorStops))
             kneeHigh = FilmLook.displayShoulderKnee
-            kneeLow = FilmLook.displayToeKnee
+            kneeLow = max(FilmLook.displayToeKnee, FilmLook.displayToeKneeOverBlack * black)
             a = 1 / (white - kneeHigh) - 1 / (1 - kneeHigh)
             b = 1 / (kneeLow - black) - 1 / kneeLow
         }

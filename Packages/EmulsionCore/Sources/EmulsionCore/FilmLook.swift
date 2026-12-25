@@ -46,4 +46,7 @@ public enum FilmLook {
     /// Engineering choices, not measurements.
     static let displayShoulderKnee = 0.75
     static let displayToeKnee = 0.006
+    /// The toe knee's least multiple of the print's black: above 1, or the toe folds back. Lifts the knee only for a
+    /// paper, whose surface light raises its black; both bundled films' black is under half of `displayToeKnee`.
+    static let displayToeKneeOverBlack = 2.0
 }

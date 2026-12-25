@@ -129,7 +129,8 @@ A stock whose `print` has a `reflection` block prints on photo paper instead of 
 - **Render** (`FilmModel.Paper`, `PaperOptics`; kernels `<kernel>Paper`, `paperReflectance`): print exposure → dye amounts → single-pass density per channel → Williams–Clapper reflectance (`docs/CONSTANTS.md`, "PaperReflection") ÷ the undyed paper's, so paper white is display white. A curve's center on the exposure axis is absorbed by the printer lights, so it has no field. Density below 0, which a matrix's negative entries can give near white, counts as no dye.
 - **Glossy or matte** is `surfaceReflectance` alone.
 - **Per channel, not spectral.** On the first fitted sheet this misses the full spectral model by up to 0.023 D on neutrals and 0.08 D on colors (MOV-219); spectral printing is MOV-26. The matrix is data because the sheet leaves its dye chart open to two readings, which differ by up to 0.22 D on colors.
-- **Validation:** finite numbers; `gamma`, `dyeRange` and `shape` above 0; a `dyeDensity` with a positive diagonal and a non-zero determinant (no row-sum rule: it is a fitted conversion); `baseReflectance` in (0, 1]; `surfaceReflectance` in [0, 1).
+- **Finished photos:** the soft ends' toe knee rises to twice the paper's black when that is above 0.006 (`FilmLook.displayToeKneeOverBlack`), so a matte paper's lifted black can't fold a photo's shadows.
+- **Validation:** finite numbers; `gamma`, `dyeRange` and `shape` above 0; a `dyeDensity` with a positive diagonal and a non-zero determinant (no row-sum rule: it is a fitted conversion); `baseReflectance` in (0, 1]; `surfaceReflectance` in [0, 1); a neutral 4 stops over mid-gray that prints above 0.75, the soft ends' shoulder knee.
 
 ## Digitized stock data
 
