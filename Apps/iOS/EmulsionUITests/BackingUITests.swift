@@ -6,23 +6,8 @@ final class BackingUITests: XCTestCase {
     func testRemovingAndRestoringTheBacking() throws {
         let app = try XCUIApplication.launchSampleLibrary()
         defer { app.removeSamples() }
-        app.openFirstPhoto()
-        let ruler = app.otherElements.matching(identifier: AccessibilityID.adjustmentRuler)
-            .matching(NSPredicate(format: "label == 'Halation'")).firstMatch
-        // Unfolded, the adjustments show without the button.
-        let anyRuler = app.otherElements[AccessibilityID.adjustmentRuler].firstMatch
-        if !anyRuler.waitForExistence(timeout: 2) || !anyRuler.isHittable { app.buttons["Adjust"].tap() }
+        let ruler = openHalation(in: app)
         let backing = app.buttons["Film Backing"]
-        XCTAssertFalse(backing.exists, "Exposure has no backing")
-        if app.buttons["Choose Adjustment"].exists {
-            app.buttons["Choose Adjustment"].tap()
-        } else {
-            app.buttons["Adjustment group"].tap()
-            app.buttons["Texture"].tap()
-        }
-        app.buttons["Halation"].tap()
-        XCTAssertTrue(ruler.waitForExistence(timeout: 5))
-        XCTAssertTrue(backing.waitForExistence(timeout: 5))
         XCTAssertEqual(backing.value as? String, "Anti-Halation", "The default stays")
 
         for _ in 0..<6 where ruler.value as? String != "+100" {
@@ -44,6 +29,40 @@ final class BackingUITests: XCTestCase {
 
         choose("Anti-Halation", in: app)
         try keepProof(app, named: "Backing 3 restored")
+    }
+
+    /// The backing stays reachable beside the ruler at the largest text size.
+    @MainActor
+    func testBackingAtTheLargestTextSize() throws {
+        let app = try XCUIApplication.launchSampleLibrary(XCUIApplication.Presentation.largestText)
+        defer { app.removeSamples() }
+        _ = openHalation(in: app)
+        XCTAssertTrue(app.buttons["Film Backing"].isHittable)
+        try keepProof(app, named: "Backing at the largest text")
+        choose("No Backing", in: app)
+    }
+
+    /// Opens the first photo's Halation ruler, checking the backing appears only with it.
+    @MainActor
+    private func openHalation(in app: XCUIApplication) -> XCUIElement {
+        app.openFirstPhoto()
+        let ruler = app.otherElements.matching(identifier: AccessibilityID.adjustmentRuler)
+            .matching(NSPredicate(format: "label == 'Halation'")).firstMatch
+        // Unfolded, the adjustments show without the button.
+        let anyRuler = app.otherElements[AccessibilityID.adjustmentRuler].firstMatch
+        if !anyRuler.waitForExistence(timeout: 2) || !anyRuler.isHittable { app.buttons["Adjust"].tap() }
+        let backing = app.buttons["Film Backing"]
+        XCTAssertFalse(backing.exists, "Exposure has no backing")
+        if app.buttons["Choose Adjustment"].exists {
+            app.buttons["Choose Adjustment"].tap()
+        } else {
+            app.buttons["Adjustment group"].tap()
+            app.buttons["Texture"].tap()
+        }
+        app.buttons["Halation"].tap()
+        XCTAssertTrue(ruler.waitForExistence(timeout: 5))
+        XCTAssertTrue(backing.waitForExistence(timeout: 5))
+        return ruler
     }
 
     @MainActor
