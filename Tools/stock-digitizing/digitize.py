@@ -38,6 +38,7 @@ from scipy.ndimage import map_coordinates
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
 sys.path.insert(0, str(pathlib.Path(__file__).parent))  # python -I leaves the script's folder off the path
 import errata_guards  # noqa: E402
+import vector_charts  # noqa: E402
 
 CONFIG = pathlib.Path(__file__).with_name("charts.json")
 TRACINGS_NOTE = (
@@ -62,6 +63,7 @@ VERTEX_REACH = 3  # trace points either side of a vertex replaced by the arms' l
 VERTEX_ARM = 10  # trace points either side used to fit each arm
 VERTEX_MIN_REACH = 1.5  # px the tip must lie beyond the traced extreme to call it a hidden vertex
 FRAME_REACH = 6  # px: a curve lost this close to the frame, and heading into it, is continued straight to it
+VECTOR_END_TOLERANCE = 0.1  # pt: how far past a vector curve's end a grid point still takes the end's value
 FRAME_COAST = 20  # px: the longest such straight continuation (steep curves meet the frame at a slant)
 
 
@@ -746,6 +748,53 @@ def digitize_chart(png, chart, stock_id, name, overlay_dir, trace_dir):
     return entry, header, rows
 
 
+def read_vector_chart(pdf, chart, stock_id, name, overlay_dir):
+    """A chart drawn as vector paths (`"vector": true`), in the same form as `digitize_chart`."""
+    paths = vector_charts.stroked_paths(vector_charts.page_svg(pdf, chart["page"]))
+    curves, x_cal, y_cal = vector_charts.read_curves(paths, chart)
+    step = chart["gridStep"]
+    columns, curve_meta = {}, {}
+    for curve_name, (xs, ys, _, _) in curves.items():
+        tolerance = VECTOR_END_TOLERANCE / abs(x_cal["slope"])
+        indices = grid_indices(xs.min() - tolerance, xs.max() + tolerance, step)
+        columns[curve_name] = {k: float(np.interp(k * step, xs, ys)) for k in indices}
+        curve_meta[curve_name] = {
+            "xRange": [round(float(xs.min()), 3), round(float(xs.max()), 3)],
+            "interpolatedSpans": [],
+            "sharedSpans": [],
+        }
+    rows = [
+        [format_number(k * step, chart["xDecimals"])]
+        + ["" if k not in columns[c] else format_number(columns[c][k], 4) for c in chart["curves"]]
+        for k in sorted(set().union(*columns.values()))
+    ]
+
+    def axis_entry(spec, cal):
+        return {
+            "quantity": spec["quantity"],
+            "anchors": [[round(p, 3), v] for p, v in cal["anchors"]],
+            "pixelsPerUnit": round(abs(cal["slope"]), 4),
+            "fitResidualPixels": round(cal["residualRMS"], 4),
+        }
+
+    entry = {key: chart[key] for key in ("file", "page", "figureTitle", "figureCode", "conditions", "gridStep")} | {
+        "vector": True,
+        "xAxis": axis_entry(chart["xAxis"], x_cal),
+        "yAxis": axis_entry(chart["yAxis"], y_cal),
+        "uncertainty": {
+            "x": round(x_cal["residualMax"] / abs(x_cal["slope"]), 5),
+            "y": round(y_cal["residualMax"] / abs(y_cal["slope"]), 5),
+            "note": "Read from the PDF's vector paths (positions in points, 1/72 inch), so there is no line-finding error: "
+            "this is each axis's largest tick-fit residual. Does not include any error in how the publisher drew the chart.",
+        },
+        "curves": curve_meta,
+        "notes": chart.get("notes", []),
+    }
+    if overlay_dir:
+        vector_charts.draw_overlay(pdf, chart["page"], curves, overlay_dir / f"{stock_id}_{name}.png")
+    return entry, [chart["xColumn"]] + list(chart["curves"]), rows
+
+
 def camera_stops(dark, frame, spec, x_cal):
     cal = calibrate(dark, frame, spec)
     pixels, stops = np.array(cal["anchors"]).T
@@ -852,11 +901,14 @@ def main():
         with tempfile.TemporaryDirectory() as scratch:
             images = extract_images(pdf, pathlib.Path(scratch))
             for name, chart in stock["charts"].items():
-                png = images[chart["imageIndex"]]
-                if list(Image.open(png).size) != chart["imageSizePixels"]:
-                    raise SystemExit(f"{stock['id']} {name}: unexpected image size")
                 print(f"{stock['id']}: {name}", file=sys.stderr)
-                entry, header, rows = digitize_chart(png, chart, stock["id"], name, args.overlays, args.traces)
+                if chart.get("vector"):
+                    entry, header, rows = read_vector_chart(pdf, chart, stock["id"], name, args.overlays)
+                else:
+                    png = images[chart["imageIndex"]]
+                    if list(Image.open(png).size) != chart["imageSizePixels"]:
+                        raise SystemExit(f"{stock['id']} {name}: unexpected image size")
+                    entry, header, rows = digitize_chart(png, chart, stock["id"], name, args.overlays, args.traces)
                 errata_guards.validate_chart_output(name, chart, header, rows)
                 digest = write_csv(out_dir / chart["file"], header, rows)
                 charts[name] = {"file": entry["file"], "sha256": digest} | {k: v for k, v in entry.items() if k != "file"}
@@ -867,10 +919,10 @@ def main():
             "source": stock["source"],
             "tracings": TRACINGS_NOTE,
             "charts": charts,
-            "method": config["method"],
+            "method": stock.get("method", config["method"]),
             "tool": "Tools/stock-digitizing/digitize.py",
             "popplerVersion": poppler,
-            "tracedOn": config["tracedOn"],
+            "tracedOn": stock.get("tracedOn", config["tracedOn"]),
         }
         for directory in (out_dir, args.manifests and args.manifests / stock["id"]):
             if directory:

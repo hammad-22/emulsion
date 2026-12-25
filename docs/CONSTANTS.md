@@ -517,6 +517,21 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
 `--manifests` must also hold the negative's manifest (copy the bundled one). The JSON report contains traced samples: never commit it.
 
+**E-4070 (run 25 Dec 2026, r_s 0.001).** Not checked against real prints.
+
+- **Dye chart**: the sheet draws no neutral, so `neutralChecks` is empty. `reflectionIncludingBase` is ruled
+  out: yellow and magenta fall below 0.01 D, under the paper's own minimum density (0.08–0.10).
+  `reflectionAboveBase` and `singlePass` both remain, and the default is still an assumption.
+- **What the choice changes**: between those two, neutrals differ by at most 0.0013 D. Colors (each
+  layer's exposure moved by 0 or ±0.3 log10 around −1.25) differ by RMS 0.04 / 0.10 / 0.07 D and at most
+  0.08 / 0.22 / 0.15 D in Status A red / green / blue.
+- **Status A residuals** of the fitted curves (`reflectionAboveBase`): RMS 0.006 / 0.003 / 0.004, max
+  0.018 / 0.008 / 0.014 D. Per-channel engine form: neutrals within 0.023 / 0.016 / 0.003 D, colors
+  within 0.07 / 0.08 / 0.02 D.
+- **r_s** can't exceed 0.00175 on this sheet: its highest density is 2.756.
+- **Check**: a separate SciPy version of the reflection model, with its own dye inversion, reads the
+  report's dye amounts back to the chart within 0.0014 D.
+
 ## NeutralScale
 
 The negative's neutral scale read through its dye set. At every characteristic-chart sample (log10
