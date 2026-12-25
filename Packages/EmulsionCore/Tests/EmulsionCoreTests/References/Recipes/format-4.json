@@ -1,0 +1,24 @@
+{
+  "adjustments" : {
+    "backing" : "none",
+    "color" : 0.05,
+    "exposure" : -0.25,
+    "grain" : 0.3,
+    "halation" : 0.65,
+    "highlightEnergyStops" : 8.5,
+    "highlights" : -0.2,
+    "lightLeak" : 0.6,
+    "lightLeakVariation" : 4242,
+    "ratingStops" : 0.5,
+    "scanToning" : 0.5,
+    "shadows" : 0.35,
+    "stock" : "tungsten",
+    "tint" : 0.15,
+    "warmth" : -0.1
+  },
+  "engineModel" : "emulsion-default-v1",
+  "formatVersion" : 4,
+  "id" : "A7E4C2B8-91D3-4F60-B5A2-0C6E8F1D2B04",
+  "name" : "Leaky Night",
+  "summary" : ""
+}

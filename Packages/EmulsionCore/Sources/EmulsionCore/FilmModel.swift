@@ -143,12 +143,12 @@ public struct FilmModel: Sendable, Equatable {
         _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double>,
         layerReturn k: SIMD3<Double>
     ) -> SIMD3<Double> {
-        let light = Self.saturated(scene, saturation)
-        let exposure = simd_max(sensitivity * light, .zero)
-        let halated = Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero), layerReturn: k)
-        // The light the layers see, with the halation's change of exposure (for chroma retention).
-        let s = light + inverseSensitivity * simd_max(halated - exposure, .zero)
-        let perLayer = system(logExposure: Self.logExposure(halated), lights: lights)
+        let (light, halated) = exposeLayers(scene, saturation: saturation, glow: glow, layerReturn: k)
+        return retained(system(logExposure: Self.logExposure(halated), lights: lights), light: light, lights: lights)
+    }
+
+    /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention.
+    func retained(_ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         let m = max(s.max(), Self.layerExposureFloor)
         let stops = log2(m / 0.18)
         let white = Self.retentionWhiteShare(stops: stops)
@@ -158,6 +158,17 @@ public struct FilmModel: Sendable, Equatable {
         let ratioPreserving = s * (neutral.y / m)
         let target = ratioPreserving + (SIMD3(repeating: neutral.y) - ratioPreserving) * white
         return perLayer + (target - perLayer) * w
+    }
+
+    /// What the layers receive from `scene` (kernel `exposeLayers`): their exposure with halation, and the light they see
+    /// with the halation's change of exposure (for chroma retention).
+    func exposeLayers(_ scene: SIMD3<Double>, saturation: Double, glow: SIMD3<Double>, layerReturn k: SIMD3<Double>)
+        -> (light: SIMD3<Double>, exposure: SIMD3<Double>)
+    {
+        let light = Self.saturated(scene, saturation)
+        let exposure = simd_max(sensitivity * light, .zero)
+        let halated = Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero), layerReturn: k)
+        return (light + inverseSensitivity * simd_max(halated - exposure, .zero), halated)
     }
 
     /// Retention rises over this band of the brightest channel's stops over mid-gray; artistic (docs/ENGINE.md).
@@ -209,7 +220,11 @@ public struct FilmModel: Sendable, Equatable {
 
     /// The photochemical chain from the layers' log exposure.
     func system(logExposure: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
-        let dNeg = negativePrintingDensity(logExposure)
+        printed(density: negativePrintingDensity(logExposure), lights: lights)
+    }
+
+    /// The print of a negative of printing density `dNeg` above its minimum.
+    func printed(density dNeg: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         // More negative density → less light reaches the print.
         let logP = printerLights + lights - dNeg
         let dPrint = printDyes * printDensity(logP)

@@ -47,8 +47,8 @@ extension Renderer {
         guard let map = negative.highlightEnergy, let clipLevel = negative.clipLevel, clipLevel > 0 else { return nil }
         let full = negative.image
         let toOrigin = CGAffineTransform(translationX: -full.extent.minX, y: -full.extent.minY)
-        let fullLight = try (negative.clippedHighlights?.light ?? kernels.clippedLight(of: full, clipLevel: clipLevel))
-            .transformed(by: toOrigin)
+        let own = try negative.clippedHighlights ?? kernels.clippedHighlights(of: full, clipLevel: clipLevel)
+        let fullLight = own.light.transformed(by: toOrigin)
         let longEdge = CGFloat(HighlightEnergyMap.maxLongEdge)
         let reducedScene = negative.resized(longestEdge: longEdge).image
         let scene = reducedScene.transformed(
@@ -64,12 +64,13 @@ extension Renderer {
             energy: Halation.clippedRange(clipLevel: clipLevel), estimateScale: Halation.maxReturn / measuredMaxReturn,
             fullSizeLight: scale < 1 ? fullLight : nil)
         let added = try kernels.addedLight(of: measured, measuredLight: map.image(over:))
-        let measuredSource = try kernels.run(kernels.halationSource, extent, [try kernels.trueLight(measured)] + exposure)
+        let halationLight = try kernels.halationLight(of: kernels.trueLight(measured), measured)
+        let measuredSource = try kernels.run(kernels.halationSource, extent, [halationLight] + exposure)
         var estimatedSource: CIImage?
         if map.hasLowerBounds, a.usesClippedHighlightEstimate,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         {
-            let highlights = try kernels.clippedHighlights(of: scene, clipLevel: clipLevel, light: light)
+            let highlights = ClippedHighlights(light: light, surround: own.surround.stretched(to: extent))
             estimatedSource = try kernels.lowerBoundEstimate(measured, (energy, highlights), exposure: exposure)
         }
         return Self.report(

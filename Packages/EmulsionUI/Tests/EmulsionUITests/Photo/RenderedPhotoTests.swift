@@ -27,3 +27,21 @@ struct RenderedPhotoTests {
         #expect(RenderedPhoto.shownImage(rendered: nil, thumbnail: thumbnail, latestEdit: nil, failed: true) === thumbnail)
     }
 }
+
+extension RenderedPhotoTests {
+    @MainActor @Test func previewAndHistogramAdvanceTogetherIncludingRefinement() async throws {
+        let scope = PreviewScope()
+        let first = scope.begin()
+        let second = scope.begin()
+        let older = try Self.pixel()
+        let newer = try Self.pixel()
+        let refinement = try Self.pixel()
+        #expect(await scope.present(older, ticket: first))
+        #expect(scope.image === older)
+        #expect(scope.histogram != nil)
+        #expect(await scope.present(newer, ticket: second))
+        #expect(await scope.present(refinement, ticket: second))
+        #expect(await !scope.present(older, ticket: first))
+        #expect(scope.image === refinement)
+    }
+}
