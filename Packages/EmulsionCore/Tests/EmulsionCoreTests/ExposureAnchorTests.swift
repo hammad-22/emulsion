@@ -66,6 +66,13 @@ struct ExposureAnchorReadbackTests {
             try ExposureAnchor.pixels(failing, context: RAWDevelopSupport.rendererLikeContext)
         }
     }
+
+    @Test(arguments: [nil, CIImage.empty()])
+    func aDecodeWithoutAnImageIsReported(image: CIImage?) {
+        #expect(throws: EmulsionError.unsupportedPhoto) {
+            try ExposureAnchor.pixels(image, context: RAWDevelopSupport.rendererLikeContext)
+        }
+    }
 }
 
 private final class FailingRender: CIImageProcessorKernel {

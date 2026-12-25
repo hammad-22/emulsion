@@ -28,6 +28,7 @@ enum ExposureAnchor {
         let profile = try pixels(raw.outputImage, context: context)
         raw.localToneMapAmount = 0
         raw.boostAmount = 0
+        guard linear.count == profile.count else { throw EmulsionError.renderFailed }
         return stops(linear: linear, profile: profile)
     }
 
@@ -62,10 +63,10 @@ enum ExposureAnchor {
         return kr * Double(c.x) + (1 - kr - kb) * Double(c.y) + kb * Double(c.z)
     }
 
-    /// Float readback, so values above 1 and below 0 survive. Throws when the render fails: iOS refuses GPU work in the
-    /// background, and unwritten pixels would measure as an anchor of 0 (MOV-224).
+    /// Float readback, so values above 1 and below 0 survive. Throws when there is nothing to render or the render fails
+    /// (iOS refuses GPU work in the background): missing pixels would measure as an anchor of 0 (MOV-224).
     static func pixels(_ image: CIImage?, context: CIContext) throws -> [SIMD4<Float>] {
-        guard let image, !image.extent.isEmpty, !image.extent.isInfinite else { return [] }
+        guard let image, !image.extent.isEmpty, !image.extent.isInfinite else { throw EmulsionError.unsupportedPhoto }
         return try context.floats(of: image, in: image.extent.integral, colorSpace: Renderer.workingSpace)
     }
 }
