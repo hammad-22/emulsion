@@ -15,11 +15,18 @@
                 view: view, deviceTypes: AVCaptureDevice.DeviceType.rearLenses + AVCaptureDevice.DeviceType.foldingFrontCameras
             ) { map in
                 let directions = CameraDirections(
-                    toward: Set(map.forwardFacingDeviceDescriptors.map(\.uniqueID)),
-                    away: Set(map.backwardFacingDeviceDescriptors.map(\.uniqueID)))
+                    toward: Set(map.forwardFacingDeviceDescriptors.map(CameraIdentity.init)),
+                    away: Set(map.backwardFacingDeviceDescriptors.map(CameraIdentity.init)))
                 // The header promises the main queue.
                 MainActor.assumeIsolated { onChange(directions) }
             }
+        }
+    }
+
+    extension CameraIdentity {
+        @available(iOS 27.1, *)
+        fileprivate init(_ descriptor: AVCaptureDeviceDescriptor) {
+            self.init(id: descriptor.uniqueID, isFront: descriptor.position == .front)
         }
     }
 #endif

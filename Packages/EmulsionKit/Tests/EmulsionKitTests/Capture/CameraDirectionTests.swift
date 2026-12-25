@@ -10,9 +10,9 @@ struct CameraDirectionTests {
     private nonisolated static let outer = CameraIdentity(id: "outer", isFront: true)
     private nonisolated static let inner = CameraIdentity(id: "inner", isFront: true)
     // The three configurations in Apple's "Choosing a camera by the direction it faces".
-    private nonisolated static let closed = CameraDirections(toward: ["outer"], away: [rear.id])
-    private nonisolated static let open = CameraDirections(toward: ["inner"], away: [rear.id, "outer"])
-    private nonisolated static let turnedAround = CameraDirections(toward: [rear.id, "outer"], away: ["inner"])
+    private nonisolated static let closed = CameraDirections(toward: [outer], away: [rear])
+    private nonisolated static let open = CameraDirections(toward: [inner], away: [rear, outer])
+    private nonisolated static let turnedAround = CameraDirections(toward: [rear, outer], away: [inner])
 
     private static func duo() -> MockCameraSource { MockCameraSource(frontCameras: [outer, inner]) }
 
@@ -63,6 +63,40 @@ struct CameraDirectionTests {
         await follow(Self.turnedAround, on: model)
         #expect(model.capabilities?.camera == Self.rear, "the rear lenses are the best that point at the viewer")
         #expect(model.facesViewer)
+    }
+
+    /// The closed phone lists no direction for its covered inner camera.
+    @Test func closingThePhoneLeavesTheCoveredInnerCamera() async {
+        let library = TestLibrary()
+        let model = await running(Self.duo(), in: library, seeing: Self.open)
+        await model.switchCamera()
+        #expect(model.capabilities?.camera == Self.inner)
+
+        await follow(Self.closed, on: model)
+
+        #expect(model.capabilities?.camera == Self.outer)
+        #expect(model.facesViewer)
+    }
+
+    @Test func aSingleDisplayNeverListsItsFrontCamera() {
+        let directions = CameraDirections(toward: [], away: [Self.rear])
+        #expect(directions.facesViewer(MockCameraSource.frontCamera))
+    }
+
+    @Test func theRearLensesStayInReachOfAFrontCameraPointingAway() async {
+        let library = TestLibrary()
+        let source = MockCameraSource(frontCameras: [Self.outer, Self.inner], camerasWithoutRAW: [Self.inner])
+        let model = await running(source, in: library, seeing: Self.closed)
+        await model.switchCamera()
+
+        await follow(Self.open, on: model)
+        #expect(model.error == .rawUnsupported)
+        #expect(model.capabilities?.camera == Self.outer)
+        #expect(!model.facesViewer)
+
+        #expect(model.canSwitchCamera)
+        await model.switchCamera()
+        #expect(model.capabilities?.camera == Self.rear)
     }
 
     @Test func rearLensesStayThroughEveryFold() async {
@@ -124,7 +158,7 @@ struct CameraDirectionTests {
 
     @Test func aCameraWithoutRAWIsOfferedOnlyOnce() async {
         let library = TestLibrary()
-        let model = await running(MockCameraSource(frontCamerasOfferRAW: false), in: library, seeing: .byPosition)
+        let model = await running(MockCameraSource(camerasWithoutRAW: [MockCameraSource.frontCamera]), in: library, seeing: .byPosition)
         #expect(model.canSwitchCamera)
 
         await model.switchCamera()
@@ -132,7 +166,7 @@ struct CameraDirectionTests {
         #expect(model.error == .rawUnsupported)
         #expect(model.capabilities?.camera == Self.rear)
         #expect(!model.canSwitchCamera)
-        await follow(Self.open, on: model)
+        await follow(.byPosition, on: model)
         #expect(!model.canSwitchCamera, "a fold doesn't give it RAW")
     }
 

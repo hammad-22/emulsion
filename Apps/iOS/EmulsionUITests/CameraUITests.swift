@@ -268,6 +268,21 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testSwitchCameraNeverCoversAZoomStop() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityM"] {
+            let app = XCUIApplication()
+            app.launchArguments =
+                LaunchArgument.cameraScenarioArguments("native-zoom") + ["-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let last = app.buttons["Telephoto, 8×"]
+            guard last.waitForExistence(timeout: 10) else { return XCTFail("The fifth zoom stop is offered at \(size)") }
+            XCTAssertTrue(last.frame.intersection(app.buttons["Switch Camera"].frame).isEmpty, size)
+            XCTAssertTrue(app.buttons["Switch Camera"].isHittable, size)
+            keepScreenshot(app, named: "Camera 12 Five zoom stops \(size)")
+        }
+    }
+
     /// Both are ultra wide, so the lens alone doesn't say that the camera changed.
     @MainActor
     func testSwitchingCameraClosesAnOpenExposureScale() {

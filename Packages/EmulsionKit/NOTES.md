@@ -81,6 +81,10 @@ named after the type that points to it.
   [Choosing a camera by the direction it faces](https://developer.apple.com/documentation/avkit/choosing-a-camera-by-the-direction-it-faces).
 - The source uses Duo's two physical front cameras, not the virtual one, which has only what both
   share. iPhones with one display use their one front camera; before iOS 27.1 position decides.
+- A view that lists any front camera treats an unlisted one as not facing the viewer: a closed Duo
+  leaves out its covered inner camera. Where no front camera is listed, position decides.
+- If no usable camera points the other way, Switch Camera goes from a front camera to the rear lenses,
+  so they always stay in reach.
 - When a fold turns the active front camera away from the viewer, the best camera that points at them
   takes over, rear lenses first. The rear lenses are never swapped out by a fold, and a camera the
   user chose stays until its direction changes. `CameraModel` decides, once a photo in flight is done; a

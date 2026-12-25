@@ -48,7 +48,9 @@ public final class CameraModel {
     public var canSwitchCamera: Bool { oppositeCamera != nil }
     private var oppositeCamera: CameraIdentity? {
         guard let capabilities, let camera = capabilities.camera else { return nil }
-        return directions.opposite(of: camera, among: capabilities.cameras.filter { !camerasWithoutRAW.contains($0) })
+        let usable = capabilities.cameras.filter { !camerasWithoutRAW.contains($0) }
+        // A front camera pointing away can be left with no opposite; the rear lenses are still better than it.
+        return directions.opposite(of: camera, among: usable) ?? (camera.isFront ? usable.first { !$0.isFront } : nil)
     }
     /// Known only after trying: AVFoundation lists RAW formats for a connected camera.
     private var camerasWithoutRAW: Set<CameraIdentity> = []
