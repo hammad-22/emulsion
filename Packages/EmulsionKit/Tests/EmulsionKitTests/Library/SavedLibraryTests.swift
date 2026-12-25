@@ -1,0 +1,92 @@
+import EmulsionCore
+import Foundation
+import Testing
+
+@testable import EmulsionKit
+
+/// Library indexes as earlier builds of `main` wrote them (docs/RECIPES.md, "When a version changes"). They stand for
+/// files people have: add one when the saved edit gains a field, never edit one.
+@MainActor
+struct SavedLibraryTests {
+    private static let id = "6B1F0C52-9D3E-4A77-8C21-5E0A4D7B9F10"
+
+    /// 10 Nov 2026, before RAW white balance and render processes.
+    private static let beforeProcesses = """
+        [{"id": "\(id)", "created": 784000000, "fileName": "\(id).jpg", "isRAW": false,
+          "adjustments": {"exposure": 0.5, "warmth": 0.2, "tint": -0.1, "color": 0.3, "highlights": 0.4, "shadows": -0.2,
+                          "grain": 0.25, "halation": 0.6, "seed": 428}}]
+        """
+
+    /// 15 Nov 2026, before the film backing, the second stock and the night settings.
+    private static let beforeStocks = """
+        [{"id": "\(id)", "created": 784500000, "fileName": "\(id).jpg", "isRAW": false,
+          "adjustments": {"exposure": 0.5, "warmth": 0.2, "tint": -0.1, "color": 0.3, "highlights": 0.4, "shadows": -0.2,
+                          "grain": 0.25, "halation": 0.6, "process": "digicam", "seed": 428,
+                          "whiteBalance": {"temperature": 3200, "tint": 5}}}]
+        """
+
+    /// 7 Dec 2026, with every setting of recipe format 4.
+    private static let withLightLeak = """
+        [{"id": "\(id)", "created": 786000000, "fileName": "\(id).jpg", "isRAW": false,
+          "adjustments": {"exposure": 0.5, "warmth": 0.2, "tint": -0.1, "color": 0.3, "highlights": 0.4, "shadows": -0.2,
+                          "grain": 0.25, "halation": 0.6, "backing": "none", "process": "film", "seed": 7012428,
+                          "stock": "tungsten", "ratingStops": -0.5, "highlightEnergyStops": 8.5, "scanToning": 0.75,
+                          "lightLeak": 0.6, "lightLeakVariation": 4242}}]
+        """
+
+    @Test func anIndexFromBeforeProcessesPrintsAsFilm() async throws {
+        try await check(Self.beforeProcesses, opensAs: Self.sharedSettings)
+    }
+
+    @Test func anIndexFromBeforeStocksKeepsItsProcessAndWhiteBalance() async throws {
+        var expected = Self.sharedSettings
+        expected.process = .digicam
+        expected.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 5)
+        try await check(Self.beforeStocks, opensAs: expected)
+    }
+
+    @Test func anIndexWithTheLightLeakOpensUnchanged() async throws {
+        var expected = Self.sharedSettings
+        (expected.backing, expected.stock, expected.seed) = (.unbacked, .tungsten, 7_012_428)
+        (expected.ratingStops, expected.highlightEnergyStops, expected.scanToning) = (-0.5, 8.5, 0.75)
+        (expected.lightLeak, expected.lightLeakVariation) = (0.6, 4_242)
+        try await check(Self.withLightLeak, opensAs: expected)
+    }
+
+    /// `sharedSettings` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
+    @Test func everySettingHasAFrozenValue() {
+        #expect(
+            Mirror(reflecting: Adjustments()).children.count == 18,
+            "a new setting needs a line in `sharedSettings`, at the value that prints as before it existed")
+    }
+
+    /// The edit opens as `expected`, and still does after this version has saved the index for another photo.
+    private func check(_ index: String, opensAs expected: Adjustments) async throws {
+        let library = TestLibrary()
+        try FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
+        try TestPhoto.jpeg.write(to: library.folder.appending(path: "\(Self.id).jpg"))
+        try Data(index.utf8).write(to: library.folder.appending(path: StoredFileName.libraryIndex))
+        let id = try #require(UUID(uuidString: Self.id))
+
+        #expect(library.store.lastError == nil)
+        #expect(library.store.photo(id)?.adjustments == expected)
+        #expect(library.store.photo(id)?.isEdited == true)
+
+        try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let reopened = library.reopened()
+        #expect(reopened.lastError == nil)
+        #expect(reopened.photos.count == 2)
+        #expect(reopened.photo(id)?.adjustments == expected)
+    }
+
+    /// The settings all three indexes share, with every later setting at the value that prints as before it existed.
+    private static var sharedSettings: Adjustments {
+        var a = Adjustments()
+        (a.exposure, a.warmth, a.tint, a.color) = (0.5, 0.2, -0.1, 0.3)
+        (a.highlights, a.shadows, a.grain, a.halation) = (0.4, -0.2, 0.25, 0.6)
+        (a.process, a.backing, a.stock, a.seed, a.whiteBalance) = (.film, .remJet, .standard, 428, nil)
+        (a.ratingStops, a.highlightEnergyStops, a.scanToning) = (0, 0, 0)
+        (a.lightLeak, a.lightLeakVariation) = (0, 0)
+        return a
+    }
+}
