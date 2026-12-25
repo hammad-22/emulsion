@@ -54,13 +54,13 @@ extension Renderer {
         case .displayReferred, .previewEstimate: throw EmulsionError.noNegativeToExport
         }
         guard a.process == .film else { throw EmulsionError.noNegativeToExport }
-        let (scene, glow) = try exposedFilm(negative, a)
+        let (exposure, glow) = try exposedFilm(negative, a)
         // Without a glow, halation is 0 and so is the kernel's share of it.
         let halation = Halation.kernelArguments(
             for: a.model, amount: a.halation, backing: a.backing, maxReturn: maxReturn(for: negative, a))
         return try kernels.run(
-            kernels.negativeToCineon, scene.extent,
-            [scene, glow ?? CIImage(color: .clear)] + a.filmArguments + halation + [CineonLog.kernelArgument]
+            kernels.negativeToCineon, exposure.light.extent,
+            [exposure.light, glow ?? CIImage(color: .clear)] + a.filmArguments + halation + [CineonLog.kernelArgument]
         ).cropped(to: negative.image.extent)
     }
 }
