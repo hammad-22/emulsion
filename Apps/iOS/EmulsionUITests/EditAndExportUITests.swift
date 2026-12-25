@@ -8,13 +8,14 @@ final class EditAndExportUITests: XCTestCase {
         let app = try XCUIApplication.launchSampleLibrary()
         defer { app.removeSamples() }
         keepScreenshot(app, named: "Export 1 Library")
-        let showsPreview = app.buttons["Edit Photo"].waitForExistence(timeout: 2)
-        XCTAssertEqual(app.images["Selected photo"].exists, showsPreview, "The preview pane comes with its Edit Photo button")
+        let isExpanded = app.expectsExpandedCanvas
+        XCTAssertEqual(app.buttons["Edit Photo"].waitForExistence(timeout: 5), isExpanded, "Preview pane in \(app.frame.size)")
+        if isExpanded { XCTAssertTrue(app.descendants(matching: .any)["Selected photo"].firstMatch.waitForExistence(timeout: 10)) }
         app.openFirstPhoto()
 
         let exposure = app.otherElements.matching(identifier: AccessibilityID.adjustmentRuler)
             .matching(NSPredicate(format: "label == 'Exposure'")).firstMatch
-        if showsPreview {
+        if isExpanded {
             XCTAssertTrue(exposure.waitForExistence(timeout: 5), "The expanded editor opens with its controls")
         } else {
             app.buttons["Adjust"].tap()

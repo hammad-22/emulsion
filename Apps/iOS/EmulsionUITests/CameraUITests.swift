@@ -145,7 +145,8 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
         let aperture = app.staticTexts["Aperture"].firstMatch
         XCTAssertTrue(aperture.waitForExistence(timeout: 5))
-        if app.frame.height > app.frame.width {
+        // Unfolded, the app can still report the portrait frame of the closed screen.
+        if app.frame.height > app.frame.width, !app.expectsExpandedCanvas {
             XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
             XCTAssertGreaterThanOrEqual(viewfinder.frame.minY, aperture.frame.maxY)
             XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
@@ -172,7 +173,8 @@ final class CameraUITests: XCTestCase {
         // On the expanded canvas the strip is always shown, and Recipe only names the selection.
         let recipe = app.descendants(matching: .any)["Recipe"].firstMatch
         XCTAssertTrue(recipe.waitForExistence(timeout: 5))
-        let revealsStrip = app.buttons["Recipe"].exists
+        let revealsStrip = !app.expectsExpandedCanvas
+        XCTAssertEqual(app.buttons["Recipe"].exists, revealsStrip, "Recipe toggle in \(app.frame.size)")
         let warm = app.buttons["Warm Light"]
         if revealsStrip {
             let frameBeforeRecipes = viewfinder.frame

@@ -8,6 +8,11 @@ extension XCUIApplication {
         static let rightToLeft = ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"]
     }
 
+    /// Whether the window has the room of an unfolded iPhone Duo, read from its shape so that a missing expanded layout
+    /// fails instead of passing as a compact one.
+    @MainActor
+    var expectsExpandedCanvas: Bool { min(frame.width, frame.height) >= 600 }
+
     var photos: XCUIElementQuery { buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo from'")) }
 
     @MainActor
@@ -51,12 +56,16 @@ extension XCUIApplication {
         XCTAssertTrue(buttons["Looks"].waitForExistence(timeout: 5))
     }
 
-    /// Answers the add-only Photos prompt, which appears only on a fresh install. It belongs to SpringBoard, and on an
-    /// iPhone Duo its Allow button is in the tree twice.
+    /// Answers the add-only Photos prompt, which appears once the export has rendered, and only on a fresh install; the
+    /// app's own alert means there was none. It belongs to SpringBoard, and on an iPhone Duo its Allow button is in the
+    /// tree twice.
     @MainActor
     func allowPhotoLibraryAdds() {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        let deadline = Date.now.addingTimeInterval(30)
+        while Date.now < deadline, !alerts.firstMatch.exists {
+            if allow.waitForExistence(timeout: 1) { return allow.tap() }
+        }
     }
 
     @MainActor
