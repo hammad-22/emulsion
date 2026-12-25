@@ -73,6 +73,28 @@ named after the type that points to it.
 - **Lens magnification** comes from the 35 mm equivalent focal lengths (AVCaptureDevice.h, iOS 26),
   or the field of view if one is unknown.
 
+## CameraDirections
+
+- An iPhone Duo has a camera above each display, so which way a camera points depends on the display
+  showing its picture. `CameraDirectionObserver` wraps `AVCaptureDeviceDirectionCoordinator` for one
+  view; an app with a picture on both displays keeps one per view. Follows Apple's
+  [Choosing a camera by the direction it faces](https://developer.apple.com/documentation/avkit/choosing-a-camera-by-the-direction-it-faces).
+- The source uses Duo's two physical front cameras, not the virtual one, which has only what both
+  share. iPhones with one display use their one front camera; before iOS 27.1 position decides.
+- A view that lists any front camera treats an unlisted one as not facing the viewer: a closed Duo
+  leaves out its covered inner camera. Where no front camera is listed, position decides.
+- If no usable camera points the other way, Switch Camera goes from a front camera to the rear lenses,
+  so they always stay in reach.
+- When a fold turns the active front camera away from the viewer, the best camera that points at them
+  takes over, rear lenses first. The rear lenses are never swapped out by a fold, and a camera the
+  user chose stays until its direction changes. `CameraModel` decides, once a photo in flight is done; a
+  source only lists its cameras and uses the one it is given.
+- Whether a front camera offers RAW is known only once it is connected. One that doesn't is reported
+  once, the previous camera returns, and it is never offered again.
+- `CaptureInfo.lens` records a Duo front camera as `ultraWide`, its device type; nothing says yet that
+  it was a front camera. RAW from Duo's front cameras, the time a switch takes and the outer display's
+  picture orientation are unverified: they need a Duo.
+
 ## CameraSource
 
 - `frames()`: viewfinder frames, newest only: a slow consumer skips frames instead of queueing them.
@@ -97,8 +119,8 @@ Dark frames for measuring clipped highlights (MOV-158; docs/ENGINE.md, "Measured
 until the measured path is calibrated on a device). Nothing here has run on a phone: every capability is checked at
 runtime, every failure ends in "no map" with the reason in `HighlightCaptureReport`, and the main photo is kept.
 
-- **Main shot unchanged.** Its settings come from `PhotoRequest.main`, which never sees the bracket; dark frames are a
-  second request after the main photo is delivered, so they never delay or alter it.
+- **Main shot unchanged.** `AVCameraSource.capture` sets it up without reading the bracket; dark frames are a second
+  request after the main photo is delivered, so they never delay or alter it.
 - **Frames.** Bayer RAW (listed beside ProRAW once ProRAW is enabled, AVCapturePhotoOutput.h), `.speed` (required for
   Bayer), about 12 MP (the measurement develops at 2048 px), zoom 1 (required for Bayer). `DarkFramePlan` shortens the
   exposure first, then lowers ISO, within the active format's limits; it never changes the aperture, so dark frames see
@@ -372,7 +394,8 @@ have no format stability or migration.
   tuning, image), replaced by each new tuned render, matched exactly, cleared by `remove`. `latestRender(_:_:tuning:)`
   takes the edit, so its tuning is keyed by the same rule as the stored render (a digicam edit's is approved);
   `latestRender(_:)` is the main app's. Develops (`previews`) don't depend on the tuning and are shared.
-  `export(..., comment:)` writes the comment as the Exif user comment, the only metadata (`Renderer.export`).
+  `export(..., comment:)` writes the comment as the Exif user comment, beside the original's capture date and
+  camera data (`ExportMetadata`, MOV-91).
 - **What the screens bind to:** `LabSession`, one open photo. It wraps an `EditSession`, so ordinary edits still reach
   the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and

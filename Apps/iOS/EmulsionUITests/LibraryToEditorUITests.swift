@@ -16,8 +16,7 @@ final class LibraryToEditorUITests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(Int(zoom.dropLast())), 100)
         keepScreenshot(app, named: "Photo zoomed")
         photo.doubleTap()
-        let fit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "100%"), object: photo)
-        XCTAssertEqual(XCTWaiter.wait(for: [fit], timeout: 3), .completed)
+        expect(photo, toHaveValue: "100%", timeout: 3)
     }
 
     @MainActor
@@ -97,6 +96,28 @@ final class LibraryToEditorUITests: XCTestCase {
         XCTAssertTrue(look.waitForExistence(timeout: 5))
         XCTAssertTrue(look.isSelected, "The applied look exposes selection to assistive technology")
         keepScreenshot(app, named: "Applied look accessibility")
+    }
+
+    @MainActor
+    func testLocationIsIncludedOnlyAfterTurningItOn() throws {
+        let app = try launchSampleLibrary()
+        defer { removeSamples(app) }
+        app.photos.firstMatch.tap()
+        let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Edited photo' OR label == 'Selected photo'"))
+        XCTAssertTrue(photo.firstMatch.waitForExistence(timeout: 30))
+        let location = app.buttons["Include Location"]
+
+        app.buttons["More"].tap()
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertFalse(location.isSelected, "Location is off until the user turns it on")
+        keepScreenshot(app, named: "Include Location off")
+        location.tap()
+
+        app.buttons["More"].tap()
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertTrue(location.isSelected)
+        keepScreenshot(app, named: "Include Location on")
+        location.tap()
     }
 
     @MainActor
