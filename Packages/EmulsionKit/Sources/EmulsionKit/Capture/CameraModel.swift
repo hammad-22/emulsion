@@ -40,6 +40,9 @@ public final class CameraModel {
     /// Whether Camera Control and the volume buttons are the shutter. Unlike `acceptsInput` it holds through a capture, so a
     /// quick second press doesn't change the volume.
     public var handlesHardwareShutter: Bool { status == .running && error == nil }
+    /// The stop shown while the user drags an exposure ruler, not applied yet; nil at rest.
+    @ObservationIgnored public var dialedExposure: CameraExposure.Change?
+    @ObservationIgnored private var hasWaitingPress = false
     /// The photos the latest shutter press stored, in capture order; kept when a press stores none.
     public private(set) var lastCaptures: [CaptureResult] = []
     public var lastCapture: PhotoRecord? { lastCaptures.last?.photo }
@@ -142,6 +145,8 @@ public final class CameraModel {
         recipeFrames?.finish()
         recipeFrames = nil
         interruption = nil
+        dialedExposure = nil
+        hasWaitingPress = false
         await source.stop()
     }
 
@@ -150,7 +155,10 @@ public final class CameraModel {
             lens != current.lens || zoomFactor != current.zoomFactor
         else { return }
         isSelectingLens = true
-        defer { isSelectingLens = false }
+        defer {
+            isSelectingLens = false
+            takeWaitingPress()
+        }
         do {
             let updated = try await source.select(lens, zoomFactor: zoomFactor)
             guard lifecycle == .running else { return }
@@ -171,7 +179,10 @@ public final class CameraModel {
     public func changeExposure(_ change: CameraExposure.Change) async {
         guard acceptsInput, let exposure = capabilities?.exposure, exposure.accepts(change) else { return }
         isChangingExposure = true
-        defer { isChangingExposure = false }
+        defer {
+            isChangingExposure = false
+            takeWaitingPress()
+        }
         do {
             let updated = try await source.changeExposure(change)
             if lifecycle == .running { capabilities = updated }
@@ -197,6 +208,28 @@ public final class CameraModel {
             let current = modes.firstIndex(of: flashMode)
         else { return }
         requestedFlashMode = modes[(current + 1) % modes.count]
+    }
+
+    /// Camera Control or a volume button: these work while the on-screen shutter can't, so a press waits for a lens or
+    /// exposure change and first applies the stop being dialed.
+    public func pressHardwareShutter() async {
+        guard handlesHardwareShutter, !isCapturing else { return }
+        guard !isSelectingLens, !isChangingExposure else {
+            hasWaitingPress = true
+            return
+        }
+        if let dialedExposure {
+            self.dialedExposure = nil
+            await changeExposure(dialedExposure)
+            guard error == nil else { return }
+        }
+        await capture()
+    }
+
+    private func takeWaitingPress() {
+        guard hasWaitingPress else { return }
+        hasWaitingPress = false
+        Task { await pressHardwareShutter() }
     }
 
     public func capture() async {

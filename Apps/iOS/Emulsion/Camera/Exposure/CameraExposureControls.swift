@@ -23,6 +23,11 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         return scrubbedStop(scrubStart.control, from: scrubIndex, translation: dragTranslation, count: scrubStart.stops.count)
     }
 
+    private var dialedExposure: CameraExposure.Change? {
+        guard let drag, let scrubStart, drag.index != drag.startIndex else { return nil }
+        return drag.control.change(to: scrubStart.stops[drag.index])
+    }
+
     private let minimumRailWidth: CGFloat = 216
     private let accessibleCaptureHeight: CGFloat = 104
     private let verticalRulerWidth: CGFloat = 132
@@ -67,6 +72,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         .onChange(of: dragTranslation == nil) { _, ended in
             if ended { resetScrub() }
         }
+        .onChange(of: drag?.index) { model.dialedExposure = dialedExposure }
         .sensoryFeedback(.selection, trigger: drag?.index) { previous, next in
             guard let next, let drag else { return false }
             return next != (previous ?? drag.startIndex)

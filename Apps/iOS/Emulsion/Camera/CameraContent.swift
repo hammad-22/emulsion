@@ -53,7 +53,7 @@ struct CameraContent: View {
             if control != nil { showsRecipes = false }
         }
         .onCameraCaptureEvent(isEnabled: usesHardwareShutter) { event in
-            if event.phase == .ended { Task { await model.capture() } }
+            if event.phase == .ended { Task { await model.pressHardwareShutter() } }
         }
         .sensoryFeedback(.impact(flexibility: .rigid), trigger: model.captureCount)
         .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}

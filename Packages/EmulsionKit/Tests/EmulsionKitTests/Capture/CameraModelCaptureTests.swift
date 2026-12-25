@@ -67,7 +67,7 @@ struct CameraModelCaptureTests {
         await hold.waitUntilCaptureStarts()
         #expect(!model.acceptsInput)
         #expect(model.handlesHardwareShutter)
-        await model.capture()
+        await model.pressHardwareShutter()
         #expect(model.captureCount == 1)
 
         hold.release()
@@ -90,6 +90,37 @@ struct CameraModelCaptureTests {
         #expect(!model.handlesHardwareShutter)
         model.error = nil
         #expect(model.handlesHardwareShutter)
+    }
+
+    @Test func hardwarePressDuringAnExposureChangeIsTakenAfterIt() async {
+        let library = TestLibrary()
+        let hold = ShutterHold()
+        let model = library.camera(MockCameraSource(exposureGate: hold.gate))
+        await model.start()
+
+        let change = Task { await model.changeExposure(.iso(400)) }
+        await hold.waitUntilCaptureStarts()
+        await model.pressHardwareShutter()
+        #expect(model.captureCount == 0)
+        hold.release()
+        await change.value
+        await CameraTestSupport.settle { model.captureCount == 1 }
+
+        #expect(model.captureCount == 1)
+        #expect(model.capabilities?.exposure?.iso == 400)
+    }
+
+    @Test func hardwarePressWhileDraggingARulerUsesTheStopShown() async {
+        let library = TestLibrary()
+        let model = library.camera()
+        await model.start()
+        model.dialedExposure = .shutter(seconds: 1.0 / 500)
+
+        await model.pressHardwareShutter()
+
+        #expect(model.capabilities?.exposure?.shutterSeconds == 1.0 / 500)
+        #expect(model.captureCount == 1)
+        #expect(model.dialedExposure == nil)
     }
 
     @Test func captureAddsOneUneditedPhotoToTheLibrary() async throws {
