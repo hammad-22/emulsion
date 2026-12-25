@@ -35,6 +35,10 @@ from PIL import Image, ImageDraw
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import map_coordinates
 
+sys.dont_write_bytecode = True  # no __pycache__ in the repo
+sys.path.insert(0, str(pathlib.Path(__file__).parent))  # python -I leaves the script's folder off the path
+import errata_guards  # noqa: E402
+
 CONFIG = pathlib.Path(__file__).with_name("charts.json")
 TRACINGS_NOTE = (
     "Not published in this repository. Re-trace them from the public datasheet PDF with Tools/stock-digitizing/digitize.py; "
@@ -829,6 +833,7 @@ def main():
     parser.add_argument("--only", help="digitize just this stock id")
     args = parser.parse_args()
     config = json.loads(CONFIG.read_text())
+    errata_guards.validate_charts_config(config)
     for directory in (args.overlays, args.traces):
         if directory:
             directory.mkdir(parents=True, exist_ok=True)
@@ -852,6 +857,7 @@ def main():
                     raise SystemExit(f"{stock['id']} {name}: unexpected image size")
                 print(f"{stock['id']}: {name}", file=sys.stderr)
                 entry, header, rows = digitize_chart(png, chart, stock["id"], name, args.overlays, args.traces)
+                errata_guards.validate_chart_output(name, chart, header, rows)
                 digest = write_csv(out_dir / chart["file"], header, rows)
                 charts[name] = {"file": entry["file"], "sha256": digest} | {k: v for k, v in entry.items() if k != "file"}
         manifest = {

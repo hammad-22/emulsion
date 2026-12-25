@@ -157,7 +157,7 @@ public struct RenderedPhoto: View {
         let variant: RenderVariant
 
         /// The edit as a whole photo: not the original, not one effect alone.
-        var isWholeEdit: Bool { !showsOriginal && variant.isolating == nil }
+        var isWholeEdit: Bool { !showsOriginal && variant.rendersWholeEdit(of: adjustments) }
     }
 }
 
