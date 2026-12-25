@@ -140,10 +140,13 @@ package enum ColorMath {
     ])
 
     static func bradford(from source: SIMD2<Double>, to target: SIMD2<Double>) -> simd_double3x3 {
+        bradford(fromWhite: xyz(source), toWhite: xyz(target))
+    }
+
+    /// Bradford adaptation between whites given in XYZ; it maps `source` exactly onto `target`, scale included.
+    static func bradford(fromWhite source: SIMD3<Double>, toWhite target: SIMD3<Double>) -> simd_double3x3 {
         let m = bradfordConeFromXYZ
-        let s = m * xyz(source)
-        let d = m * xyz(target)
-        let scale = simd_double3x3(diagonal: d / s)
+        let scale = simd_double3x3(diagonal: (m * target) / (m * source))
         return m.inverse * scale * m
     }
 
