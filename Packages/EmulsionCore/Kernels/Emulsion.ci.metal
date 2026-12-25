@@ -209,8 +209,13 @@ extern "C" float4 filmSystemPlain(coreimage::sample_t sample, float4 m0, float4 
 // ---- Negative and print apart (see FilmModel+NegativeExport.swift; equations must match) ----
 // encoding = (signal of minimum density, signal per unit density), signal = 10-bit code / 1023 (CineonLog.swift).
 
+// The highest log10 exposure relative to mid-gray the engine reaches (FilmModel.maximumLogExposure).
+constant float maximumLogExposure=6.0;
+constant int densitySearchSteps=24;
+
 // Scene light (working space, premultiplied) and the halation glow → the negative's printing density as Cineon
-// signal per channel, opaque. Arguments as filmSystem, plus encoding.
+// signal per channel, opaque. Arguments as filmSystem, plus encoding. Light too bright for the top code is
+// brought down, all layers alike, until it fits (FilmModel.exposure(_:within:)); export only (a bisection per pixel).
 extern "C" float4 negativeToCineon(coreimage::sample_t sample, coreimage::sample_t glow,
                                    float4 m0, float4 m1, float4 m2,
                                    float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
@@ -218,29 +223,35 @@ extern "C" float4 negativeToCineon(coreimage::sample_t sample, coreimage::sample
                                    float4 k, float4 i0, float4 i1, float4 i2, float4 encoding) {
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     LayerExposure x=exposeLayers(toP3(sample.rgb/max(sample.a,1e-6)),glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    return float4(clamp(encoding.x+negativeDensity(x.logE,f)*encoding.y,0.0,1.0),1.0);
+    float3 density=negativeDensity(x.logE,f);
+    float limit=(1.0-encoding.x)/encoding.y;
+    if(any(density>limit)) {
+        float lo=0.0, hi=maximumLogExposure;
+        for(int i=0;i<densitySearchSteps;i++) {
+            float mid=(lo+hi)*.5;
+            if(any(negativeDensity(x.logE-mid,f)>limit)) { lo=mid; } else { hi=mid; }
+        }
+        density=negativeDensity(x.logE-hi,f);
+    }
+    return float4(clamp(encoding.x+density*encoding.y,0.0,1.0),1.0);
 }
 
-// The highest log10 exposure relative to mid-gray the engine reaches (FilmModel.maximumLogExposure).
-constant float maximumLogExposure=6.0;
-constant int densitySearchSteps=24;
-
 // Cineon signal of a negative → its displayed print (working space), soft-mapped into P3, opaque. The film arguments,
-// then i0..i2 = rows of the inverse sensitivity, p0..p2 = rows of the inverse printing-density matrix, toeScale and
-// shoulderScale = gamma times the toe and shoulder widths per layer, and encoding. Chroma retention needs the light the
-// layers saw: bisection finds each layer's exposure from its dye amount. Export only (the bisection is per pixel).
+// then i0..i2 = rows of the inverse sensitivity, p0..p2 = rows of the inverse printing-density matrix, and encoding.
+// Chroma retention needs the light the layers saw: bisection finds each layer's exposure from its dye amount. Export
+// only (the bisection is per pixel).
 extern "C" float4 cineonToPrint(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                 float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                 float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                 float4 i0, float4 i1, float4 i2, float4 p0, float4 p1, float4 p2,
-                                float4 toeScale, float4 shoulderScale, float4 encoding) {
+                                float4 encoding) {
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
     float3 density=(sample.rgb-encoding.x)/encoding.y;
     float3 dye=float3(dot(p0.xyz,density),dot(p1.xyz,density),dot(p2.xyz,density));
     float3 lo=float3(log10(layerExposureFloor/0.18)), hi=float3(maximumLogExposure);
     for(int i=0;i<densitySearchSteps;i++) {
         float3 mid=(lo+hi)*.5;
-        float3 amount=toeScale.xyz*softplus((mid-toe.xyz)*toeR.xyz)-shoulderScale.xyz*softplus((mid-sh.xyz)*shR.xyz);
+        float3 d=negativeDensity(mid,f), amount=float3(dot(p0.xyz,d),dot(p1.xyz,d),dot(p2.xyz,d));
         lo=select(lo,mid,amount<dye); hi=select(mid,hi,amount<dye);
     }
     float3 E=0.18*exp10((lo+hi)*.5);

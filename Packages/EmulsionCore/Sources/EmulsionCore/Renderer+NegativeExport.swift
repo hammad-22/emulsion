@@ -6,8 +6,8 @@ import Foundation
 extension Renderer {
     /// Points per axis of `printLUT`.
     static let printLUTSize = 65
-    /// Rows of the negative rendered at a time, so a 48 MP export never holds a float copy of the whole photo.
-    private static let exportRows = 512
+    /// Rows of the negative rendered at a time (docs/CONSTANTS.md, "Renderer").
+    private static let exportRows = 2048
 
     /// The simulated negative of `negative` under `adjustments` as a 10-bit DPX file: printing density above minimum
     /// density in Cineon log, with exposure, rating, Color, halation and light leak in it. Throws
@@ -62,22 +62,5 @@ extension Renderer {
             kernels.negativeToCineon, scene.extent,
             [scene, glow ?? CIImage(color: .clear)] + a.filmArguments + halation + [CineonLog.kernelArgument]
         ).cropped(to: negative.image.extent)
-    }
-}
-
-extension CIContext {
-    /// `image`'s pixels in `rect`, top row first.
-    fileprivate func floats(of image: CIImage, in rect: CGRect, colorSpace: CGColorSpace) throws -> [SIMD4<Float>] {
-        let (width, height) = (Int(rect.width), Int(rect.height))
-        var pixels = [SIMD4<Float>](repeating: .zero, count: width * height)
-        try pixels.withUnsafeMutableBytes { bytes in
-            guard let base = bytes.baseAddress else { throw EmulsionError.renderFailed }
-            let destination = CIRenderDestination(
-                bitmapData: base, width: width, height: height, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, format: .RGBAf)
-            destination.colorSpace = colorSpace
-            // A render task reports a failed render, which `render(_:toBitmap:…)` doesn't.
-            try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
-        }
-        return pixels
     }
 }

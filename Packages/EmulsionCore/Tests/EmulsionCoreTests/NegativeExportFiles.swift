@@ -12,7 +12,7 @@ struct ParsedDPX {
 
     init(_ data: Data) {
         let bytes = [UInt8](data)
-        func u32(_ offset: Int) -> Int { bytes[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) } }
+        func u32(_ offset: Int) -> Int { Int(Self.integer(bytes, offset, length: 4)) }
         (self.bytes, width, height) = (bytes, u32(772), u32(776))
         let start = u32(4)
         codes = (0..<width * height).map { pixel in
@@ -21,8 +21,11 @@ struct ParsedDPX {
         }
     }
 
-    func u32(_ offset: Int) -> UInt32 { bytes[offset..<offset + 4].reduce(0) { $0 << 8 | UInt32($1) } }
-    func u16(_ offset: Int) -> UInt32 { bytes[offset..<offset + 2].reduce(0) { $0 << 8 | UInt32($1) } }
+    func u32(_ offset: Int) -> UInt32 { Self.integer(bytes, offset, length: 4) }
+    func u16(_ offset: Int) -> UInt32 { Self.integer(bytes, offset, length: 2) }
+    private static func integer(_ bytes: [UInt8], _ offset: Int, length: Int) -> UInt32 {
+        bytes[offset..<offset + length].reduce(0) { $0 << 8 | UInt32($1) }
+    }
     func text(_ offset: Int, _ length: Int) -> String {
         String(decoding: bytes[offset..<offset + length].prefix { $0 != 0 }, as: UTF8.self)
     }
@@ -35,7 +38,7 @@ struct ParsedCube {
 
     init(_ data: Data) {
         let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
-        size = lines.firstNonNil { $0.hasPrefix("LUT_3D_SIZE ") ? Int($0.dropFirst(12)) : nil } ?? 0
+        size = lines.first { $0.hasPrefix("LUT_3D_SIZE ") }.flatMap { Int($0.dropFirst(12)) } ?? 0
         values = lines.filter { $0.first?.isNumber == true || $0.first == "-" }.map { line in
             let v = line.split(separator: " ").compactMap { Double($0) }
             return SIMD3(v[0], v[1], v[2])
@@ -57,8 +60,4 @@ struct ParsedCube {
         }
         return sum
     }
-}
-
-extension Sequence {
-    fileprivate func firstNonNil<T>(_ transform: (Element) -> T?) -> T? { lazy.compactMap(transform).first }
 }

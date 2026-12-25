@@ -118,8 +118,8 @@ public final class Renderer: @unchecked Sendable {
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
-    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
-    /// into the exposure and printer-light arguments. `exposed` is `exposedScene(negative, a)` when the caller has it.
+    /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. `exposed` is `exposedScene(negative, a)`
+    /// when the caller has it.
     func filmPrint(
         _ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
     ) throws -> CIImage {

@@ -9,7 +9,10 @@ enum CineonLog {
     static let baseCode = 95.0
     static let densityPerCode = 0.002
 
-    /// The 10-bit code for `density` above minimum density, unrounded; density past code 1023 (1.856) clips.
+    /// The density of code 1023.
+    static let maximumDensity = (maximumCode - baseCode) * densityPerCode
+
+    /// The 10-bit code for `density` above minimum density, unrounded.
     static func code(density: SIMD3<Double>) -> SIMD3<Double> {
         simd_clamp(baseCode + density / densityPerCode, .zero, SIMD3(repeating: maximumCode))
     }

@@ -172,9 +172,10 @@ What the files are and what goes in which: `ENGINE.md`, "Negative and print apar
   (<https://journal.smpte.org/periodicals/SMPTE%20Journal/102/12/6/07238748.pdf>): 1024 codes over a 2.048
   density range, densities taken above the negative's minimum density, which sits at code 95; the
   data are printing density, what the print film sees.
-- Code 1023 is therefore 1.856 above minimum density; denser negative clips there.
+- Code 1023 is therefore 1.856 above minimum density. What we do with brighter light is an engineering
+  choice (`ENGINE.md`).
 - The paper puts a normally exposed negative's 2% black, 18% gray and 90% white at codes 180, 470 and
-  685. We don't fit to these; the tests print where the standard stock lands (`NegativeExportTests`).
+  685. We don't fit to these; where the standard stock lands is in `ENGINE.md`.
 - **Not the Cineon scanner's density.** Our printing density comes from the fitted printing-density
   matrix (`STOCK-DATA.md`), not from the responsivities of a Cineon scanner, so the scale and base are
   Cineon's and the channel mixing is ours.
@@ -202,8 +203,10 @@ Header fields and packing are sourced from SMPTE ST 268-1:2014
 
 ## Renderer
 
-- **`exportRows` 512**: engineering choice. The negative is rendered and packed in strips of 512 rows, so
-  a 48 MP frame needs about 65 MB of float pixels at a time instead of 770 MB.
+- **`exportRows` 2048**: engineering choice. The negative is rendered and packed in strips, so a 48 MP frame
+  needs about 265 MB of float pixels at a time instead of 780 MB. Smaller strips repeat halation's wide
+  blurs over their overlaps: a 50 MP export with halation took 20 s at 512 rows and 6 s at 2048 (debug
+  build, one run each on a busy Mac).
 
 # Test fixtures (EmulsionFixtures)
 

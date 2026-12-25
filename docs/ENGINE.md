@@ -246,14 +246,15 @@ A colorist can take the film process apart where a lab does: `Renderer.negativeD
 
 | Output | Contract |
 | --- | --- |
-| Negative: 10-bit R, G, B DPX | Printing density above minimum density in Cineon log: base at code 95, 0.002 density per code, clipped at code 1023 (density 1.856). Modeled film density, not display or scene light: it looks flat and low in contrast, and a grading tool must not convert it before the LUT |
+| Negative: 10-bit R, G, B DPX | Printing density above minimum density in Cineon log: base at code 95, 0.002 density per code, up to code 1023 (density 1.856). Modeled film density, not display or scene light: it looks flat and low in contrast, and a grading tool must not convert it before the LUT |
 | Print: 65³ `.cube` LUT | In: the DPX's codes, full range (code / 1023). Out: Display P3 (D65, sRGB curve), full range. Interpolate it trilinearly or tetrahedrally |
 
 - **In the negative:** exposure, rating, Color, halation and light leak, everything that decides what light the layers get.
 - **In the LUT:** printer lights (Warmth, Tint and the rating's compensation), the print stock, highlight chroma retention, the output gamut fit and scan toning. The LUT belongs to the edit it was made with.
 - **In neither:** Highlights and Shadows (local tone reads the neighborhood) and Grain, which the engine adds to the printed picture. Set them to 0 to compare with the direct render.
-- **Which photos:** RAW, camera log and HLG with a film look. A JPEG or HEIC is re-rendered relative to itself and a digicam look has no negative; both throw `EmulsionError.noNegativeToExport`.
-- **What the split loses:** highlight chroma retention needs the light the layers saw. The LUT recovers it from the density by inverting the negative curve (`FilmModel.print(density:lights:)`, kernel `cineonToPrint`), so colors outside the layers' gamut, whose exposure was clamped, come back slightly different, as does anything past density 1.856.
+- **Which photos:** RAW, camera log and HLG with a film look. A JPEG or HEIC is re-rendered relative to itself and a digicam look has no negative: `negativeDPX` throws `EmulsionError.noNegativeToExport` for both, `printLUT`, which sees only the edit, for the digicam look.
+- **What the split loses:** highlight chroma retention needs the light the layers saw. The LUT recovers it from the density by inverting the negative curve (`FilmModel.print(density:)`, kernel `cineonToPrint`), so colors outside the layers' gamut, whose exposure was clamped, come back slightly different.
+- **Very bright light:** code 1023 is reached a little over 6 stops above mid-gray on the standard stock. Brighter light is recorded at the exposure that just fits, lowered alike in every layer (`FilmModel.exposure(_:within:)`): white lights stay white, but a colored light keeps its color where the direct print would burn out to white. Clipping each channel by itself, as a scanner does, printed white lights magenta (ΔE00 up to 18.6 at +7 stops), because green is the densest.
 
 **Accuracy** (`NegativeExportTests`: the DPX through the LUT, interpolated trilinearly, against the direct render, ΔE00; neutral, a graded edit and the Tungsten 800 look, with Grain, Highlights and Shadows at 0):
 
@@ -263,11 +264,13 @@ A colorist can take the film process apart where a lab does: `Renderer.negativeD
 | Chart and skin patches inside the layers' gamut | 0.09–0.12 | 0.34 |
 | Gray wedge, −8 to +6 stops | 0.22–0.26 | 1.15 |
 | P3 primaries (light outside the layers' gamut) | 0.42–1.54 | 5.2 |
-| Gray past code 1023 (over +6 stops) | 11 | 16.6 |
+| White lamp, past code 1023, to +10 stops | 0.79–1.30 | 1.4 |
+| Deep red lamp, past code 1023 | 0.38–3.70 | 3.9 |
+| Warm lamp, past code 1023 (stays warm; the direct print turns white) | 6.6–11.2 | 15.0 |
 
-The test limits are mean 0.3 and largest 1.5 inside the layers' gamut, largest 6 outside it and none past code 1023. The standard stock's negative of 18% gray lands on codes 474 / 515 / 481 (R / G / B), near the 470 published for a normal negative in red and blue and half a stop denser in green.
+The test limits on the largest difference are 2 inside the layers' gamut, 6 outside it, and past code 1023 5 (16 for the warm lamp). Full-size exports of the two CC0 photos (12 and 50 MP), decoded and put through the LUT by ffmpeg, match the direct print to a mean of 0.14–0.16 and a largest of 0.68. The standard stock's negative of 18% gray lands on codes 474 / 515 / 481 (R / G / B), near the 470 published for a normal negative in red and blue and half a stop denser in green.
 
-Not checked yet: nobody has opened the files in a grading tool. No app has a control for this yet; the Mac app will get one (MOV-71).
+Not checked yet: nobody has opened the files in a grading tool (ffmpeg is the only other software that has read them). No app has a control for this yet; the Mac app will get one (MOV-71).
 
 ### Lab tuning (MOV-179)
 - **What:** `LabTuning`, an experimental per-render value for the internal lab build only: `Renderer.render(_:_:intent:tuning:)`. It is never stored in `Adjustments`, a `Recipe` or the library, and the digicam process ignores it. Its files (`LabTuning`, `PrintGrainTuning`, `HalationTuning`, `Halation+Tuning`, `Kernels+LabGrain`, `Renderer+LabViews`, `Adjustments+Lab`, kernels `printGrainLab` and `labDifference`) are separate so the lab can be removed whole.
