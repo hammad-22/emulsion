@@ -41,7 +41,7 @@ struct PaperCurveFit: Codable, Sendable, Equatable {
         ).minimize(from: [line.slope, highest, (highest / 2 - line.intercept) / line.slope, 1])
         let p = result.parameters
         return PaperCurveFit(
-            dye: dye, gamma: p[0], range: p[1], center: p[2], shape: p[3], rms: result.rms, maxAbs: result.residuals.maxAbs,
+            dye: dye, gamma: p[0], range: p[1], center: p[2], shape: p[3], rms: result.residuals.rms, maxAbs: result.residuals.maxAbs,
             anyParameterAtBound: result.atBound.contains(true), termination: result.termination)
     }
 }
