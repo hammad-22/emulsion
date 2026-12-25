@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 
 /// What `emulsion-fit dyes` computes for a camera negative (docs/CONSTANTS.md).
@@ -5,8 +6,7 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     /// Midscale check: 10 nm steps over 400–700 nm, where the image dyes dominate.
     static let midscaleWavelengths = 400.0...700.0
     static let midscaleWavelengthStep = 10.0
-    /// ADX k for red, green, blue. Sourced: ST 2065-3:2020 Eqs. 1–2.
-    static let adxChannelFactors = [1.00, 0.92, 0.95]
+    static let adxChannelFactors = (0..<3).map { ADXEncoding.channelGains[$0] }
 
     let tool: String
     let stock: String
