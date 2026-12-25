@@ -21,6 +21,33 @@ struct RenderServiceCacheTests {
         #expect(relaunched.cachedThumbnail(url, .init(), maxDimension: 300) === stored, "kept in memory once read")
     }
 
+    /// Rotating, folding or resizing changes the grid's cells by a few pixels, within one develop size.
+    @Test func thumbnailSizesWithinOneStepShareTheRender() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let service = library.renderService
+        let rendered = try await service.image(url, .init(), maxDimension: 370)
+        #expect(service.cachedThumbnail(url, .init(), maxDimension: 398) === rendered)
+        #expect(service.cachedThumbnail(url, .init(), maxDimension: 256) == nil, "a smaller step is another render")
+
+        let relaunched = library.reopened().renderService
+        let stored = try await relaunched.image(url, .init(), maxDimension: 398)
+        #expect(await relaunched.developCount == 0)
+        #expect(stored.width == rendered.width && stored.height == rendered.height)
+    }
+
+    /// Why sizes within one step may share a thumbnail: they are the same render, pixel for pixel.
+    @Test func sizesWithinOneStepRenderTheSamePixels() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.detailedJPEG, fileExtension: "jpg"))
+        let other = TestLibrary()
+        let otherURL = other.store.url(for: try await other.store.add(TestPhoto.detailedJPEG, fileExtension: "jpg"))
+        let small = try await library.renderService.image(url, .init(), maxDimension: 257)
+        let large = try await other.renderService.image(otherURL, .init(), maxDimension: 512)
+        #expect(small.width == large.width && small.height == large.height)
+        #expect(TestPixels.rgba(try TestPixels.redrawn(small)) == TestPixels.rgba(try TestPixels.redrawn(large)))
+    }
+
     @Test func aChangedEditOrFileMissesTheStoredThumbnail() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
