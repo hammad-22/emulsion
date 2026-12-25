@@ -145,7 +145,7 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
         let aperture = app.staticTexts["Aperture"].firstMatch
         XCTAssertTrue(aperture.waitForExistence(timeout: 5))
-        // Unfolded, the app can still report the portrait frame of the closed screen.
+        // Unfolded, the app can report a portrait frame while its window is landscape.
         if app.frame.height > app.frame.width, !app.expectsExpandedCanvas {
             XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
             XCTAssertGreaterThanOrEqual(viewfinder.frame.minY, aperture.frame.maxY)
