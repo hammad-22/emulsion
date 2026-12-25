@@ -5,6 +5,7 @@ struct ExposureScale: View {
     let control: ExposureControl
     let axis: Axis
     let isCompactVertical: Bool
+    var verticalRulerLength = Self.fullRulerLength
     let stops: [Double]
     let index: Int
     let tickOffset: CGFloat
@@ -17,7 +18,9 @@ struct ExposureScale: View {
     private static let compactRulerLength: CGFloat = 72
     private static let horizontalStops = -4...4
     private static let verticalStops = -6...6
-    private static let verticalRulerLength = stopSpacing * 11
+    static let fullRulerLength = stopSpacing * 11
+    /// Keeps the ruler no taller than the readouts and zoom beside it, so opening it doesn't make the controls scroll.
+    static let shortRulerLength = stopSpacing * 5
     private static let tickWidth: CGFloat = 1.5
     private static let centerTickHeight: CGFloat = 20
     private static let majorTickHeight: CGFloat = 14
@@ -63,7 +66,7 @@ struct ExposureScale: View {
     private var ruler: some View {
         let vertical = axis == .vertical
         let spacing = isCompactVertical ? Self.compactStopSpacing : Self.stopSpacing
-        let length = isCompactVertical ? Self.compactRulerLength : Self.verticalRulerLength
+        let length = isCompactVertical ? Self.compactRulerLength : verticalRulerLength
         let layout =
             vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
         return ZStack(alignment: vertical ? .leading : .bottom) {

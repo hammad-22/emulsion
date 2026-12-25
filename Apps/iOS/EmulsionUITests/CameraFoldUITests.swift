@@ -29,6 +29,28 @@ final class CameraFoldUITests: XCTestCase {
     }
 
     @MainActor
+    func testExposureRulerWorksBesideTheFold() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [LaunchArgument.reservedRegions]
+        app.launch()
+        let shutter = app.buttons["Shutter Speed"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        guard app.descendants(matching: .any)[AccessibilityID.foldRegion].waitForExistence(timeout: 5) else {
+            throw XCTSkip("Set an iPhone Duo partly open before the run.")
+        }
+
+        let center = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let twoStops: CGFloat = 2 * 28
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -twoStops)))
+        expect(shutter, toHaveValue: "1/125")
+
+        let auto = app.buttons["Auto Exposure"]
+        XCTAssertTrue(auto.isHittable, "The whole ruler is on screen")
+        auto.tap()
+        expect(shutter, toHaveValue: "Auto")
+    }
+
+    @MainActor
     private func expectControls(of app: XCUIApplication, clearOf regions: [CGRect]) throws {
         var checked = 0
         // Frames are whole even where a scroll view cuts the element off.

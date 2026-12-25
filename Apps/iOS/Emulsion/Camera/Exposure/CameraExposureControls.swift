@@ -48,8 +48,8 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                     layout {
                         content.frame(height: fold?.minY)
                         ViewThatFits(in: .vertical) {
-                            cameraRail
-                            ScrollView { cameraRail }.scrollIndicators(.hidden)
+                            cameraRail(isBelowFold: fold != nil)
+                            ScrollView { cameraRail(isBelowFold: fold != nil) }.scrollIndicators(.hidden)
                         }
                         .frame(minWidth: minimumRailWidth)
                         .fixedSize(horizontal: true, vertical: false)
@@ -60,7 +60,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                 }
             } else {
                 content
-                captureSlot
+                captureSlot()
                     .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? accessibleCaptureHeight : ShutterButton.diameter)
                     .padding(.horizontal, FilmLabLayout.inset)
             }
@@ -81,7 +81,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         }
     }
 
-    private var cameraRail: some View {
+    private func cameraRail(isBelowFold: Bool) -> some View {
         VStack(spacing: FilmLabLayout.gap) {
             HStack {
                 CaptureFormatBar(model: model)
@@ -94,19 +94,20 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                         header
                         railZoom
                     }
-                    captureSlot.frame(width: verticalActionWidth)
+                    captureSlot(rulerLength: isBelowFold ? ExposureScale.shortRulerLength : ExposureScale.fullRulerLength)
+                        .frame(width: verticalActionWidth)
                 }
             } else {
                 railZoom
-                captureSlot
+                captureSlot()
             }
-            if activeControl != nil { Spacer(minLength: 0) }
+            if activeControl != nil, !isBelowFold { Spacer(minLength: 0) }
         }
     }
 
-    @ViewBuilder private var captureSlot: some View {
+    @ViewBuilder private func captureSlot(rulerLength: CGFloat = ExposureScale.fullRulerLength) -> some View {
         if let exposure = model.capabilities?.exposure, let activeControl, model.status == .running {
-            adjustment(activeControl, exposure: exposure)
+            adjustment(activeControl, exposure: exposure, rulerLength: rulerLength)
                 .frame(width: isWide && !usesVerticalControls ? minimumRailWidth : nil)
                 .id(activeControl)
                 .transition(.opacity)
@@ -157,14 +158,15 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
     }
 
-    @ViewBuilder private func adjustment(_ control: ExposureControl, exposure: CameraExposure) -> some View {
+    @ViewBuilder private func adjustment(_ control: ExposureControl, exposure: CameraExposure, rulerLength: CGFloat) -> some View {
         let stops = control.stops(in: exposure)
         let automaticISO = control == .iso && !exposure.isManual ? meteredISO ?? Double(exposure.iso) : nil
         let currentValue = automaticISO ?? control.value(in: exposure)
         if let currentIndex = control.nearestStopIndex(to: currentValue, stops: stops) {
             let preview = drag?.control == control ? drag : nil
             ExposureScale(
-                control: control, axis: rulerAxis, isCompactVertical: usesCompactVerticalRuler, stops: stops,
+                control: control, axis: rulerAxis, isCompactVertical: usesCompactVerticalRuler, verticalRulerLength: rulerLength,
+                stops: stops,
                 index: preview?.index ?? currentIndex,
                 tickOffset: preview?.tickOffset ?? 0, isAutomatic: !exposure.isManual && preview == nil,
                 automaticValue: automaticISO
