@@ -105,7 +105,7 @@ public actor RenderService {
             markUsed(key)
             guard let clippedLight, !cached.measured else { return cached.negative }
             // The measurement arrived after this preview was made: attach it, without rendering the image again.
-            let attached = try renderer.attaching(clippedLight, to: cached.negative)
+            let attached = try renderer.attaching(clippedLight, to: cached.negative, atItsWhiteBalance: measured)
             previews[key] = (attached, cached.whiteBalance, measured)
             return attached
         }
@@ -115,7 +115,8 @@ public actor RenderService {
         developCount += 1
         // A RAW develop is already a fitted half-float buffer (MOV-147). Other photos are fitted and rendered
         // into one here, so slider moves don't redo the resize or the JPEG inversion.
-        let fitted = try renderer.preview(developed, longestEdge: maxDimension, clippedLight: clippedLight)
+        let fitted = try renderer.preview(
+            developed, longestEdge: maxDimension, clippedLight: clippedLight, atItsWhiteBalance: measured)
         previewBuildCount += 1
         previews[key] = (fitted, whiteBalance, measured)
         markUsed(key)

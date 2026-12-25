@@ -20,16 +20,7 @@ struct PreviewExportGlowTests {
 
     @Test(arguments: [nil, 5000, 3000] as [Double?])
     func previewGlowMatchesTheExports(kelvin: Double?) throws {
-        let scene = HighlightTruthScenes.colorChartLamps().upsampled(by: 2)
-        let data = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
-        let whiteBalance = kelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) }
-        let renderer = EmulsionTestCase.sharedRenderer
-        let export = try renderer.developer.develop(data, whiteBalance: whiteBalance)
-        let edge = CGFloat(scene.width / 2)
-        let decoder = try #require(
-            renderer.developer.rawDecoder(data, maxDimension: edge, exposureAnchorStops: export.exposureAnchorStops))
-        let preview = try renderer.preview(
-            decoder.negative(whiteBalance: whiteBalance), longestEdge: edge, clippedLight: renderer.measureClippedLight(of: export))
+        let (preview, export) = try Self.previewAndExport(kelvin: kelvin, lightKelvin: kelvin)
 
         let glow = (preview: try Self.addedGlow(preview), export: try Self.addedGlow(export))
         let rim = (preview: try Self.addedRedExcess(preview), export: try Self.addedRedExcess(export))
@@ -43,18 +34,43 @@ struct PreviewExportGlowTests {
         #expect(rim.export > 0 && abs(gaps.rim) < Self.rimTolerance, "red excess \(rim)")
     }
 
-    /// The red layer exposure the estimate adds to the glow, summed over the frame, per share of the frame's area.
+    /// While the white balance control moves, the preview reads light held from the last one: its glow stays within a few
+    /// times the export's (measured 0.5× and 2.1×; with the surround held too, 22× and 0.05×).
+    @Test(arguments: [(nil, 3000), (3000, nil)] as [(Double?, Double?)])
+    func lightHeldFromAnotherWhiteBalanceNeverFlashes(measuredAt lightKelvin: Double?, shownAt kelvin: Double?) throws {
+        let (preview, export) = try Self.previewAndExport(kelvin: kelvin, lightKelvin: lightKelvin)
+        let ratio = try Self.addedRedExcess(preview) / Self.addedRedExcess(export)
+        print("MOV-190 held light: red excess \(ratio)× the export's")
+        #expect(ratio > 1 / 3.0 && ratio < 3)
+    }
+
+    /// The scene's half-size editor preview at `kelvin` (as shot if nil), with the light measured at `lightKelvin`, and its export.
+    private static func previewAndExport(kelvin: Double?, lightKelvin: Double?) throws -> (preview: Negative, export: Negative) {
+        let scene = HighlightTruthScenes.colorChartLamps().upsampled(by: 2)
+        let data = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: 0)
+        func whiteBalance(_ kelvin: Double?) -> CameraWhiteBalance? { kelvin.map { CameraWhiteBalance(temperature: $0, tint: 0) } }
+        let renderer = EmulsionTestCase.sharedRenderer
+        let export = try renderer.developer.develop(data, whiteBalance: whiteBalance(kelvin))
+        let measured =
+            lightKelvin == kelvin ? export : try renderer.developer.develop(data, whiteBalance: whiteBalance(lightKelvin))
+        let edge = CGFloat(scene.width / 2)
+        let decoder = try #require(
+            renderer.developer.rawDecoder(data, maxDimension: edge, exposureAnchorStops: export.exposureAnchorStops))
+        let preview = try renderer.preview(
+            decoder.negative(whiteBalance: whiteBalance(kelvin)), longestEdge: edge,
+            clippedLight: renderer.measureClippedLight(of: measured), atItsWhiteBalance: lightKelvin == kelvin)
+        return (preview, export)
+    }
+
+    /// The red layer exposure the estimate adds to the glow, its mean over the frame × 1000.
     private static func addedGlow(_ negative: Negative) throws -> Double {
-        let kernels = EmulsionTestCase.kernels
         let clipLevel = try #require(negative.clipLevel)
-        let energy = try #require(Halation.highlightEnergy(stops: look.highlightEnergyStops, clipLevel: clipLevel))
-        let highlights = try negative.clippedHighlights ?? kernels.clippedHighlights(of: negative.image, clipLevel: clipLevel)
-        func mean(_ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?) throws -> Double {
-            let glow = try kernels.halationGlow(
-                of: negative.image, model: look.model, saturation: look.printSaturation, estimate: estimate)
+        func mean(stops: Double) throws -> Double {
+            let glow = try HighlightEnergyTests.estimatedGlow(
+                negative.image, stops: stops, clip: clipLevel, highlights: negative.clippedHighlights, saturation: look.printSaturation)
             return EmulsionTestCase.mean(Fixtures.linear(glow).map(\.x))
         }
-        return try (mean((energy, highlights)) - mean(nil)) * 1000
+        return try (mean(stops: look.highlightEnergyStops) - mean(stops: 0)) * 1000
     }
 
     /// The red excess the estimate adds to the render, mean display codes × 1000, before any JPEG coding.

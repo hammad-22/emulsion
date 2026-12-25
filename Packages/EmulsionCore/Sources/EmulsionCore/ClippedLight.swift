@@ -1,12 +1,12 @@
 import CoreImage
 import Synchronization
 
-/// A full-size develop's clipped light, held for the photo being edited; see docs/ENGINE.md, "Night film".
+/// A full-size develop's clipped light and surround, held for the photo being edited; see docs/ENGINE.md, "Night film".
 public final class ClippedLight: Sendable {
-    /// Longest edge kept, in pixels: a 2560 × 1920 half-float buffer is 39 MB.
+    /// Longest edge of `image`, in pixels: a 2560 × 1920 half-float buffer is 39 MB.
     static let longEdge: CGFloat = 2560
     let image: CIImage
-    /// The develop's surround (`Kernels.surround`), blurred at full size so a preview reads the export's (MOV-190).
+    /// Taken at full size (`Kernels.surround`), so a preview reads the export's (MOV-190).
     let surround: CIImage
     /// Highlights per preview extent, made once and reused by later previews of that size; most recently used last.
     private let highlightsByExtent = Mutex<[(extent: CGRect, highlights: ClippedHighlights)]>([])

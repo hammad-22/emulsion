@@ -118,15 +118,15 @@ extension Kernels {
         .insertingIntermediate(cache: true)
     }
 
-    /// The clipped highlights of `scene`: `light` if given, else its own.
+    /// The clipped highlights of `scene`; `light` is its own clipped light, never resized, if already taken.
     func clippedHighlights(of scene: CIImage, clipLevel: Double, light: CIImage? = nil) throws -> ClippedHighlights {
         let clipped = try light ?? clippedLight(of: scene, clipLevel: clipLevel)
         return ClippedHighlights(light: clipped, surround: try surround(of: clipped, scene: scene, clipLevel: clipLevel))
     }
 
     /// The surround over `scene`'s extent, blurred at reduced scale: r = the clipped share, g = how lit the rest is.
-    /// `keep` may render the small blurred image into a buffer. Its source clamps each pixel at the clip, so it reads the
-    /// develop's own pixels: averaged first, light over the clip spreads past the clamp (MOV-190).
+    /// `keep` may render the small blurred image into a buffer. Resize the surround, not what it is taken from: the kernel
+    /// clamps each pixel at the clip (MOV-190, ENGINE.md).
     func surround(
         of light: CIImage, scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage = { $0 }
     ) throws -> CIImage {
