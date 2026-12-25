@@ -41,8 +41,6 @@ struct LeastSquares {
         let standardErrors: [Double?]
         let atBound: [Bool]
         let standardErrorNote: String?
-
-        var rms: Double { residuals.rms }
     }
 
     let lower: [Double]
