@@ -47,6 +47,11 @@ struct DigitizedChart: Sendable, Equatable {
 
     func curve(named name: String) -> DigitizedCurve? { curves.first { $0.name == name } }
 
+    /// Red, green, blue. From the whole curves: a channel can reach its lowest where another isn't drawn.
+    var lowestDensities: [Double] {
+        SpectralResponsivities.Channel.allCases.map { curve(named: $0.rawValue)?.y.min() ?? 0 }
+    }
+
     func aligned(_ names: [String]) -> (x: [Double], columns: [[Double]])? {
         let picked = names.compactMap(curve(named:))
         guard picked.count == names.count, let first = picked.first else { return nil }

@@ -103,6 +103,18 @@ import simd
         #expect(file.u32(820) == 0 && file.bytes[1931] == 0, "description and alignment are zero")
     }
 
+    /// The color mixer edits the light the film sees, so the negative has it and the LUT doesn't.
+    @Test func theColorMixerIsInTheNegative() throws {
+        var edit = Adjustments.neutral
+        edit.colorMixer[.orange] = .init(hue: 0.3, saturation: -0.4, luminance: 0.2)
+        edit.colorMixer[.blue] = .init(hue: -0.4, saturation: 0.3, luminance: -0.6)
+        let mixed = try Self.renderer.kernels.colorMixed(Self.patches.image, edit.colorMixer)
+        let file = try Self.renderer.negativeDPX(Self.patches, edit)
+        #expect(try file == Self.renderer.negativeDPX(Negative(image: mixed, contract: .sceneReferred), .neutral))
+        #expect(try file != Self.renderer.negativeDPX(Self.patches, .neutral))
+        #expect(try Self.renderer.printLUT(edit) == Self.renderer.printLUT(.neutral))
+    }
+
     @Test func codesAreTheModelsPrintingDensityInCineonLog() throws {
         let adjustments = try #require(Self.looks["graded"])
         let edit = RegressionCase.adjust(adjustments) { $0.halation = 0 }
