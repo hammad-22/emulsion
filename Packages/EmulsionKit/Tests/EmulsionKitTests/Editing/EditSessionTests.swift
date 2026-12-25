@@ -1,10 +1,49 @@
+import CoreImage
 import EmulsionCore
+import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 
 @testable import EmulsionKit
 
 @MainActor
 struct EditSessionTests {
+    @Test func saveToPhotosPreservesDateAndMakesLocationOptIn() async throws {
+        let context = CIContext()
+        let cg = try #require(
+            context.createCGImage(
+                CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32)),
+                from: CGRect(x: 0, y: 0, width: 32, height: 32)))
+        let sourceData = NSMutableData()
+        let dest = try #require(CGImageDestinationCreateWithData(sourceData, UTType.jpeg.identifier as CFString, 1, nil))
+        let props: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:01 09:15:00"],
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.77, kCGImagePropertyGPSLatitudeRef: "N"],
+        ]
+        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        #expect(CGImageDestinationFinalize(dest))
+
+        let library = TestLibrary()
+        let photo = try await library.store.add(sourceData as Data, fileExtension: "jpg")
+        let session = EditSession(photo: photo, store: library.store)
+        defer { session.close() }
+
+        func readProps(_ data: Data) throws -> [CFString: Any] {
+            let src = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            return try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+        }
+
+        let defaultProps = try readProps(try await session.exportData(format: .jpeg))
+        let defaultExif = try #require(defaultProps[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        #expect(defaultExif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:12:01 09:15:00")
+        #expect(defaultProps[kCGImagePropertyGPSDictionary] == nil)
+
+        let withLocationProps = try readProps(try await session.exportData(format: .jpeg, includeLocation: true))
+        let gps = try #require(withLocationProps[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+        #expect(abs(((gps[kCGImagePropertyGPSLatitude] as? Double) ?? 0) - 37.77) < 1e-3)
+    }
+
     @Test func closeWritesTheLastChangeAtOnce() async throws {
         let library = TestLibrary()
         let session = EditSession(photo: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"), store: library.store)

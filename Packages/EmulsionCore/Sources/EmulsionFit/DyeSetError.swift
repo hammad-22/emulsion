@@ -7,6 +7,10 @@ enum DyeSetError: LocalizedError, Equatable {
     case noMidscaleOverlap(String)
     case dyeAmountsDidNotConverge(target: [Double], residual: Double)
     case singularFit(String)
+    case missingDyePrior(stock: String)
+    case unexpectedDyePrior(stock: String)
+    case invalidShiftLimit(Double)
+    case tooFewFitWavelengths(stock: String, count: Int, minimum: Int)
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +25,17 @@ enum DyeSetError: LocalizedError, Equatable {
             return "No dye amounts reproduce density (\(densities)) above minimum: Newton stopped at residual \(residual)."
         case .singularFit(let model):
             return "The \(model) fit is singular: its inputs don't span three independent directions."
+        case .missingDyePrior(let stock):
+            return "\(stock): spectral dye density has only composite neutral + minimum_density curves; "
+                + "reconstruct it with emulsion-fit dyes --prior-stock <id>. emulsion-fit negative can't fit it yet."
+        case .unexpectedDyePrior(let stock):
+            return "\(stock): already has separated cyan, magenta and yellow dye curves; "
+                + "--prior-stock and --max-shift-nm only apply to composite-only still C-41 stocks."
+        case .invalidShiftLimit(let limit):
+            return "Invalid wavelength shift limit \(limit) nm: must be finite and non-negative."
+        case .tooFewFitWavelengths(let stock, let count, let minimum):
+            return "\(stock): only \(count) wavelengths have the neutral, minimum density and every prior dye traced within the "
+                + "shift limit; the reconstruction needs \(minimum). Lower --max-shift-nm or use another prior."
         }
     }
 }
