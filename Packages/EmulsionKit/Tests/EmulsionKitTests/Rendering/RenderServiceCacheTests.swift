@@ -102,13 +102,23 @@ struct RenderServiceCacheTests {
     @Test func previewCacheStaysWithinItsByteBudget() async throws {
         let library = TestLibrary()
         let service = library.renderService
-        for _ in 0..<3 {
+        // Two pairs of 4:3 previews total 135.75 MiB. The cache trims before the film render.
+        let halfFloatRGBABytesPerPixel = 8
+        var previewBytes: [Int] = []
+        for _ in 0..<2 {
             let url = library.store.url(for: try await library.store.add(TestPhoto.large, fileExtension: "jpg"))
-            for pixels in [2560, 2304, 2048] as [CGFloat] { _ = try await service.image(url, .init(), maxDimension: pixels) }
+            for pixels in [2560, 2304] as [CGFloat] {
+                let preview = try await service.negative(
+                    url, maxDimension: pixels, whiteBalance: nil, clippedLight: nil, measured: false)
+                previewBytes.append(Int(preview.size.width * preview.size.height) * halfFloatRGBABytesPerPixel)
+            }
         }
 
-        #expect(await service.cachedPreviewBytes <= RenderService.previewCacheBytes)
-        #expect(await service.cachedPreviewKeys.count > 1)
+        #expect(previewBytes.reduce(0, +) > RenderService.previewCacheBytes)
+        let cachedBytes = await service.cachedPreviewBytes
+        #expect(cachedBytes <= RenderService.previewCacheBytes)
+        #expect(cachedBytes == previewBytes.dropFirst().reduce(0, +))
+        #expect(await service.cachedPreviewKeys.count == 3)
     }
 
     private static let trimLimit = 256 << 10

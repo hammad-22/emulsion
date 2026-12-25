@@ -27,6 +27,16 @@ import Testing
         #expect(!RenderVariant(isolationGainStops: 1).isStandard)
     }
 
+    @Test func onlyAFilmEditWithAnEffectAloneIsNotTheWholeEdit() {
+        let film = Adjustments()
+        let digicam = Adjustments.defaults(for: .digicam)
+        let grainOnly = RenderVariant(isolating: .grain)
+        #expect(!grainOnly.rendersWholeEdit(of: film))
+        #expect(grainOnly.rendersWholeEdit(of: digicam))
+        #expect(RenderVariant.standard.rendersWholeEdit(of: film))
+        #expect(RenderVariant(tuning: Self.coarseGrain).rendersWholeEdit(of: film))
+    }
+
     @Test func theStandardVariantIsTheCachedPlainRender() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
