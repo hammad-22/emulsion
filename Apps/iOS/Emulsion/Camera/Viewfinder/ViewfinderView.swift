@@ -19,8 +19,6 @@ struct ViewfinderView<Accessory: View>: View {
 
     var body: some View {
         image
-            // The pause message covers the picture and its controls.
-            .accessibilityHidden(model.visibleInterruption != nil)
             .overlay { paused }
             .overlay(alignment: .topLeading) { timingOverlay }
             .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
@@ -32,6 +30,18 @@ struct ViewfinderView<Accessory: View>: View {
             .aspectRatio(aspectRatio ?? uprightAspectRatioBeforeFirstFrame, contentMode: .fit)
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
             .modifier(ShutterBlink(captureCount: model.captureCount))
+            .overlay { if !isCovered { focusTarget } }
+            .overlay { FocusReticle(point: model.focusPoint) }
+            .overlay(alignment: .bottom) { if !isCovered { accessory } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The pause message covers the picture. Hiding what is under it from accessibility still left it in the
+    /// element tree, so it is removed.
+    private var isCovered: Bool { model.visibleInterruption != nil }
+
+    private var focusTarget: some View {
+        Color.clear
             .contentShape(.rect)
             .onTapGesture { activate(at: $0) }
             .accessibilityElement()
@@ -39,9 +49,6 @@ struct ViewfinderView<Accessory: View>: View {
             .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the center" : "Double-tap to dismiss filters")
             .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
-            .overlay { FocusReticle(point: model.focusPoint) }
-            .overlay(alignment: .bottom) { accessory }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var paused: some View {

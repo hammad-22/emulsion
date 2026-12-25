@@ -7,6 +7,7 @@ struct QuickLooksTray: View {
     let session: EditSession
     let isVertical: Bool
     @Environment(RecipeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric private var preferredSwatchHeight = 92.0
     /// Fits the longest word in a bundled look's name ("Tungsten") at every text size, so names wrap between words.
     @ScaledMetric(relativeTo: .caption) private var longestNameWord = 54.0
@@ -153,11 +154,17 @@ struct QuickLooksTray: View {
                                     .padding(FilmLabLayout.hairline)
                             }
                         }
-                    Text(recipe.name)
-                        .font(.caption)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .frame(width: swatchWidth)
+                    ZStack(alignment: .top) {
+                        // The lazy row takes its height from the first name, which can be shorter than the rest.
+                        if dynamicTypeSize.isAccessibilitySize {
+                            Text(verbatim: " ").lineLimit(2, reservesSpace: true).hidden()
+                        }
+                        Text(recipe.name)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                    }
+                    .font(.caption)
+                    .frame(width: swatchWidth)
                 }
             }
             .buttonStyle(.plain)
