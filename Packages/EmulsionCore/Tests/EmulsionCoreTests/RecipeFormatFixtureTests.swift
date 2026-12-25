@@ -4,7 +4,7 @@ import Testing
 @testable import EmulsionCore
 
 /// Frozen recipe files, one per readable format, against literal values (docs/RECIPES.md, "When a version changes").
-/// The values never come from `Adjustments()`, so a changed default can't silently change what an old file reads as.
+/// Every value is written out, so a changed default can't silently change what an old file reads as.
 struct RecipeFormatFixtureTests {
     @Test(arguments: Recipe.readableFormatVersions)
     func everyReadableFormatReadsExactlyAndRewritesLosslessly(_ version: Int) throws {
@@ -50,6 +50,13 @@ struct RecipeFormatFixtureTests {
         #expect(throws: EmulsionError.recipeVersionUnsupported) { try Recipe.decode(Data(later.utf8)) }
         let messages = [EmulsionError.recipeVersionUnsupported, .recipeModelUnsupported, .invalidRecipe].map(\.localizedDescription)
         #expect(Set(messages).count == messages.count, "each refusal has its own message")
+    }
+
+    /// `adjustments` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
+    @Test func everySettingHasAFrozenValue() {
+        #expect(
+            Mirror(reflecting: Adjustments()).children.count == 18,
+            "a new setting needs a line in `adjustments`, at the value that prints as before it existed")
     }
 
     private static var expected: [Int: Adjustments] {

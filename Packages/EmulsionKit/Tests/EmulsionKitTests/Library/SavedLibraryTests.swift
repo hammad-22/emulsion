@@ -53,6 +53,13 @@ struct SavedLibraryTests {
         try await check(Self.withLightLeak, opensAs: expected)
     }
 
+    /// `sharedSettings` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
+    @Test func everySettingHasAFrozenValue() {
+        #expect(
+            Mirror(reflecting: Adjustments()).children.count == 18,
+            "a new setting needs a line in `sharedSettings`, at the value that prints as before it existed")
+    }
+
     /// The edit opens as `expected`, and still does after this version has saved the index for another photo.
     private func check(_ index: String, opensAs expected: Adjustments) async throws {
         let library = TestLibrary()

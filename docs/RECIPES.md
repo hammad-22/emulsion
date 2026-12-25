@@ -33,8 +33,8 @@ Add 1 when a recipe setting is added, removed, renamed, or changes unit or meani
 
 Before the first public release the identifiers stay `emulsion-default-v1` and `emulsion-digicam-v1`, and look changes land under them, recorded in `docs/DECISIONS.md` as today. From the first public release on, a process gets a new identifier (`emulsion-default-v2`) when the same settings print a **materially different** picture than the last release:
 
-- mean ΔE00 above 1.0 or 95th percentile above 2.0 on either frozen photo's `default-look` or `graded` visual regression case, last release against the new render; or
-- a change to grain, halation or the light leak that the owner can see at whole-photo size. Whole-frame ΔE00 misses local effects, and a new grain pattern raises it without changing the look, so these are judged by eye, with grain compared at the same strength.
+- mean ΔE00 above 1.0 or 95th percentile above 2.0 on any visual regression case of a frozen photo that uses that process, last release against the new render: `default-look`, `graded`, `localtone` and `tungsten800` for film, `digicam` for digicam (a new stock or process adds its own photo case); or
+- a change to grain, halation, the light leak or digicam's noise and processing that the owner can see at whole-photo size. Whole-frame ΔE00 misses local effects, and a new grain pattern raises it without changing the look, so these are judged by eye, with grain compared at the same strength.
 
 The numbers are a working threshold, not a viewer study. They sit well above the regression limits (mean 0.2, p95 0.5), which only detect that something changed. For scale, the fitted negative of 12 Nov 2026 moved the two photos by a mean of 1.4 to 1.7 and would count. Smaller changes and bug fixes keep the identifier.
 
