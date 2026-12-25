@@ -83,8 +83,9 @@ struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
     /// The metrics between ground-truth and candidate renders of one set of scenes.
     struct Metrics: Codable, Sendable, Equatable {
         let sampleCount: Int
-        let oklabSWD: Double
-        let luminanceQuantileL1: Double
+        /// nil when a render is not finite (the distribution metrics refuse it).
+        let oklabSWD: Double?
+        let luminanceQuantileL1: Double?
         let meanDeltaE00: Double
         let maxDeltaE00: Double
         let meanDeltaEITP: Double
@@ -92,17 +93,16 @@ struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
 
         init(truth: [SIMD3<Double>], candidate: [SIMD3<Double>], deltaE00: [Double], deltaEITP: [Double]) {
             sampleCount = truth.count
-            oklabSWD = LookMatchingMetrics.slicedWassersteinOKLab(linearP3: truth, candidate) ?? .nan
-            luminanceQuantileL1 = LookMatchingMetrics.luminanceQuantileL1(linearP3: truth, candidate) ?? .nan
+            oklabSWD = LookMatchingMetrics.slicedWassersteinOKLab(linearP3: truth, candidate)
+            luminanceQuantileL1 = LookMatchingMetrics.luminanceQuantileL1(linearP3: truth, candidate)
             (meanDeltaE00, maxDeltaE00) = (deltaE00.mean, deltaE00.max() ?? 0)
             (meanDeltaEITP, maxDeltaEITP) = (deltaEITP.mean, deltaEITP.max() ?? 0)
         }
 
         func markdownRow(_ label: String) -> String {
-            "| \(label) "
-                + String(
-                    format: "| %d | %.5f | %.5f | %.3f | %.3f | %.3f | %.3f |",
-                    sampleCount, oklabSWD, luminanceQuantileL1, meanDeltaE00, maxDeltaE00, meanDeltaEITP, maxDeltaEITP)
+            func cell(_ value: Double?) -> String { value.map { String(format: "%.5f", $0) } ?? "n/a" }
+            return "| \(label) | \(sampleCount) | \(cell(oklabSWD)) | \(cell(luminanceQuantileL1)) "
+                + String(format: "| %.3f | %.3f | %.3f | %.3f |", meanDeltaE00, maxDeltaE00, meanDeltaEITP, maxDeltaEITP)
         }
     }
 
@@ -159,19 +159,20 @@ enum LookMatchingBenchmark {
         candidate: LookMatchingRecipe
     ) -> LookMatchingEvaluationReport {
         typealias Report = LookMatchingEvaluationReport
+        var categories: [Report.CategorySummary] = []
         var (allTruth, allCandidate, allDeltaE00, allDeltaEITP) = ([SIMD3<Double>](), [SIMD3<Double>](), [Double](), [Double]())
-        let categories = Report.SceneCategory.allCases.map { category in
+        for category in Report.SceneCategory.allCases {
             let scenes = category.heldOutScenes
             let truth = scenes.map { groundTruth.apply(to: $0, model: model) }
             let rendered = scenes.map { candidate.apply(to: $0, model: candidateModel ?? model) }
             let deltaE00 = zip(truth, rendered).map { LookMatchingMetrics.deltaE2000(linearP3: $0, $1) }
             let deltaEITP = zip(truth, rendered).map { LookMatchingMetrics.deltaEITP(linearP3: $0, $1) }
+            let metrics = Report.Metrics(truth: truth, candidate: rendered, deltaE00: deltaE00, deltaEITP: deltaEITP)
+            categories.append(Report.CategorySummary(category: category, metrics: metrics))
             allTruth += truth
             allCandidate += rendered
             allDeltaE00 += deltaE00
             allDeltaEITP += deltaEITP
-            return Report.CategorySummary(
-                category: category, metrics: .init(truth: truth, candidate: rendered, deltaE00: deltaE00, deltaEITP: deltaEITP))
         }
         return Report(
             stockName: stockName,

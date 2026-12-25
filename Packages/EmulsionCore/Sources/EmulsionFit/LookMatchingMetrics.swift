@@ -39,6 +39,8 @@ enum LookMatchingMetrics {
     /// Slices and seed of the sliced Wasserstein distance: fixed, so every run draws the same directions.
     static let defaultSliceCount = 64
     static let defaultSliceSeed: UInt64 = 0xE11A_2090_57D0_0001
+    /// Luminance quantiles compared: every 5% from 0 to 100%.
+    static let defaultQuantileCount = 21
 
     // MARK: - Color spaces
 
@@ -124,7 +126,7 @@ enum LookMatchingMetrics {
     static func luminanceQuantileL1(
         linearP3 a: [SIMD3<Double>],
         _ b: [SIMD3<Double>],
-        quantileCount: Int = 21
+        quantileCount: Int = defaultQuantileCount
     ) -> Double? {
         precondition(quantileCount >= 2, "quantileCount must be at least 2")
         guard !a.isEmpty, !b.isEmpty, allFinite(a), allFinite(b) else { return nil }

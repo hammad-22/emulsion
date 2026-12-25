@@ -48,21 +48,25 @@ struct LookMatchingTests {
     @Test("OKLab SWD, luminance-quantile L1, ΔE00 and ΔE_ITP increase monotonically with exposure and warmth shifts")
     func metricsGrowWithTheShift() {
         typealias Metrics = LookMatchingEvaluationReport.Metrics
-        func expectGrowth(_ candidates: [LookMatchingRecipe], _ metrics: [KeyPath<Metrics, Double>]) {
+        func expectGrowth(_ candidates: [LookMatchingRecipe], _ metrics: [String: (Metrics) -> Double?]) {
             let reports = candidates.map {
                 LookMatchingBenchmark.evaluate(model: FilmLook.stock, groundTruth: LookMatchingRecipe(), candidate: $0).overall
             }
-            for metric in metrics {
-                let values = reports.map { $0[keyPath: metric] }
-                #expect(zip(values, values.dropFirst()).allSatisfy { $0 < $1 }, "\(metric): \(values)")
+            for (name, metric) in metrics.sorted(by: { $0.key < $1.key }) {
+                let values = reports.compactMap(metric)
+                #expect(values.count == reports.count, "\(name) is missing")
+                #expect(zip(values, values.dropFirst()).allSatisfy { $0 < $1 }, "\(name): \(values)")
             }
         }
         expectGrowth(
             [0.0, 0.25, 0.5, 1.0].map { LookMatchingRecipe(exposureStops: $0) },
-            [\.oklabSWD, \.luminanceQuantileL1, \.meanDeltaE00, \.meanDeltaEITP])
+            [
+                "SWD": \.oklabSWD, "luminance L1": \.luminanceQuantileL1, "ΔE00": { $0.meanDeltaE00 },
+                "ΔE_ITP": { $0.meanDeltaEITP },
+            ])
         expectGrowth(
             [0.0, 0.05, 0.12, 0.25].map { LookMatchingRecipe(printerLights: SIMD3($0, 0, -$0)) },
-            [\.oklabSWD, \.meanDeltaE00, \.meanDeltaEITP])
+            ["SWD": \.oklabSWD, "ΔE00": { $0.meanDeltaE00 }, "ΔE_ITP": { $0.meanDeltaEITP }])
     }
 
     @Test("Synthetic recovery benchmark is exact for matching recipe, disjoint from fitting scenes, and deterministic")
