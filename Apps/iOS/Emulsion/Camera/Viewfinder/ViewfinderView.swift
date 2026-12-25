@@ -23,7 +23,7 @@ struct ViewfinderView<Accessory: View>: View {
             .overlay { paused }
             .overlay(alignment: .topLeading) { timingOverlay }
             .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
-            .task { followDirections() }
+            .task { await display.followDirections { model.follow($0) } }
             .task(id: pixels) { await showFrames(maxDimension: pixels) }
     }
 
@@ -66,8 +66,7 @@ struct ViewfinderView<Accessory: View>: View {
             let mirrors = frame.isMirrored(in: model.directions)
             display.show(frame, isMirrored: mirrors, animated: !reduceMotion)
             if isMirrored != mirrors { isMirrored = mirrors }
-            let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height)
-            if aspectRatio != aspect { aspectRatio = aspect }
+            if aspectRatio != frame.aspectRatio { aspectRatio = frame.aspectRatio }
         }
     }
 
@@ -84,13 +83,6 @@ struct ViewfinderView<Accessory: View>: View {
     /// Between the picture as shown and the camera's frame; its own inverse.
     private func mirrored(_ point: CGPoint) -> CGPoint {
         isMirrored ? CGPoint(x: 1 - point.x, y: point.y) : point
-    }
-
-    private func followDirections() {
-        #if DEBUG && targetEnvironment(simulator)
-            if let directions = CameraScenario.launched?.directions { return model.follow(directions) }
-        #endif
-        display.observeDirections { model.follow($0) }
     }
 }
 

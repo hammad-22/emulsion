@@ -16,10 +16,8 @@
         var isConfigured = false
         /// The active group of `deviceGroups`.
         var devices: [CameraLens: AVCaptureDevice] = [:]
-        /// In `roster`'s order.
+        /// Lenses that share one viewfinder, best first: the rear ones together, then each front camera.
         var deviceGroups: [[CameraLens: AVCaptureDevice]] = []
-        var roster = CameraRoster(groups: [])
-        private var directions = CameraDirections.byPosition
         private var verifiedNativeZoom: [CameraLens: [CGFloat]] = [:]
         private var isCapturingPhoto = false
         var isChangingExposure = false
@@ -79,37 +77,19 @@
             return capabilities
         }
 
-        public func switchCamera() throws(CameraError) -> CameraCapabilities {
-            guard !isCapturingPhoto, !isChangingExposure, let camera = input?.device.identity,
-                let group = roster.opposite(of: camera, in: directions)
+        public func use(_ camera: CameraIdentity) throws(CameraError) -> CameraCapabilities {
+            guard !isCapturingPhoto, !isChangingExposure,
+                let group = deviceGroups.first(where: { $0.values.contains { $0.identity == camera } })
             else { throw .unavailable }
-            try use(group: group)
-            return capabilities
-        }
-
-        public func follow(_ directions: CameraDirections) -> CameraCapabilities? {
-            let previous = self.directions
-            self.directions = directions
-            guard let camera = input?.device.identity else { return nil }
-            if !isCapturingPhoto, !isChangingExposure,
-                let group = roster.replacement(for: camera, from: previous, to: directions)
-            {
-                do { try use(group: group) } catch {
-                    logger.error("Couldn't follow the fold to another camera: \(error.localizedDescription)")
-                }
-            }
-            return capabilities
-        }
-
-        private func use(group: Int) throws(CameraError) {
             let previous = (devices, verifiedNativeZoom)
-            devices = deviceGroups[group]
+            devices = group
             verifiedNativeZoom = [:]
-            do { try use(.wide) } catch {
+            do { try use(Self.defaultLens(of: group)) } catch {
                 (devices, verifiedNativeZoom) = previous
                 throw error
             }
             frameDelivery.discardFrames(before: session.synchronizationClock?.time)
+            return capabilities
         }
 
         public func readExposure() -> CameraExposure? {
@@ -251,7 +231,7 @@
                 exposure: input.flatMap { exposure(on: $0.device) },
                 flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off],
                 darkFrames: darkFrameCapabilities(), camera: input?.device.identity,
-                canSwitchCamera: input.map { roster.opposite(of: $0.device.identity, in: directions) != nil } ?? false)
+                cameras: deviceGroups.compactMap { $0[Self.defaultLens(of: $0)]?.identity })
         }
 
         private func supportedFlashModes(on device: AVCaptureDevice) -> [CameraFlashMode] {

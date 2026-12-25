@@ -28,51 +28,38 @@ struct CaptureFormatBar: View {
 
     private func flash(_ capabilities: CameraCapabilities) -> some View {
         let mode = model.flashMode
-        return Button {
-            model.cycleFlashMode()
-        } label: {
-            Image(systemName: mode.symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(mode == .on ? Color.yellow : Color.primary)
-                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .disabled(!model.acceptsInput || capabilities.flashModes.count < 2)
-        .accessibilityLabel("Flash")
-        .accessibilityValue(mode.title)
+        return iconButton(mode.symbol, isOn: mode == .on) { model.cycleFlashMode() }
+            .disabled(!model.acceptsInput || capabilities.flashModes.count < 2)
+            .accessibilityLabel("Flash")
+            .accessibilityValue(mode.title)
     }
 
     private var switchCamera: some View {
-        Button {
-            Task { await model.switchCamera() }
-        } label: {
-            Image(systemName: "arrow.triangle.2.circlepath.camera")
-                .font(.body.weight(.semibold))
-                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .disabled(!model.acceptsInput)
-        .accessibilityLabel("Switch Camera")
-        .accessibilityValue(model.facesViewer ? "Facing you" : "Facing away")
+        iconButton("arrow.triangle.2.circlepath.camera") { Task { await model.switchCamera() } }
+            .disabled(!model.acceptsInput)
+            .accessibilityLabel("Switch Camera")
+            .accessibilityValue(model.facesViewer ? "Facing you" : "Facing away")
     }
 
     private var outerDisplay: some View {
         let isOn = settings.showsOuterDisplayPreview
-        return Button {
+        return iconButton(isOn ? "person.crop.rectangle.fill" : "person.crop.rectangle", isOn: isOn) {
             settings.showsOuterDisplayPreview.toggle()
-        } label: {
-            Image(systemName: isOn ? "person.crop.rectangle.fill" : "person.crop.rectangle")
+        }
+        .accessibilityLabel("Outer Display Preview")
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityHint("Shows the person you're photographing the picture and a shutter button")
+    }
+
+    private func iconButton(_ symbol: String, isOn: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(isOn ? Color.yellow : Color.primary)
                 .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Outer Display Preview")
-        .accessibilityValue(isOn ? "On" : "Off")
-        .accessibilityHint("Shows the person you're photographing the picture and a shutter button")
     }
 
     private func resolutionHint(supportsFull: Bool, flashMode: CameraFlashMode) -> LocalizedStringKey {

@@ -29,10 +29,10 @@ struct CameraDirectionTests {
     }
 
     @Test func positionDecidesUntilTheViewReports() {
-        #expect(CameraDirections.byPosition.facing(of: Self.rear) == .away)
-        #expect(CameraDirections.byPosition.facing(of: Self.inner) == .toward)
-        #expect(Self.turnedAround.facing(of: Self.rear) == .toward)
-        #expect(Self.turnedAround.facing(of: Self.inner) == .away)
+        #expect(!CameraDirections.byPosition.facesViewer(Self.rear))
+        #expect(CameraDirections.byPosition.facesViewer(Self.inner))
+        #expect(Self.turnedAround.facesViewer(Self.rear))
+        #expect(!Self.turnedAround.facesViewer(Self.inner))
     }
 
     @Test(arguments: [(closed, outer), (open, inner), (turnedAround, inner)])
@@ -133,7 +133,7 @@ struct CameraDirectionTests {
         #expect(model.capabilities?.camera == Self.rear)
         #expect(!model.canSwitchCamera)
         await follow(Self.open, on: model)
-        #expect(model.canSwitchCamera, "another camera may take over after a fold")
+        #expect(!model.canSwitchCamera, "a fold doesn't give it RAW")
     }
 
     @Test func aSingleCameraOffersNoSwitch() async {

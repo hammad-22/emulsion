@@ -19,7 +19,6 @@
                 let lenses = group.compactMap { device in CameraLens(device.deviceType).map { ($0, device) } }
                 return lenses.isEmpty ? nil : Dictionary(lenses, uniquingKeysWith: { first, _ in first })
             }
-            roster = CameraRoster(groups: deviceGroups.map { $0.values.map(\.identity) })
             guard let preferred = deviceGroups.first else { throw .unavailable }
             devices = preferred
 
@@ -40,8 +39,8 @@
         }
 
         func use(_ requested: CameraLens, zoomFactor: Double = 1) throws(CameraError) {
-            guard let lens = [requested, .wide, .ultraWide, .telephoto].first(where: { devices[$0] != nil }), let device = devices[lens]
-            else { throw .unavailable }
+            let lens = devices[requested] == nil ? Self.defaultLens(of: devices) : requested
+            guard let device = devices[lens] else { throw .unavailable }
             if input?.device == device {
                 try setZoom(zoomFactor, on: device)
                 return
@@ -61,6 +60,11 @@
             }
             self.lens = lens
             follow(device)
+        }
+
+        /// Wide, or a front camera's only lens.
+        static func defaultLens(of group: [CameraLens: AVCaptureDevice]) -> CameraLens {
+            group[.wide] == nil ? group.keys.first ?? .wide : .wide
         }
 
         private func setZoom(_ zoomFactor: Double, on device: AVCaptureDevice) throws(CameraError) {

@@ -16,8 +16,7 @@ final class LibraryToEditorUITests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(Int(zoom.dropLast())), 100)
         keepScreenshot(app, named: "Photo zoomed")
         photo.doubleTap()
-        let fit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "100%"), object: photo)
-        XCTAssertEqual(XCTWaiter.wait(for: [fit], timeout: 3), .completed)
+        expect(photo, toHaveValue: "100%", timeout: 3)
     }
 
     @MainActor

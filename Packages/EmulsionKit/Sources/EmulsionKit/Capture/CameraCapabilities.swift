@@ -5,9 +5,9 @@ public struct CameraCapabilities: Sendable, Equatable {
     public let lens: CameraLens
     public let zoomFactor: Double
     /// The active camera; nil only when a source doesn't say.
-    public let camera: CameraIdentity?
-    /// Whether another camera points the other way.
-    let canSwitchCamera: Bool
+    let camera: CameraIdentity?
+    /// What a camera switch chooses from, best first; one stands for all the rear lenses.
+    let cameras: [CameraIdentity]
     /// What `CaptureFormatChoice.automatic` captures.
     public let rawFormat: RAWFormat
     /// What the active lens offers, discovered at run time.
@@ -25,7 +25,7 @@ public struct CameraCapabilities: Sendable, Equatable {
         lenses: [LensOption], lens: CameraLens, zoomFactor: Double = 1, rawFormat: RAWFormat, availableRAWFormats: [RAWFormat],
         unzoomedRAWFormats: [RAWFormat]? = nil, supportsFullResolution: Bool, exposure: CameraExposure? = nil,
         flashModes: [CameraFlashMode] = [.off], darkFrames: DarkFrameCapabilities? = nil,
-        camera: CameraIdentity? = nil, canSwitchCamera: Bool = false
+        camera: CameraIdentity? = nil, cameras: [CameraIdentity] = []
     ) {
         self.lenses = lenses
         self.lens = lens
@@ -38,7 +38,7 @@ public struct CameraCapabilities: Sendable, Equatable {
         self.supportsFullResolution = supportsFullResolution
         self.darkFrames = darkFrames
         self.camera = camera
-        self.canSwitchCamera = canSwitchCamera
+        self.cameras = cameras
     }
 
     public func resolution(for requested: AppSettings.Resolution, flashMode: CameraFlashMode = .off) -> AppSettings.Resolution {

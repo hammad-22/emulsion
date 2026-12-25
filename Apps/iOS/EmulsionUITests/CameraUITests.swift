@@ -77,8 +77,7 @@ final class CameraUITests: XCTestCase {
         app.buttons["Auto Exposure"].tap()
         XCTAssertEqual(shutter.value as? String, "Auto")
         XCTAssertEqual(iso.value as? String, "Auto")
-        let automaticISO = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Auto, 100"), object: scale)
-        XCTAssertEqual(XCTWaiter.wait(for: [automaticISO], timeout: 5), .completed)
+        expect(scale, toHaveValue: "Auto, 100")
         iso.tap()
         XCTAssertFalse(app.buttons["Auto Exposure"].exists)
         XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
@@ -205,12 +204,8 @@ final class CameraUITests: XCTestCase {
         sleep(1)
         keepScreenshot(app, named: "Camera 5 Library")
 
-        // Newest first: deleting the capture leaves the library as it was for the next test.
-        photos.firstMatch.press(forDuration: 1)
-        app.buttons["Delete"].tap()
-        app.buttons["Delete 1 Photo"].tap()
-        let deleted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", photosBefore), object: photos)
-        XCTAssertEqual(XCTWaiter.wait(for: [deleted], timeout: 5), .completed)
+        // Leaves the library as it was for the next test.
+        deleteNewestPhoto(app)
         app.buttons["Camera"].tap()
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Take Photo"].isEnabled, "the camera runs again")
@@ -308,9 +303,7 @@ final class CameraUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         app.buttons["Library"].tap()
         XCTAssertTrue(app.photos.firstMatch.waitForExistence(timeout: 5), "the outer shutter's photo is in the library")
-        app.photos.firstMatch.press(forDuration: 1)
-        app.buttons["Delete"].tap()
-        app.buttons["Delete 1 Photo"].tap()
+        deleteNewestPhoto(app)
         app.buttons["Camera"].tap()
 
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -319,12 +312,6 @@ final class CameraUITests: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "Off")
         toggle.tap()
         XCTAssertTrue(shutter.waitForExistence(timeout: 2))
-    }
-
-    @MainActor
-    private func expect(_ element: XCUIElement, toHaveValue value: String) {
-        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed, "value is \(value)")
     }
 
     @MainActor

@@ -30,7 +30,7 @@ struct OuterDisplayView: View {
             .background(.black)
             .environment(\.colorScheme, .dark)
             .tint(.white)
-            .task { display.observeDirections { directions = $0 } }
+            .task { await display.followDirections { directions = $0 } }
             .task { await showFrames() }
     }
 
@@ -39,8 +39,7 @@ struct OuterDisplayView: View {
             // Until this display reports, assume the camera points at its viewer: that is what the display is for.
             let isMirrored = directions.map(frame.isMirrored(in:)) ?? true
             display.show(frame, isMirrored: isMirrored, animated: !reduceMotion)
-            let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height)
-            if aspectRatio != aspect { aspectRatio = aspect }
+            if aspectRatio != frame.aspectRatio { aspectRatio = frame.aspectRatio }
         }
     }
 }

@@ -17,9 +17,8 @@ public actor MockCameraSource: CameraSource {
     private let failingFormats: Set<RAWFormat>
     private let rearLenses: [LensOption]
     private let frontCamerasOfferRAW: Bool
-    private let roster: CameraRoster
+    private let cameras: [CameraIdentity]
     private var camera = MockCameraSource.rearCamera
-    private var directions = CameraDirections.byPosition
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
     private let canned: CannedCapture?
@@ -83,7 +82,7 @@ public actor MockCameraSource: CameraSource {
         self.failingFormats = failingFormats
         rearLenses = lenses
         self.frontCamerasOfferRAW = frontCamerasOfferRAW
-        roster = CameraRoster(groups: [[Self.rearCamera]] + frontCameras.map { [$0] })
+        cameras = [Self.rearCamera] + frontCameras
         self.captureGate = captureGate
         self.flashModes = flashModes
         self.automaticallyDeliversFrames = automaticallyDeliversFrames
@@ -152,26 +151,14 @@ public actor MockCameraSource: CameraSource {
         return capabilities
     }
 
-    public func switchCamera() throws(CameraError) -> CameraCapabilities {
-        guard let group = roster.opposite(of: camera, in: directions) else { throw .unavailable }
-        let next = roster.groups[group][0]
-        guard frontCamerasOfferRAW || !next.isFront else { throw .rawUnsupported }
-        use(next)
-        return capabilities
-    }
-
-    public func follow(_ directions: CameraDirections) -> CameraCapabilities? {
-        let replacement = roster.replacement(for: camera, from: self.directions, to: directions)
-        self.directions = directions
-        if let replacement { use(roster.groups[replacement][0]) }
-        return capabilities
-    }
-
-    private func use(_ camera: CameraIdentity) {
+    public func use(_ camera: CameraIdentity) throws(CameraError) -> CameraCapabilities {
+        guard cameras.contains(camera) else { throw .unavailable }
+        guard frontCamerasOfferRAW || !camera.isFront else { throw .rawUnsupported }
         self.camera = camera
         lens = lenses.contains { $0.lens == .wide } ? .wide : lenses[0].lens
         zoomFactor = 1
         manualExposure = nil
+        return capabilities
     }
 
     private var lenses: [LensOption] { camera.isFront ? [Self.frontLens] : rearLenses }
@@ -319,7 +306,7 @@ public actor MockCameraSource: CameraSource {
             availableRAWFormats: availableRAWFormats, unzoomedRAWFormats: rawFormats,
             supportsFullResolution: lens != .ultraWide && zoomFactor == 1,
             exposure: simulatedExposure, flashModes: camera.isFront ? [.off] : flashModes, darkFrames: Self.darkFrameCapabilities,
-            camera: camera, canSwitchCamera: roster.opposite(of: camera, in: directions) != nil)
+            camera: camera, cameras: cameras)
     }
 
     /// As on device, Bayer RAW is uncropped only (`AVCameraSource.capture`).

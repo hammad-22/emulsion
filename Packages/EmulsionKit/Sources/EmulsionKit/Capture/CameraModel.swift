@@ -23,10 +23,11 @@ public final class CameraModel {
         public let image: CGImage
         public let zoom: LensOption?
         let camera: CameraIdentity?
+        public var aspectRatio: CGFloat { CGFloat(image.width) / CGFloat(image.height) }
 
         /// People expect to see themselves as in a mirror; the photo itself is never mirrored.
         public func isMirrored(in directions: CameraDirections) -> Bool {
-            camera.map { directions.facing(of: $0) == .toward } ?? false
+            camera.map(directions.facesViewer) ?? false
         }
     }
 
@@ -43,10 +44,16 @@ public final class CameraModel {
     /// Seen from the viewfinder.
     public private(set) var directions = CameraDirections.byPosition
     /// Whether the viewfinder's camera points at the person holding the phone.
-    public var facesViewer: Bool { capabilities?.camera.map { directions.facing(of: $0) == .toward } ?? false }
-    public var canSwitchCamera: Bool { capabilities?.canSwitchCamera == true && !otherCameraLacksRAW }
+    public var facesViewer: Bool { capabilities?.camera.map(directions.facesViewer) ?? false }
+    public var canSwitchCamera: Bool { oppositeCamera != nil }
+    private var oppositeCamera: CameraIdentity? {
+        guard let capabilities, let camera = capabilities.camera else { return nil }
+        return directions.opposite(of: camera, among: capabilities.cameras.filter { !camerasWithoutRAW.contains($0) })
+    }
     /// Known only after trying: AVFoundation lists RAW formats for a connected camera.
-    private var otherCameraLacksRAW = false
+    private var camerasWithoutRAW: Set<CameraIdentity> = []
+    /// What the active camera was last checked against.
+    @ObservationIgnored private var followedDirections = CameraDirections.byPosition
     private var isSelectingLens = false
     private var isChangingExposure = false
     public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
@@ -162,53 +169,57 @@ public final class CameraModel {
         guard acceptsInput, let current = capabilities,
             lens != current.lens || zoomFactor != current.zoomFactor
         else { return }
-        isSelectingLens = true
-        defer { isSelectingLens = false }
-        do {
-            let updated = try await source.select(lens, zoomFactor: zoomFactor)
-            guard lifecycle == .running else { return }
-            lastLensSelection = .now
-            capabilities = updated
-        } catch {
-            if lifecycle == .running { self.error = error }
-        }
+        await change { () throws(CameraError) in try await source.select(lens, zoomFactor: zoomFactor) }
     }
 
+    /// Between the camera pointing away and the one facing the person holding the phone.
     public func switchCamera() async {
-        guard acceptsInput, canSwitchCamera else { return }
-        isSelectingLens = true
-        defer { isSelectingLens = false }
-        do {
-            let updated = try await source.switchCamera()
-            guard lifecycle == .running else { return }
-            show(updated)
-        } catch {
-            if error == .rawUnsupported { otherCameraLacksRAW = true }
-            if lifecycle == .running { self.error = error }
-        }
+        guard acceptsInput, let oppositeCamera else { return }
+        await use(oppositeCamera)
     }
 
-    /// Directions seen from the viewfinder, which change as an iPhone Duo folds. The camera follows once it's free, so a
-    /// photo in flight finishes on its own camera.
+    /// Directions seen from the viewfinder, which change as an iPhone Duo folds. A front camera turned away from the viewer
+    /// is replaced once the camera is free, so a photo in flight finishes on its own camera. Rear lenses always stay: they
+    /// are the better cameras, and one turned toward the viewer is how Duo takes a selfie with it.
     public func follow(_ directions: CameraDirections) {
         self.directions = directions
-        otherCameraLacksRAW = false
         directionChange?.cancel()
         directionChange = Task { [weak self] in
             // Checks the model itself: the emitted value can be out of date by the time it arrives.
             for await _ in Observations({ [weak self] in self?.acceptsInput }) where self?.acceptsInput != false { break }
             guard !Task.isCancelled, let self else { return }
-            isSelectingLens = true
-            defer { isSelectingLens = false }
-            guard let updated = await source.follow(directions), lifecycle == .running else { return }
-            if updated.camera == capabilities?.camera { capabilities = updated } else { show(updated) }
+            let previous = followedDirections
+            followedDirections = directions
+            guard let camera = capabilities?.camera, camera.isFront, previous.facesViewer(camera), !directions.facesViewer(camera),
+                let oppositeCamera
+            else { return }
+            await use(oppositeCamera)
         }
     }
 
-    private func show(_ switched: CameraCapabilities) {
-        lastLensSelection = .now
-        focusPoint = nil
-        capabilities = switched
+    private func use(_ camera: CameraIdentity) async {
+        switch await change({ () throws(CameraError) in try await source.use(camera) }) {
+        case nil: focusPoint = nil
+        case .rawUnsupported: camerasWithoutRAW.insert(camera)
+        default: break
+        }
+    }
+
+    /// Holds the last frame on screen while the source swaps lenses or cameras.
+    @discardableResult
+    private func change(_ swap: () async throws(CameraError) -> CameraCapabilities) async -> CameraError? {
+        isSelectingLens = true
+        defer { isSelectingLens = false }
+        do {
+            let updated = try await swap()
+            guard lifecycle == .running else { return nil }
+            lastLensSelection = .now
+            capabilities = updated
+            return nil
+        } catch {
+            if lifecycle == .running { self.error = error }
+            return error
+        }
     }
 
     public func readExposure() async -> CameraExposure? {

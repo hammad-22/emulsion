@@ -90,8 +90,9 @@
         /// physical ones are used instead ("Choosing a camera by the direction it faces", AVKit).
         static var frontCameras: [AVCaptureDevice] {
             let folding = DeviceType.foldingFrontCameras
-            let physical = folding.isEmpty ? [] : devices(folding, at: .front)
-            return physical.isEmpty ? Array(devices([.builtInWideAngleCamera, .builtInUltraWideCamera], at: .front).prefix(1)) : physical
+            let found = devices(folding + [.builtInWideAngleCamera, .builtInUltraWideCamera], at: .front)
+            let physical = found.filter { folding.contains($0.deviceType) }
+            return physical.isEmpty ? Array(found.prefix(1)) : physical
         }
 
         var nativeZoomStops: [CGFloat] {

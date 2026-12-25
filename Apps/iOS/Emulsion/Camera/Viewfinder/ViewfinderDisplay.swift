@@ -9,7 +9,6 @@ final class ViewfinderDisplay {
     let view: UIView
     private let picture = CALayer()
     private var zoom: LensOption?
-    private var directionObserver: AnyObject?
     private static let lensDissolveDuration = 0.22
 
     init() {
@@ -19,11 +18,17 @@ final class ViewfinderDisplay {
         view.isUserInteractionEnabled = false
     }
 
-    /// Reports which way the cameras point, seen from this view, now and on every fold. Silent before iOS 27.1, where
-    /// cameras never change direction.
-    func observeDirections(_ onChange: @escaping @MainActor (CameraDirections) -> Void) {
+    /// Reports which way the cameras point, seen from this view, now and on every fold until cancelled. Silent before
+    /// iOS 27.1, where cameras never change direction.
+    func followDirections(_ onChange: (CameraDirections) -> Void) async {
+        #if DEBUG && targetEnvironment(simulator)
+            if let directions = CameraScenario.launched?.directions { return onChange(directions) }
+        #endif
         guard #available(iOS 27.1, *) else { return }
-        directionObserver = CameraDirectionObserver(view: view, onChange: onChange)
+        let (changes, continuation) = AsyncStream.makeStream(of: CameraDirections.self, bufferingPolicy: .bufferingNewest(1))
+        let observer = CameraDirectionObserver(view: view) { continuation.yield($0) }
+        for await directions in changes { onChange(directions) }
+        withExtendedLifetime(observer) {}
     }
 
     func show(_ frame: CameraModel.ViewfinderImage, isMirrored: Bool, animated: Bool) {
