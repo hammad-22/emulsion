@@ -17,6 +17,8 @@ public final class CaptureAutoSaver {
     /// The capture being developed, which `pause()` puts back in line.
     private var developing: PhotoRecord.ID?
     @ObservationIgnored private(set) var work: Task<Void, Never>?
+    /// Awaited once a capture has developed; for tests, to change things meanwhile.
+    @ObservationIgnored var developedGate: (@Sendable () async -> Void)?
 
     init(
         store: PhotoStore, settings: AppSettings,
@@ -64,6 +66,7 @@ public final class CaptureAutoSaver {
             let result = await Result {
                 try await store.renderService.export(store.url(for: photo), photo.adjustments, format: settings.format)
             }
+            await developedGate?()
             // Paused meanwhile: the render may have failed or lost its GPU, and the photo is back in line.
             guard developing == id else { return }
             developing = nil

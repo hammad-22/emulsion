@@ -19,6 +19,24 @@ struct CaptureAutoSaverTests {
         }
     }
 
+    /// Holds a developed capture until released, once.
+    private struct Hold {
+        private let developed = AsyncStream.makeStream(of: Void.self)
+        private let release = AsyncStream.makeStream(of: Void.self)
+
+        @MainActor init(_ saver: CaptureAutoSaver) {
+            let (developed, release) = (developed.continuation, release.stream)
+            saver.developedGate = {
+                developed.yield()
+                for await _ in release { break }
+            }
+        }
+
+        func waitUntilDeveloped() async { for await _ in developed.stream { break } }
+        /// Later captures aren't held.
+        func open() { release.continuation.finish() }
+    }
+
     private func saver(_ library: TestLibrary, _ album: Album) -> CaptureAutoSaver {
         CaptureAutoSaver(store: library.store, settings: library.settings) { try await album.add($0, $1) }
     }
@@ -69,11 +87,13 @@ struct CaptureAutoSaverTests {
         library.settings.autoSave = true
         let album = Album()
         let saver = saver(library, album)
+        let hold = Hold(saver)
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
 
         saver.add(photo.id)
-        while library.settings.capturesToSave.contains(photo.id) { await Task.yield() }
+        await hold.waitUntilDeveloped()
         saver.pause()
+        hold.open()
         await saver.work?.value
 
         #expect(await album.added.isEmpty, "a render the background may have broken isn't used")
@@ -91,12 +111,14 @@ struct CaptureAutoSaverTests {
         let library = TestLibrary()
         library.settings.autoSave = true
         let saver = saver(library, Album())
+        let hold = Hold(saver)
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
 
         saver.add(photo.id)
-        while library.settings.capturesToSave.contains(photo.id) { await Task.yield() }
+        await hold.waitUntilDeveloped()
 
         #expect(library.reopenedSettings().capturesToSave.isEmpty)
+        hold.open()
         await saver.work?.value
     }
 
@@ -122,11 +144,13 @@ struct CaptureAutoSaverTests {
         library.settings.autoSave = true
         let album = Album()
         let saver = saver(library, album)
+        let hold = Hold(saver)
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
 
         saver.add(photo.id)
-        while library.settings.capturesToSave.contains(photo.id) { await Task.yield() }
+        await hold.waitUntilDeveloped()
         await library.store.delete(photo.id)
+        hold.open()
         await saver.work?.value
 
         #expect(await album.added.isEmpty)
@@ -139,12 +163,14 @@ struct CaptureAutoSaverTests {
         library.settings.autoSave = true
         let album = Album()
         let saver = saver(library, album)
+        let hold = Hold(saver)
         let photos = try await library.addPhotos(2)
         for photo in photos { saver.add(photo.id) }
-        while library.settings.capturesToSave.contains(photos[0].id) { await Task.yield() }
+        await hold.waitUntilDeveloped()
 
         library.settings.turnOffAutoSave()
         if leavingTheApp { saver.pause() }
+        hold.open()
         await saver.work?.value
         saver.resume()
         await saver.work?.value
