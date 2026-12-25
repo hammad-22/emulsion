@@ -46,6 +46,21 @@ extension CIContext {
         CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, colorSpace, .shouldPropagate)
         return CIImage(cvPixelBuffer: buffer)
     }
+
+    /// `image`'s pixels in `rect`, top row first.
+    func floats(of image: CIImage, in rect: CGRect, colorSpace: CGColorSpace) throws -> [SIMD4<Float>] {
+        let (width, height) = (Int(rect.width), Int(rect.height))
+        var pixels = [SIMD4<Float>](repeating: .zero, count: width * height)
+        try pixels.withUnsafeMutableBytes { bytes in
+            guard let base = bytes.baseAddress else { throw EmulsionError.renderFailed }
+            let destination = CIRenderDestination(
+                bitmapData: base, width: width, height: height, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, format: .RGBAf)
+            destination.colorSpace = colorSpace
+            // A render task reports a failed render, which `render(_:toBitmap:…)` doesn't.
+            try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
+        }
+        return pixels
+    }
 }
 
 extension Comparable {

@@ -1,5 +1,14 @@
 # Decisions
 
+## 25 December 2026: old photos print with the current engine (delegated, pending owner review, MOV-178)
+
+Saved looks and photo edits from any earlier version always open. After an engine update an old photo prints with the new
+engine, without a note on the photo; its settings and original stay as they were, and release notes say when a look
+changed. Chosen over keeping old engines (every old renderer would have to ship and be tested forever) and over a note per
+photo (nothing to compare against yet). It can still change: no version has been released, and the rules keep a per-photo
+note possible. The full policy, with the threshold for a new engine identifier, is in `docs/RECIPES.md`, "When a version
+changes".
+
 ## 24 December 2026: contact sheet in the iPhone library (MOV-177; not yet reviewed by the owner)
 
 The issue asked for a mock first. The owner said to build something and fix it later rather than wait, so the design below is a delegated choice.
