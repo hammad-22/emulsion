@@ -1,9 +1,6 @@
 import XCTest
 
 final class LibraryToEditorUITests: XCTestCase {
-    /// A dozen ruler ticks (`AdjustmentRuler.tickSpacing`).
-    private static let scrubDistance: CGFloat = 120
-
     @MainActor
     func testOpenedPhotoZoomsAndReturnsToFit() throws {
         let app = try launchSampleLibrary()
@@ -105,7 +102,7 @@ final class LibraryToEditorUITests: XCTestCase {
         let exposure = app.showAdjustments()
         XCTAssertEqual(app.adjustmentPicker.value as? String, "Light")
         try app.performAccessibilityAudit(for: .hitRegion)
-        _ = app.selectRuler("Warmth", in: "Color")
+        app.selectRuler("Warmth", in: "Color")
         XCTAssertEqual(app.adjustmentPicker.value as? String, "Color")
         XCTAssertFalse(exposure.exists, "The panel shows one ruler at a time")
     }
@@ -150,24 +147,24 @@ final class LibraryToEditorUITests: XCTestCase {
 
         let reset = app.buttons["Reset Edits"]
         XCTAssertFalse(reset.isEnabled, "Nothing to reset before the first edit")
-        exposure.scrub(by: Self.scrubDistance)
+        exposure.scrub(bySteps: 12)
         XCTAssertTrue(reset.isEnabled)
         reset.tap()
         XCTAssertFalse(reset.isEnabled)
         exposure.dragAcrossRuler()
         XCTAssertFalse(reset.isEnabled, "A drag across the scale must not adjust exposure")
-        exposure.scrub(by: Self.scrubDistance)
+        exposure.scrub(bySteps: 12)
         XCTAssertTrue(reset.isEnabled)
         exposure.doubleTapRuler()
         XCTAssertFalse(reset.isEnabled, "A double tap on the scale returns it to neutral")
-        exposure.scrub(by: Self.scrubDistance)
+        exposure.scrub(bySteps: 12)
         let editedExposure = exposure.value as? String
         app.buttons["Hide Adjustments"].tap()
         XCTAssertFalse(exposure.isHittable)
         app.buttons["Adjust"].tap()
         XCTAssertEqual(exposure.value as? String, editedExposure, "Hiding controls preserves the edit")
         let warmth = app.selectRuler("Warmth", in: "Color")
-        warmth.scrub(by: Self.scrubDistance)
+        warmth.scrub(bySteps: 12)
         let editedWarmth = warmth.value as? String
         sleep(2)
         keepScreenshot(app, named: "4 Edited")

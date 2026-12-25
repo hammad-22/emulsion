@@ -13,6 +13,7 @@ extension XCUIApplication {
 
     /// The expanded canvas shows them without a tap.
     @MainActor
+    @discardableResult
     func showAdjustments() -> XCUIElement {
         if buttons["Adjust"].exists { buttons["Adjust"].tap() }
         let exposure = ruler("Exposure")
@@ -21,13 +22,16 @@ extension XCUIApplication {
     }
 
     @MainActor
+    @discardableResult
     func selectRuler(_ name: String, in group: String) -> XCUIElement {
         let ruler = ruler(name)
         if ruler.exists { return ruler }
         let picksGroup = adjustmentPicker.label == "Adjustment group"
-        adjustmentPicker.tap()
-        buttons[picksGroup ? group : name].firstMatch.tap()
-        if picksGroup, !ruler.waitForExistence(timeout: 1) { buttons[name].tap() }
+        if !picksGroup || !buttons[name].exists {
+            adjustmentPicker.tap()
+            if picksGroup { buttons[group].firstMatch.tap() }
+        }
+        buttons[name].firstMatch.tap()
         XCTAssertTrue(ruler.waitForExistence(timeout: 5), "\(group) offers \(name)")
         return ruler
     }
@@ -35,33 +39,31 @@ extension XCUIApplication {
 
 extension XCUIElement {
     private static let scaleCenter = CGVector(dx: 0.5, dy: 0.7)
+    /// Mirrors `AdjustmentRuler.tickSpacing`.
+    private static let pointsPerStep: CGFloat = 10
 
-    /// Drags a ruler's scale; a positive distance raises the value. Beside the photo on Duo the ruler is vertical and
+    /// Drags a ruler's scale; positive steps raise the value. Beside the photo on Duo the ruler is vertical and
     /// rises upward, elsewhere it rises leftward.
     @MainActor
-    func scrub(by points: CGFloat) {
+    func scrub(bySteps steps: Int) {
+        let half = CGFloat(steps) * Self.pointsPerStep / 2
         let center = coordinate(withNormalizedOffset: Self.scaleCenter)
-        center.withOffset(alongRuler(points / 2)).press(forDuration: 0.05, thenDragTo: center.withOffset(alongRuler(-points / 2)))
+        center.withOffset(rulerOffset(along: half)).press(forDuration: 0.05, thenDragTo: center.withOffset(rulerOffset(along: -half)))
     }
 
     /// Drags almost square to a ruler's scale, as a scroll that starts on it does.
     @MainActor
     func dragAcrossRuler() {
         let start = coordinate(withNormalizedOffset: Self.scaleCenter)
-        let (across, along) = (30.0, 5.0)
-        start.press(
-            forDuration: 0.05,
-            thenDragTo: start.withOffset(isVerticalRuler ? CGVector(dx: across, dy: along) : CGVector(dx: along, dy: across)))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(rulerOffset(along: 5, across: 30)))
     }
 
     @MainActor
     func doubleTapRuler() { coordinate(withNormalizedOffset: Self.scaleCenter).doubleTap() }
 
     @MainActor
-    private var isVerticalRuler: Bool { frame.height > frame.width }
-
-    @MainActor
-    private func alongRuler(_ points: CGFloat) -> CGVector {
-        isVerticalRuler ? CGVector(dx: 0, dy: points) : CGVector(dx: points, dy: 0)
+    private func rulerOffset(along: CGFloat, across: CGFloat = 0) -> CGVector {
+        let isVertical = frame.height > frame.width
+        return isVertical ? CGVector(dx: across, dy: along) : CGVector(dx: along, dy: across)
     }
 }

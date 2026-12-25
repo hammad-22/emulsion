@@ -83,7 +83,7 @@ final class AccessibilityUITests: XCTestCase {
         try keepProof(app, named: "RTL library")
         app.openFirstPhoto()
         let ruler = app.showAdjustments()
-        ruler.scrub(by: 120)
+        ruler.scrub(bySteps: 12)
         let value = try XCTUnwrap(ruler.value as? String)
         XCTAssertNotEqual(value, "0.0 EV", "Dragging the ruler adjusts it right to left")
         try keepProof(app, named: "RTL editor")

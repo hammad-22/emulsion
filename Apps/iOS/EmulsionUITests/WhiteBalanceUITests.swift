@@ -11,7 +11,7 @@ final class WhiteBalanceUITests: XCTestCase {
         let photo = app.photos.firstMatch
         guard photo.waitForExistence(timeout: 2) else { throw XCTSkip("Needs a RAW photo in the library.") }
         app.openFirstPhoto()
-        _ = app.showAdjustments()
+        app.showAdjustments()
         app.adjustmentPicker.tap()
         keepScreenshot(app, named: "WB 0 Adjustment groups")
         // The compact panel's menu picks the group, Duo's vertical panel's the control.
@@ -30,7 +30,7 @@ final class WhiteBalanceUITests: XCTestCase {
         sleep(2)
         keepScreenshot(app, named: "WB 1 As shot")
 
-        temperature.scrub(by: -120)
+        temperature.scrub(bySteps: -12)
         XCTAssertNotEqual(temperature.value as? String, asShot)
         XCTAssertTrue(reset.isEnabled)
         sleep(2)
@@ -41,7 +41,7 @@ final class WhiteBalanceUITests: XCTestCase {
         XCTAssertFalse(reset.isEnabled, "Back at as shot the photo is unedited")
 
         let tint = app.selectRuler("White Balance Tint", in: "White Balance")
-        tint.scrub(by: 120)
+        tint.scrub(bySteps: 12)
         XCTAssertTrue(reset.isEnabled)
         sleep(2)
         keepScreenshot(app, named: "WB 3 Tint raised")
@@ -61,9 +61,8 @@ final class WhiteBalanceUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = LaunchArgument.componentGalleryArguments
         app.launch()
-        let rulers = app.otherElements.matching(identifier: AccessibilityID.adjustmentRuler)
-        let temperature = rulers.matching(NSPredicate(format: "label == 'Temperature'")).firstMatch
-        let tint = rulers.matching(NSPredicate(format: "label == 'White Balance Tint'")).firstMatch
+        let temperature = app.ruler("Temperature")
+        let tint = app.ruler("White Balance Tint")
         XCTAssertTrue(app.staticTexts["White Balance"].waitForExistence(timeout: 5))
         for _ in 0..<4 where !tint.isHittable { app.swipeUp() }
         XCTAssertTrue(temperature.exists)

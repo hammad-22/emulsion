@@ -2,8 +2,6 @@ import XCTest
 
 /// The light leak (MOV-150): Tungsten 800 on a sample photo, the leak set to 60, then shuffled twice.
 final class LightLeakUITests: XCTestCase {
-    /// Ruler points per hundredth (`AdjustmentRuler.tickSpacing`).
-    private static let pointsPerStep = 10.0
     private static let target = 60
     /// Small drags can stop a step short of the target.
     private static let tolerance = 2
@@ -19,7 +17,7 @@ final class LightLeakUITests: XCTestCase {
         for _ in 0..<4 where !look.exists || !look.isHittable { app.swipeUp() }
         look.tap()
 
-        _ = app.showAdjustments()
+        app.showAdjustments()
         let ruler = app.selectRuler("Light Leak", in: "Texture")
         let shuffle = app.buttons["Shuffle Light Leak"]
         XCTAssertTrue(shuffle.exists)
@@ -29,7 +27,7 @@ final class LightLeakUITests: XCTestCase {
             let value = Int((ruler.value as? String) ?? "") ?? 0
             guard abs(value - Self.target) > Self.tolerance / 2 else { break }
             let steps = max(-20, min(20, Self.target - value))
-            ruler.scrub(by: Double(steps) * Self.pointsPerStep)
+            ruler.scrub(bySteps: steps)
         }
         let amount = try XCTUnwrap(ruler.value as? String)
         XCTAssertLessThanOrEqual(abs((Int(amount) ?? 0) - Self.target), Self.tolerance, amount)
