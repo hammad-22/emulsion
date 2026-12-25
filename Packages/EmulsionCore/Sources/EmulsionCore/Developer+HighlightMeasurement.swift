@@ -21,11 +21,11 @@ extension Developer {
     ) throws -> HighlightMeasurement? {
         let start = ContinuousClock.now
         let longEdge = HighlightMeasurer.measurementLongEdge
-        guard !darkFrames.isEmpty, let decoder = rawDecoder(main, maxDimension: longEdge) else { return nil }
+        guard !darkFrames.isEmpty, let decoder = try rawDecoder(main, maxDimension: longEdge) else { return nil }
         let negative = try decoder.negative(whiteBalance: whiteBalance)
         guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return nil }
         let frames = try darkFrames.map { dark in
-            guard let darkDecoder = rawDecoder(dark.data, maxDimension: longEdge, exposureAnchorStops: negative.exposureAnchorStops)
+            guard let darkDecoder = try rawDecoder(dark.data, maxDimension: longEdge, exposureAnchorStops: negative.exposureAnchorStops)
             else { throw EmulsionError.unsupportedPhoto }
             let developed = try darkDecoder.negative(whiteBalance: whiteBalance ?? negative.asShotWhiteBalance)
             guard let darkClipLevel = developed.clipLevel else { throw EmulsionError.unsupportedPhoto }

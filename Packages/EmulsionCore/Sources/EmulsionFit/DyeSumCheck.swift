@@ -34,11 +34,13 @@ struct DyeSumCheck: Sendable, Equatable {
     var meetsTarget: Bool { maxAbsResidual <= Self.targetMaxResidual }
 
     static func acceptance(_ chart: DigitizedChart, filmType: StockManifest.FilmType) -> DyeSumCheck? {
-        let comparison =
-            switch filmType {
-            case .cameraNegative: Comparison(subtractsMinimumDensity: true)
-            case .printFilm: Comparison(wavelengths: imageDyeWavelengths)
-            }
+        let comparison: Comparison
+        switch filmType {
+        case .cameraNegative: comparison = Comparison(subtractsMinimumDensity: true)
+        case .printFilm: comparison = Comparison(wavelengths: imageDyeWavelengths)
+        // Reflection densities don't add; `PaperPrintReport` checks them after inversion.
+        case .reflectionPaper: return nil
+        }
         return compared(chart, comparison)
     }
 
@@ -52,6 +54,7 @@ struct DyeSumCheck: Sendable, Equatable {
                     ("full overlap", Comparison()),
                     ("scales = 1, 400–700", Comparison(wavelengths: imageDyeWavelengths, fixedScales: [1, 1, 1])),
                 ]
+            case .reflectionPaper: []
             }
         return comparisons.compactMap { label, comparison in compared(chart, comparison).map { (label, $0) } }
     }
