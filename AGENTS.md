@@ -30,6 +30,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 sh Tools/build-kernels.sh                                    # after any .metal change (both sources, one metallib)
 (cd Packages/EmulsionCore && swift test)                     # must stay green
 (cd Packages/EmulsionKit && swift test)                      # app logic; also on iOS, see its AGENTS.md
+(cd Packages/EmulsionCore && swift test -Xswiftc -O --scratch-path .build/optimized)  # whole suite much faster, as on CI; same for EmulsionKit
 (cd Packages/EmulsionUI && swift test)                       # shared control interaction tests
 .venv/bin/python -I Tools/color-references/generate_input_references.py    # after changing input reference samples
 .venv/bin/python -I Tools/color-references/generate_delta_e_references.py  # after changing ΔE / chart references
