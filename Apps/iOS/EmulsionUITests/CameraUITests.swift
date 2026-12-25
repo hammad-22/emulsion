@@ -111,7 +111,7 @@ final class CameraUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["Save to Photos"].waitForExistence(timeout: 10), "The editor opened")
         keepScreenshot(app, named: "Editor opened by swiping the viewfinder")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["BackButton"].tap()
         let camera = app.buttons["Camera"]
         XCTAssertTrue(camera.waitForExistence(timeout: 5), "The library is behind the editor")
         camera.tap()
