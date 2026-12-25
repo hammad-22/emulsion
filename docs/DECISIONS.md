@@ -17,6 +17,21 @@ photo (nothing to compare against yet). It can still change: no version has been
 note possible. The full policy, with the threshold for a new engine identifier, is in `docs/RECIPES.md`, "When a version
 changes".
 
+## 24 December 2026: a film backing menu beside Halation (MOV-143)
+
+The default backing and every strength stay as they were (whether the default changes is still open, MOV-32). The editor
+offers two backings, "Anti-Halation" and "No Backing": the undercoat and rem-jet return the same light, so they are one
+choice. "No Backing" also turns on the lamp energy the owner picked for the night looks (below), because a removed
+backing alone leaves no visible rim around a clipped lamp. Chosen while the owner was away; easy to change later.
+
+## 24 December 2026: contact sheet in the iPhone library (MOV-177; not yet reviewed by the owner)
+
+The issue asked for a mock first. The owner said to build something and fix it later rather than wait, so the design below is a delegated choice.
+
+- **Chosen:** a contact sheet. Rolls are sections of one vertical grid, with whole frames and frame numbers, in the system appearance. It shows a shoot at a glance, keeps selection, the Duo's four columns and the preview pane, and adds one button.
+- **Not chosen:** one horizontal film strip per roll. It looks more like film, but hides most of a long roll and puts sideways scrolling inside vertical scrolling. No sprocket holes or edge markings: a film border is MOV-164.
+- **A roll** is one shoot (no pause over 3 hours) on one film, derived from the date a photo joined the library, not its capture date.
+
 ## 16 November 2026: the night looks' lamp energy is the stronger option (owner, MOV-148)
 
 The owner judged night-glow-v3 good and picked its "stronger" option as the default: lamp energy Night Glow 8.8 stops,

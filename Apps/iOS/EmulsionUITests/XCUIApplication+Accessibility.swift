@@ -8,6 +8,11 @@ extension XCUIApplication {
         static let rightToLeft = ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"]
     }
 
+    /// Whether the window has the room of an unfolded iPhone Duo, read from its shape so that a missing expanded layout
+    /// fails instead of passing as a compact one.
+    @MainActor
+    var expectsExpandedCanvas: Bool { min(frame.width, frame.height) >= 600 }
+
     var photos: XCUIElementQuery { buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo from'")) }
 
     @MainActor
@@ -43,9 +48,13 @@ extension XCUIApplication {
     }
 
     @MainActor
-    func openFirstPhoto() {
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10))
-        photos.firstMatch.tap()
+    func openFirstPhoto() { openPhoto(at: 0) }
+
+    @MainActor
+    func openPhoto(at index: Int) {
+        let photo = photos.element(boundBy: index)
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        photo.tap()
         let editPhoto = buttons["Edit Photo"]
         if editPhoto.waitForExistence(timeout: 2) { editPhoto.tap() }
         XCTAssertTrue(buttons["Looks"].waitForExistence(timeout: 5))

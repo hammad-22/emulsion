@@ -21,6 +21,7 @@ public actor MockCameraSource: CameraSource {
     private var camera = MockCameraSource.rearCamera
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
+    private let exposureGate: CaptureGate?
     private let canned: CannedCapture?
     private let darkFramesFail: Bool
     /// Dark frames that never arrive in time, as a capture whose completion never fires; and the wait for them: nil waits
@@ -40,7 +41,6 @@ public actor MockCameraSource: CameraSource {
 
     private(set) var isRunning = false
     private(set) var lastFocusPoint: CGPoint?
-    private(set) var lastCaptureFlashMode: CameraFlashMode?
     private(set) var lastCaptureResolution: AppSettings.Resolution?
     /// Every dark-frame bracket asked for, in order; for tests.
     private(set) var darkFrameRequests: [HighlightBracket] = []
@@ -82,6 +82,7 @@ public actor MockCameraSource: CameraSource {
         rawFormats: [RAWFormat] = RAWFormat.allCases, failingFormats: Set<RAWFormat> = [], captureGate: CaptureGate? = nil,
         flashModes: [CameraFlashMode] = CameraFlashMode.allCases, automaticallyDeliversFrames: Bool = true,
         canned: CannedCapture? = nil, darkFramesFail: Bool = false, darkFramesHang: Bool = false, darkFrameTimeout: Duration? = nil,
+        exposureGate: CaptureGate? = nil,
         frontCameras: [CameraIdentity] = [frontCamera], camerasWithoutRAW: Set<CameraIdentity> = []
     ) {
         self.startError = startError
@@ -92,6 +93,7 @@ public actor MockCameraSource: CameraSource {
         self.camerasWithoutRAW = camerasWithoutRAW
         cameras = [Self.rearCamera] + frontCameras
         self.captureGate = captureGate
+        self.exposureGate = exposureGate
         self.flashModes = flashModes
         self.automaticallyDeliversFrames = automaticallyDeliversFrames
         self.canned = canned
@@ -175,7 +177,11 @@ public actor MockCameraSource: CameraSource {
         isRunning ? simulatedExposure : nil
     }
 
-    public func changeExposure(_ change: CameraExposure.Change) throws(CameraError) -> CameraCapabilities {
+    public func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities {
+        if let exposureGate {
+            exposureGate.started.yield()
+            for await _ in exposureGate.release { break }
+        }
         let exposure = simulatedExposure
         guard exposure.accepts(change) else { throw .unavailable }
         switch change {
@@ -199,7 +205,6 @@ public actor MockCameraSource: CameraSource {
         _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
     ) async throws(CameraError) -> CapturedPhoto {
         lastCaptureResolution = resolution
-        lastCaptureFlashMode = flashMode
         guard availableRAWFormats.contains(format) else { throw .rawUnsupported }
         if let captureGate {
             captureGate.started.yield()

@@ -2,10 +2,10 @@ import Foundation
 
 /// A 10-bit R, G, B DPX file of printing density (SMPTE ST 268-1:2014; docs/CONSTANTS.md, "DPXFile").
 struct DPXFile {
+    private typealias Offset = DPXFormat.Offset
+
     /// Image data starts on an 8 KB block, as the standard recommends.
     static let imageOffset = 8192
-    private static let genericHeaderLength = 1664
-    private static let industryHeaderLength = 384
     /// The density of code 1023 the standard gives as the default for 10-bit printing density.
     private static let highQuantity: Float = 2.048
 
@@ -17,41 +17,41 @@ struct DPXFile {
         data = Data(count: Self.imageOffset)
         data.reserveCapacity(Self.imageOffset + imageLength)
         markUnknownFields()
-        write("SDPX", at: 0)
-        write(UInt32(Self.imageOffset), at: 4)
-        write("V2.0", at: 8)
-        write(UInt32(Self.imageOffset + imageLength), at: 16)
-        write(UInt32(1), at: 20)  // not a repeat of the previous frame's header
-        write(UInt32(Self.genericHeaderLength), at: 24)
-        write(UInt32(Self.industryHeaderLength), at: 28)
-        write(UInt32(0), at: 32)  // no user-defined header
-        write("Emulsion", at: 160)
-        write(UInt16(0), at: 768)  // left to right, top to bottom
-        write(UInt16(1), at: 770)  // image elements
-        write(UInt32(width), at: 772)
-        write(UInt32(height), at: 776)
-        write(UInt32(0), at: 780)  // unsigned
-        write(UInt32(0), at: 784)
-        write(Float(0).bitPattern, at: 788)
-        write(UInt32(CineonLog.maximumCode), at: 792)
-        write(Self.highQuantity.bitPattern, at: 796)
-        data[800] = 50  // R, G, B
-        data[801] = 1  // transfer: printing density
-        data[802] = 1  // colorimetric: printing density
-        data[803] = 10  // bits
-        write(UInt16(1), at: 804)  // filled to 32-bit words, method A
-        write(UInt16(0), at: 806)  // not run-length encoded
-        write(UInt32(Self.imageOffset), at: 808)
-        write(UInt32(0), at: 812)
-        write(UInt32(0), at: 816)
-        write(UInt32(1), at: 1628)  // square pixels
-        write(UInt32(1), at: 1632)
+        write(DPXFormat.magic, at: Offset.magic)
+        write(UInt32(Self.imageOffset), at: Offset.imageData)
+        write("V2.0", at: Offset.version)
+        write(UInt32(Self.imageOffset + imageLength), at: Offset.fileLength)
+        write(UInt32(1), at: Offset.dittoKey)  // not a repeat of the previous frame's header
+        write(UInt32(DPXFormat.genericHeaderLength), at: Offset.genericHeaderLength)
+        write(UInt32(DPXFormat.industryHeaderLength), at: Offset.industryHeaderLength)
+        write(UInt32(0), at: Offset.userHeaderLength)
+        write("Emulsion", at: Offset.creator)
+        write(DPXFormat.leftToRightTopToBottom, at: Offset.orientation)
+        write(UInt16(1), at: Offset.elementCount)
+        write(UInt32(width), at: Offset.width)
+        write(UInt32(height), at: Offset.height)
+        write(DPXFormat.unsignedData, at: Offset.dataSign)
+        write(UInt32(0), at: Offset.lowCode)
+        write(Float(0).bitPattern, at: Offset.lowQuantity)
+        write(UInt32(CineonLog.maximumCode), at: Offset.highCode)
+        write(Self.highQuantity.bitPattern, at: Offset.highQuantity)
+        write(DPXFormat.rgbDescriptor, at: Offset.descriptor)
+        write(DPXFormat.Characteristic.printingDensity, at: Offset.transfer)
+        write(DPXFormat.Characteristic.printingDensity, at: Offset.colorimetric)
+        write(DPXHeader.BitDepth.ten.rawValue, at: Offset.bitDepth)
+        write(DPXFormat.filledMethodA, at: Offset.packing)
+        write(DPXFormat.noRunLengthEncoding, at: Offset.encoding)
+        write(UInt32(Self.imageOffset), at: Offset.elementData)
+        write(UInt32(0), at: Offset.endOfLinePadding)
+        write(UInt32(0), at: Offset.endOfImagePadding)
+        write(UInt32(1), at: Offset.horizontalPixelAspect)
+        write(UInt32(1), at: Offset.verticalPixelAspect)
     }
 
     /// Adds pixels (0…1 signal per channel, code / 1023), one big-endian word each: red, green and blue from the top bit.
     mutating func append(_ pixels: [SIMD4<Float>]) {
         let words = pixels.map { pixel in
-            (Self.code(pixel.x) << 22 | Self.code(pixel.y) << 12 | Self.code(pixel.z) << 2).bigEndian
+            DPXFormat.filledWord(red: Self.code(pixel.x), green: Self.code(pixel.y), blue: Self.code(pixel.z)).bigEndian
         }
         words.withUnsafeBytes { data.append(contentsOf: $0) }
     }
@@ -64,7 +64,7 @@ struct DPXFile {
     /// Numbers a writer doesn't know are all ones, those of the seven image elements we don't have included; text,
     /// alignment and reserved space stay zero.
     private mutating func markUnknownFields() {
-        let unusedElements = (1..<8).map { 780 + 72 * $0 }.map { $0..<$0 + 40 }
+        let unusedElements = (1..<8).map { Offset.dataSign + 72 * $0 }.map { $0..<$0 + 40 }
         let unknown = [660..<664, 1408..<1432, 1620..<1628, 1636..<1644, 1712..<1732, 1920..<1931, 1932..<1972] + unusedElements
         for range in unknown { data.replaceSubrange(range, with: repeatElement(0xFF, count: range.count)) }
     }
