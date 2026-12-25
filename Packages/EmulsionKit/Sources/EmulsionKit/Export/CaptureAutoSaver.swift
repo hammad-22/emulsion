@@ -17,7 +17,7 @@ public final class CaptureAutoSaver {
     /// The capture being developed; `putBackInLine()` clears it.
     private var developing: PhotoRecord.ID?
     @ObservationIgnored private var develop: Task<Data, any Error>?
-    /// Before each develop, so the library's thumbnail of a new photo is asked for first: exports hold `RenderService`.
+    /// Before each develop, so the library's thumbnail of a new or edited photo is asked for first: exports hold `RenderService`.
     private let headStart: Duration
     @ObservationIgnored private(set) var work: Task<Void, Never>?
     /// Awaited once a capture has developed; for tests, to change things meanwhile.
@@ -66,9 +66,10 @@ public final class CaptureAutoSaver {
             // Before the first export takes the render service, so the camera never waits for one to start.
             try? await store.renderService.prepareViewfinder()
             while !isPaused, !settings.capturesToSave.isEmpty {
-                try? await Task.sleep(for: headStart)
                 await untilNoPhotoIsOpen()
-                // Another photo can open before the wait's end arrives here.
+                // After the wait, so an edited photo's new thumbnail goes first too.
+                try? await Task.sleep(for: headStart)
+                // Another photo can open meanwhile.
                 guard !isPaused, store.openPhoto == nil, !settings.capturesToSave.isEmpty else { continue }
                 await save(settings.capturesToSave.removeFirst())
             }

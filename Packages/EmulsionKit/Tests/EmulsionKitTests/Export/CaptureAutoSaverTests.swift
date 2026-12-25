@@ -221,6 +221,28 @@ struct CaptureAutoSaverTests {
         #expect(library.settings.capturesToSave.isEmpty)
     }
 
+    /// The library asks for the edited photo's new thumbnail then.
+    @Test func closingTheEditorLeavesTimeBeforeTheNextExport() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let headStart = Duration.seconds(1)
+        let saver = CaptureAutoSaver(store: library.store, settings: library.settings, headStart: headStart) {
+            try await album.add($0, $1)
+        }
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        library.store.open(photo)
+        saver.add(photo.id)
+        try await Task.sleep(for: headStart * 2)
+
+        let closed = ContinuousClock.now
+        library.store.close(photo)
+        await saver.work?.value
+
+        #expect(ContinuousClock.now - closed >= headStart)
+        #expect(await album.added.count == 1)
+    }
+
     @Test func aDeletedCaptureIsSkipped() async throws {
         let library = TestLibrary()
         library.settings.autoSave = true
