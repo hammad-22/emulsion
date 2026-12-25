@@ -102,7 +102,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                 railZoom
                 captureSlot()
             }
-            if activeControl != nil, !isBelowFold { Spacer(minLength: 0) }
+            if activeControl != nil { Spacer(minLength: 0) }
         }
     }
 
@@ -237,7 +237,8 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
 
     private func scrub(_ control: ExposureControl, stops: [Double], axis: Axis) -> some Gesture {
         let direction: CGFloat = axis == .horizontal && layoutDirection == .rightToLeft ? -1 : 1
-        return DragGesture()
+        // Opening the ruler can move the readout being dragged, so vertical drags are measured on the screen.
+        return DragGesture(coordinateSpace: axis == .vertical ? .global : .local)
             .updating($dragTranslation) { value, translation, _ in
                 guard model.acceptsInput, let distance = axis.cameraDragDistance(value.translation) else { return }
                 translation = distance * direction

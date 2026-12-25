@@ -155,8 +155,8 @@ private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
     @ViewBuilder let viewfinder: Viewfinder
     @ViewBuilder let recipes: Recipes
 
-    /// Leaves a swatch 88 of its default 92 points inside the strip's padding.
-    private static var minimumRecipeWidth: CGFloat { 104 }
+    // Not the width left past the fold: that changes with the exposure values, and the strip would jump during a drag.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         GeometryReader { geometry in
@@ -172,8 +172,7 @@ private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
     private func split(of width: CGFloat, fold: CGRect?) -> (viewfinderWidth: CGFloat?, spacing: CGFloat, recipeWidth: CGFloat) {
         let spacing = FilmLabLayout.compact
         guard let fold, fold.minX > recipeWidth + spacing else { return (nil, spacing, recipeWidth) }
-        let widthAfterFold = width - fold.maxX
-        guard widthAfterFold >= Self.minimumRecipeWidth else { return (fold.minX - spacing - recipeWidth, spacing, recipeWidth) }
-        return (fold.minX, fold.width, min(recipeWidth, widthAfterFold))
+        if dynamicTypeSize.isAccessibilitySize { return (fold.minX - spacing - recipeWidth, spacing, recipeWidth) }
+        return (fold.minX, fold.width, min(recipeWidth, max(0, width - fold.maxX)))
     }
 }

@@ -6,7 +6,8 @@ final class CameraFoldUITests: XCTestCase {
     func testNoControlSitsUnderTheFoldOrTheCameraCutout() throws {
         continueAfterFailure = true
         let presentations = [
-            ("", []), (" largest text", XCUIApplication.Presentation.largestText),
+            ("", []), (" xxxLarge text", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]),
+            (" largest text", XCUIApplication.Presentation.largestText),
             (" right to left", XCUIApplication.Presentation.rightToLeft),
         ]
         for (name, presentation) in presentations {
@@ -32,15 +33,27 @@ final class CameraFoldUITests: XCTestCase {
         let (app, _) = try launchPartlyOpen()
         let shutter = app.buttons["Shutter Speed"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 5))
-        let center = shutter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let twoStops: CGFloat = 2 * 28
-        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -twoStops)))
+        dragTwoStops(shutter)
         expect(shutter, toHaveValue: "1/125")
 
         let auto = app.buttons["Auto Exposure"]
         XCTAssertTrue(auto.isHittable, "The whole ruler is on screen")
         auto.tap()
         expect(shutter, toHaveValue: "Auto")
+
+        // One lens leaves out the zoom column, so the ruler changes the height of the controls the most.
+        app.buttons["Switch Camera"].tap()
+        XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 5))
+        sleep(1)
+        dragTwoStops(shutter)
+        expect(shutter, toHaveValue: "1/125")
+    }
+
+    @MainActor
+    private func dragTwoStops(_ readout: XCUIElement) {
+        let center = readout.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let twoStops: CGFloat = 2 * 28
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -twoStops)))
     }
 
     @MainActor
