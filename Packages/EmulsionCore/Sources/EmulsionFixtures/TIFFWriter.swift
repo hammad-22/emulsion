@@ -31,6 +31,8 @@ enum TIFFTag: UInt16 {
     case baselineExposure = 50730
     case calibrationIlluminant1 = 50778
     case calibrationIlluminant2 = 50779
+    case cameraCalibrationSignature = 50931
+    case profileCalibrationSignature = 50932
     case profileToneCurve = 50940
     case forwardMatrix1 = 50964
     case forwardMatrix2 = 50965

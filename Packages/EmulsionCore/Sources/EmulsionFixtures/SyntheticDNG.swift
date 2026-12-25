@@ -36,6 +36,8 @@ public struct SyntheticDNG: Sendable {
         public let cameraCalibration1: simd_double3x3?
         public let cameraCalibration2: simd_double3x3?
         public let analogBalance: SIMD3<Double>?
+        public let cameraCalibrationSignature: String?
+        public let profileCalibrationSignature: String?
 
         public init(
             illuminant1Code: UInt16 = 17,
@@ -45,7 +47,9 @@ public struct SyntheticDNG: Sendable {
             forwardMatrix2: simd_double3x3? = nil,
             cameraCalibration1: simd_double3x3? = nil,
             cameraCalibration2: simd_double3x3? = nil,
-            analogBalance: SIMD3<Double>? = nil
+            analogBalance: SIMD3<Double>? = nil,
+            cameraCalibrationSignature: String? = nil,
+            profileCalibrationSignature: String? = nil
         ) {
             self.illuminant1Code = illuminant1Code
             self.illuminant2Code = illuminant2Code
@@ -55,6 +59,8 @@ public struct SyntheticDNG: Sendable {
             self.cameraCalibration1 = cameraCalibration1
             self.cameraCalibration2 = cameraCalibration2
             self.analogBalance = analogBalance
+            self.cameraCalibrationSignature = cameraCalibrationSignature
+            self.profileCalibrationSignature = profileCalibrationSignature
         }
     }
 
@@ -155,6 +161,8 @@ public struct SyntheticDNG: Sendable {
             if let cc1 = dual.cameraCalibration1 { entries.append(.signedRational(.cameraCalibration1, rowMajor(cc1))) }
             if let cc2 = dual.cameraCalibration2 { entries.append(.signedRational(.cameraCalibration2, rowMajor(cc2))) }
             if let ab = dual.analogBalance { entries.append(.rational(.analogBalance, [ab.x, ab.y, ab.z])) }
+            if let sig = dual.cameraCalibrationSignature { entries.append(.ascii(.cameraCalibrationSignature, sig)) }
+            if let sig = dual.profileCalibrationSignature { entries.append(.ascii(.profileCalibrationSignature, sig)) }
         }
         if mosaic == .bayerRGGB {
             entries += [

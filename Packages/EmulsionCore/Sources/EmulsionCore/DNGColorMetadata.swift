@@ -2,7 +2,10 @@ import Foundation
 import ImageIO
 import simd
 
-/// Read-only Adobe DNG 1.7.1.0 color calibration metadata parsed from `CGImageSource` without decoding pixels (MOV-206).
+/// Read-only Adobe DNG color calibration metadata, read through ImageIO's properties without decoding pixels (MOV-206).
+///
+/// For offline and diagnostic use; no render path reads it. Covers three-channel cameras and the first two calibration
+/// illuminants (DNG 1.6's third illuminant and `IlluminantData` for code 255 are not read); other files give `nil` fields.
 package struct DNGColorMetadata: Sendable, Equatable {
     /// TIFF/EP `PhotometricInterpretation` (tag 262) values distinguishing Bayer CFA from LinearRaw (ProRAW).
     package enum Photometric: UInt16, Sendable, Equatable {
@@ -10,7 +13,7 @@ package struct DNGColorMetadata: Sendable, Equatable {
         case linearRaw = 34892
     }
 
-    /// EXIF / DNG 1.7.1.0 `CalibrationIlluminant` LightSource codes and nominal correlated color temperatures (K).
+    /// EXIF `LightSource` codes, which `CalibrationIlluminant1/2` use, with their nominal correlated color temperatures.
     package enum CalibrationIlluminant: UInt16, Sendable, Equatable {
         case daylight = 1
         case fluorescent = 2
@@ -33,20 +36,22 @@ package struct DNGColorMetadata: Sendable, Equatable {
         case d50 = 23
         case isoStudioTungsten = 24
 
-        /// Nominal correlated color temperature in kelvin for DNG Chapter 6 inverse-CCT (`1/T`) interpolation.
+        /// Kelvin for the inverse-CCT interpolation; the DNG spec leaves these to the reader. CIE illuminants and the
+        /// fluorescents (as CIE F1, F8, F2, F3 and F4) use their CIE 15:2004 CCTs, which colour-science's Ohno 2013
+        /// reproduces within 5 K; the weather and flash presets use the conventional photographic values.
         package var kelvin: Double {
             switch self {
             case .tungsten, .standardLightA: 2856
             case .warmWhiteFluorescent: 2940
             case .isoStudioTungsten: 3200
             case .whiteFluorescent: 3450
-            case .fluorescent, .coolWhiteFluorescent: 4200
+            case .fluorescent, .coolWhiteFluorescent: 4230
             case .standardLightB: 4874
             case .dayWhiteFluorescent: 5000
             case .d50: 5003
             case .daylight, .flash, .fineWeather: 5500
             case .d55: 5503
-            case .daylightFluorescent: 6400
+            case .daylightFluorescent: 6430
             case .cloudyWeather: 6500
             case .d65: 6504
             case .standardLightC: 6774
@@ -120,99 +125,104 @@ package struct DNGColorMetadata: Sendable, Equatable {
     }
 
     package init?(imageSource: CGImageSource, index: Int = 0) {
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, index, nil) as? [CFString: Any],
-            let dng = properties[kCGImagePropertyDNGDictionary] as? [CFString: Any]
-        else { return nil }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, index, nil) as? [CFString: Any] else {
+            return nil
+        }
+        self.init(properties: properties)
+    }
 
+    /// From one image's ImageIO properties; `nil` without a DNG dictionary. Values of the wrong type, count or range
+    /// read as absent.
+    init?(properties: [CFString: Any]) {
+        guard let dng = properties[kCGImagePropertyDNGDictionary] as? [CFString: Any] else { return nil }
         let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        let rawPhotometric = (tiff?[kCGImagePropertyTIFFPhotometricInterpretation] as? NSNumber)?.uint16Value
 
         self.init(
-            photometric: rawPhotometric.flatMap(Photometric.init(rawValue:)),
+            photometric: Self.uint16(tiff?[kCGImagePropertyTIFFPhotometricInterpretation]).flatMap(Photometric.init),
             colorMatrix1: Self.matrix3x3(dng[kCGImagePropertyDNGColorMatrix1]),
             colorMatrix2: Self.matrix3x3(dng[kCGImagePropertyDNGColorMatrix2]),
             forwardMatrix1: Self.matrix3x3(dng[kCGImagePropertyDNGForwardMatrix1]),
             forwardMatrix2: Self.matrix3x3(dng[kCGImagePropertyDNGForwardMatrix2]),
-            // Apple's ImageIO writes DNG tags 50723/50724 under "ColorCalibration1/2" rather than kCGImagePropertyDNGCameraCalibration1/2.
+            // Measured (macOS 27.2): ImageIO files tags 50723/50724 under "ColorCalibration1/2", not its own key names.
             cameraCalibration1: Self.matrix3x3(dng[kCGImagePropertyDNGCameraCalibration1] ?? dng["ColorCalibration1" as CFString]),
             cameraCalibration2: Self.matrix3x3(dng[kCGImagePropertyDNGCameraCalibration2] ?? dng["ColorCalibration2" as CFString]),
-            cameraCalibrationSignature: dng[kCGImagePropertyDNGCameraCalibrationSignature] as? String,
-            profileCalibrationSignature: dng[kCGImagePropertyDNGProfileCalibrationSignature] as? String,
-            calibrationIlluminant1: Self.illuminant(dng[kCGImagePropertyDNGCalibrationIlluminant1]),
-            calibrationIlluminant2: Self.illuminant(dng[kCGImagePropertyDNGCalibrationIlluminant2]),
+            cameraCalibrationSignature: Self.signature(dng[kCGImagePropertyDNGCameraCalibrationSignature]),
+            profileCalibrationSignature: Self.signature(dng[kCGImagePropertyDNGProfileCalibrationSignature]),
+            calibrationIlluminant1: Self.uint16(dng[kCGImagePropertyDNGCalibrationIlluminant1]).flatMap(CalibrationIlluminant.init),
+            calibrationIlluminant2: Self.uint16(dng[kCGImagePropertyDNGCalibrationIlluminant2]).flatMap(CalibrationIlluminant.init),
             analogBalance: Self.vector3(dng[kCGImagePropertyDNGAnalogBalance]),
             asShotNeutral: Self.vector3(dng[kCGImagePropertyDNGAsShotNeutral]),
             asShotWhiteXY: Self.vector2(dng[kCGImagePropertyDNGAsShotWhiteXY]),
-            baselineExposure: (dng[kCGImagePropertyDNGBaselineExposure] as? NSNumber)?.doubleValue
+            baselineExposure: Self.number(dng[kCGImagePropertyDNGBaselineExposure])
         )
     }
 
-    /// DNG 1.7.1.0 Chapter 6 dual-illuminant inverse-CCT (`1/T`) interpolation weight in `[0, 1]`
-    /// (0 selects illuminant 1; 1 selects illuminant 2).
+    /// DNG Chapter 6 weight of the second calibration at correlated color temperature `kelvin`: linear in `1/T`
+    /// between the two calibration illuminants, the nearest one outside them (0 selects illuminant 1, 1 illuminant 2).
     package func interpolationWeight(forKelvin kelvin: Double) -> Double {
         guard kelvin > 0, kelvin.isFinite,
             let t1 = calibrationIlluminant1?.kelvin,
             let t2 = calibrationIlluminant2?.kelvin,
             t1 != t2
         else { return 0 }
-        let inv1 = 1.0 / t1
-        let inv2 = 1.0 / t2
-        let invT = 1.0 / kelvin
-        let g = (invT - inv1) / (inv2 - inv1)
-        return min(1.0, max(0.0, g))
+        let g = (1 / kelvin - 1 / t1) / (1 / t2 - 1 / t1)
+        return min(1, max(0, g))
     }
 
-    package func interpolateMatrix(_ m1: simd_double3x3?, _ m2: simd_double3x3?, kelvin: Double) -> simd_double3x3? {
-        guard let m1 else { return m2 }
-        guard let m2 else { return m1 }
-        let g = interpolationWeight(forKelvin: kelvin)
-        return m1 * (1.0 - g) + m2 * g
-    }
-
-    /// DNG 1.7.1.0 Chapter 6 `CameraToXYZ_D50` matrix at correlated color temperature `kelvin`.
+    /// DNG Chapter 6 `CameraToXYZ_D50` at correlated color temperature `kelvin`, which the caller supplies (the spec
+    /// finds it from the white balance by iteration). `nil` when the calibration can't give a finite transform.
     ///
-    /// Uses `ForwardMatrix` (Method 2) when present, otherwise `ColorMatrix` + Bradford adaptation to D50 (Method 1).
-    /// Both paths map the resolved camera neutral to `d50WhitePoint` with `Y = 1`.
+    /// With `ForwardMatrix`: `FM * D * Inverse(AB * CC)`. Otherwise: `CA * Inverse(AB * CC * CM)`, with `CA` the Bradford
+    /// adaptation from the white to D50. The spec leaves the second form's scale open; it is scaled here so the camera
+    /// neutral maps to D50 at Y = 1, as the first form does by definition.
     package func cameraToXYZD50(kelvin: Double, whiteBalanceNeutral: SIMD3<Double>? = nil) -> simd_double3x3? {
-        let ab = simd_double3x3(diagonal: analogBalance ?? SIMD3(1, 1, 1))
-        let cc = resolvedCameraCalibration(forKelvin: kelvin)
-        let abCC = ab * cc
-        guard abs(abCC.determinant) > 1e-12 else { return nil }
+        let abCC = simd_double3x3(diagonal: analogBalance ?? SIMD3(1, 1, 1)) * resolvedCameraCalibration(forKelvin: kelvin)
+        guard abs(abCC.determinant) > Self.singularDeterminant else { return nil }
 
-        let cm = interpolateMatrix(colorMatrix1, colorMatrix2, kelvin: kelvin)
+        let cm = interpolate(colorMatrix1, colorMatrix2, kelvin: kelvin)
         guard let neutral = resolvedCameraNeutral(override: whiteBalanceNeutral, abCC: abCC, colorMatrix: cm) else {
             return nil
         }
 
-        if let fm = interpolateMatrix(forwardMatrix1, forwardMatrix2, kelvin: kelvin) {
+        let transform: simd_double3x3
+        if let fm = interpolate(forwardMatrix1, forwardMatrix2, kelvin: kelvin) {
             let referenceNeutral = abCC.inverse * neutral
-            guard referenceNeutral.x > 0, referenceNeutral.y > 0, referenceNeutral.z > 0 else { return nil }
-            let d = simd_double3x3(diagonal: SIMD3(1 / referenceNeutral.x, 1 / referenceNeutral.y, 1 / referenceNeutral.z))
-            return fm * d * abCC.inverse
+            guard referenceNeutral.min() > 0 else { return nil }
+            transform = fm * simd_double3x3(diagonal: 1 / referenceNeutral) * abCC.inverse
+        } else {
+            guard let cm else { return nil }
+            let xyzToCamera = abCC * cm
+            guard abs(xyzToCamera.determinant) > Self.singularDeterminant else { return nil }
+            let cameraToXYZ = xyzToCamera.inverse
+            let white = cameraToXYZ * neutral
+            guard white.min() > 0 else { return nil }
+            transform = ColorMath.bradford(fromWhite: white, toWhite: Self.d50WhitePoint) * cameraToXYZ
         }
-
-        guard let cm else { return nil }
-        let xyzToCamera = abCC * cm
-        guard abs(xyzToCamera.determinant) > 1e-12 else { return nil }
-        let cameraToXYZ = xyzToCamera.inverse
-        let whiteXYZ = cameraToXYZ * neutral
-        guard whiteXYZ.y > 0 else { return nil }
-        let normalizedWhite = whiteXYZ / whiteXYZ.y
-        return Self.bradfordAdaptation(from: normalizedWhite, to: Self.d50WhitePoint) * (cameraToXYZ * (1.0 / whiteXYZ.y))
+        return Self.isFinite(transform) ? transform : nil
     }
 
-    /// DNG Chapter 6: apply `CameraCalibration1/2` only when camera and profile calibration signatures match,
-    /// and default each missing calibration matrix independently to identity before interpolating.
+    /// Below this a calibration matrix is treated as singular.
+    private static let singularDeterminant = 1e-12
+
+    private func interpolate(_ m1: simd_double3x3?, _ m2: simd_double3x3?, kelvin: Double) -> simd_double3x3? {
+        guard let m1 else { return m2 }
+        guard let m2 else { return m1 }
+        let g = interpolationWeight(forKelvin: kelvin)
+        return m1 * (1 - g) + m2 * g
+    }
+
+    /// DNG Chapter 6: `CameraCalibration1/2` apply only when the camera and profile calibration signatures match
+    /// (an absent signature reads as empty, so both absent match); each missing matrix is identity.
     private func resolvedCameraCalibration(forKelvin kelvin: Double) -> simd_double3x3 {
         guard (cameraCalibrationSignature ?? "") == (profileCalibrationSignature ?? "") else {
             return matrix_identity_double3x3
         }
-        let cc1 = cameraCalibration1 ?? matrix_identity_double3x3
-        let cc2 = cameraCalibration2 ?? matrix_identity_double3x3
         let g = interpolationWeight(forKelvin: kelvin)
-        return cc1 * (1.0 - g) + cc2 * g
+        return (cameraCalibration1 ?? matrix_identity_double3x3) * (1 - g) + (cameraCalibration2 ?? matrix_identity_double3x3) * g
     }
 
+    /// The white balance's camera neutral: the override, else `AsShotNeutral`, else `AsShotWhiteXY` through
+    /// `XYZtoCamera = AB * CC * CM` (Chapter 6), else unity.
     private func resolvedCameraNeutral(
         override: SIMD3<Double>?,
         abCC: simd_double3x3,
@@ -220,51 +230,52 @@ package struct DNGColorMetadata: Sendable, Equatable {
     ) -> SIMD3<Double>? {
         if let override { return override }
         if let asShotNeutral { return asShotNeutral }
-        if let xy = asShotWhiteXY {
-            guard xy.y > 0, let colorMatrix else { return nil }
-            let whiteXYZ = ColorMath.xyz(xy)
-            let derived = (abCC * colorMatrix) * whiteXYZ
-            guard derived.x > 0, derived.y > 0, derived.z > 0 else { return nil }
-            return derived
-        }
-        return SIMD3(1, 1, 1)
+        guard let xy = asShotWhiteXY else { return SIMD3(1, 1, 1) }
+        guard xy.y > 0, let colorMatrix else { return nil }
+        let derived = abCC * colorMatrix * ColorMath.xyz(xy)
+        return derived.min() > 0 ? derived : nil
     }
 
-    package static func bradfordAdaptation(from sourceWhite: SIMD3<Double>, to destWhite: SIMD3<Double>) -> simd_double3x3 {
-        let m = ColorMath.bradfordConeFromXYZ
-        let sourceCone = m * sourceWhite
-        let destCone = m * destWhite
-        let scale = simd_double3x3(diagonal: destCone / sourceCone)
-        return m.inverse * scale * m
+    private static func isFinite(_ m: simd_double3x3) -> Bool {
+        [m.columns.0, m.columns.1, m.columns.2].allSatisfy { column in (0..<3).allSatisfy { column[$0].isFinite } }
+    }
+
+    private static func number(_ raw: Any?) -> Double? {
+        (raw as? NSNumber).map(\.doubleValue).flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    /// Finite numbers when `raw` is an array of exactly `count` of them.
+    private static func numbers(_ raw: Any?, count: Int) -> [Double]? {
+        guard let array = raw as? [NSNumber], array.count == count else { return nil }
+        let values = array.map(\.doubleValue)
+        return values.allSatisfy(\.isFinite) ? values : nil
     }
 
     private static func matrix3x3(_ raw: Any?) -> simd_double3x3? {
-        guard let numbers = raw as? [NSNumber], numbers.count == 9 else { return nil }
-        let v = numbers.map(\.doubleValue)
-        guard v.allSatisfy(\.isFinite) else { return nil }
-        return simd_double3x3(rows: [
-            SIMD3(v[0], v[1], v[2]),
-            SIMD3(v[3], v[4], v[5]),
-            SIMD3(v[6], v[7], v[8]),
-        ])
+        guard let v = numbers(raw, count: 9) else { return nil }
+        return simd_double3x3(rows: [SIMD3(v[0], v[1], v[2]), SIMD3(v[3], v[4], v[5]), SIMD3(v[6], v[7], v[8])])
     }
 
     private static func vector3(_ raw: Any?) -> SIMD3<Double>? {
-        guard let numbers = raw as? [NSNumber], numbers.count == 3 else { return nil }
-        let v = numbers.map(\.doubleValue)
-        guard v.allSatisfy(\.isFinite) else { return nil }
-        return SIMD3(v[0], v[1], v[2])
+        numbers(raw, count: 3).map { SIMD3($0[0], $0[1], $0[2]) }
     }
 
     private static func vector2(_ raw: Any?) -> SIMD2<Double>? {
-        guard let numbers = raw as? [NSNumber], numbers.count == 2 else { return nil }
-        let v = numbers.map(\.doubleValue)
-        guard v.allSatisfy(\.isFinite) else { return nil }
-        return SIMD2(v[0], v[1])
+        numbers(raw, count: 2).map { SIMD2($0[0], $0[1]) }
     }
 
-    private static func illuminant(_ raw: Any?) -> CalibrationIlluminant? {
-        guard let code = (raw as? NSNumber)?.uint16Value else { return nil }
-        return CalibrationIlluminant(rawValue: code)
+    /// A whole number in `UInt16`'s range, so an out-of-range or fractional code isn't truncated into a real one.
+    private static func uint16(_ raw: Any?) -> UInt16? {
+        (raw as? NSNumber).flatMap { UInt16(exactly: $0.doubleValue) }
+    }
+
+    /// The signature tags may be ASCII or BYTE (DNG 1.6); measured (macOS 27.2): ImageIO returns BYTE as an array of
+    /// numbers. Both read as the UTF-8 string before the terminating null.
+    private static func signature(_ raw: Any?) -> String? {
+        if let text = raw as? String { return text }
+        guard let array = raw as? [NSNumber] else { return nil }
+        let bytes = array.compactMap { UInt8(exactly: $0.doubleValue) }
+        guard bytes.count == array.count else { return nil }
+        return String(validating: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 }
