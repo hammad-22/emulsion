@@ -454,6 +454,7 @@ public actor RenderService {
         includeLocation: Bool = false
     ) throws -> Data {
         let negative = try fullSizeNegative(url, adjustments)
+        try Task.checkCancellation()
         return try engine().export(
             engine().render(negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
             format: format, comment: comment,

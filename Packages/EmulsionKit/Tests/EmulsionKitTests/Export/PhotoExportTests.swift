@@ -40,11 +40,24 @@ struct PhotoExportTests {
         #expect((try TestPhoto.properties(of: data)[kCGImagePropertyGPSDictionary] != nil) == includeLocation)
     }
 
-    @Test func theFileIsNamedForWhenThePhotoWasTaken() throws {
+    @Test func anImportedPhotosFileIsNamedForItsOwnCaptureTime() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.located(), fileExtension: "jpg")
+        let session = EditSession(photo: photo, store: library.store)
+        defer { session.close() }
+
+        let file = try await PhotoExport(session: session, format: .heic, includeLocation: false).write()
+
+        #expect(file.lastPathComponent == "Emulsion 2026-12-01 09.15.00.heic")
+    }
+
+    @Test func aFileWithoutACaptureTimeIsNamedForWhenThePhotoWasAdded() throws {
         let created = try Date("2026-03-04T15:06:07Z", strategy: .iso8601)
         let photo = PhotoRecord(id: UUID(), created: created, fileName: "a.jpg", isRAW: false, adjustments: Adjustments())
-        #expect(PhotoExport.fileName(of: photo, format: .heic, timeZone: .gmt) == "Emulsion 2026-03-04 15.06.07.heic")
-        #expect(PhotoExport.fileName(of: photo, format: .jpeg, timeZone: .gmt).hasSuffix(".jpeg"))
+        #expect(
+            PhotoExport.fileName(of: photo, exportedAs: TestPhoto.jpeg, format: .heic, timeZone: .gmt)
+                == "Emulsion 2026-03-04 15.06.07.heic")
+        #expect(PhotoExport.fileName(of: photo, exportedAs: TestPhoto.jpeg, format: .jpeg, timeZone: .gmt).hasSuffix(".jpeg"))
     }
 
     @Test func writingAFileRemovesOnlyOldOnes() async throws {

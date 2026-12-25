@@ -39,7 +39,7 @@ struct CaptureAutoSaverTests {
     }
 
     private func saver(_ library: TestLibrary, _ album: Album) -> CaptureAutoSaver {
-        CaptureAutoSaver(store: library.store, settings: library.settings) { try await album.add($0, $1) }
+        CaptureAutoSaver(store: library.store, settings: library.settings, headStart: .zero) { try await album.add($0, $1) }
     }
 
     private func camera(_ library: TestLibrary, _ saver: CaptureAutoSaver) async -> CameraModel {
@@ -143,7 +143,7 @@ struct CaptureAutoSaverTests {
         library.settings.autoSave = true
         let adding = AsyncStream.makeStream(of: Void.self)
         let finish = AsyncStream.makeStream(of: Void.self)
-        let saver = CaptureAutoSaver(store: library.store, settings: library.settings) { _, _ in
+        let saver = CaptureAutoSaver(store: library.store, settings: library.settings, headStart: .zero) { _, _ in
             adding.continuation.yield()
             for await _ in finish.stream { break }
         }
@@ -175,6 +175,26 @@ struct CaptureAutoSaverTests {
         library.store.close(photo)
         await saver.work?.value
         #expect(await album.added.count == 1)
+    }
+
+    @Test func openingAPhotoPutsTheCaptureBeingDevelopedBackInLine() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let hold = Hold(saver)
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        saver.add(photo.id)
+        await hold.waitUntilDeveloped()
+        library.store.open(photo)
+        #expect(library.settings.capturesToSave == [photo.id])
+        hold.open()
+        library.store.close(photo)
+        await saver.work?.value
+
+        #expect(await album.added.count == 1)
+        #expect(library.settings.capturesToSave.isEmpty)
     }
 
     @Test func aDeletedCaptureIsSkipped() async throws {
@@ -244,7 +264,7 @@ struct CaptureAutoSaverTests {
 
         #expect(!library.settings.autoSave)
         #expect(library.settings.capturesToSave.isEmpty)
-        #expect(saver.errorMessage == PhotoLibrarySaver.Failure.denied.localizedDescription)
+        #expect(saver.errorMessage?.contains("now off") == true)
     }
 
     @Test func aFailedSaveIsReportedAndTheNextOneStillRuns() async throws {

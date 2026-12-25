@@ -14,19 +14,24 @@ public final class CaptureAutoSaver {
     /// Adds a file to Photos, dated when the capture was taken: it may be developed days later.
     private let addToPhotos: @Sendable (Data, Date) async throws -> Void
     private var isPaused = false
-    /// The capture being developed, which `pause()` puts back in line.
+    /// The capture being developed; `putBackInLine()` clears it.
     private var developing: PhotoRecord.ID?
+    @ObservationIgnored private var develop: Task<Data, any Error>?
+    /// Before each develop, so the library's thumbnail of a new photo is asked for first: exports hold `RenderService`.
+    private let headStart: Duration
     @ObservationIgnored private(set) var work: Task<Void, Never>?
     /// Awaited once a capture has developed; for tests, to change things meanwhile.
     @ObservationIgnored var developedGate: (@Sendable () async -> Void)?
 
     init(
-        store: PhotoStore, settings: AppSettings,
+        store: PhotoStore, settings: AppSettings, headStart: Duration = .seconds(0.5),
         addToPhotos: @escaping @Sendable (Data, Date) async throws -> Void = { try await PhotoLibrarySaver.save($0, takenAt: $1) }
     ) {
         self.store = store
         self.settings = settings
+        self.headStart = headStart
         self.addToPhotos = addToPhotos
+        store.photoWillOpen = { [weak self] in self?.putBackInLine() }
     }
 
     func add(_ id: PhotoRecord.ID) {
@@ -44,17 +49,24 @@ public final class CaptureAutoSaver {
     /// Call when the app goes to the background, where iOS refuses GPU work.
     public func pause() {
         isPaused = true
+        putBackInLine()
+    }
+
+    private func putBackInLine() {
         guard let developing else { return }
         if settings.autoSave { settings.capturesToSave.insert(developing, at: 0) }
         self.developing = nil
+        develop?.cancel()
     }
 
     private func saveNext() {
         guard work == nil else { return }
-        work = Task {
+        // As thumbnails are, so those already waiting render before the next export.
+        work = Task(priority: .utility) {
             // Before the first export takes the render service, so the camera never waits for one to start.
             try? await store.renderService.prepareViewfinder()
             while !isPaused, !settings.capturesToSave.isEmpty {
+                try? await Task.sleep(for: headStart)
                 await untilNoPhotoIsOpen()
                 guard !isPaused, !settings.capturesToSave.isEmpty else { continue }
                 await save(settings.capturesToSave.removeFirst())
@@ -63,7 +75,7 @@ public final class CaptureAutoSaver {
         }
     }
 
-    /// An export would hold up the editor's preview.
+    /// An export would hold up the editor's preview; opening a photo also puts one under way back in line.
     private func untilNoPhotoIsOpen() async {
         let store = store
         for await isFree in Observations({ store.openPhoto == nil }) where isFree { break }
@@ -73,17 +85,14 @@ public final class CaptureAutoSaver {
         guard let photo = store.photo(id) else { return }
         developing = id
         do {
-            let developed: Result<Data, any Error>
-            do {
-                developed = .success(
-                    try await store.renderService.export(
-                        store.url(for: photo), photo.adjustments, format: settings.format, includeLocation: settings.includeLocationOnExport
-                    ))
-            } catch {
-                developed = .failure(error)
+            let develop = Task(priority: .utility) { [settings, store] in
+                try await store.renderService.export(
+                    store.url(for: photo), photo.adjustments, format: settings.format, includeLocation: settings.includeLocationOnExport)
             }
+            self.develop = develop
+            let developed = await develop.result
             await developedGate?()
-            // Paused meanwhile: the render may have failed or lost its GPU, and the photo is back in line.
+            // Back in line meanwhile: the render was canceled, or may have failed or lost its GPU.
             guard developing == id else { return }
             developing = nil
             guard settings.autoSave, store.photo(id) != nil else { return }
@@ -94,7 +103,10 @@ public final class CaptureAutoSaver {
             try await addToPhotos(data, photo.created)
         } catch PhotoLibrarySaver.Failure.denied {
             settings.turnOffAutoSave()
-            errorMessage = PhotoLibrarySaver.Failure.denied.localizedDescription
+            errorMessage = String(
+                localized:
+                    "Save Captures to Photos is now off because Emulsion can't add photos. Allow it in the Settings app, then turn this on again.",
+                bundle: .module)
         } catch {
             errorMessage = String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
         }

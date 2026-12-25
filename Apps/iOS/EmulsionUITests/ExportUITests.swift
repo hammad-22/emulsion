@@ -98,7 +98,7 @@ final class ExportUITests: XCTestCase {
         app.buttons["Settings"].tap()
         if refuse.exists { refuse.tap() }
 
-        let error = app.alerts["Allow Emulsion to add photos in Settings to save exports."]
+        let error = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Save Captures to Photos is now off'")).firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10))
         keepScreenshot(app, named: "Export 5 Refused")
         error.buttons["OK"].tap()

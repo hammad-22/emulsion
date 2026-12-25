@@ -10,6 +10,8 @@ public final class PhotoStore {
     public var lastError: EmulsionError?
     /// The photo open in the editor.
     private(set) var openPhoto: PhotoRecord.ID?
+    /// Called before the editor asks for its first render.
+    @ObservationIgnored var photoWillOpen: (() -> Void)?
     package nonisolated let folder: URL
     private let importer: OriginalImporter
     package let renderService: RenderService
@@ -37,6 +39,7 @@ public final class PhotoStore {
     }
 
     func open(_ photo: PhotoRecord) {
+        photoWillOpen?()
         openPhoto = photo.id
         renderService.open(url(for: photo))
     }
