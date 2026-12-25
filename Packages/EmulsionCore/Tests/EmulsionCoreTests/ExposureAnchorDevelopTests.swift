@@ -121,6 +121,28 @@ struct ExposureAnchorDevelopTests {
         }
     }
 
+    enum GainTableDamage: CaseIterable { case noPoints, morePointsThanStored, emptyTables, gainsNotNumbers }
+
+    /// A failed anchor measurement is an error, so it must not refuse a file that develops without measuring. Apple
+    /// itself refuses the first three (macOS 27.2).
+    @Test(arguments: GainTableDamage.allCases)
+    func measuringRefusesNoFileThatDevelopsWithoutIt(_ damage: GainTableDamage) throws {
+        var data = RAWDevelopChart.dng(
+            .linearRGB, chart: Self.chart, baselineStops: Self.fortyEightBaselineStops, profile: Self.fortyEight)
+        // 2 × 2 points, then their spacing of 1.0 (the layout `SyntheticDNG` writes); the gains start 64 bytes in.
+        let start = try #require(data.firstRange(of: Data([2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F]))).lowerBound
+        switch damage {
+        case .noPoints: data.replaceSubrange(start..<start + 8, with: Data(count: 8))
+        case .morePointsThanStored: data[start + 1] = 0x10
+        case .emptyTables: data.replaceSubrange(start + 40..<start + 44, with: Data(count: 4))
+        case .gainsNotNumbers: data.replaceSubrange(start + 64..<start + 96, with: Data(repeating: 0xFF, count: 32))
+        }
+        let edge = CGFloat(Self.chart.width / 2)
+        let unmeasured = try? Self.developer.develop(data, maxDimension: edge, anchor: .none)
+        let measured = try? Self.developer.develop(data, maxDimension: edge)
+        #expect((measured == nil) == (unmeasured == nil))
+    }
+
     @Test func displayReferredPhotosHaveNoAnchor() throws {
         let data = try RAWDevelopTests.renderer.export(SceneFixtures.flat(0.18, width: 64, height: 64), format: .jpeg)
         #expect(try Self.developer.develop(data).exposureAnchorStops == 0)

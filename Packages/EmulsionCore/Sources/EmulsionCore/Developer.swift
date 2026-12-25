@@ -112,7 +112,7 @@ public struct Developer {
     func develop(
         _ data: Data, maxDimension: CGFloat?, whiteBalance: CameraWhiteBalance? = nil, anchor: ExposureAnchor.Choice
     ) throws -> Negative {
-        if let decoder = rawDecoder(data, maxDimension: maxDimension, anchor: anchor) {
+        if let decoder = try rawDecoder(data, maxDimension: maxDimension, anchor: anchor) {
             return try decoder.negative(whiteBalance: whiteBalance)
         }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
@@ -135,20 +135,20 @@ public struct Developer {
     /// The decoder of a RAW file, kept by the caller to develop it again at other white balances
     /// without decoding it again; nil when `data` isn't RAW. `develop` is one `negative` of a
     /// decoder, so both give the same pixels (a preview that measures its anchor: within the
-    /// draft tolerance). `maxDimension` and `exposureAnchorStops` as in `develop`.
-    public func rawDecoder(_ data: Data, maxDimension: CGFloat? = nil, exposureAnchorStops: Double? = nil) -> RAWDecoder? {
+    /// draft tolerance). `maxDimension` and `exposureAnchorStops` as in `develop`. Throws when measuring the anchor fails.
+    public func rawDecoder(_ data: Data, maxDimension: CGFloat? = nil, exposureAnchorStops: Double? = nil) throws -> RAWDecoder? {
         if exposureAnchorStops != nil || maxDimension == nil {
-            return rawDecoder(data, maxDimension: maxDimension, anchor: Self.anchorChoice(exposureAnchorStops))
+            return try rawDecoder(data, maxDimension: maxDimension, anchor: Self.anchorChoice(exposureAnchorStops))
         }
         // A preview decoder that measured its anchor stays out of draft mode (switching it on
         // decodes the file again) and renders every develop from the full-size decode: 3 to 4
         // times slower per white balance step on 12 MP (Mac, MOV-137). So one decoder measures
         // and a second, in draft mode, is kept.
-        guard let measured = rawDecoder(data, maxDimension: ExposureAnchor.thumbnailLongEdge, anchor: .measured) else { return nil }
-        return rawDecoder(data, maxDimension: maxDimension, anchor: .known(stops: measured.exposureAnchorStops))
+        guard let measured = try rawDecoder(data, maxDimension: ExposureAnchor.thumbnailLongEdge, anchor: .measured) else { return nil }
+        return try rawDecoder(data, maxDimension: maxDimension, anchor: .known(stops: measured.exposureAnchorStops))
     }
 
-    func rawDecoder(_ data: Data, maxDimension: CGFloat?, anchor: ExposureAnchor.Choice) -> RAWDecoder? {
+    func rawDecoder(_ data: Data, maxDimension: CGFloat?, anchor: ExposureAnchor.Choice) throws -> RAWDecoder? {
         guard let raw = Self.rawFilter(data) else { return nil }
         Self.bypassAppleRendering(raw)
         var anchorStops = 0.0
@@ -159,7 +159,7 @@ public struct Developer {
         // non-DNG RAW, where Apple's boost is its own look curve rather than the file's profile.
         case .measured where raw.isLocalToneMapSupported:
             Self.applyPreviewScale(raw, maxDimension: ExposureAnchor.thumbnailLongEdge, allowsDraftMode: false)
-            anchorStops = ExposureAnchor.stops(of: raw, context: context)
+            anchorStops = try ExposureAnchor.stops(of: raw, context: context)
             measuresAnchor = true
         case .known(let stops):
             anchorStops = stops
