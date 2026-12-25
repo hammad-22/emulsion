@@ -11,7 +11,7 @@ struct PhotoEditor: View {
     @Binding var strip: Bool
     let open: (PhotoRecord) -> Void
     @Environment(\.scenePhase) private var scenePhase
-    let export: (Renderer.ExportFormat) -> Void
+    let export: (PhotoExport) -> Void
     @State private var comparison = Comparison.edit
     @State private var zoom = 1.0
     let exporting: Bool
@@ -27,6 +27,9 @@ struct PhotoEditor: View {
     private enum Comparison { case edit, original, both }
 
     private var index: Int { frames.firstIndex { $0.id == session.photo.id } ?? 0 }
+
+    /// Only RAW photos, which have an as-shot white balance, with a film look have a negative.
+    private var hasNegative: Bool { session.asShotWhiteBalance != nil && session.adjustments.process == .film }
 
     private var preview: Adjustments {
         guard let audition else { return session.adjustments }
@@ -85,6 +88,10 @@ struct PhotoEditor: View {
                 Menu("Export", systemImage: "square.and.arrow.up") {
                     Button("Export JPEG…") { export(.jpeg) }.keyboardShortcut("e")
                     Button("Export HEIC…") { export(.heic) }
+                    Section("For Grading") {
+                        Button("Export Negative (DPX)…") { export(.negative) }
+                        Button("Export Print LUT…") { export(.printLUT) }
+                    }.disabled(!hasNegative)
                 }.disabled(exporting)
             }
         }

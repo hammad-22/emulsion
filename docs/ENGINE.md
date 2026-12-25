@@ -270,7 +270,7 @@ A colorist can take the film process apart where a lab does: `Renderer.negativeD
 
 The test limits on the largest difference are 2 inside the layers' gamut, 6 outside it, and past code 1023 5 (16 for the warm lamp). Full-size exports of the two CC0 photos (12 and 50 MP), decoded and put through the LUT by ffmpeg, match the direct print to a mean of 0.14–0.16 and a largest of 0.68. The standard stock's negative of 18% gray lands on codes 474 / 515 / 481 (R / G / B), near the 470 published for a normal negative in red and blue and half a stop denser in green.
 
-Not checked yet: nobody has opened the files in a grading tool (ffmpeg is the only other software that has read them). No app has a control for this yet; the Mac app will get one (MOV-71).
+Not checked yet: nobody has opened the files in a grading tool (ffmpeg is the only other software that has read them). The Mac app's Export menu writes both files; the iOS app doesn't.
 
 ### Lab tuning (MOV-179)
 - **What:** `LabTuning`, an experimental per-render value for the internal lab build only: `Renderer.render(_:_:intent:tuning:)`. It is never stored in `Adjustments`, a `Recipe` or the library, and the digicam process ignores it. Its files (`LabTuning`, `PrintGrainTuning`, `HalationTuning`, `Halation+Tuning`, `Kernels+LabGrain`, `Renderer+LabViews`, `Adjustments+Lab`, kernels `printGrainLab` and `labDifference`) are separate so the lab can be removed whole.
