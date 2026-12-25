@@ -5,9 +5,12 @@ final class ExportUITests: XCTestCase {
     func testShareSheetSavesThePhotoToFiles() throws {
         let app = try XCUIApplication.launchSampleLibrary()
         emptyLibraryAfterwards(app)
+        keepScreenshot(app, named: "Export 0 Library")
         app.openFirstPhoto()
 
         app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Share…"].waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "Export 0 More menu")
         app.buttons["Share…"].tap()
 
         let saveToFiles = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
