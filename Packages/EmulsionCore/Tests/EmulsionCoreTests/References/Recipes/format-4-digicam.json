@@ -1,0 +1,24 @@
+{
+  "adjustments" : {
+    "backing" : "remJet",
+    "color" : 0,
+    "exposure" : 0.5,
+    "grain" : 0.75,
+    "halation" : 0.4,
+    "highlightEnergyStops" : 0,
+    "highlights" : 0,
+    "lightLeak" : 0,
+    "lightLeakVariation" : 0,
+    "ratingStops" : 0,
+    "scanToning" : 0,
+    "shadows" : 0,
+    "stock" : "standard",
+    "tint" : 0,
+    "warmth" : 0.2
+  },
+  "engineModel" : "emulsion-digicam-v1",
+  "formatVersion" : 4,
+  "id" : "C1F0B7D2-3E58-4A9C-A6D4-52E7908B1C05",
+  "name" : "Party",
+  "summary" : ""
+}
