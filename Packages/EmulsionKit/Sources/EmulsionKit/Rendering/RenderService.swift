@@ -433,15 +433,22 @@ public actor RenderService {
     }
 
     /// Full-resolution develop and encode, look baked in. Runs on this actor, so its full-size RAW
-    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". The lab build passes its
-    /// `tuning` and its settings as the Exif user `comment`, the only metadata written (MOV-179).
+    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". Keeps the
+    /// original's capture date and camera data, and its location only with `includeLocation` (MOV-91). The lab
+    /// build passes its `tuning` and its settings as the Exif user `comment` (MOV-179).
     public func export(
-        _ url: URL, _ adjustments: Adjustments, format: Renderer.ExportFormat, tuning: LabTuning = .approved, comment: String? = nil
+        _ url: URL,
+        _ adjustments: Adjustments,
+        format: Renderer.ExportFormat,
+        tuning: LabTuning = .approved,
+        comment: String? = nil,
+        includeLocation: Bool = false
     ) throws -> Data {
         let negative = try fullSizeNegative(url, adjustments)
         return try engine().export(
             engine().render(negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
-            format: format, comment: comment)
+            format: format, comment: comment,
+            metadata: ExportMetadata(contentsOf: url, includingLocation: includeLocation))
     }
 
     /// The full-resolution simulated negative as a Cineon log DPX (`Renderer.negativeDPX`, MOV-183).
