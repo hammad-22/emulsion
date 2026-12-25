@@ -20,14 +20,16 @@ enum ExposureAnchor {
 
     /// Needs Apple's rendering bypassed and draft mode off; `context` must cache intermediates.
     static func stops(of raw: CIRAWFilter, context: CIContext) throws -> Double {
-        defer { context.clearCaches() }
+        defer {
+            raw.localToneMapAmount = 0
+            raw.boostAmount = 0
+            context.clearCaches()
+        }
         let linear = try pixels(raw.outputImage, context: context)
         // Only these two: changing boostShadowAmount or contrastAmount too forces a new decode.
         raw.localToneMapAmount = 1
         raw.boostAmount = 1
         let profile = try pixels(raw.outputImage, context: context)
-        raw.localToneMapAmount = 0
-        raw.boostAmount = 0
         guard linear.count == profile.count else { throw EmulsionError.renderFailed }
         return stops(linear: linear, profile: profile)
     }

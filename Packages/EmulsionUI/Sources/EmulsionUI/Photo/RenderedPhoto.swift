@@ -146,7 +146,7 @@ public struct RenderedPhoto: View {
         } catch is CancellationError {
         } catch {
             failed = image == nil
-            retry.renderFailed(startedAt: activation)
+            retry.renderFailed(ticket, startedAt: activation)
         }
     }
 
@@ -156,7 +156,7 @@ public struct RenderedPhoto: View {
         guard isShown else { return false }
         image = frame
         failed = false
-        retry.renderSucceeded()
+        retry.renderShown(ticket)
         return true
     }
 

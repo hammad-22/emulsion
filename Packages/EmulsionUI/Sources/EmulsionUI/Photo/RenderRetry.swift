@@ -4,18 +4,25 @@ struct RenderRetry {
     private(set) var attempt = 0
     /// Read when a render starts, to tell `renderFailed` whether the app came back meanwhile.
     private(set) var activations = 0
-    private var isWaiting = false
+    /// Tickets are `RenderOrder`'s: higher is newer.
+    private var failedTicket: Int?
+    private var shownTicket = 0
 
     mutating func appBecameActive() {
         activations += 1
-        guard isWaiting else { return }
-        isWaiting = false
+        guard failedTicket != nil else { return }
+        failedTicket = nil
         attempt += 1
     }
 
-    mutating func renderFailed(startedAt activation: Int) {
-        if activation < activations { attempt += 1 } else { isWaiting = true }
+    mutating func renderFailed(_ ticket: Int, startedAt activation: Int) {
+        guard ticket >= shownTicket else { return }
+        if activation < activations { attempt += 1 } else { failedTicket = max(ticket, failedTicket ?? 0) }
     }
 
-    mutating func renderSucceeded() { isWaiting = false }
+    /// An older frame shown after a newer render failed still leaves that one to retry.
+    mutating func renderShown(_ ticket: Int) {
+        shownTicket = max(ticket, shownTicket)
+        if let failedTicket, ticket >= failedTicket { self.failedTicket = nil }
+    }
 }
