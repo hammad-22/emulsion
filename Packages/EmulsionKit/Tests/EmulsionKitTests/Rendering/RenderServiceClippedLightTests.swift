@@ -61,9 +61,9 @@ extension RenderServiceTests {
 
         // The glow the estimate adds (the render less the same render without it) moves to the export's, which develops
         // at full size and measures its own light. Measured (red excess over JPEG noise, codes summed): editor 850,
-        // export 1086, the light held from as shot 10920. The remaining gap is the preview's against the export's at
-        // this white balance (a service that measured at 3000 K first renders the same editor image); as shot they
-        // agree within 5% (1582, 1656).
+        // export 1086, the light held from as shot 10920. The remaining gap is the export's JPEG coding on this small
+        // sum: at this size the editor develops the export's pixels, and before coding the two agree within 0.1% (MOV-190;
+        // `PreviewExportGlowTests` compares a resized preview, uncoded).
         var plain = warm
         plain.highlightEnergyStops = 0
         let editorGlow = try await Self.glow(service.image(url, plain, maxDimension: 1024), refined.image)

@@ -13,4 +13,13 @@ public enum FilmStockChoice: String, Codable, CaseIterable, Sendable {
         case .tungsten: FilmLook.tungstenStock
         }
     }
+
+    /// The lamp energy (`Adjustments.highlightEnergyStops`) of this stock without its backing; artistic, the owner's pick
+    /// for the night looks (docs/DECISIONS.md, 16 Nov 2026).
+    var unbackedLampEnergyStops: Double {
+        switch self {
+        case .standard: 8.8
+        case .tungsten: 9.25
+        }
+    }
 }

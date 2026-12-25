@@ -7,7 +7,7 @@ extension FilmModel {
     /// and the widths are folded into the printing-density rows and the widths passed as
     /// reciprocals, so the kernel computes printingDensity · negativeDyeAmount without dividing. The
     /// film kernels take the scene and glow samplers before these and, after them,
-    /// `relativeArguments` (`filmSystemRelative` only) and `Halation.kernelArguments(for: self, …)`.
+    /// `relativeArguments` (the relative kernels only) and `Halation.kernelArguments(for: self, …)`.
     func kernelArguments(lights: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1) -> [CIVector] {
         let total = printerLights + lights
         let toeRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeToeWidth)
@@ -35,7 +35,7 @@ extension FilmModel {
     /// The rows of the inverse layer sensitivity, which carry a change of layer exposure back to light.
     var inverseSensitivityRows: [CIVector] { CIVector.rows(of: inverseSensitivity) }
 
-    /// The arguments `filmSystemRelative` takes after `kernelArguments`: the soft ends and the
+    /// The arguments the relative kernels take after `kernelArguments`: the soft ends and the
     /// calibrated printer lights the zero-edit print is made with.
     var relativeArguments: [CIVector] { [softEnds.vector, CIVector(printerLights, w: 0)] }
 }

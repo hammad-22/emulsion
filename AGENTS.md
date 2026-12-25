@@ -13,15 +13,16 @@ iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolc
 
 ## Layout
 - `Packages/EmulsionCore/`: the engine package. Every look decision lives here.
-  - `Sources/EmulsionCore/`: film math (`FilmModel`), input transforms (`ColorSpaces`), develop (`Developer`; `RAWDecoder` keeps one RAW file's decoder alive for white balance changes; `DNGColorMetadata` reads a DNG's color calibration tags for diagnostics, and no render path reads it), render graph and export (`Renderer`), stock files (`Resources/Stocks/*.json`, loaded through `FilmStock`; the default is `FilmLook.stock`, the tungsten stock `FilmLook.tungstenStock`, chosen per edit by `FilmStockChoice`), texture constants (`FilmLook`), kernel argument packing (`FilmModel+Kernel`). The non-film digicam process (`Adjustments.process`, docs/ENGINE.md "Non-film looks"): `Renderer+Digicam`, `DigicamModel` (Swift mirror), `DigicamLook` (constants).
+  - `Sources/EmulsionCore/`: film math (`FilmModel`), input transforms (`ColorSpaces`), develop (`Developer`; `RAWDecoder` keeps one RAW file's decoder alive for white balance changes; `DNGColorMetadata` reads a DNG's color calibration tags for diagnostics, and no render path reads it), render graph and export (`Renderer`), stock files (`Resources/Stocks/*.json`, loaded through `FilmStock`; the default is `FilmLook.stock`, the tungsten stock `FilmLook.tungstenStock`, chosen per edit by `FilmStockChoice`), texture constants (`FilmLook`), kernel argument packing (`FilmModel+Kernel`), film-scan files (`DPXImage`, `ADXEncoding`; not rendered yet, MOV-215). The non-film digicam process (`Adjustments.process`, docs/ENGINE.md "Non-film looks"): `Renderer+Digicam`, `DigicamModel` (Swift mirror), `DigicamLook` (constants).
   - `Kernels/`: GPU kernels, `Emulsion.ci.metal` (film) and `Digicam.ci.metal` (digicam), linked into one metallib; must match the Swift mirrors. Compiled `.metallib`s are checked in under `Resources/Kernels/`.
   - `Sources/EmulsionFixtures/`: synthetic test images. `Tests/`: the test suite, with visual regression goldens in `Tests/EmulsionCoreTests/Goldens/` and frozen CC0 photos in `Scenes/`.
   - `Sources/EmulsionFit/` + `Sources/emulsion-fit/`: offline stock fitting (`emulsion-fit` CLI: manifest and reference-data loader and checks, bounded least squares, negative-curve fit). `Sources/EmulsionFit/Resources/StockData/<stock>/` holds the provenance manifests and the fitted stock files (`negative-fit.stock.json`; parameters and provenance only; the engine loads its bundled copies in `Resources/Stocks/`). The traced curve CSVs are not in the repo (`docs/DECISIONS.md`, 12 Nov 2026): they are local reference data, pinned by SHA-256 in the manifests; never commit them. Not a library product, so no app can link it. The tracing tools are in `Tools/stock-digitizing/`.
+  - `Sources/EmulsionMeasure/` + `Sources/emulsion-measure/`: offline measurement of film scans against renders (`emulsion-measure` CLI, `docs/MEASURING.md`). Not a library product either.
 - `Packages/EmulsionKit/`: shared app logic for iOS and Mac (library, `RenderService`, camera capture, editor controls, settings, export, sample photos). No UI.
 - `Packages/EmulsionUI/`: shared SwiftUI components (rendered photo, sliders, photo import).
 - `Apps/iOS/`: the iOS app (`Emulsion.xcodeproj`, sources in `Emulsion/`, UI walkthrough in `EmulsionUITests/`). Opens on the camera; the library and editor are behind it. The `Emulsion Lab` scheme builds an experimental copy that installs beside it (`Apps/iOS/AGENTS.md`, "Lab build").
 - `Apps/macOS/`: minimal native Mac shell on the same packages (`Emulsion.xcodeproj`); library, edit and compare.
-- `Tools/`: `build-kernels.sh` rebuilds the metallibs; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references and `halation-kernel/` derives the halation profile and tabulates the engine's kernel (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
+- `Tools/`: `build-kernels.sh` rebuilds the metallibs; `build-slot.sh` queues builds across sessions; `make-sample-photos.swift` regenerates the bundled sample photos; `color-references/` generates the colour-science test references and `halation-kernel/` derives the halation profile and tabulates the engine's kernel (offline Python, never shipped); `review-renders.sh` renders full-resolution before/after look reviews from local CC0 samples.
 
 ## Commands
 Run these yourself to verify every change. A change isn't done until they pass.
@@ -40,8 +41,11 @@ sh Tools/build-kernels.sh                                    # after any .metal 
 Tools/review-renders.sh [base-ref]                           # full-resolution before/after of the local CC0 samples for look reviews
 (cd Packages/EmulsionCore && swift run emulsion-fit dyes --stock <id> --out <dir>)  # dye set + printing density (MOV-88; local standards tables, `--standards`)
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
+(cd Packages/EmulsionCore && swift run -c release emulsion-measure --reference <dir> --render <dir> --out <dir>)  # grain, halation and color gap, scans vs renders (docs/MEASURING.md); keep scans and reports outside the repo
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
+python3 -I Tools/agent-evals/run.py                          # after changing agent instructions: commit first; uses Claude usage
 ```
+**Several sessions share this Mac:** run builds, test suites and `xcodebuild` through `Tools/build-slot.sh` (e.g. `(cd Packages/EmulsionKit && ../../Tools/build-slot.sh swift test)`), which waits for one of a few machine-wide slots. Run it in the background, since the wait counts toward a command's time limit, and do other work until your tool reports that it finished; never sit in a `sleep` or `until` loop watching a log.
 Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing. Local spectra for `SpectralLibrary` (MOV-208: public-domain or CC0 reflectances such as USGS v7, owner-measured lamps; never committed) load from `EMULSION_SPECTRAL_LIBRARY`, else `spectral-library` beside the tracings, through its SHA-256 and licence manifest.
 
 ## The Apple way
@@ -160,4 +164,6 @@ Keep it under 200 lines: specific, true, no duplicates. Delete rules that no lon
 - **Formatting** is whatever `swift format` produces. Don't hand-format against it.
 
 ## Owner preferences
-Short answers that lead with the result. Plain language: explain jargon. Ask before outward-facing actions.
+- **Keep chat replies to the owner under 100 words**, however much you read to get there: the answer first, then at most three short points. Leave out file paths, constants and history unless asked; offer the detail in one line instead. Reports, PR descriptions and docs may be longer, and so may a plan the owner asks for: it names every hard rule that applies to the work.
+- Plain language: explain jargon.
+- Ask before outward-facing actions.

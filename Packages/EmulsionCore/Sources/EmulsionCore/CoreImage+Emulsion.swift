@@ -24,6 +24,15 @@ extension CIImage {
         transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)).insertingIntermediate(cache: true)
     }
 
+    /// Scaled bilinearly to fill `target`, its edges held; for images already smooth at the target's pixels.
+    func stretched(to target: CGRect) -> CIImage {
+        clampedToExtent().transformed(
+            by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+                .concatenating(CGAffineTransform(scaleX: target.width / extent.width, y: target.height / extent.height))
+                .concatenating(CGAffineTransform(translationX: target.minX, y: target.minY))
+        ).cropped(to: target)
+    }
+
     func lanczosScaled(by scale: CGFloat) -> CIImage {
         applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
     }
