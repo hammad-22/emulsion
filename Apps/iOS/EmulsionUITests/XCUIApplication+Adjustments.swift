@@ -15,7 +15,8 @@ extension XCUIApplication {
     @MainActor
     @discardableResult
     func showAdjustments() -> XCUIElement {
-        if buttons["Adjust"].exists { buttons["Adjust"].tap() }
+        let toggle = buttons.matching(NSPredicate(format: "label IN {'Adjust', 'Hide Adjustments'}")).firstMatch
+        if toggle.waitForExistence(timeout: 5), toggle.label == "Adjust" { toggle.tap() }
         let exposure = ruler("Exposure")
         XCTAssertTrue(exposure.waitForExistence(timeout: 5))
         return exposure
@@ -46,9 +47,12 @@ extension XCUIElement {
     /// rises upward, elsewhere it rises leftward.
     @MainActor
     func scrub(bySteps steps: Int) {
-        let half = CGFloat(steps) * Self.pointsPerStep / 2
-        let center = coordinate(withNormalizedOffset: Self.scaleCenter)
-        center.withOffset(rulerOffset(along: half)).press(forDuration: 0.05, thenDragTo: center.withOffset(rulerOffset(along: -half)))
+        let travel = CGFloat(steps) * Self.pointsPerStep
+        // Starts on the scale however short the ruler is; the drag may end past it.
+        let reach = max(frame.width, frame.height) / 4
+        let start = coordinate(withNormalizedOffset: Self.scaleCenter)
+            .withOffset(rulerOffset(along: max(-reach, min(reach, travel / 2))))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(rulerOffset(along: -travel)))
     }
 
     /// Drags almost square to a ruler's scale, as a scroll that starts on it does.
