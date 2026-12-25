@@ -35,3 +35,8 @@ enum PhotoExport {
         }
     }
 }
+
+extension EditSession {
+    /// Only RAW photos, which have an as-shot white balance, with a film look have a negative.
+    var hasNegative: Bool { asShotWhiteBalance != nil && adjustments.process == .film }
+}

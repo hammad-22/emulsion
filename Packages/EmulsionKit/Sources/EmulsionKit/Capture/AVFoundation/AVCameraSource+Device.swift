@@ -58,7 +58,7 @@
         private func recover(from code: AVError.Code?) {
             logger.error("Capture session runtime error \(code?.rawValue ?? 0)")
             guard !sessionObservers.isEmpty else { return }
-            if code == .mediaServicesWereReset, !session.isRunning { session.startRunning() }
+            if code == .mediaServicesWereReset, !session.isRunning { session.startRunningBesideOtherApps() }
             if !session.isRunning { eventDelivery.yield(.failed) }
         }
 
