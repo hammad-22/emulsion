@@ -84,7 +84,7 @@ struct PrintGrainTests {
     @Test(arguments: [0.35, 1.0], cpuCopyTunings)
     func kernelMatchesItsCPUCopy(amount: Double, tuning: PrintGrainTuning) throws {
         let (width, height, seed) = (48, 24, 4_000_123.0)
-        var rng = SplitMix(state: 11)
+        var rng = SplitMix64(seed: 11)
         let colors = (0..<(width * height)).map { _ in
             SIMD3<Float>(
                 Float.random(in: 0.002...1, using: &rng), Float.random(in: 0.002...1, using: &rng), Float.random(in: 0.002...1, using: &rng)
