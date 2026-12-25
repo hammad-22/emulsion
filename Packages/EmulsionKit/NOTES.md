@@ -336,6 +336,8 @@ it can't fail.
 
 - The file is developed when the share sheet asks for it, not when it opens, so opening the sheet costs nothing and the
   file has the latest edit. Save to Files is the share sheet's own action.
+- The iPhone share sheet is a popover underneath, so its `ShareLink` must sit in a menu or button of ours, not in the
+  toolbar's `.secondaryAction` overflow, which crashed it.
 
 ## Lab
 
