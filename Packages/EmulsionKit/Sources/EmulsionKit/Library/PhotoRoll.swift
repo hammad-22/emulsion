@@ -24,11 +24,13 @@ public struct PhotoRoll: Identifiable, Equatable, Sendable {
         id = first.id
     }
 
-    /// The looks its frames wear, in frame order. Exposure is ignored: it is set frame by frame when printing a roll.
+    /// The looks its frames wear, in frame order. A frame that matches none exactly
+    /// is matched without its exposure, which is set frame by frame when printing a roll.
     public func looks(among recipes: [Recipe]) -> [Recipe] {
         var worn: [Recipe] = []
         for frame in frames {
-            guard let look = recipes.first(where: { $0.matchesIgnoringExposure(frame.photo.adjustments) }),
+            let edit = frame.photo.adjustments
+            guard let look = recipes.first(where: { $0.matches(edit) }) ?? recipes.first(where: { $0.matchesIgnoringExposure(edit) }),
                 !worn.contains(where: { $0.id == look.id })
             else { continue }
             worn.append(look)

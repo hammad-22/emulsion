@@ -65,4 +65,12 @@ struct PhotoRollTests {
         let roll = try #require(PhotoRoll.rolls(of: photos).first)
         #expect(roll.looks(among: CuratedLooks.recipes) == [warm, everyday])
     }
+
+    @Test func aLookThatDiffersOnlyInExposureIsNamedWhenItMatchesExactly() throws {
+        var bright = Adjustments()
+        bright.exposure = 1
+        let saved = try Recipe(name: "Bright Day", adjustments: bright)
+        let roll = try #require(PhotoRoll.rolls(of: [photo(at: 0, bright)]).first)
+        #expect(roll.looks(among: CuratedLooks.recipes + [saved]) == [saved])
+    }
 }

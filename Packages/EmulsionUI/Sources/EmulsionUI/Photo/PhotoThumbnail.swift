@@ -16,7 +16,7 @@ public struct PhotoThumbnail: View {
     public var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .overlay { RenderedPhoto(url: url, adjustments: adjustments, contentMode: contentMode) }
+            .overlay { RenderedPhoto(url: url, adjustments: adjustments, contentMode: contentMode, isThumbnail: true) }
             .clipped()
             .contentShape(.rect)
     }

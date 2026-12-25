@@ -270,11 +270,7 @@ private struct PhotoCell: View {
         } label: {
             VStack(spacing: FilmLabLayout.hairline) {
                 thumbnail
-                if let frameNumber {
-                    Text(frameNumber, format: .number)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                if let frameNumber { caption(frameNumber) }
             }
             .contentShape(.rect)
         }
@@ -298,13 +294,28 @@ private struct PhotoCell: View {
                     Rectangle().strokeBorder(Color.primary, lineWidth: FilmLabLayout.hairline)
                 }
             }
-            .overlay { if isSelected { Color.white.opacity(Self.selectedWash) } }
+            .overlay { if isSelected && frameNumber == nil { Color.white.opacity(Self.selectedWash) } }
+            .opacity(isSelected && frameNumber != nil ? 1 - Self.selectedWash : 1)
             .overlay(alignment: .bottomTrailing) {
-                if selection.isActive { SelectionBadge(isSelected: isSelected) }
+                if selection.isActive && frameNumber == nil { SelectionBadge(isSelected: isSelected) }
             }
             #if LAB
                 .labCaptureTag(photo.id)
             #endif
+    }
+
+    /// Carries the selection mark: a whole frame leaves blank space in its corner, where `SelectionBadge` can't be seen.
+    private func caption(_ frameNumber: Int) -> some View {
+        HStack(spacing: FilmLabLayout.hairline) {
+            Text(frameNumber, format: .number)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            if selection.isActive {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(.tint)
+            }
+        }
+        .font(.caption)
     }
 
     private var spokenDetails: Text {
