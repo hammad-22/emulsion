@@ -15,41 +15,66 @@ enum LookMatchingMetrics {
 
     private static let d65WhitePoint = ColorMath.xyz(InputColorSpace.displayP3.primaries.white)
 
-    /// Ottosson (2020) OKLab M1 (CIE XYZ D65 → LMS) and M2 (LMS^(1/3) → OKLab).
-    private static let oklabM1 = simd_double3x3(rows: [
-        SIMD3(0.8189330101, 0.3618667424, -0.1288597137),
-        SIMD3(0.0329845436, 0.9293118715, 0.0361456387),
-        SIMD3(0.0482003018, 0.2643662691, 0.6338517070),
+    /// Linear Display P3 → linear sRGB, the space the kernels' OKLab (`toLab` in `Emulsion.ci.metal`) starts from.
+    private static let linearSRGBFromLinearP3: simd_double3x3 = {
+        let srgb = InputColorSpace.rec709.primaries
+        return ColorMath.rgbToXYZ(srgb.r, srgb.g, srgb.b, white: srgb.white).inverse * xyzFromLinearP3
+    }()
+
+    /// Ottosson (2020) OKLab from linear sRGB, the matrices the kernels use: M1 (linear sRGB → LMS) and M2
+    /// (cube-root LMS → OKLab).
+    private static let oklabLMSFromLinearSRGB = simd_double3x3(rows: [
+        SIMD3(0.4122214708, 0.5363325363, 0.0514459929),
+        SIMD3(0.2119034982, 0.6806995451, 0.1073969566),
+        SIMD3(0.0883024619, 0.2817188376, 0.6299787005),
     ])
-    private static let oklabM2 = simd_double3x3(rows: [
+    private static let oklabFromLMSCubeRoot = simd_double3x3(rows: [
         SIMD3(0.2104542553, 0.7936177850, -0.0040720468),
         SIMD3(1.9779984951, -2.4285922050, 0.4505937099),
         SIMD3(0.0259040371, 0.7827717662, -0.8086757660),
     ])
+    private static let oklabLMSFromLinearP3 = oklabLMSFromLinearSRGB * linearSRGBFromLinearP3
 
-    /// ITU-R BT.2124 / BT.2100 XYZ (D65) → ICtCp LMS matrix (with 4% crosstalk per BT.2124 Annex 1).
-    private static let ictcpLMSFromXYZ = simd_double3x3(rows: [
-        SIMD3(0.3592832590121217, 0.6976051147779502, -0.0358915932320290),
-        SIMD3(-0.1920808463704993, 1.1004767970374321, 0.0753748658519118),
-        SIMD3(0.0070797844607479, 0.0748396662186362, 0.8433265453898765),
-    ])
+    /// ITU-R BT.2124 Annex 1 step 1 (BT.2100 Table 7): display-referred linear BT.2100 RGB → LMS.
+    private static let ictcpLMSFromBT2100 =
+        simd_double3x3(rows: [SIMD3(1688, 2146, 262), SIMD3(683, 2951, 462), SIMD3(99, 309, 3688)]) * (1.0 / 4096)
+    /// CIE XYZ → ICtCp LMS: BT.2124 Annex 2 conversion 1 (XYZ → BT.2100 RGB) folded into step 1.
+    private static let ictcpLMSFromXYZ: simd_double3x3 = {
+        let p = InputColorSpace.hlgRec2020.primaries
+        return ictcpLMSFromBT2100 * ColorMath.rgbToXYZ(p.r, p.g, p.b, white: p.white).inverse
+    }()
 
-    /// ITU-R BT.2100 PQ inverse EOTF constants (ST 2084).
+    /// ITU-R BT.2124 Annex 1 step 2: the BT.2100 PQ inverse EOTF (SMPTE ST 2084).
     private static let pqM1 = 2610.0 / 16384.0
-    private static let pqM2 = 2523.0 / 32.0
+    private static let pqM2 = 2523.0 / 4096.0 * 128.0
     private static let pqC1 = 3424.0 / 4096.0
-    private static let pqC2 = 2413.0 / 128.0
-    private static let pqC3 = 2392.0 / 128.0
-    private static let sdrReferencePeakNits = 100.0
-    private static let pqPeakNits = 10_000.0
+    private static let pqC2 = 2413.0 / 4096.0 * 32.0
+    private static let pqC3 = 2392.0 / 4096.0 * 32.0
+    private static let pqPeakLuminance = 10_000.0
+    /// ΔE_ITP = 1 is a just-noticeable difference in the most sensitive adaptation state (BT.2124 Annex 1).
+    private static let itpJustNoticeableScale = 720.0
+    /// Luminance of linear 1.0, cd/m²: BT.2035's SDR reference white, which BT.2124 Annex 2 (conversion 5) uses.
+    /// Scene-referred values need a nominal display luminance for ΔE_ITP (BT.2124 Annex 3).
+    static let sdrWhiteLuminance = 100.0
 
     // MARK: - Color spaces
 
+    /// OKLab from linear Display P3, as the kernels compute it (`toLab(fromP3(p))`): no clamping, so out-of-gamut
+    /// light keeps its hue.
     static func oklab(fromLinearP3 rgb: SIMD3<Double>) -> SIMD3<Double> {
-        let xyz = xyzFromLinearP3 * simd_max(rgb, .zero)
-        let lms = oklabM1 * xyz
-        let lmsPrime = SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))
-        return oklabM2 * lmsPrime
+        let lms = oklabLMSFromLinearP3 * rgb
+        return oklabFromLMSCubeRoot * SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))
+    }
+
+    /// Linear Display P3 from OKLab (inverse of `oklab(fromLinearP3:)`).
+    static func linearP3(fromOKLab lab: SIMD3<Double>) -> SIMD3<Double> {
+        let lmsCubeRoot = oklabFromLMSCubeRoot.inverse * lab
+        return oklabLMSFromLinearP3.inverse * (lmsCubeRoot * lmsCubeRoot * lmsCubeRoot)
+    }
+
+    /// OKLab from CIE XYZ (D65, Y = 1), for checking against Ottosson's published XYZ examples.
+    static func oklab(fromXYZ xyz: SIMD3<Double>) -> SIMD3<Double> {
+        oklab(fromLinearP3: xyzFromLinearP3.inverse * xyz)
     }
 
     static func cieLab(fromLinearP3 rgb: SIMD3<Double>) -> SIMD3<Double> {
@@ -65,24 +90,24 @@ enum LookMatchingMetrics {
         return SIMD3(116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
     }
 
-    /// ITU-R BT.2124 ITP coordinates from linear Display P3 (referenced to `peakNits`, default 100 cd/m² SDR white).
-    static func itp(fromLinearP3 rgb: SIMD3<Double>, peakNits: Double = sdrReferencePeakNits) -> SIMD3<Double> {
-        let xyz = xyzFromLinearP3 * simd_max(rgb, .zero)
+    /// ITU-R BT.2124 Annex 1 ITP (steps 1–4) from absolute CIE XYZ in cd/m².
+    static func itp(fromXYZ xyz: SIMD3<Double>) -> SIMD3<Double> {
+        // The PQ curve is defined for non-negative light only.
         let lms = simd_max(ictcpLMSFromXYZ * xyz, .zero)
-        let scale = peakNits / pqPeakNits
-        func pqEncode(_ y: Double) -> Double {
-            let yn = max(0, y * scale)
-            let yp = pow(yn, pqM1)
-            return pow((pqC1 + pqC2 * yp) / (1.0 + pqC3 * yp), pqM2)
+        func pq(_ luminance: Double) -> Double {
+            let y = pow(luminance / pqPeakLuminance, pqM1)
+            return pow((pqC1 + pqC2 * y) / (1.0 + pqC3 * y), pqM2)
         }
-        let lp = pqEncode(lms.x)
-        let mp = pqEncode(lms.y)
-        let sp = pqEncode(lms.z)
-        let intensity = 0.5 * (lp + mp)
-        // ITU-R BT.2100 / BT.2124 PQ ICtCp chroma matrix (not HLG).
-        let ct = (6610.0 / 4096.0) * lp - (13613.0 / 4096.0) * mp + (7003.0 / 4096.0) * sp
-        let cp = (17933.0 / 4096.0) * lp - (17390.0 / 4096.0) * mp - (543.0 / 4096.0) * sp
+        let (l, m, s) = (pq(lms.x), pq(lms.y), pq(lms.z))
+        let intensity = 0.5 * l + 0.5 * m
+        let ct = (6610.0 * l - 13613.0 * m + 7003.0 * s) / 4096.0
+        let cp = (17933.0 * l - 17390.0 * m - 543.0 * s) / 4096.0
         return SIMD3(intensity, 0.5 * ct, cp)
+    }
+
+    /// ITU-R BT.2124 ITP from linear Display P3, with linear 1.0 shown at `whiteLuminance` cd/m².
+    static func itp(fromLinearP3 rgb: SIMD3<Double>, whiteLuminance: Double = sdrWhiteLuminance) -> SIMD3<Double> {
+        itp(fromXYZ: xyzFromLinearP3 * rgb * whiteLuminance)
     }
 
     /// Relative luminance Y (CIE XYZ D65) from linear Display P3.
@@ -90,53 +115,16 @@ enum LookMatchingMetrics {
         (xyzFromLinearP3 * simd_max(rgb, .zero)).y
     }
 
-    /// OKLab → linear Display P3 (inverse of `oklab(fromLinearP3:)`).
-    static func linearP3(fromOKLab lab: SIMD3<Double>) -> SIMD3<Double> {
-        let lmsPrime = oklabM2.inverse * lab
-        let lms = SIMD3(
-            lmsPrime.x * lmsPrime.x * lmsPrime.x,
-            lmsPrime.y * lmsPrime.y * lmsPrime.y,
-            lmsPrime.z * lmsPrime.z * lmsPrime.z
-        )
-        let xyz = oklabM1.inverse * lms
-        return xyzFromLinearP3.inverse * xyz
-    }
-
-    /// Swift mirror of `Emulsion.ci.metal` `fitP3`: compresses OKLab chroma above 85% of the Display P3 boundary.
-    static func fitP3(_ linearP3: SIMD3<Double>) -> SIMD3<Double> {
-        var lab = oklab(fromLinearP3: linearP3)
-        lab.x = min(1.0, max(0.0, lab.x))
-        let chroma = hypot(lab.y, lab.z)
-        if chroma < 1e-6 {
-            let gray = lab.x * lab.x * lab.x
-            return SIMD3(repeating: gray)
-        }
-        let axis = SIMD2(lab.y, lab.z) / chroma
-        var lo = 0.0
-        var hi = 0.5
-        for _ in 0..<16 {
-            let mid = 0.5 * (lo + hi)
-            let p3 = Self.linearP3(fromOKLab: SIMD3(lab.x, axis.x * mid, axis.y * mid))
-            if p3.min() >= -1e-5 && p3.max() <= 1.00001 { lo = mid } else { hi = mid }
-        }
-        let cb = max(lo, 1e-6)
-        let d = compressDistance(chroma / cb, threshold: 0.85, limit: 1.35, power: 1.2)
-        let compressed = Self.linearP3(fromOKLab: SIMD3(lab.x, axis.x * min(d, 1.0) * cb, axis.y * min(d, 1.0) * cb))
-        return simd_clamp(compressed, .zero, SIMD3(repeating: 1.0))
-    }
-
-    private static func compressDistance(_ d: Double, threshold: Double, limit: Double, power: Double) -> Double {
-        if d < threshold { return d }
-        let s = (limit - threshold) / pow(pow((1.0 - threshold) / (limit - threshold), -power) - 1.0, 1.0 / power)
-        let n = (d - threshold) / s
-        return threshold + s * n / pow(1.0 + pow(n, power), 1.0 / power)
-    }
-
     // MARK: - Paired perceptual differences
 
-    /// ITU-R BT.2124 ΔE_ITP between two linear Display P3 colors.
-    static func deltaEITP(linearP3 a: SIMD3<Double>, _ b: SIMD3<Double>, peakNits: Double = sdrReferencePeakNits) -> Double {
-        720.0 * simd_length(itp(fromLinearP3: a, peakNits: peakNits) - itp(fromLinearP3: b, peakNits: peakNits))
+    /// ITU-R BT.2124 Annex 1 step 5: ΔE_ITP between two ITP colors.
+    static func deltaEITP(itp a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        itpJustNoticeableScale * simd_length(a - b)
+    }
+
+    /// ITU-R BT.2124 ΔE_ITP between two linear Display P3 colors shown with 1.0 at `whiteLuminance` cd/m².
+    static func deltaEITP(linearP3 a: SIMD3<Double>, _ b: SIMD3<Double>, whiteLuminance: Double = sdrWhiteLuminance) -> Double {
+        deltaEITP(itp: itp(fromLinearP3: a, whiteLuminance: whiteLuminance), itp(fromLinearP3: b, whiteLuminance: whiteLuminance))
     }
 
     /// CIEDE2000 (Sharma, Wu & Dalal 2005) between two CIE L*a*b* colors.
@@ -216,7 +204,7 @@ enum LookMatchingMetrics {
 
     // MARK: - Unpaired distribution metrics
 
-    /// Deterministic OKLab Sliced Wasserstein Distance (Heitz 2021), invariant to pixel order.
+    /// Deterministic OKLab sliced Wasserstein distance (Heitz et al. 2021, with W1 per slice), invariant to pixel order.
     /// Returns `nil` when either distribution is empty or contains non-finite channels.
     static func slicedWassersteinOKLab(
         linearP3 a: [SIMD3<Double>],
@@ -266,7 +254,7 @@ enum LookMatchingMetrics {
     }
 
     /// Exact 1D W1 distance ∫ |F_A(x) - F_B(x)| dx between two sorted empirical distributions (exact for any N, M).
-    private static func wasserstein1D(sortedA: [Double], sortedB: [Double]) -> Double {
+    static func wasserstein1D(sortedA: [Double], sortedB: [Double]) -> Double {
         let n = sortedA.count
         let m = sortedB.count
         if n == m {
@@ -313,8 +301,8 @@ enum LookMatchingMetrics {
         return sorted[lo] + frac * (sorted[hi] - sorted[lo])
     }
 
-    /// Deterministic 64-bit PRNG (SplitMix64, Steele et al. 2014) for reproducible SWD slice directions.
-    private struct SplitMix64 {
+    /// Deterministic 64-bit PRNG (SplitMix64, Steele, Lea & Flood 2014) for reproducible SWD slice directions.
+    struct SplitMix64 {
         var state: UInt64
         init(seed: UInt64) { self.state = seed }
 

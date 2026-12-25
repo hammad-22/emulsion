@@ -5,28 +5,18 @@ import simd
 /// Compact parametric film recipe for synthetic look-matching recovery benchmarks (MOV-209).
 struct LookMatchingRecipe: Codable, Sendable, Equatable {
     let exposureStops: Double
-    let printerLights: [Double]
+    /// Printer lights, log10 (as `FilmModel.render` takes them).
+    let printerLights: SIMD3<Double>
     let saturation: Double
 
     init(exposureStops: Double = 0, printerLights: SIMD3<Double> = .zero, saturation: Double = 1) {
-        self.exposureStops = exposureStops
-        self.printerLights = [printerLights.x, printerLights.y, printerLights.z]
-        self.saturation = saturation
+        (self.exposureStops, self.printerLights, self.saturation) = (exposureStops, printerLights, saturation)
     }
 
-    var printerLightsVector: SIMD3<Double> {
-        SIMD3(
-            printerLights.count > 0 ? printerLights[0] : 0,
-            printerLights.count > 1 ? printerLights[1] : 0,
-            printerLights.count > 2 ? printerLights[2] : 0
-        )
-    }
-
+    /// The displayed print of one scene color, as the film kernel renders it (`LookMatchingRenderTests`).
     func apply(to sceneLinearP3: SIMD3<Double>, model: FilmModel) -> SIMD3<Double> {
         let exposed = sceneLinearP3 * pow(2.0, exposureStops)
-        let rendered = model.render(exposed, lights: printerLightsVector, saturation: saturation)
-        // Mirror the kernel's output gamut compression (`fitP3`) so saturated / bright-neon scenes match real renders.
-        return LookMatchingMetrics.fitP3(rendered)
+        return OutputGamut.fitP3(model.render(exposed, lights: printerLights, saturation: saturation))
     }
 }
 
@@ -34,7 +24,7 @@ struct LookMatchingRecipe: Codable, Sendable, Equatable {
 struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
     enum SceneCategory: String, CaseIterable, Codable, Sendable {
         case neutralAndSnow = "neutral-and-snow"
-        case monkSkinTones = "monk-skin-tones"
+        case skinTones = "skin-tones"
         case foliage = "foliage"
         case brightNeon = "bright-neon"
     }
@@ -80,13 +70,13 @@ struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
         ]
         for c in categories {
             lines.append(
-                String(
-                    format: "| %@ | %d | %.5f | %.5f | %.3f | %.3f | %.3f | %.3f |",
-                    c.category.rawValue, c.sampleCount,
-                    c.oklabSWD, c.luminanceQuantileL1,
-                    c.meanDeltaE00, c.maxDeltaE00,
-                    c.meanDeltaEITP, c.maxDeltaEITP
-                )
+                "| \(c.category.rawValue) "
+                    + String(
+                        format: "| %d | %.5f | %.5f | %.3f | %.3f | %.3f | %.3f |",
+                        c.sampleCount, c.oklabSWD, c.luminanceQuantileL1,
+                        c.meanDeltaE00, c.maxDeltaE00,
+                        c.meanDeltaEITP, c.maxDeltaEITP
+                    )
             )
         }
         return lines.joined(separator: "\n") + "\n"
@@ -95,7 +85,8 @@ struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
 
 /// Disjoint train / held-out synthetic scene palettes and evaluation runner for MOV-209 & MOV-210.
 enum LookMatchingBenchmark {
-    /// Held-out scene-linear Display P3 samples covering neutral/snow, Monk Skin Tones (1–10), foliage, and bright neon.
+    /// Held-out scene-linear Display P3 samples covering neutral/snow, light-to-deep skin, foliage, and bright neon.
+    /// Synthetic and illustrative: chosen by hand, not measured.
     /// Kept disjoint from `fittingScenes` so look fitters are evaluated on unseen content.
     static let heldOutScenes: [LookMatchingEvaluationReport.SceneCategory: [SIMD3<Double>]] = [
         .neutralAndSnow: [
@@ -106,8 +97,9 @@ enum LookMatchingBenchmark {
             SIMD3(0.88, 0.90, 0.94),  // sunlit snow highlight
             SIMD3(1.60, 1.65, 1.72),  // bright snow over diffuse white
         ],
-        .monkSkinTones: [
-            // Ten-step Monk Skin Tone luminance/chroma span in scene-linear Display P3 (lightest MST-1 to deepest MST-10).
+        .skinTones: [
+            // A ten-step light-to-deep skin ramp (scene Y ≈ 0.58 down to 0.03). Not the published Monk Skin Tone
+            // swatches, and it stops short of their lightest steps: illustrative only.
             SIMD3(0.68, 0.56, 0.47),
             SIMD3(0.60, 0.47, 0.37),
             SIMD3(0.52, 0.39, 0.29),
