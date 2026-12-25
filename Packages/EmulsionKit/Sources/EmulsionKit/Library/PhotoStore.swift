@@ -8,6 +8,8 @@ public final class PhotoStore {
     public private(set) var photos: [PhotoRecord] = []
     /// A problem no caller could be told about directly; set it to nil once shown.
     public var lastError: EmulsionError?
+    /// The photo open in the editor.
+    private(set) var openPhoto: PhotoRecord.ID?
     package nonisolated let folder: URL
     private let importer: OriginalImporter
     package let renderService: RenderService
@@ -32,6 +34,16 @@ public final class PhotoStore {
 
     public convenience init() {
         self.init(folder: StoredFileName.appFolderURL, renderService: .shared)
+    }
+
+    func open(_ photo: PhotoRecord) {
+        openPhoto = photo.id
+        renderService.open(url(for: photo))
+    }
+
+    func close(_ photo: PhotoRecord) {
+        if openPhoto == photo.id { openPhoto = nil }
+        renderService.close(url(for: photo))
     }
 
     init(folder: URL, renderService: RenderService, importer: OriginalImporter = OriginalImporter()) {

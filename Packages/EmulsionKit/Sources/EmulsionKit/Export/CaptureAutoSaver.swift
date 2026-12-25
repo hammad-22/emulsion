@@ -37,12 +37,14 @@ public final class CaptureAutoSaver {
 
     /// Call when the app comes to the foreground; also saves what an earlier launch left.
     public func resume() {
+        store.renderService.setInBackground(false)
         isPaused = false
         saveNext()
     }
 
     /// Call when the app goes to the background, where iOS refuses GPU work.
     public func pause() {
+        store.renderService.setInBackground(true)
         isPaused = true
         guard let developing else { return }
         if settings.autoSave { settings.capturesToSave.insert(developing, at: 0) }
@@ -52,11 +54,21 @@ public final class CaptureAutoSaver {
     private func saveNext() {
         guard work == nil else { return }
         work = Task {
+            // Before the first export takes the render service, so the camera never waits for one to start.
+            try? await store.renderService.prepareViewfinder()
             while !isPaused, !settings.capturesToSave.isEmpty {
+                await untilNoPhotoIsOpen()
+                guard !isPaused, !settings.capturesToSave.isEmpty else { continue }
                 await save(settings.capturesToSave.removeFirst())
             }
             work = nil
         }
+    }
+
+    /// An export would hold up the editor's preview.
+    private func untilNoPhotoIsOpen() async {
+        let store = store
+        for await isFree in Observations({ store.openPhoto == nil }) where isFree { break }
     }
 
     private func save(_ id: PhotoRecord.ID) async {
@@ -77,7 +89,11 @@ public final class CaptureAutoSaver {
             guard developing == id else { return }
             developing = nil
             guard settings.autoSave, store.photo(id) != nil else { return }
-            try await addToPhotos(developed.get(), photo.created)
+            let data = try developed.get()
+            // Back in line until Photos has it, in case the app is ended first.
+            settings.capturesToSave.insert(id, at: 0)
+            defer { settings.capturesToSave.removeAll { $0 == id } }
+            try await addToPhotos(data, photo.created)
         } catch PhotoLibrarySaver.Failure.denied {
             settings.turnOffAutoSave()
             errorMessage = PhotoLibrarySaver.Failure.denied.localizedDescription
