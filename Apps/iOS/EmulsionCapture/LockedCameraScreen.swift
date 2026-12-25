@@ -16,17 +16,16 @@ struct LockedCameraScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let camera {
-                CameraContent(model: camera.model, transition: libraryTransition, openLibrary: openApp, openLatestPhoto: openApp)
-                    .libraryErrorAlert(camera.store)
+                CameraContent(
+                    model: camera.model, showsLibrary: false, transition: libraryTransition, openLibrary: openApp, openLatestPhoto: openApp
+                )
                     .environment(camera.store)
                     .environment(camera.settings)
                     .environment(camera.savedLooks)
             }
         }
-        // iOS ends the extension unless its camera answers the hardware buttons.
-        .onCameraCaptureEvent { event in
-            if event.phase == .ended { Task { await camera?.model.capture() } }
-        }
+        // iOS ends the extension unless something answers the hardware buttons, so this does while the camera can't.
+        .onCameraCaptureEvent(isEnabled: !cameraAnswersButtons) { _ in }
         .environment(\.colorScheme, .dark)
         .tint(.white)
         .task {
@@ -39,6 +38,12 @@ struct LockedCameraScreen: View {
         .onDisappear {
             Task { [camera] in await camera?.model.stop() }
         }
+    }
+
+    /// Matches when `CameraContent` takes the presses.
+    private var cameraAnswersButtons: Bool {
+        guard let camera else { return false }
+        return camera.model.handlesHardwareShutter && camera.store.lastError == nil
     }
 
     /// The system asks the person to unlock first; staying locked leaves the camera open.

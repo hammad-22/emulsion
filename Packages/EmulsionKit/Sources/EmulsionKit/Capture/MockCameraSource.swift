@@ -21,6 +21,7 @@ public actor MockCameraSource: CameraSource {
     private var camera = MockCameraSource.rearCamera
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
+    private let exposureGate: CaptureGate?
     private let canned: CannedCapture?
     private let darkFramesFail: Bool
     /// Dark frames that never arrive in time, as a capture whose completion never fires; and the wait for them: nil waits
@@ -82,6 +83,7 @@ public actor MockCameraSource: CameraSource {
         rawFormats: [RAWFormat] = RAWFormat.allCases, failingFormats: Set<RAWFormat> = [], captureGate: CaptureGate? = nil,
         flashModes: [CameraFlashMode] = CameraFlashMode.allCases, automaticallyDeliversFrames: Bool = true,
         canned: CannedCapture? = nil, darkFramesFail: Bool = false, darkFramesHang: Bool = false, darkFrameTimeout: Duration? = nil,
+        exposureGate: CaptureGate? = nil,
         frontCameras: [CameraIdentity] = [frontCamera], camerasWithoutRAW: Set<CameraIdentity> = []
     ) {
         self.startError = startError
@@ -92,6 +94,7 @@ public actor MockCameraSource: CameraSource {
         self.camerasWithoutRAW = camerasWithoutRAW
         cameras = [Self.rearCamera] + frontCameras
         self.captureGate = captureGate
+        self.exposureGate = exposureGate
         self.flashModes = flashModes
         self.automaticallyDeliversFrames = automaticallyDeliversFrames
         self.canned = canned
@@ -175,7 +178,11 @@ public actor MockCameraSource: CameraSource {
         isRunning ? simulatedExposure : nil
     }
 
-    public func changeExposure(_ change: CameraExposure.Change) throws(CameraError) -> CameraCapabilities {
+    public func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities {
+        if let exposureGate {
+            exposureGate.started.yield()
+            for await _ in exposureGate.release { break }
+        }
         let exposure = simulatedExposure
         guard exposure.accepts(change) else { throw .unavailable }
         switch change {
