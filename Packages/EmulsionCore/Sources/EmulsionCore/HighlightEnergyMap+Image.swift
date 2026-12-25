@@ -32,6 +32,21 @@ extension HighlightEnergyMap {
         }
     }
 
+    /// Halation adds light where the darkest frame saturated too. Not for a gain map: `Halation.saturatedLiftStops` was
+    /// measured over dark frames' ceilings, far above a gain map's headroom.
+    var liftsSaturatedLight: Bool { source == .darkFrame && hasLowerBounds }
+
+    /// The light the darkest frame missed, relative to the clip level (opaque), scaled over `extent` as `image(over:)`:
+    /// each cell's light × its lower-bound share × (2^`Halation.saturatedLiftStops` − 1) (`Halation.saturatedLift`), so 0
+    /// in measured and in unmatched cells. Clamped so half float stays finite; `Halation.maxTrueLight` caps the sum.
+    func saturatedLiftImage(over extent: CGRect) -> CIImage {
+        let most = Halation.maxTrueLight
+        let cells = image.premultiplyingAlpha().settingAlphaOne(in: image.extent)
+            .lightScaled(by: exp2(Halation.saturatedLiftStops) - 1)
+            .applyingFilter("CIColorClamp", parameters: ["inputMaxComponents": CIVector(x: most, y: most, z: most, w: 1)])
+        return scaled(cells, over: extent)
+    }
+
     private func scaled(_ cells: CIImage, over extent: CGRect) -> CIImage {
         let scaleX = extent.width / CGFloat(imageWidth) * CGFloat(block)
         let scaleY = extent.height / CGFloat(imageHeight) * CGFloat(block)
@@ -77,5 +92,17 @@ extension HighlightEnergyMap {
         let lower = min(Int(position), previewRamp.count - 2)
         let t = position - Double(lower)
         return previewRamp[lower] * (1 - t) + previewRamp[lower + 1] * t
+    }
+}
+
+extension CIImage {
+    /// An opaque image's rgb times `factor`.
+    func lightScaled(by factor: Double) -> CIImage {
+        applyingFilter(
+            "CIColorMatrix",
+            parameters: [
+                "inputRVector": CIVector(x: factor, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: factor, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: factor, w: 0),
+            ])
     }
 }
