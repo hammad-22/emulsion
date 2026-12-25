@@ -203,6 +203,18 @@ struct PaperPrintTests {
         #expect(given.dyeCurves == .singlePass && given.dyeCurvesChosenBy == .commandLine)
     }
 
+    @Test func onlyPaperMayDrawDensityFallingPastItsMaximum() throws {
+        let paper = try Self.paper(.singlePass)
+        let falling = try Self.chart(
+            .characteristic, ["log_exposure_lux_s", "red", "green", "blue"], x: [0, 5, 10], Array(repeating: [0, 3, 1.5], count: 3))
+        func falls(_ filmType: StockManifest.FilmType) -> Bool {
+            StockDataAudit.findings(for: Self.stock("t", filmType, [falling, paper.spectralSensitivity, paper.spectralDyeDensity]))
+                .contains { $0.contains("falls to") }
+        }
+        #expect(falls(.printFilm))
+        #expect(!falls(.reflectionPaper))
+    }
+
     @Test func paperPrintingDensityFollowsThePapersOwnSensitivity() throws {
         let printing = try Self.report(Self.paper(.singlePass)).negative
         let engine = try #require(printing.conversions.engine)

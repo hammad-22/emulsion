@@ -43,7 +43,7 @@ points from the page's top left, and each curve's `path` is its position among t
 nothing about which curve it is: check the overlay against the chart's labels. Tests:
 `python -I Tools/stock-digitizing/test_vector_charts.py`.
 
-The paper's manifest is not in `StockData`: it has no second tracing for `compare_tracings.py`. It is kept
+The paper's manifest is not in `StockData` (`"bundled": false`, so `--manifests` skips it): it has no second tracing for `compare_tracings.py`. It is kept
 beside its CSVs; for `emulsion-fit paper --manifests`, put it in one folder with the negative's.
 
 ## Cross-check and proof plots

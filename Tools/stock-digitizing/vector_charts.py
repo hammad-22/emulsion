@@ -16,7 +16,8 @@ BEZIER_STEPS = 16  # chords per cubic segment; the segments are a few nm or 0.05
 STRAIGHT = 0.01  # pt: how far a stroke may stray and still be horizontal or vertical
 TICK_REACH = 0.5  # pt: how far a tick may lie from its configured place
 OVERLAY_DPI = 288
-COLOURS = [(220, 30, 30), (20, 160, 40), (30, 70, 230)]
+MIN_TICK = 2.0  # pt: the shortest stroke that counts as a tick or frame line
+COLOURS = [(220, 30, 30), (20, 160, 40), (30, 70, 230), (200, 0, 200), (0, 160, 160)]
 
 
 class VectorChartError(RuntimeError):
@@ -55,8 +56,11 @@ def flatten(path):
         i += 1 + count
         if command == "M":
             start = numbers[0]
-            if i < len(tokens):  # cairo ends a closed path with a bare M back to its start
-                points.append(start)
+            if i == len(tokens):  # cairo ends a closed path with a bare M back to its start
+                break
+            if points:
+                raise VectorChartError("a path drawn in several pieces isn't supported")
+            points.append(start)
         elif command == "L":
             points.append(numbers[0])
         elif command == "C":
@@ -69,17 +73,20 @@ def flatten(path):
 
 
 def straight_positions(paths, axis):
-    """Positions along `axis` (0 = x, 1 = y) of every straight stroke running across it."""
+    """Positions along `axis` (0 = x, 1 = y) of every straight stroke running across it, long enough to be a tick."""
     positions = []
     for points, _ in paths:
         for a, b in zip(points, points[1:]):
-            if abs(a[axis] - b[axis]) < STRAIGHT < abs(a[1 - axis] - b[1 - axis]):
+            if abs(a[axis] - b[axis]) < STRAIGHT and abs(a[1 - axis] - b[1 - axis]) >= MIN_TICK:
                 positions.append((a[axis] + b[axis]) / 2)
     return np.array(positions)
 
 
 def calibrate(paths, axis, ticks):
-    """The straight-line fit from points to data over the drawn ticks, as `digitize.calibrate` returns it."""
+    """The straight-line fit from points to data over the drawn ticks, as `digitize.calibrate` returns it.
+
+    `paths` must leave out the curves, whose flat stretches could pass for ticks.
+    """
     drawn = straight_positions(paths, axis)
     anchors = []
     for guess, value in ticks:
@@ -109,7 +116,9 @@ def page_svg(pdf, page):
 
 def read_curves(paths, chart):
     """Each curve's data points, ascending in x, with the axis calibrations."""
-    x_cal, y_cal = (calibrate(paths, axis, chart[key]["ticks"]) for axis, key in ((0, "xAxis"), (1, "yAxis")))
+    curve_paths = {curve["path"] for curve in chart["curves"].values()}
+    axes = [path for index, path in enumerate(paths) if index not in curve_paths]
+    x_cal, y_cal = (calibrate(axes, axis, chart[key]["ticks"]) for axis, key in ((0, "xAxis"), (1, "yAxis")))
     curves = {}
     for name, curve in chart["curves"].items():
         points, width = paths[curve["path"]]
@@ -125,6 +134,8 @@ def draw_overlay(pdf, page, curves, path):
     """The page with each curve read drawn over it in color."""
     from PIL import Image, ImageDraw
 
+    if len(curves) > len(COLOURS):
+        raise VectorChartError(f"{len(curves)} curves but only {len(COLOURS)} overlay colors")
     subprocess.run(
         ["pdftocairo", "-png", "-singlefile", "-r", str(OVERLAY_DPI), "-f", str(page), "-l", str(page), str(pdf), str(path.with_suffix(""))],
         check=True,

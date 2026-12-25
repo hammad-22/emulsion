@@ -528,6 +528,8 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 - **Status A residuals** of the fitted curves (`reflectionAboveBase`): RMS 0.006 / 0.003 / 0.004, max
   0.018 / 0.008 / 0.014 D. Per-channel engine form: neutrals within 0.023 / 0.016 / 0.003 D, colors
   within 0.07 / 0.08 / 0.02 D.
+- **Falling shoulder**: the sheet draws red falling 0.02 D past its maximum. The fitted curves only rise, so
+  they can't follow it, and `emulsion-fit check` allows it on paper.
 - **r_s** can't exceed 0.00175 on this sheet: its highest density is 2.756.
 - **Check**: a separate SciPy version of the reflection model, with its own dye inversion, reads the
   report's dye amounts back to the chart within 0.0014 D.
@@ -621,7 +623,7 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
   to three decimals, and the digitizer resamples onto grid points up to half a pixel beyond the traced
   ends), and characteristic curves that never fall by more than one chart pixel of density below their
   running maximum: a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
-  2383 chart).
+  2383 chart). Reflection papers are exempt: E-4070 draws red falling past its maximum.
 
 # Tests (EmulsionCoreTests, EmulsionFitTests)
 

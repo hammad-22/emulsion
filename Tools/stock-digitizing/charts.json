@@ -647,6 +647,7 @@
     },
     {
       "id": "ra4-paper-e4070",
+      "bundled": false,
       "filmType": "reflectionPaper",
       "pdf": "e4070.pdf",
       "revisionText": "KODAK Publication No. E-4070 Revised 12-17",

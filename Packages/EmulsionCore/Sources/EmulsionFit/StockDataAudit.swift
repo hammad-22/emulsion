@@ -8,7 +8,9 @@ enum StockDataAudit {
     static let rangeRounding = 0.0005
 
     static func findings(for stock: DigitizedStock) -> [String] {
-        stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + falling(stock.characteristic)
+        // A paper sheet may really draw its density falling past the maximum (E-4070, red).
+        let falling = stock.manifest.filmType == .reflectionPaper ? [] : falling(stock.characteristic)
+        return stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + falling
     }
 
     static func offGrid(_ chart: DigitizedChart) -> [String] {

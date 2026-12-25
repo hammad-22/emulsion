@@ -924,7 +924,8 @@ def main():
             "popplerVersion": poppler,
             "tracedOn": stock.get("tracedOn", config["tracedOn"]),
         }
-        for directory in (out_dir, args.manifests and args.manifests / stock["id"]):
+        bundled = args.manifests and stock.get("bundled", True)
+        for directory in (out_dir, bundled and args.manifests / stock["id"]):
             if directory:
                 directory.mkdir(parents=True, exist_ok=True)
                 (directory / "manifest.json").write_text(to_json(manifest))

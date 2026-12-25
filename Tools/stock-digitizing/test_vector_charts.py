@@ -49,7 +49,20 @@ class VectorChartTests(unittest.TestCase):
 
     def test_a_path_that_is_not_a_curve_is_an_error(self):
         with self.assertRaisesRegex(vector.VectorChartError, "left to right"):
-            vector.read_curves(self.paths, chart(path=0))
+            backwards = (self.paths[2][0][::-1], 1.0)
+            vector.read_curves([*self.paths, backwards], chart(path=3))
+
+    def test_a_curve_in_several_pieces_is_an_error(self):
+        with self.assertRaisesRegex(vector.VectorChartError, "several pieces"):
+            vector.flatten("M 0 0 L 10 5 M 50 5 L 60 9")
+
+    def test_a_flat_stretch_of_a_curve_is_not_a_tick(self):
+        flat = (np.array([[100.0, 140.0], [150.0, 140.0]]), 1.0)
+        short = (np.array([[100.0, 140.0], [101.0, 140.0]]), 1.0)
+        with_flat = {**chart(), "curves": {"red": {"path": 2}, "green": {"path": 3}}}
+        with_flat["yAxis"] = {"ticks": [[150, 0.0], [140, 0.2], [50, 2.0]]}
+        with self.assertRaisesRegex(vector.VectorChartError, "no tick"):
+            vector.read_curves([*self.paths, flat, short], with_flat)
 
     def test_unsupported_path_commands_are_errors(self):
         with self.assertRaisesRegex(vector.VectorChartError, "unsupported"):
