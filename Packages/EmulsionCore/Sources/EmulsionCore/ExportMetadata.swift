@@ -80,7 +80,9 @@ public struct ExportMetadata {
         let options = hint.map { [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return (nil, [:]) }
         let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
-        return (type, CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:])
+        // The primary image is the one Core Image develops; in a HEIC it needn't be the first.
+        let primary = CGImageSourceGetPrimaryImageIndex(source)
+        return (type, CGImageSourceCopyPropertiesAtIndex(source, primary, nil) as? [String: Any] ?? [:])
     }
 
     init(sourceProperties: [String: Any], includingLocation: Bool) {

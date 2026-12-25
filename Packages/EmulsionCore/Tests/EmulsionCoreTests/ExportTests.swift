@@ -148,6 +148,26 @@ import UniformTypeIdentifiers
         #expect(exif[kCGImagePropertyExifOffsetTimeOriginal as String] as? String == "-05:00")
     }
 
+    /// The develop decodes the primary image, so its date is the one to keep.
+    @Test func heicFilesUseTheirPrimaryImage() throws {
+        let scene = try #require(CIContext().createCGImage(Self.image, from: Self.image.extent))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 2, nil))
+        for date in ["2001:01:01 00:00:00", "2026:11:16 14:30:05"] {
+            let exif = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date]]
+            CGImageDestinationAddImage(destination, scene, exif as CFDictionary)
+        }
+        #expect(CGImageDestinationFinalize(destination))
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).heic")
+        try Self.markingSecondImagePrimary(data as Data).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let metadata = ExportMetadata(contentsOf: file, includingLocation: false)
+
+        let exif = metadata.imageProperties[kCGImagePropertyExifDictionary as String] as? [String: Any]
+        #expect(exif?[kCGImagePropertyExifDateTimeOriginal as String] as? String == "2026:11:16 14:30:05")
+    }
+
     @Test func unreadableFilesHaveNoMetadata() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
         try Data("not an image".utf8).write(to: file)
@@ -156,6 +176,19 @@ import UniformTypeIdentifiers
         #expect(ExportMetadata(contentsOf: file, includingLocation: true).imageProperties.isEmpty)
         let missing = URL(filePath: "/nonexistent/emulsion-missing.jpg")
         #expect(ExportMetadata(contentsOf: missing, includingLocation: true).imageProperties.isEmpty)
+    }
+
+    /// ImageIO always writes the first image as primary, so this edits the item ID in the file's `pitm` box
+    /// (ISO/IEC 14496-12: a version byte, 3 flag bytes, then a 16-bit ID).
+    private static func markingSecondImagePrimary(_ heic: Data) throws -> Data {
+        var file = heic
+        let box = try #require(file.range(of: Data("pitm".utf8)))
+        for item in UInt8(1)...16 {
+            file[box.upperBound + 5] = item
+            let source = try #require(CGImageSourceCreateWithData(file as CFData, nil))
+            if CGImageSourceGetPrimaryImageIndex(source) == 1 { return file }
+        }
+        throw CocoaError(.coderInvalidValue)
     }
 
     /// The camera file developed, rendered and exported with its own metadata, read back through ImageIO.
