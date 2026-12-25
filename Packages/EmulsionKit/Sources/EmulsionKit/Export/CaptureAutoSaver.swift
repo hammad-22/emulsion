@@ -37,14 +37,12 @@ public final class CaptureAutoSaver {
 
     /// Call when the app comes to the foreground; also saves what an earlier launch left.
     public func resume() {
-        store.renderService.setInBackground(false)
         isPaused = false
         saveNext()
     }
 
     /// Call when the app goes to the background, where iOS refuses GPU work.
     public func pause() {
-        store.renderService.setInBackground(true)
         isPaused = true
         guard let developing else { return }
         if settings.autoSave { settings.capturesToSave.insert(developing, at: 0) }

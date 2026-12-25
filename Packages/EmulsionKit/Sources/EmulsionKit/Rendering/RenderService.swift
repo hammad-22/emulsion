@@ -410,7 +410,12 @@ public actor RenderService {
 
     /// Loads the renderer and samples the viewfinder's preview inverse, so the first frame
     /// doesn't wait for either.
-    public func prepareViewfinder() throws {
+    /// Off the actor once that's done, so returning to the camera doesn't wait for an export.
+    public nonisolated func prepareViewfinder() async throws {
+        if viewfinderRenderer.withLock({ $0 == nil }) { try await makeViewfinderRenderer() }
+    }
+
+    private func makeViewfinderRenderer() throws {
         let renderer = try engine()
         let pixel = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
         _ = renderer.developer.viewfinderNegative(from: pixel)

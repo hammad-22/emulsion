@@ -137,6 +137,46 @@ struct CaptureAutoSaverTests {
         await saver.work?.value
     }
 
+    /// iOS can end the app while Photos is still adding the file.
+    @Test func aCaptureStaysInTheStoredLineUntilPhotosHasIt() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let adding = AsyncStream.makeStream(of: Void.self)
+        let finish = AsyncStream.makeStream(of: Void.self)
+        let saver = CaptureAutoSaver(store: library.store, settings: library.settings) { _, _ in
+            adding.continuation.yield()
+            for await _ in finish.stream { break }
+        }
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        saver.add(photo.id)
+        for await _ in adding.stream { break }
+        #expect(library.reopenedSettings().capturesToSave == [photo.id])
+
+        finish.continuation.finish()
+        await saver.work?.value
+        #expect(library.reopenedSettings().capturesToSave.isEmpty)
+    }
+
+    @Test func capturesWaitWhileAPhotoIsOpenInTheEditor() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        library.store.open(photo)
+        saver.add(photo.id)
+        // Longer than this small photo takes to develop and add.
+        try await Task.sleep(for: .seconds(1))
+        #expect(library.settings.capturesToSave == [photo.id])
+        #expect(await album.added.isEmpty)
+
+        library.store.close(photo)
+        await saver.work?.value
+        #expect(await album.added.count == 1)
+    }
+
     @Test func aDeletedCaptureIsSkipped() async throws {
         let library = TestLibrary()
         library.settings.autoSave = true

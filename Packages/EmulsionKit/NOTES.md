@@ -359,7 +359,9 @@ it can't fail.
 - iOS refuses GPU work in the background, so `pause()` puts the photo being developed back in line and its render is
   discarded; `resume()` develops it again, also after a relaunch (`AppSettings.capturesToSave`).
 - A photo leaves the stored line before it is developed: if a full-size develop ends the app (memory), the next launch
-  skips it instead of failing the same way. That photo is then only in Emulsion's library.
+  skips it instead of failing the same way. That photo is then only in Emulsion's library. Once developed it goes back in
+  line until Photos has it, so an app ended in between adds it at the next launch; ended just after, Photos can get it twice.
+- An export holds up the editor's preview, so the line waits while a photo is open there (`PhotoStore.openPhoto`).
 - Turning the setting off drops the captures still waiting. A photo deleted while it develops is not added.
 - Photos dates each one by when it was taken (`PhotoRecord.created`), however late it develops.
 - Refused access turns the setting off, so it reports once rather than at every shot.
