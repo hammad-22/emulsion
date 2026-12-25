@@ -13,10 +13,10 @@ struct LibraryContactSheet: View {
     let title: LocalizedStringKey
     let symbol: String
     let frames: [LibraryFrame]
-    @Binding var selection: PhotoSelection
+    let selection: LibrarySelection
     @Binding var thumbnailWidth: Double
     @Binding var oldestFirst: Bool
-    let open: (PhotoRecord) -> Void
+    let open: (UUID) -> Void
     let rate: (UUID, Int) -> Void
     let delete: (Set<UUID>) -> Void
 
@@ -40,18 +40,15 @@ struct LibraryContactSheet: View {
             .sorted { oldestFirst ? $0.id < $1.id : $0.id > $1.id }
     }
 
-    private var ids: [UUID] { frames.map(\.id) }
-
-    /// The one photo Return opens.
-    private var selectedFrame: LibraryFrame? {
-        selection.ids.count == 1 ? frames.first { selection.ids.contains($0.id) } : nil
-    }
-
     var body: some View {
         ScrollViewReader { scroller in
             sheet
-                .onAppear { scroller.scrollTo(selection.anchor, anchor: .center) }
-                .onChange(of: selection.anchor) { _, anchor in scroller.scrollTo(anchor) }
+                .onAppear {
+                    if let photo = selection.photos.anchor { scroller.scrollTo(photo, anchor: .center) }
+                }
+                .onChange(of: selection.photos.anchor) { _, photo in
+                    if let photo { scroller.scrollTo(photo) }
+                }
         }
     }
 
@@ -86,16 +83,16 @@ struct LibraryContactSheet: View {
         .onKeyPress { press in
             guard press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
             switch press.key {
-            case .leftArrow: selection.move(by: -1, in: ids)
-            case .rightArrow: selection.move(by: 1, in: ids)
+            case .leftArrow: selection.photos.move(by: -1, in: selection.shown)
+            case .rightArrow: selection.photos.move(by: 1, in: selection.shown)
             case .return:
-                guard let selectedFrame else { return .ignored }
-                open(selectedFrame.photo)
+                guard let photo = selection.single else { return .ignored }
+                open(photo)
             default:
-                guard let value = Int(press.characters), PhotoRatings.range.contains(value), !selection.ids.isEmpty else {
+                guard let value = Int(press.characters), PhotoRatings.range.contains(value), !selection.photos.ids.isEmpty else {
                     return .ignored
                 }
-                for id in selection.ids { rate(id, value) }
+                for id in selection.photos.ids { rate(id, value) }
             }
             return .handled
         }
@@ -122,16 +119,16 @@ struct LibraryContactSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if selection.ids.count > 1 {
-                Text("\(selection.ids.count) Selected").foregroundStyle(.secondary)
-                Button("Delete", systemImage: "trash", role: .destructive) { delete(selection.ids) }.buttonStyle(.glass)
+            if selection.photos.ids.count > 1 {
+                Text("\(selection.photos.ids.count) Selected").foregroundStyle(.secondary)
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(selection.photos.ids) }.buttonStyle(.glass)
             }
-            if let selectedFrame {
+            if let photo = selection.single {
                 Text("0–5 Rate  ·  ↵ Open")
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Press zero through five to rate, or Return to open")
-                Button("Open Photo", systemImage: "arrow.up.right") { open(selectedFrame.photo) }
+                Button("Open Photo", systemImage: "arrow.up.right") { open(photo) }
                     .buttonStyle(.glass)
             }
         }
@@ -156,15 +153,15 @@ struct LibraryContactSheet: View {
                 spacing: Layout.frameSpacing
             ) {
                 ForEach(day.frames) { frame in
-                    LibraryFrameCard(frame: frame, isSelected: selection.ids.contains(frame.id)) {
-                        selection.click(frame.id, .init(NSEvent.modifierFlags), in: ids)
+                    LibraryFrameCard(frame: frame, isSelected: selection.photos.ids.contains(frame.id)) {
+                        selection.photos.click(frame.id, .init(NSEvent.modifierFlags), in: selection.shown)
                         sheetFocused = true
                     } open: {
-                        open(frame.photo)
+                        open(frame.id)
                     } rate: {
                         rate(frame.id, $0)
                     } delete: {
-                        delete(selection.ids.contains(frame.id) ? selection.ids : [frame.id])
+                        delete(selection.photos.ids.contains(frame.id) ? selection.photos.ids : [frame.id])
                     }
                 }
             }

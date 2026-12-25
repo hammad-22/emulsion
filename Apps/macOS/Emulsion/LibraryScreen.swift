@@ -11,7 +11,7 @@ struct LibraryScreen: View {
     @State private var exporting = false
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var collection = Collection.all
-    @State private var selection = PhotoSelection()
+    @State private var selection = LibrarySelection()
     @State private var pendingDeletion: Set<UUID> = []
     @State private var savedToPhotos = false
     @State private var thumbnailWidth = 282.0
@@ -81,8 +81,9 @@ struct LibraryScreen: View {
                     welcome
                 } else {
                     LibraryContactSheet(
-                        title: collection.title, symbol: collection.symbol, frames: frames, selection: $selection,
-                        thumbnailWidth: $thumbnailWidth, oldestFirst: $oldestFirst, open: open, rate: rate,
+                        title: collection.title, symbol: collection.symbol, frames: frames, selection: selection,
+                        thumbnailWidth: $thumbnailWidth, oldestFirst: $oldestFirst,
+                        open: { store.photo($0).map(open) }, rate: rate,
                         delete: { pendingDeletion = $0 })
                 }
             }
@@ -110,7 +111,7 @@ struct LibraryScreen: View {
             session = nil
         }
         .onChange(of: collection) { browse() }
-        .onChange(of: frames.map(\.id)) { _, shown in selection.keep(shown) }
+        .onChange(of: frames.map(\.id), initial: true) { _, shown in selection.show(shown) }
         .focusedSceneValue(\.libraryActions, actions)
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
@@ -195,7 +196,7 @@ struct LibraryScreen: View {
     private func open(_ photo: PhotoRecord) {
         guard photo.id != session?.photo.id else { return }
         session?.close()
-        selection.click(photo.id, in: frames.map(\.id))
+        selection.photos.click(photo.id, in: selection.shown)
         session = EditSession(photo: photo, store: store)
         columns = .detailOnly
     }
@@ -220,8 +221,8 @@ struct LibraryScreen: View {
             }
             actions.delete = { pendingDeletion = [session.photo.id] }
         } else {
-            if !frames.isEmpty { actions.selectAll = { selection.selectAll(frames.map(\.id)) } }
-            if !selection.ids.isEmpty { actions.delete = { pendingDeletion = selection.ids } }
+            if !frames.isEmpty { actions.selectAll = { selection.photos.selectAll(selection.shown) } }
+            if !selection.photos.ids.isEmpty { actions.delete = { pendingDeletion = selection.photos.ids } }
         }
         return actions
     }
