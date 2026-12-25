@@ -25,7 +25,8 @@ final class ThumbnailCache: @unchecked Sendable {
         images.totalCostLimit = 64 << 20  // bytes; about 60 thumbnails at 512 px
     }
 
-    /// A photo, its whole edit, its size in pixels, whether the render used the photo's measured clipped light
+    /// A photo, its whole edit, the size it is rendered at (`RenderService.previewDimension`, so cells a few pixels
+    /// apart share one render), whether the render used the photo's measured clipped light
     /// (`RenderService`, MOV-148: the same edit renders differently with it), its stored highlight energy map (MOV-158)
     /// and the lab build's tuning (nil at approved, so the main app's keys never change); nil for sizes too large to be
     /// thumbnails.
@@ -45,7 +46,7 @@ final class ThumbnailCache: @unchecked Sendable {
             guard maxDimension <= ThumbnailCache.maxDimension else { return nil }
             self.url = url
             self.adjustments = adjustments
-            pixels = Int(maxDimension.rounded(.up))
+            pixels = Int(RenderService.previewDimension(for: maxDimension))
             self.measuredClippedLight = measuredClippedLight
             self.measuredHighlights = measuredHighlights
             labTuning = tuning.isApproved ? nil : tuning
