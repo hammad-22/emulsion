@@ -386,10 +386,10 @@ have no format stability or migration.
   the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
   `pairMates` are read once at init. The session: `edit`, `groups`, `controls(for:)`, `resetToApproved`, `reseed`, `shuffleLeak`, `apply` (`LabLooks`),
-  `save(to:)` and `toggleSlot`, `holdMode`, `render` (a `LabRender`: the tuning, the comparison edit for the hold mode,
-  the view mode), `readoutText` and `copyableReadout()`, `settingsFile()` and `exportWithSettings`. `look` is one rule,
-  observed: the look last applied in the editor (`EditSession.appliedLook`, set by `apply`, cleared by `reset()`, so the
-  editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
+  `save(to:)` and `toggleSlot`, `holdMode`, `render` (a `RenderVariant`: the tuning, the comparison edit for the hold
+  mode, the isolated effect and gain), `readoutText` and `copyableReadout()`, `settingsFile()` and
+  `exportWithSettings`. `look` is one rule, observed: the look last applied in the editor (`EditSession.appliedLook`,
+  set by `apply`, cleared by `reset()`, so the editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
   left on (the sidecar's `lookID`, written by `apply` and `close()`). `reference` is that look's values.
   `settingsFile().exifComment()` is always whole JSON within `maximumCommentLength`: past it, only the tuning that
   differs from approved with the look and device, and past that a pointer to the settings file.
@@ -399,14 +399,15 @@ have no format stability or migration.
   newest 80%, so a full log isn't rewritten each append; `fileURL` to share). Lab JSON shares `LabCoding`.
 - **Shared photo views:** `RenderVariant` (EmulsionKit, engine types only: tuning, comparison edit and tuning, the
   effect isolated and its gain) is what `RenderedPhoto` renders besides the plain edit, so EmulsionUI never imports the
-  lab; `LabRender.variant` builds it (the hold mode's comparison, the view mode's effect). `RenderService.image` and
+  lab; `LabSession.render` builds it directly (MOV-196). `RenderService.image` and
   `refinableImage(_:_:maxDimension:variant:)` with nothing isolated are exactly the `tuning:` calls, so `.standard` is
-  the main app's render and cache path; with an effect, the uncached one-effect path below. The `render:` calls are thin
-  wrappers over them.
+  the main app's render and cache path; with an effect, the uncached one-effect path below.
+  `RenderVariant.rendersWholeEdit(of:)` is the one rule for which applies; `RenderedPhoto` asks it before showing a
+  cached render.
 - **Owned by the UI session (MOV-189):** the SwiftUI environment key carrying the variant, and `RenderedPhoto` rendering
   it and showing `comparison` in place of the original. Nothing in EmulsionUI changed here.
-- **One effect alone:** `LabViewMode` (normal, halation, grain or light leak only) travels in `LabRender.view`
-  (`RenderVariant.isolating`); `RenderService.image(_:_:maxDimension:variant:)` renders the ordinary image or, for a film
+- **One effect alone:** `LabViewMode` (normal, halation, grain or light leak only) maps directly to
+  `RenderVariant.isolating`; `RenderService.image(_:_:maxDimension:variant:)` renders the ordinary image or, for a film
   edit, `refinableIsolatedImage` (internal: two renders through `Renderer.render(_:_:isolating:...)`, never cached, on
   the same preview develop as `render`). The digicam process has no one-effect views (the renderer throws for it), so a
   digicam edit renders whole, and `LabSession.render` shows the normal view for it (its `viewMode` is kept).
