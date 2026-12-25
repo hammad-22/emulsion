@@ -19,9 +19,9 @@ final class PerformanceProbe: XCTestCase {
             let scene = Self.upscaled(w, h, SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
             // Clipped at 2.0, so the Tungsten 800 look's clipped-highlight estimate is timed on its live path.
             try time(r, Negative(image: scene, contract: .sceneReferred, clipLevel: 2), "", full: a, w, h)
-            // A JPEG/HEIC: developed and materialized once (not timed), then rendered.
+            // A JPEG/HEIC: developed and materialized once (not timed), then rendered in full each time (no kept glow).
             let picture = Self.upscaled(w, h, DisplayFixtures.displayP3) { x, y in SIMD3(Float(x) / 63, Float(y) / 47, 0.5) }
-            try time(r, try r.materialize(try r.developer.sceneFromDisplay(picture)), "display-referred ", full: a, w, h)
+            try time(r, try r.materialize(try r.developer.sceneFromDisplay(picture)).withoutGlowCache, "display-referred ", full: a, w, h)
             // A viewfinder frame: estimated every frame, by the preview inverse or the per-pixel solve.
             try time(r, r.developer.viewfinderNegative(from: picture), "viewfinder ", full: a, w, h)
             let solved = try r.developer.sceneFromDisplay(picture).image
@@ -79,7 +79,7 @@ final class PerformanceProbe: XCTestCase {
         let (w, h, steps) = (1600, 1200, 40)
         let scene = Self.upscaled(w, h, SceneFixtures.linear) { x, y in SIMD3(Float(x) / 16, Float(y) / 24, 0.18) }
         let preview = try r.materialize(Negative(image: scene, contract: .sceneReferred, clipLevel: 2))
-        let uncached = preview.with(image: preview.image, clippedHighlights: preview.clippedHighlights)
+        let uncached = preview.withoutGlowCache
         var halation = Adjustments.neutral
         halation.halation = 0.5
         var grain = Adjustments.neutral

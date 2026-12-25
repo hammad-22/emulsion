@@ -6,6 +6,11 @@ import simd
 
 @testable import EmulsionCore
 
+extension Negative {
+    /// The same preview, never keeping a halation glow, so every render of it builds one.
+    var withoutGlowCache: Negative { with(image: image, clippedHighlights: clippedHighlights) }
+}
+
 /// A preview keeps its rendered halation glow between edits that don't change it (MOV-187), and no render shows it.
 struct HalationGlowCacheTests {
     typealias Edit = @Sendable (inout Adjustments) -> Void
@@ -21,11 +26,6 @@ struct HalationGlowCacheTests {
             return SIMD3(0.05 + 0.3 * u, 0.08 + 0.1 * v, 0.2 - 0.15 * u)
         }
         return try renderer.materialize(Negative(image: scene, contract: contract, clipLevel: 2))
-    }
-
-    /// The same preview, never keeping a glow.
-    private static func uncached(_ preview: Negative) -> Negative {
-        preview.with(image: preview.image, clippedHighlights: preview.clippedHighlights)
     }
 
     /// The render's half-float pixels, rendered as the app does, read back exactly.
@@ -58,7 +58,7 @@ struct HalationGlowCacheTests {
         leaked.lightLeak = 0.7
         for look in [CuratedLooks.tungsten800, leaked, Adjustments()] {
             let preview = try Self.preview(width: width, contract: contract)
-            let reference = Self.uncached(preview)
+            let reference = preview.withoutGlowCache
             let cache = try #require(preview.glowCache)
             let base = try Self.pixels(reference, look)
             #expect(try Self.pixels(preview, look) == base, "first render")
@@ -77,7 +77,7 @@ struct HalationGlowCacheTests {
 
     @Test func editsThatChangeTheGlowRebuildIt() throws {
         let preview = try Self.preview(width: 1600)
-        let reference = Self.uncached(preview)
+        let reference = preview.withoutGlowCache
         let cache = try #require(preview.glowCache)
         let look = CuratedLooks.tungsten800
         for (name, edit) in Self.editsThatChangeTheGlow {
@@ -112,7 +112,7 @@ struct HalationGlowCacheTests {
         #expect(captures[0].map.hasLowerBounds, "the estimate raises the map's lower bounds, so that path runs too")
         for (map, transform) in [(nil, nil), (captures[0].map, nil), (captures[1].map, nil), (captures[1].map, warmer)] {
             let reuses = cache.reuseCount
-            let expected = try Self.pixels(Self.uncached(preview.withHighlightEnergy(map, whiteBalanceTransform: transform)), look)
+            let expected = try Self.pixels(preview.withHighlightEnergy(map, whiteBalanceTransform: transform).withoutGlowCache, look)
             for render in ["first", "kept", "reused"] {
                 let attached = preview.withHighlightEnergy(map, whiteBalanceTransform: transform)
                 #expect(try Self.pixels(attached, look) == expected, "\(render)")
@@ -128,7 +128,7 @@ struct HalationGlowCacheTests {
         for _ in 0..<2 { _ = try Self.pixels(preview, look) }
         var tuning = LabTuning.approved
         tuning.halation.baseThicknessMillimetres = 0.18
-        let expected = try Self.pixels(Self.uncached(preview), look, tuning: tuning)
+        let expected = try Self.pixels(preview.withoutGlowCache, look, tuning: tuning)
         for _ in 0..<3 { #expect(try Self.pixels(preview, look, tuning: tuning) == expected) }
         #expect(cache.reuseCount == 1)
     }
