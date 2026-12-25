@@ -67,7 +67,7 @@ struct MemoryProbeTests {
         for _ in 0..<3 {
             _ = try await measurements.measurePreview(
                 library.renderService, url: url, adjustments: measured.adjustments, maxDimension: 600,
-                render: LabRender(tuning: measured.tuning))
+                variant: RenderVariant(tuning: measured.tuning))
         }
         #expect(measurements.previewMilliseconds.count == 3)
         #expect(measurements.measuresPreview(of: measured, url: url))
@@ -95,18 +95,19 @@ struct MemoryProbeTests {
         let tuned = LabFixtures.tunedEdit
         for _ in 0..<2 {
             _ = try await measurements.measurePreview(
-                library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, render: LabRender(tuning: tuned.tuning))
+                library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300,
+                variant: RenderVariant(tuning: tuned.tuning))
         }
         #expect(measurements.previewMilliseconds.count == 2)
 
         _ = try await measurements.measurePreview(
-            library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, render: LabRender())
+            library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, variant: .standard)
         #expect(measurements.previewMilliseconds.count == 1, "another tuning")
         #expect(measurements.measuresPreview(of: LabEdit(adjustments: tuned.adjustments, tuning: .approved), url: url))
         #expect(!measurements.measuresPreview(of: tuned, url: url))
 
         _ = try await measurements.measurePreview(
-            library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, render: LabRender(view: .grainOnly))
+            library.renderService, url: url, adjustments: tuned.adjustments, maxDimension: 300, variant: RenderVariant(isolating: .grain))
         #expect(measurements.previewMilliseconds.count == 1, "a one-effect view")
     }
 
