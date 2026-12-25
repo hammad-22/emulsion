@@ -17,6 +17,7 @@ public final class AppSettings {
     }
 
     private enum Key {
+        static let showsContactSheet = "showsContactSheet"
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
         static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
         static let captureFormat = "captureFormat", showsOuterDisplayPreview = "showsOuterDisplayPreview"
@@ -25,6 +26,8 @@ public final class AppSettings {
 
     /// Captures are also added to Photos (`CaptureAutoSaver`). Turn it on with `turnOnAutoSave()`, which asks for access.
     public internal(set) var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
+    /// The library as a contact sheet of rolls (`PhotoRoll`) instead of one grid.
+    public var showsContactSheet: Bool { didSet { defaults.set(showsContactSheet, forKey: Key.showsContactSheet) } }
     public var format: Renderer.ExportFormat { didSet { defaults.set(format.rawValue, forKey: Key.format) } }
     public var resolution: Resolution { didSet { defaults.set(resolution.rawValue, forKey: Key.resolution) } }
     public var captureFormat: CaptureFormatChoice { didSet { defaults.set(captureFormat.rawValue, forKey: Key.captureFormat) } }
@@ -69,6 +72,7 @@ public final class AppSettings {
         rendersMeasuredHighlights = defaults.bool(forKey: Key.rendersMeasuredHighlights)
         autoSave = defaults.bool(forKey: Key.autoSave)
         capturesToSave = (defaults.stringArray(forKey: Key.capturesToSave) ?? []).compactMap(UUID.init)
+        showsContactSheet = defaults.bool(forKey: Key.showsContactSheet)
         format = Renderer.ExportFormat(rawValue: defaults.string(forKey: Key.format) ?? "") ?? .heic
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic

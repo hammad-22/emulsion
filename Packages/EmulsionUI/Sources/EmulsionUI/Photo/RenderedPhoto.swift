@@ -6,10 +6,10 @@ import SwiftUI
 /// before/after, rendered off the main actor at the size it's shown.
 /// Until the first render, it shows a cached thumbnail of this exact edit, or for the edited
 /// photo the service's latest render of it unless this render failed (so a layout rebuilt by
-/// a fold doesn't flash); failing those, a filled frame (a thumbnail) waits as a quiet placeholder and a fitted one
-/// shows progress.
+/// a fold doesn't flash); failing those, a thumbnail or filled frame waits as a quiet placeholder and any other shows progress.
 /// Re-renders when the edit or size changes, or when the app comes back after a failed render (`RenderRetry`), keeping
-/// the last image so slider drags don't flash and showing each render that finishes during a drag (`RenderOrder`), at the service's priority for its size, and
+/// the last image so slider drags don't flash and showing each render that finishes during a drag (`RenderOrder`), at
+/// the service's priority for its size, and
 /// once more when a render was made while the photo's clipped light was being measured (`RenderService.refinableImage`).
 /// The lab build (MOV-189) sets `renderVariant` around it to render with its tuning, show one effect alone, or show another
 /// edit instead of the original; the main app never sets it.
@@ -19,6 +19,7 @@ public struct RenderedPhoto: View {
     private let contentMode: ContentMode
     private let showsOriginal: Bool
     private let allowsZoom: Bool
+    private let isThumbnail: Bool
     private let maxPixels: CGFloat
 
     @Environment(\.renderService) private var renderService
@@ -36,7 +37,7 @@ public struct RenderedPhoto: View {
     /// in the thumbnail cache.
     public init(
         url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, allowsZoom: Bool = false,
-        maxPixels: CGFloat = .infinity
+        isThumbnail: Bool = false, maxPixels: CGFloat = .infinity
     ) {
         self.maxPixels = maxPixels
         self.url = url
@@ -44,6 +45,7 @@ public struct RenderedPhoto: View {
         self.contentMode = contentMode
         self.showsOriginal = showsOriginal
         self.allowsZoom = allowsZoom
+        self.isThumbnail = isThumbnail
     }
 
     public var body: some View {
@@ -73,7 +75,7 @@ public struct RenderedPhoto: View {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("This photo couldn't be rendered")
-        } else if contentMode == .fill {
+        } else if isThumbnail || contentMode == .fill {
             Rectangle().fill(.quaternary)
         } else {
             ProgressView()

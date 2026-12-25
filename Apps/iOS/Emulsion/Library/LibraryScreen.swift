@@ -4,6 +4,7 @@ import SwiftUI
 
 struct LibraryScreen: View {
     @Environment(PhotoStore.self) private var store
+    @Environment(AppSettings.self) private var settings
     @Environment(\.isPresented) private var isPresented
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -69,7 +70,7 @@ struct LibraryScreen: View {
             {
                 expandedLibrary
             } else {
-                PhotoGrid(selection: $selection, transition: editorTransition, edit: openEditor) { id in
+                PhotoGrid(selection: $selection, transition: editorTransition, rolls: rolls, edit: openEditor) { id in
                     previewID = id
                     openEditor(id)
                 }
@@ -81,7 +82,7 @@ struct LibraryScreen: View {
     private var expandedLibrary: some View {
         ArrangementView {
             PhotoGrid(
-                selection: $selection, transition: editorTransition, columnCount: Self.expandedColumnCount,
+                selection: $selection, transition: editorTransition, rolls: rolls, columnCount: Self.expandedColumnCount,
                 previewID: shownPreviewID, edit: openEditor
             ) {
                 previewID = $0
@@ -93,6 +94,9 @@ struct LibraryScreen: View {
         }
         .arrangementViewStyle(.split)
     }
+
+    /// Nil shows the plain grid.
+    private var rolls: [PhotoRoll]? { settings.showsContactSheet ? PhotoRoll.rolls(of: store.photos) : nil }
 
     private func openEditor(_ id: PhotoRecord.ID) { path.append(id) }
 
@@ -109,8 +113,10 @@ struct LibraryScreen: View {
 private struct LibraryToolbar: ToolbarContent {
     @Binding var selection: LibrarySelection
     let onImportError: (any Error) -> Void
+    @Environment(AppSettings.self) private var settings
 
     var body: some ToolbarContent {
+        if !selection.isActive { contactSheetToggle.preferVerticalAxis() }
         ToolbarItem(placement: .topBarTrailing) {
             if selection.isActive {
                 Button("Done") { selection = LibrarySelection() }
@@ -120,6 +126,13 @@ private struct LibraryToolbar: ToolbarContent {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         importOrDelete.preferVerticalAxis()
+    }
+
+    private var contactSheetToggle: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            @Bindable var settings = settings
+            Toggle("Contact Sheet", systemImage: "film", isOn: $settings.showsContactSheet)
+        }
     }
 
     private var importOrDelete: some ToolbarContent {
