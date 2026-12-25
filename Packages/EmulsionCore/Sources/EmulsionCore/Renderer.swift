@@ -65,20 +65,10 @@ public final class Renderer: @unchecked Sendable {
     private func renderFilm(_ negative: Negative, _ a: Adjustments, tuning: LabTuning) throws -> CIImage {
         let extent = negative.image.extent
         // A measured map gives the film the true light and replaces the estimate, which then only raises the map's lower
-        // bounds (MOV-158). The estimate reads a preview's attached clipped highlights, else the clipped scene's own
-        // (never the leak's).
+        // bounds (MOV-158).
         let measured = try measuredHighlights(of: negative, a)
         let scene = try exposedScene(negative, measured: measured, a)
-        var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
-        if a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
-            let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
-        {
-            let highlights =
-                try negative.clippedHighlights
-                ?? kernels.clippedHighlights(
-                    of: measured?.clippedScene ?? negative.image, clipLevel: clipLevel, light: measured?.light)
-            estimate = (energy, highlights)
-        }
+        let estimate = try highlightEstimate(of: negative, measured: measured, a)
         // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
         // (`Kernels.printGrain`).
         let glow =
@@ -104,14 +94,23 @@ public final class Renderer: @unchecked Sendable {
     }
 
     private func exposedScene(_ negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> CIImage {
-        let light = try colorMixed(measured.map(kernels.trueLight) ?? negative.image, a)
+        let light = try measured.map(kernels.trueLight) ?? kernels.colorMixed(negative.image, a.colorMixer)
         guard a.lightLeak > 0 else { return light }
         return try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation)
     }
 
-    /// Scene light with the edit's color mixer; a neutral mixer adds no kernel, so the render is unchanged.
-    func colorMixed(_ light: CIImage, _ a: Adjustments) throws -> CIImage {
-        a.colorMixer.isNeutral ? light : try kernels.colorMixed(light, a.colorMixer)
+    /// The clipped-highlight estimate of `negative` under `a`, color-mixed; nil without one, or when `measured` leaves it
+    /// nothing to raise. Reads a preview's attached clipped highlights, else the clipped scene's own (never the leak's).
+    func highlightEstimate(
+        of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments
+    ) throws -> (energy: SIMD4<Double>, highlights: ClippedHighlights)? {
+        guard a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
+            let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
+        else { return nil }
+        let highlights =
+            try negative.clippedHighlights
+            ?? kernels.clippedHighlights(of: measured?.clippedScene ?? negative.image, clipLevel: clipLevel, light: measured?.light)
+        return (energy, try kernels.colorMixed(highlights, a.colorMixer))
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`

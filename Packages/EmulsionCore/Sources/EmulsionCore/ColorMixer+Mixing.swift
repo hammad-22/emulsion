@@ -57,7 +57,7 @@ extension ColorMixer {
         }
         let (a, b, gap) = (effects[i], effects[(i + 1) % effects.count], bandGaps[i])
         let t = along / gap
-        let w = t * t * (3 - 2 * t)
+        let w = FilmModel.smoothstep(0, 1, t)
         func blend(_ value: KeyPath<BandEffect, Double>) -> Double { a[keyPath: value] + (b[keyPath: value] - a[keyPath: value]) * w }
         let bend = gap * t * (1 - t) * ((1 - t) * (a.hueSlope - 1) - t * (b.hueSlope - 1))
         return BandEffect(hueShift: blend(\.hueShift) + bend, hueSlope: 1, saturation: blend(\.saturation), stops: blend(\.stops))
@@ -77,15 +77,16 @@ extension ColorMixer {
 
     static func mixed(_ scene: SIMD3<Double>, effects: [BandEffect]) -> SIMD3<Double> {
         let luminance = dot(scene, FilmModel.p3Luminance)
-        let toSRGB = InputColorSpace.linearP3.toWorking
         let lab = OKLab.lab(fromSRGB: toSRGB * scene)
         let chroma = simd_length(SIMD2(lab.y, lab.z))
         guard luminance > 0, lab.x > 0, chroma > grayChroma * lab.x else { return scene }
         let effect = effect(atHue: atan2(lab.z, lab.y) * 180 / .pi, effects: effects)
+        // Colors the edit doesn't reach stay exactly as they were.
+        if effect.hueShift == 0, effect.saturation == 0, effect.stops == 0 { return scene }
 
         let turn = effect.hueShift * .pi / 180
         let turnedLab = SIMD3(lab.x, lab.y * cos(turn) - lab.z * sin(turn), lab.y * sin(turn) + lab.z * cos(turn))
-        let turned = toSRGB.inverse * OKLab.sRGB(fromLab: turnedLab)
+        let turned = fromSRGB * OKLab.sRGB(fromLab: turnedLab)
         let turnedLuminance = dot(turned, FilmModel.p3Luminance)
         guard turnedLuminance > 0 else { return scene }
         let offset = turned / turnedLuminance - 1
@@ -97,13 +98,25 @@ extension ColorMixer {
         return light * (1 + offset * (kept * saturation))
     }
 
+    private static let toSRGB = InputColorSpace.linearP3.toWorking
+    private static let fromSRGB = toSRGB.inverse
     /// Chroma over lightness of a gray, which is passed through: float rounding leaves less.
     private static let grayChroma = 1e-5
 }
 
 extension Kernels {
-    /// `scene` (working space) through `mixer` (kernel `colorMixer`).
+    /// `scene` (working space) through `mixer` (kernel `colorMixer`). A neutral mixer adds no kernel, so the render is
+    /// unchanged.
     func colorMixed(_ scene: CIImage, _ mixer: ColorMixer) throws -> CIImage {
-        try run(colorMixer, scene.extent, [scene] + mixer.effects.map(\.vector))
+        mixer.isNeutral ? scene : try run(colorMixer, scene.extent, [scene] + mixer.effects.map(\.vector))
+    }
+
+    /// The light the clipped-highlight estimate adds, through `mixer`, so a lamp's glow has the lamp's mixed color. What
+    /// counts as clipped, and the surround, stay the unmixed scene's.
+    func colorMixed(_ highlights: ClippedHighlights, _ mixer: ColorMixer) throws -> ClippedHighlights {
+        guard !mixer.isNeutral else { return highlights }
+        let light = highlights.light
+        return ClippedHighlights(
+            light: try run(clippedLightMixed, light.extent, [try colorMixed(light, mixer), light]), surround: highlights.surround)
     }
 }

@@ -34,6 +34,8 @@ struct MeasuredHighlights {
     /// A preview's full-size clipped light, which `light` was averaged down from: the measured light is added at that
     /// size (`Kernels.addedLight(of:measuredLight:)`). Nil at full size or without one.
     var fullSizeLight: CIImage? = nil
+    /// The edit's mixer, applied to the light made here (`Kernels.trueLight`), never to what decides where it clipped.
+    var colorMixer = ColorMixer()
 }
 
 extension Kernels {
@@ -106,11 +108,11 @@ extension Kernels {
     }
 
     /// `measured`'s clipped scene with the light `measuredLight` (relative to the clip level, made over a given extent)
-    /// put in where it clipped, capped at `Halation.maxTrueLight`.
+    /// put in where it clipped, capped at `Halation.maxTrueLight`, then color-mixed.
     func trueLight(of measured: MeasuredHighlights, measuredLight: (CGRect) -> CIImage) throws -> CIImage {
         let scene = measured.clippedScene
         let added = try addedLight(of: measured, measuredLight: measuredLight)
-        return try run(highlightTrueLight, scene.extent, [scene, added, Halation.maxTrueLight])
+        return try colorMixed(run(highlightTrueLight, scene.extent, [scene, added, Halation.maxTrueLight]), measured.colorMixer)
     }
 
     /// The light the true light adds over `measured`'s clipped scene, w·max(L·q − S′, 0) (`highlightAddedLight`). With a
@@ -149,7 +151,8 @@ extension Kernels {
         _ measured: MeasuredHighlights, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any],
         lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
-        let (scene, map, scale) = (measured.clippedScene, measured.map, measured.estimateScale)
+        let (map, scale) = (measured.map, measured.estimateScale)
+        let scene = try colorMixed(measured.clippedScene, measured.colorMixer)
         let unscaled = try estimatedHalationSource(of: scene, estimate, exposure: exposure, lit: lit)
         let estimated =
             scale == 1

@@ -57,17 +57,16 @@ struct ColorMixerTests {
         }
     }
 
+    private static let p3FromWorking = InputColorSpace.linearP3.toWorking.inverse
+
     /// Linear P3 around the hue circle in OKLab, `perDegree` samples a degree, at lightness 0.6.
     private static func hueRing(chroma: Double, perDegree: Int = 4) -> [SIMD3<Double>] {
-        let toP3 = InputColorSpace.linearP3.toWorking.inverse
         return (0..<360 * perDegree).map { (i: Int) -> SIMD3<Double> in
             let hue: Double = Double(i) / Double(perDegree) * .pi / 180
             let lab = SIMD3<Double>(1, chroma * cos(hue), chroma * sin(hue)) * 0.6
-            return toP3 * OKLab.sRGB(fromLab: lab)
+            return p3FromWorking * OKLab.sRGB(fromLab: lab)
         }
     }
-
-    private static func lab(_ p3: SIMD3<Double>) -> SIMD3<Double> { Fixtures.toOKLab(InputColorSpace.linearP3.toWorking * p3) }
 
     /// `b`'s hue minus `a`'s, −180…180 degrees.
     private static func turn(from a: SIMD3<Double>, to b: SIMD3<Double>) -> Double {
@@ -109,14 +108,16 @@ struct ColorMixerTests {
     /// step, which a jump would not.
     @Test(arguments: settings, [0.06, 0.15, 0.2])
     func hueRampsStaySmoothAndInOrder(_ setting: Setting, _ chroma: Double) {
+        let effects = setting.mixer.effects
         func largestStep(perDegree: Int) -> Double {
-            let labs = Self.hueRing(chroma: chroma, perDegree: perDegree).map { Self.lab(setting.mixer.mixed($0)) }
-            var largest = 0.0
-            for i in labs.indices {
-                let next = labs[(i + 1) % labs.count]
-                #expect(Self.turn(from: labs[i], to: next) > 0, "\(Double(i) / Double(perDegree))°")
-                largest = max(largest, simd_distance(labs[i], next))
+            let ring = Self.hueRing(chroma: chroma, perDegree: perDegree)
+            let labs = ring.map { EmulsionTestCase.p3ToLab(ColorMixer.mixed($0, effects: effects)) }
+            var (largest, slowest) = (0.0, 360.0)
+            for (lab, next) in zip(labs, labs.dropFirst() + labs.prefix(1)) {
+                slowest = min(slowest, Self.turn(from: lab, to: next))
+                largest = max(largest, simd_distance(lab, next))
             }
+            #expect(slowest > 0, "\(slowest)° at \(perDegree) samples a degree")
             return largest
         }
         let ratio = largestStep(perDegree: 8) / largestStep(perDegree: 4)
@@ -129,7 +130,7 @@ struct ColorMixerTests {
             let ring = Self.hueRing(chroma: chroma, perDegree: 1)
             for setting in 0..<(1 << ColorMixer.Band.allCases.count) {
                 let effects = Self.mixer(\.hue) { setting >> $0 & 1 == 1 ? 1 : -1 }.effects
-                let labs = ring.map { Self.lab(ColorMixer.mixed($0, effects: effects)) }
+                let labs = ring.map { EmulsionTestCase.p3ToLab(ColorMixer.mixed($0, effects: effects)) }
                 let slowest = labs.indices.map { Self.turn(from: labs[$0], to: labs[($0 + 1) % labs.count]) }.min() ?? 0
                 #expect(slowest > 0, "setting \(setting), chroma \(chroma): \(slowest)")
             }
@@ -149,20 +150,21 @@ struct ColorMixerTests {
     /// Pinned: the ColorChecker's published light and dark skin (sRGB 194, 150, 130 and 115, 82, 68) are on the orange band.
     @Test(arguments: [SIMD3(194.0, 150, 130), SIMD3(115, 82, 68)])
     func skinIsOnTheOrangeBand(_ code: SIMD3<Double>) {
-        let linear = SIMD3(code.x, code.y, code.z) / 255
-        let hue = Fixtures.hue(Fixtures.toOKLab(SIMD3(Self.decode(linear.x), Self.decode(linear.y), Self.decode(linear.z))))
+        let signal = code / 255
+        let decode = { ColorMath.decode($0, curve: .sRGB) }
+        let hue = Fixtures.hue(Fixtures.toOKLab(SIMD3(decode(signal.x), decode(signal.y), decode(signal.z))))
         let orange = Self.mixer { $0[.orange].saturation = 1 }
         #expect(ColorMixer.effect(atHue: hue, effects: orange.effects).saturation > 0.8, "\(hue)°")
     }
 
-    private static func decode(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-
     @Test func theSlidersDoWhatTheySay() {
         let center: Double = ColorMixer.Band.green.centerDegrees * .pi / 180
         let green = SIMD3<Double>(0.6, 0.06 * cos(center), 0.06 * sin(center))
-        let color = InputColorSpace.linearP3.toWorking.inverse * OKLab.sRGB(fromLab: green)
-        let before = Self.lab(color)
-        func after(_ settings: ColorMixer.BandSettings) -> SIMD3<Double> { Self.lab(Self.mixer { $0[.green] = settings }.mixed(color)) }
+        let color = Self.p3FromWorking * OKLab.sRGB(fromLab: green)
+        let before = EmulsionTestCase.p3ToLab(color)
+        func after(_ settings: ColorMixer.BandSettings) -> SIMD3<Double> {
+            EmulsionTestCase.p3ToLab(Self.mixer { $0[.green] = settings }.mixed(color))
+        }
         #expect(Self.turn(from: before, to: after(.init(hue: 1))) > 15, "toward aqua")
         #expect(Self.turn(from: before, to: after(.init(hue: -1))) < -10, "toward yellow")
         #expect(Fixtures.chroma(after(.init(saturation: 1))) > 1.4 * Fixtures.chroma(before))
@@ -171,8 +173,8 @@ struct ColorMixerTests {
             let light = Self.mixer { $0[.green].luminance = amount }.mixed(color)
             #expect(abs(log2(light.y / color.y) - amount * ColorMixer.luminanceStops) < 1e-6)
         }
-        let blue = InputColorSpace.linearP3.toWorking.inverse * OKLab.sRGB(fromLab: SIMD3(0.6, -0.02, -0.08))
-        #expect(simd_distance(Self.mixer { $0[.green] = .init(hue: 1, saturation: 1, luminance: 1) }.mixed(blue), blue) < 1e-6)
+        let blue = Self.p3FromWorking * OKLab.sRGB(fromLab: SIMD3(0.6, -0.02, -0.08))
+        #expect(Self.mixer { $0[.green] = .init(hue: 1, saturation: 1, luminance: 1) }.mixed(blue) == blue)
     }
 
     /// Hue and saturation keep the scene's P3 luminance, and full saturation leaves the gamut's colors inside it.
@@ -205,11 +207,11 @@ struct ColorMixerTests {
     // MARK: Renders
 
     private static func bytes(_ adjustments: Adjustments, _ contract: InputContract = .sceneReferred) throws -> Data {
-        let renderer = EmulsionTestCase.sharedRenderer
         let scene = SceneFixtures.gradientScene()
         let negative =
-            contract == .displayReferred ? try renderer.developer.sceneFromDisplay(scene) : Negative(image: scene, contract: contract)
-        return try #require(try renderer.cgImage(try renderer.render(negative, adjustments)).dataProvider?.data as Data?)
+            contract == .displayReferred
+            ? try EmulsionTestCase.sharedRenderer.developer.sceneFromDisplay(scene) : Negative(image: scene, contract: contract)
+        return try NightSceneRenders.bytes(negative, adjustments)
     }
 
     /// A neutral mixer adds nothing to the render graph, so the image is the very one the scene was developed to.
@@ -219,7 +221,7 @@ struct ColorMixerTests {
         reset.colorMixer[.blue].hue = 0.5
         reset.colorMixer[.blue].hue = 0
         #expect(reset.colorMixer.isNeutral && reset == Adjustments())
-        #expect(try EmulsionTestCase.sharedRenderer.colorMixed(scene, reset) === scene)
+        #expect(try EmulsionTestCase.kernels.colorMixed(scene, reset.colorMixer) === scene)
         #expect(try Self.bytes(reset) == Self.bytes(Adjustments()))
     }
 
@@ -234,6 +236,46 @@ struct ColorMixerTests {
                 #expect(try Self.bytes(mixed, contract) != Self.bytes(plain, contract), "\(process) \(contract)")
             }
         }
+    }
+
+    /// A clipped lamp's glow takes the lamp's mixed color: the source is the mixed scene's layer exposure times the same
+    /// boost as unmixed, with the estimate and with a measured map's true light and lower bounds.
+    @Test(arguments: [false, true])
+    func aClippedLampsGlowFollowsTheMixer(_ measuredMap: Bool) throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let scene = HighlightTruthScenes.nightLamps()
+        let capture = scene.capture(darkFrames: [5], addsNoise: false)
+        // The developed lamps are orange, like a neon sign that clips one channel.
+        let main = capture.main.map { $0 * SIMD3(1, 0.5, 0.2) }
+        let image = MeasuredHalationTests.image(main, width: scene.width, height: scene.height, space: Fixtures.linearSRGB)
+        let plain = Negative(image: image, contract: .sceneReferred, clipLevel: HighlightTruthScenes.clipLevel)
+        let negative = measuredMap ? plain.withHighlightEnergy(capture.map) : plain
+        /// Per pixel, the glow source and the layer exposure of the developed scene.
+        func sources(_ mixer: ColorMixer) throws -> (glow: [Float], exposure: [Float]) {
+            var a = CuratedLooks.nightGlow
+            a.colorMixer = mixer
+            let measured = try renderer.measuredHighlights(of: negative, a)
+            let glow = try renderer.kernels.glowSource(
+                of: renderer.exposedScene(negative, a), model: a.model, saturation: 1,
+                estimate: renderer.highlightEstimate(of: negative, measured: measured, a), measured: measured, lit: Halation.litArgument)
+            let developed = try renderer.kernels.glowSource(
+                of: renderer.kernels.colorMixed(image, mixer), model: a.model, saturation: 1, estimate: nil, measured: nil,
+                lit: Halation.litArgument)
+            return (Kernels.floats(glow), Kernels.floats(developed))
+        }
+        let (before, after) = (try sources(.init()), try sources(Self.mixer(\.saturation) { _ in -1 }))
+        var (boosted, turned) = (0, 0)
+        for i in stride(from: 0, to: before.glow.count, by: 4) where before.glow[i + 1] > 3 * before.exposure[i + 1] {
+            boosted += 1
+            let redOverGreen = before.glow[i] / before.glow[i + 1]
+            if abs(redOverGreen / (after.exposure[i] / after.exposure[i + 1]) - 1) > 0.1 { turned += 1 }
+            // Gray light exposes the layers in one fixed ratio, whatever the boost.
+            for layer in 0..<3 {
+                let (glow, developed) = (after.glow[i + layer] / after.glow[i + 1], after.exposure[i + layer] / after.exposure[i + 1])
+                #expect(abs(glow / developed - 1) < 0.01, "layer \(layer): \(glow) vs \(developed)")
+            }
+        }
+        #expect(boosted > 20 && turned > 20, "\(boosted) boosted pixels, \(turned) with a color to lose")
     }
 
     // MARK: Storage

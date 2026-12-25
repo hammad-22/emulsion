@@ -4,7 +4,7 @@ import Foundation
 /// The digicam process: a mid-2000s compact camera's in-camera JPEG (docs/DIGICAM.md).
 extension Renderer {
     func renderDigicam(_ negative: Negative, _ a: Adjustments, intent: RenderIntent) throws -> CIImage {
-        var scene = Self.sensorFrame(try colorMixed(negative.image, a))
+        var scene = try kernels.colorMixed(Self.sensorFrame(negative.image), a.colorMixer)
         let extent = scene.extent
         let pixelsPerSensorPixel = max(extent.width, extent.height) / DigicamLook.sensorLongEdge
         let model = DigicamModel(a, asShotTemperature: negative.asShotWhiteBalance?.temperature)

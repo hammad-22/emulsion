@@ -110,7 +110,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         try settings.encode(adjustments.colorMixer, forKey: .colorMixer)
     }
 
-    /// The keys of the `adjustments` object: the numeric adjustments, the backing, the stock, the leak's variation and the color mixer.
+    /// The keys of the `adjustments` object.
     private enum Field: String, CodingKey {
         case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
         case stock, ratingStops, highlightEnergyStops, scanToning, lightLeak, lightLeakVariation, colorMixer

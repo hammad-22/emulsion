@@ -403,7 +403,7 @@ float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturat
     return max(layerExposure(saturated(p,saturation),m0.xyz,m1.xyz,m2.xyz),0.0);
 }
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
-    return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
+    return float4(min(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }
 // halationSource boosted by p + gain·max(c, 0) (Halation.highlightEnergySource), capped (Halation.cappedSourceExposure). energy = (lamp stops, start,
 // full, extended stops); lit = (0, the surround brightness range over which the boost goes). The soft-clip share k =
@@ -701,8 +701,9 @@ extern "C" float4 colorMixer(coreimage::sample_t s, float4 b0, float4 b1, float4
     while(i+1<mixerBandCount && along>=mixerBandGaps[i]) { along-=mixerBandGaps[i]; i++; }
     float4 lower=bands[i], upper=bands[(i+1)%mixerBandCount];
     float gap=mixerBandGaps[i], t=along/gap;
-    float4 effect=mix(lower,upper,t*t*(3.0-2.0*t));
+    float4 effect=mix(lower,upper,smoothstep(0.0,1.0,t));
     effect.x+=gap*t*(1.0-t)*((1.0-t)*(lower.y-1.0)-t*(upper.y-1.0));
+    if(all(effect.xzw==0.0)) return s;
 
     float turn=effect.x*(M_PI_F/180.0), c=cos(turn), n=sin(turn);
     float3 turned=toP3(fromLab(float3(lab.x,lab.y*c-lab.z*n,lab.y*n+lab.z*c)));
@@ -714,6 +715,13 @@ extern "C" float4 colorMixer(coreimage::sample_t s, float4 b0, float4 b1, float4
     float saturation=1.0+effect.z*(effect.z>0.0 ? 1.0-min(purity,1.0) : 1.0);
     float light=Y*exp2(effect.w*smoothstep(0.0,mixerNeutralChroma,C/lab.x));
     return float4(fromP3(light*(1.0+offset*(kept*saturation)))*a,a);
+}
+
+// Clipped light through colorMixer, and before it (highlightClippedLight; alpha k·Σmax(c, 0)) → the mixed light with its
+// soft-clip share k kept, so the mixer never changes how much of a lamp counts as clipped.
+extern "C" float4 clippedLightMixed(coreimage::sample_t mixed, coreimage::sample_t clippedLight) {
+    float3 m=max(mixed.rgb,0.0), c=max(clippedLight.rgb,0.0);
+    return float4(mixed.rgb,clippedLight.a*(m.x+m.y+m.z)/max(c.x+c.y+c.z,1e-6));
 }
 
 // ---- Light leak (LightLeak.swift; names match); see docs/ENGINE.md, "Light leak" ----

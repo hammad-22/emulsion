@@ -54,7 +54,7 @@ public struct ColorMixer: Hashable, Sendable {
 
     func clamped() -> ColorMixer {
         var mixer = self
-        for band in Band.allCases { mixer[band] = self[band].clamped() }
+        mixer.edited = edited.mapValues { $0.clamped() }
         return mixer
     }
 }
