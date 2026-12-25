@@ -13,11 +13,11 @@ enum PaperSensitivity {
     {
         var channels: [[Double]] = []
         for layer in layers {
-            guard let curve = chart.curve(named: layer), let first = curve.x.first, let last = curve.x.last else {
+            guard let curve = chart.curve(named: layer) else {
                 throw .missingCurve(stock: stock, curve: layer)
             }
             let products = grid.map { nanometers in
-                (first...last).contains(nanometers)
+                isDrawn(curve, at: nanometers, gridStep: chart.entry.gridStep)
                     ? pow(10, curve.value(at: nanometers, edge: .hold))
                         * PlanckianIlluminant.relativePower(nanometers: nanometers, kelvin: enlargerKelvin)
                     : 0
@@ -26,5 +26,13 @@ enum PaperSensitivity {
             channels.append(products.map { $0 / peak })
         }
         return SpectralResponsivities(name: "Paper printing density", wavelengths: grid, channels: channels)
+    }
+
+    /// False outside the traced span and in gaps between separate peaks.
+    private static func isDrawn(_ curve: DigitizedCurve, at nanometers: Double, gridStep: Double) -> Bool {
+        guard let below = curve.x.last(where: { $0 <= nanometers }), let above = curve.x.first(where: { $0 >= nanometers }) else {
+            return false
+        }
+        return above - below <= gridStep * (1 + StockDataAudit.gridTolerance)
     }
 }

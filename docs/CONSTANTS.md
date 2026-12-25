@@ -398,6 +398,9 @@ Paper sheets don't say what their dye charts plot. Three readings: `reflectionAb
 `reflectionIncludingBase` and `singlePass`. Each is inverted to single-pass density, the three dyes are
 fitted to the sheet's neutral over 400–700 nm (non-negative least squares), and the sum is turned back
 into what the sheet plots. The reading with the lowest RMS is used, unless `--dye-curves` names one.
+A reading whose densities the paper couldn't show (past −log10 r_s) is dropped. The choice is marked
+`inconclusiveNeutralCheck` when another reading comes within 0.01 D RMS (the synthetic paper's smallest gap
+is 0.017) or the best misses the neutral by more than 0.05 D anywhere.
 Without a neutral on the sheet the choice is an assumption, `reflectionAboveBase`, and the report says so.
 All readings take the plotted densities at their true level; a peak-normalized chart only approximates
 that, because the reflection equation isn't linear.
@@ -405,7 +408,8 @@ that, because the reflection equation isn't linear.
 ## PaperSensitivity
 
 Paper printing density: 10^(log sensitivity) of the cyan-, magenta- and yellow-forming layers (red, green,
-blue) times a 2856 K Planckian lamp, peak-normalized and zero where the sheet draws nothing. The lamp is
+blue) times a 2856 K Planckian lamp, peak-normalized and zero where the sheet draws nothing, gaps between
+two peaks included. The lamp is
 assumed; the enlarger's color filters are left out.
 
 ## PaperPrintReport
@@ -415,7 +419,8 @@ What `emulsion-fit paper` computes from a sheet whose manifest says `"filmType":
 - **Base**: each channel's lowest traced density gives a base reflectance, placed at that channel's Status A
   centroid; linear between the three, held outside. Assumed: no sheet publishes the base's spectrum.
 - **Neutral scale**: at every characteristic sample, the dye amounts whose Status A density above minimum
-  equals the chart's.
+  equals the chart's. Each dye is normalized to a single-pass peak of 1, so its amount is the
+  single-pass density at that peak.
 - **Curves** (`PaperCurveFit`): the engine's Richards print curve without its base, per dye:
   range·(1 + exp(−4·gamma/range·(x − center)))^(−1/shape). `curveResiduals` reads the fitted curves back
   through the dyes and Status A.

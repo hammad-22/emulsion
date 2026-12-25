@@ -18,8 +18,11 @@ enum PaperPrintSummary {
             "## Do the dyes rebuild the sheet's neutral?",
             "",
         ]
+        if report.dyeCurvesChosenBy == .inconclusiveNeutralCheck {
+            lines += ["**Inconclusive:** the readings are too close, or none fits. Decide with --dye-curves first.", ""]
+        }
         if report.neutralChecks.isEmpty {
-            lines.append("The sheet draws no neutral, so the reading of its dye chart is unchecked.")
+            lines.append("The sheet draws no usable neutral, so the reading of its dye chart is unchecked.")
         } else {
             lines += ["| Dye chart read as | C | M | Y | RMS (D) | max (D) | at nm |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
             lines += report.neutralChecks.map { check in

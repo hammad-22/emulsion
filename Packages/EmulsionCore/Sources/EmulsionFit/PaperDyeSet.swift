@@ -4,7 +4,7 @@ import Foundation
 struct PaperDyeSet: Sendable, Equatable {
     let reflection: PaperReflection
     let baseReflectance: [Double]
-    /// Single-pass ε_k(λ): cyan, magenta, yellow, on the responsivities' grid.
+    /// Single-pass ε_k(λ), peak 1 in a report: cyan, magenta, yellow, on the responsivities' grid.
     let dyes: [[Double]]
 
     func densitometer(_ responsivities: SpectralResponsivities) -> Densitometer {

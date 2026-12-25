@@ -14,12 +14,13 @@ extension PaperPrintReport {
         guard let characteristic = paper.characteristic.aligned(SpectralResponsivities.Channel.allCases.map(\.rawValue)),
             !characteristic.x.isEmpty
         else { throw PaperPrintError.missingCurve(stock: paper.id, curve: "characteristic red, green and blue") }
-        let lowest = characteristic.columns.map { $0.min() ?? 0 }
+        // From the whole curves: a channel's toe can lie outside the exposures all three share.
+        let lowest = SpectralResponsivities.Channel.allCases.map { paper.characteristic.curve(named: $0.rawValue)?.y.min() ?? 0 }
 
         let base = try baseCurve(minimumDensities: lowest, statusA: responsivities, reflection: reflection)
-        let checks = try neutralChecks(paper.spectralDyeDensity, base: base, reflection: reflection)
-        let best = checks.min { $0.rms < $1.rms }?.dyeCurves
-        let reading = dyeCurves ?? best ?? .fallback
+        let checks = neutralChecks(paper.spectralDyeDensity, base: base, reflection: reflection)
+        let checked = choice(from: checks)
+        let reading = dyeCurves ?? checked.reading
         let dyeSet = try makeDyeSet(paper, reading: reading, base: base, reflection: reflection, grid: responsivities.wavelengths)
         let densitometer = dyeSet.densitometer(responsivities)
 
@@ -40,12 +41,19 @@ extension PaperPrintReport {
             chartSHA256: Dictionary(uniqueKeysWithValues: paper.charts.map { ($0.kind.rawValue, $0.sha256) }),
             standards: statusA.provenance + negative.report.standards, notes: notes, refractiveIndex: reflection.refractiveIndex,
             surfaceReflectance: reflection.surfaceReflectance, dyeCurves: reading,
-            dyeCurvesChosenBy: dyeCurves != nil ? .commandLine : best != nil ? .neutralCheck : .assumption, neutralChecks: checks,
+            dyeCurvesChosenBy: dyeCurves == nil ? checked.choice : .commandLine, neutralChecks: checks,
             chartMinimumDensity: lowest, modelMinimumDensity: densitometer.minimumDensities, baseWavelengths: base.x,
             baseReflectance: base.y, curves: curves, curveResiduals: residuals(scale.map(\.statusA), fitted),
             engineForm: try engineForm(paper.id, scale: scale, densitometer: densitometer),
             negative: try printing(negative, on: paper, statusM: statusM),
             internalReflectanceTable: reflection.internalReflectanceTable(), neutralScale: scale)
+    }
+
+    static func choice(from checks: [NeutralCheck]) -> (reading: PaperDyeCurves, choice: Choice) {
+        let ranked = checks.sorted { $0.rms < $1.rms }
+        guard let best = ranked.first else { return (.fallback, .assumption) }
+        let isClear = ranked.dropFirst().allSatisfy { $0.rms - best.rms > decisiveRMSGap }
+        return (best.dyeCurves, isClear && best.maxAbsResidual <= DyeSumCheck.targetMaxResidual ? .neutralCheck : .inconclusiveNeutralCheck)
     }
 
     /// Each channel's base reflectance at its responsivity's centroid, linear between and held outside.
@@ -62,7 +70,7 @@ extension PaperPrintReport {
     }
 
     private static func neutralChecks(_ chart: DigitizedChart, base: DigitizedCurve, reflection: PaperReflection)
-        throws(PaperPrintError) -> [NeutralCheck]
+        -> [NeutralCheck]
     {
         let dyes = NegativeDyeSet.Dye.allCases.map(\.rawValue)
         guard let neutral = DyeSumCheck.neutrals.first(where: { chart.curve(named: $0) != nil }),
@@ -74,14 +82,13 @@ extension PaperPrintReport {
 
         var checks: [NeutralCheck] = []
         for reading in PaperDyeCurves.allCases {
-            var columns: [[Double]] = []
-            for column in aligned.columns {
-                var singlePass: [Double] = []
-                for (i, base) in zip(kept, bases) {
-                    singlePass.append(try reading.singlePassDensity(drawn: column[i], baseReflectance: base, reflection: reflection))
+            // A reading whose densities the paper couldn't show is ruled out, not an error.
+            let columns = aligned.columns.compactMap { column in
+                try? zip(kept, bases).map { i, base in
+                    try reading.singlePassDensity(drawn: column[i], baseReflectance: base, reflection: reflection)
                 }
-                columns.append(singlePass)
             }
+            guard columns.count == aligned.columns.count else { continue }
             let amounts = NormalEquations.solveNonNegativeLeastSquares(
                 columns: Array(columns.prefix(dyes.count)), rhs: columns[dyes.count])
             let residuals = kept.indices.map { row in
@@ -111,7 +118,8 @@ extension PaperPrintReport {
             for (drawn, base) in zip(curve.resampled(onto: grid, edge: .hold), bases) {
                 singlePass.append(try reading.singlePassDensity(drawn: drawn, baseReflectance: base, reflection: reflection))
             }
-            dyes.append(singlePass)
+            guard let peak = singlePass.max(), peak > 0 else { throw .missingCurve(stock: paper.id, curve: dye.rawValue) }
+            dyes.append(singlePass.map { $0 / peak })
         }
         return PaperDyeSet(reflection: reflection, baseReflectance: bases, dyes: dyes)
     }

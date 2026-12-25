@@ -13,7 +13,7 @@ struct PaperPrintReport: Codable, Sendable, Equatable {
     let surfaceReflectance: Double
     let dyeCurves: PaperDyeCurves
     let dyeCurvesChosenBy: Choice
-    /// One per reading of the dye chart; empty when the sheet draws no neutral.
+    /// One per possible reading of the dye chart; empty when the sheet draws no neutral.
     let neutralChecks: [NeutralCheck]
     /// Per channel, red, green, blue.
     let chartMinimumDensity: [Double]
@@ -29,12 +29,15 @@ struct PaperPrintReport: Codable, Sendable, Equatable {
     let internalReflectanceTable: [Double]
     let neutralScale: [Sample]
 
-    enum Choice: String, Codable, Sendable { case commandLine, neutralCheck, assumption }
+    enum Choice: String, Codable, Sendable { case commandLine, neutralCheck, inconclusiveNeutralCheck, assumption }
+
+    /// The best reading must beat the others by this RMS, density; under the smallest synthetic gap, 0.017.
+    static let decisiveRMSGap = 0.01
 
     /// How well the dyes, read one way, add up to the sheet's neutral, in the density the sheet plots.
     struct NeutralCheck: Codable, Sendable, Equatable {
         let dyeCurves: PaperDyeCurves
-        /// Cyan, magenta, yellow.
+        /// Cyan, magenta, yellow, relative to the chart's own dye curves.
         let amounts: [Double]
         let rms: Double
         let maxAbsResidual: Double
@@ -61,7 +64,7 @@ struct PaperPrintReport: Codable, Sendable, Equatable {
         let logExposure: Double
         /// Above each channel's lowest traced density.
         let statusA: [Double]
-        /// Cyan, magenta, yellow.
+        /// Cyan, magenta, yellow: single-pass density at each dye's peak.
         let dyeAmounts: [Double]
     }
 
