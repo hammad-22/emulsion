@@ -62,7 +62,8 @@ public struct MeasuredFrame: Sendable {
         guard frameWidthMillimetres > 0 && frameWidthMillimetres.isFinite else {
             throw MeasureError.invalidFrameWidth(frameWidthMillimetres)
         }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        guard let data = try? Data(contentsOf: url), !Self.isCutOff(data),
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
             let space = CGColorSpace(name: CGColorSpace.displayP3)
         else {
@@ -81,14 +82,26 @@ public struct MeasuredFrame: Sendable {
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        // ImageIO fills the missing part of a cut-off file with gray and only says so here.
-        guard drawn, CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw MeasureError.unreadableImage(url.path) }
+        guard drawn else { throw MeasureError.unreadableImage(url.path) }
         let codes = stride(from: 0, to: rgba.count, by: 4).map { i in
             let premultiplied = SIMD3(Double(rgba[i]), Double(rgba[i + 1]), Double(rgba[i + 2]))
             return simd_min(premultiplied * (255 / Double(max(rgba[i + 3], 1))), SIMD3(repeating: 255))
         }
         self.init(
             name: url.lastPathComponent, width: width, height: height, frameWidthMillimetres: frameWidthMillimetres, codes: codes)
+    }
+
+    /// Whether a JPEG or PNG ends before its end marker. ImageIO decodes such a file without an error (its status stays
+    /// complete for all but small JPEGs) and fills the rest with one color, which would read as grainless film.
+    private static func isCutOff(_ data: Data) -> Bool {
+        func last(_ marker: [UInt8]) -> Data.Index? { data.range(of: Data(marker), options: .backwards)?.lowerBound }
+        if data.starts(with: [0xFF, 0xD8]) {
+            // End of image after the last start of scan: an embedded thumbnail's own markers come before the photo's scan.
+            guard let end = last([0xFF, 0xD9]), let scan = last([0xFF, 0xDA]) else { return true }
+            return end < scan
+        }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return last(Array("IEND".utf8)) == nil }
+        return false
     }
 
     /// The long edge in pixels of the image at `url`, without decoding it.

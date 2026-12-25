@@ -118,25 +118,35 @@ struct MeasurementRegressionTests {
         #expect(shadows(6).meanSaturation ?? 0 < 0.2)
     }
 
-    @Test("A cut-off image file is an error, not a measurement")
-    func truncatedFileThrows() throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: "emulsion-cut-\(UUID().uuidString).jpg")
+    @Test("A cut-off image file is an error, not a measurement", arguments: [UTType.jpeg, .png], [300, 1500])
+    func cutOffFileThrows(type: UTType, size: Int) throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "emulsion-cut-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: url) }
         var noise = Noise(state: 2)
-        let gray = (0..<256 * 256).map { _ in UInt8(128 + noise.next() * 40) }
+        let gray = (0..<size * size).map { _ in UInt8(128 + noise.next() * 40) }
         let provider = try #require(CGDataProvider(data: Data(gray) as CFData))
         let image = try #require(
             CGImage(
-                width: 256, height: 256, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 256, space: CGColorSpaceCreateDeviceGray(),
-                bitmapInfo: [], provider: provider, decode: nil, shouldInterpolate: false,
-                intent: .defaultIntent))
-        let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+                width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: size, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: [], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         #expect(CGImageDestinationFinalize(destination))
-        #expect(try MeasuredFrame(contentsOf: url).width == 256)
+        #expect(try MeasuredFrame(contentsOf: url).width == size)
         let whole = try Data(contentsOf: url)
         try whole.prefix(whole.count / 2).write(to: url)
         #expect(throws: MeasureError.unreadableImage(url.path)) { try MeasuredFrame(contentsOf: url) }
+    }
+
+    @Test("A few black pixels do not set the density grain of a shadow")
+    func blackPixelsDoNotSetDensityGrain() throws {
+        // Code 8 with 3 codes of grain; 0.8% of the pixels are black, under the clipping limit.
+        var noise = Noise(state: 51)
+        let codes = (0..<128 * 128).map { _ in SIMD3<Double>(repeating: 8 + noise.next() * 6) }
+        let speckled = codes.enumerated().map { $0 % 125 == 0 ? SIMD3<Double>.zero : $1 }
+        let clean = try #require(GrainMetrics.measure(Self.frame(128, codes)).overallDensityRMS)
+        let black = try #require(GrainMetrics.measure(Self.frame(128, speckled)).overallDensityRMS)
+        #expect(black < 1.5 * clean, "\(black) against \(clean)")
     }
 
     @Test("A grainy sky just under the clip is not a field of lamps")

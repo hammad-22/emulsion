@@ -7,8 +7,8 @@ public struct GrainMetrics: Codable, Sendable, Equatable {
     /// Tile side in pixels, a power of two for the FFT. On CC0 photos with known added grain 32 px tiles read 6% high and
     /// 64 px ones 36%: larger tiles take in more of the scene (docs/MEASURING.md).
     public static let defaultTileSize = 32
-    /// Floor luminance so pure black maps to density 6 rather than infinity.
-    static let darkestLuminance = 1e-6
+    /// Floor of one 8-bit code (display-linear), so a few black pixels don't set a dark tile's density RMS.
+    static let darkestLuminance = 1 / 255.0 / 12.92
     /// Maximum fitted linear plane slope (codes/px) for a tile to qualify as a flat patch.
     static let defaultFlatSlopeLimit = 0.35
     /// Maximum ratio between loudest and quietest quadrant variance in a flat tile (rejects strong edges/textures).

@@ -32,4 +32,5 @@ Values are Display P3 display codes, 0–255, decoded at 16 bits.
 - At under 1440 px on 36 mm, a rim bin is narrower than a pixel and some stay empty.
 - Fixed constants (the ones above) are not in the report; changing one raises `formatVersion`.
 - **Not yet checked against the film numbers** measured by hand on MOV-148 and MOV-162 (such as a half-width of 0.28 mm over 51 lamps): only synthetic frames with known grain and halos are tested. Until it is, treat absolute values as unconfirmed.
+- A half-copied JPEG or PNG is an error. A half-copied HEIC, or a small half-copied TIFF, is not detected: ImageIO fills it in silently.
 - Neutrality of gray patches on a chart is not measured.
