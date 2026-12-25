@@ -24,8 +24,16 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     }
 
     private var dialedExposure: CameraExposure.Change? {
-        guard let drag, let scrubStart, drag.index != drag.startIndex else { return nil }
-        return drag.control.change(to: scrubStart.stops[drag.index])
+        guard let drag, let stops = scrubStart?.stops,
+            drag.index != appliedStop(drag.control, stops: stops, startedAt: drag.startIndex)
+        else { return nil }
+        return drag.control.change(to: stops[drag.index])
+    }
+
+    /// A hardware press during the drag may already have applied a stop. Auto keeps the metered stop the drag started from.
+    private func appliedStop(_ control: ExposureControl, stops: [Double], startedAt start: Int) -> Int {
+        guard let exposure = model.capabilities?.exposure, exposure.isManual else { return start }
+        return control.nearestStopIndex(to: control.value(in: exposure), stops: stops) ?? start
     }
 
     private let minimumRailWidth: CGFloat = 216
@@ -259,7 +267,8 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                 Task {
                     guard let index = await start.read.value, model.capabilities == capabilities, activeControl == control else { return }
                     let next = scrubbedStop(control, from: index, translation: distance * direction, count: start.stops.count).index
-                    if next != index { await model.changeExposure(control.change(to: start.stops[next])) }
+                    guard next != appliedStop(control, stops: start.stops, startedAt: index) else { return }
+                    await model.changeExposure(control.change(to: start.stops[next]))
                 }
             }
     }
