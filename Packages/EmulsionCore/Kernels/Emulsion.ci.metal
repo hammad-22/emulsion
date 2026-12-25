@@ -79,7 +79,9 @@ float3 fitP3(float3 rgb) {
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
 // filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone; its scene sampler (the light
-// as exposed) is followed by `original` (the photo's scene estimate without a leak).
+// as exposed) is followed by `original` (the photo's scene estimate without a leak). filmSystemRelativeLeaked, the
+// relative print with a light leak, takes filmSystemRelative's arguments with `unleaked` (the light as exposed before the
+// leak) after `original`; halation off is k = 0.
 // Halation (filmSystem, filmSystemRelative): the scene sampler (and `original`) is followed by `glow` (halationConvolution: rgb = the glow G
 // per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
 // baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
@@ -310,6 +312,33 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage:
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
     return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
+}
+
+// Share of the photo's own offset from its print that stays under a light leak, per channel: the part of the layer's
+// exposure that is the photo's (light p with the leak, p0 without), gone where retention turns the print to white
+// (FilmModel.photoShare).
+float3 photoShare(float3 p, float3 p0, FilmArgs f) {
+    float3 E=max(layerExposure(p,f),float3(layerExposureFloor)), E0=max(layerExposure(p0,f),float3(layerExposureFloor));
+    float2 stops=log2(max(float2(max(p.x,max(p.y,p.z)),max(p0.x,max(p0.y,p0.z))),float2(layerExposureFloor))/0.18);
+    float2 unwhitened=1.0-smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,stops);
+    return min(E0/E,1.0)*(unwhitened.y>0.0 ? min(unwhitened.x/unwhitened.y,1.0) : 0.0);
+}
+// filmSystemRelative for a photo with a light leak: where the leak's light takes over from the photo's, the print turns
+// from the photo's relative print to the film's own print of the light, as on scene light (photoShare). `unleaked` is the
+// light as exposed before the leak. Halation off is k = 0. A kernel of its own, so renders without a leak are unchanged.
+extern "C" float4 filmSystemRelativeLeaked(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t unleaked,
+                                           coreimage::sample_t glow, float4 m0, float4 m1, float4 m2,
+                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                           float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
+    float a=sample.a;
+    float3 s0=toP3(sample.rgb/max(a,1e-6));
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
+    float3 e=filmPrint(x.q,x.logE,f);
+    float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
+    float3 share=photoShare(s0,toP3(unleaked.rgb/max(unleaked.a,1e-6)),f);
+    return float4(fitP3(fromP3(mix(e,relative,share)))*a,a);
 }
 
 // ---- Input transforms: camera log / display encodings → working-space light ----

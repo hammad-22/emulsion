@@ -68,7 +68,7 @@ public final class Renderer: @unchecked Sendable {
         // bounds (MOV-158). The estimate reads a preview's attached clipped highlights, else the clipped scene's own
         // (never the leak's).
         let measured = try measuredHighlights(of: negative, a)
-        let scene = try exposedScene(negative, measured: measured, a)
+        let exposure = try exposure(of: negative, measured: measured, a)
         var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
         if a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
@@ -84,9 +84,9 @@ public final class Renderer: @unchecked Sendable {
         let glow =
             a.halation > 0
             ? try kernels.halationGlow(
-                of: scene, model: a.model, saturation: a.printSaturation, estimate: estimate, measured: measured,
+                of: exposure.light, model: a.model, saturation: a.printSaturation, estimate: estimate, measured: measured,
                 tuning: tuning.halation) : nil
-        var image = try filmPrint(negative, exposed: scene, glow: glow, a, tuning: tuning.halation)
+        var image = try filmPrint(negative, exposure: exposure, glow: glow, a, tuning: tuning.halation)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
@@ -100,23 +100,27 @@ public final class Renderer: @unchecked Sendable {
     /// The scene light the negative is exposed to: the developed light, or with a measured highlight energy map its true
     /// light (MOV-158), plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
     func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
-        try exposedScene(negative, measured: measuredHighlights(of: negative, a), a)
+        try exposure(of: negative, measured: measuredHighlights(of: negative, a), a).light
     }
 
-    private func exposedScene(_ negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> CIImage {
+    /// The scene light with the light leak, and as it was before it.
+    typealias Exposure = (light: CIImage, unleaked: CIImage)
+
+    private func exposure(of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> Exposure {
         let light = try measured.map(kernels.trueLight) ?? negative.image
-        guard a.lightLeak > 0 else { return light }
-        return try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation)
+        guard a.lightLeak > 0 else { return (light, light) }
+        return (try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation), light)
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
     /// (`Kernels.halationGlow`) over its extent. Without it, the variants without the glow sampler and halation
     /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. The rating (`Adjustments.ratingStops`) is folded
-    /// into the exposure and printer-light arguments. `exposed` is `exposedScene(negative, a)` when the caller has it.
+    /// into the exposure and printer-light arguments. `exposure` is the scene light under `a` when the caller has it.
+    /// A display-referred photo with a light leak has its own kernel, so renders without a leak are unchanged.
     func filmPrint(
-        _ negative: Negative, exposed: CIImage? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
+        _ negative: Negative, exposure: Exposure? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
     ) throws -> CIImage {
-        let scene = try exposed ?? exposedScene(negative, a)
+        let (scene, unleaked) = try exposure ?? self.exposure(of: negative, measured: measuredHighlights(of: negative, a), a)
         let extent = scene.extent
         let model = a.model
         let film = model.kernelArguments(
@@ -127,6 +131,16 @@ public final class Renderer: @unchecked Sendable {
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
+        func halation(_ amount: Double) -> [CIVector] {
+            Halation.kernelArguments(
+                for: model, amount: amount, backing: a.backing, maxReturn: maxReturn(for: negative, a), tuning: tuning)
+        }
+        if relative, a.lightLeak > 0 {
+            return try kernels.run(
+                kernels.filmSystemRelativeLeaked, extent,
+                [scene, negative.image, unleaked, glow ?? CIImage(color: .clear)] + film + ends
+                    + halation(glow == nil ? 0 : a.halation))
+        }
         guard let glow else {
             return try kernels.run(
                 relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent,
@@ -135,8 +149,7 @@ public final class Renderer: @unchecked Sendable {
         return try kernels.run(
             relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
             (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
-                + Halation.kernelArguments(
-                    for: model, amount: a.halation, backing: a.backing, maxReturn: maxReturn(for: negative, a), tuning: tuning))
+                + halation(a.halation))
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is

@@ -88,15 +88,32 @@ extension FilmModel {
     /// zero channel must have (it can rise but not fall below zero). When darkening, out is never
     /// negative and never falls as e rises: it is a convex quadratic in e with slope
     /// g − (1 − g)²·t ≥ 0 at e = 0. Halation (`glow` at the exposure of `edited`, `k`) enters the
-    /// edited print only, as in `render`.
+    /// edited print only, as in `render`. With a light leak, `photoShare` of that relative print is kept and the rest is
+    /// the film's own edited print.
     func renderRelative(
         estimate: SIMD3<Double>, edited: SIMD3<Double>, lights: SIMD3<Double>, saturation: Double, glow: SIMD3<Double> = .zero,
-        layerReturn k: SIMD3<Double> = .zero
+        layerReturn k: SIMD3<Double> = .zero, photoShare: SIMD3<Double> = .one
     ) -> SIMD3<Double> {
         let base = render(estimate)
         let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k)
         let photo = display(fromSceneEstimate: estimate)
-        return SIMD3((0..<3).map { c in Self.relative(print: print[c], base: base[c], photo: photo[c]) })
+        let relative = SIMD3((0..<3).map { c in Self.relative(print: print[c], base: base[c], photo: photo[c]) })
+        return print + (relative - print) * photoShare
+    }
+
+    /// How much of the photo's own offset from its print stays under a light leak, per channel (kernel `photoShare`):
+    /// the part of the layer's exposure that is the photo's, `unleaked` against `leaked` light. The offset belongs to the
+    /// photo, so where the leak exposes the film instead, the film's own print is right. Where retention turns that print
+    /// to white, no channel keeps it.
+    func photoShare(leaked: SIMD3<Double>, unleaked: SIMD3<Double>) -> SIMD3<Double> {
+        func exposure(_ light: SIMD3<Double>) -> SIMD3<Double> {
+            simd_max(sensitivity * light, SIMD3(repeating: Self.layerExposureFloor))
+        }
+        func unwhitened(_ light: SIMD3<Double>) -> Double {
+            1 - Self.retentionWhiteShare(stops: log2(max(light.max(), Self.layerExposureFloor) / 0.18))
+        }
+        let whitening = unwhitened(unleaked) > 0 ? min(unwhitened(leaked) / unwhitened(unleaked), 1) : 0
+        return simd_min(exposure(unleaked) / exposure(leaked), .one) * whitening
     }
 
     /// One channel of `renderRelative`: the edited print `print`, the zero-edit print `base` and the photo.
