@@ -1,77 +1,73 @@
 import Foundation
 
-/// Whole-frame measurement report comparing reference film scans against renders (MOV-175).
+/// Whole-frame measurement report comparing reference film scans against renders.
 ///
 /// Emits numbers only, never image pixels or crops of third-party photos.
-public struct ScanGapReport: Codable, Sendable, Equatable {
-    public static let supportedFormatVersion = 1
+struct ScanGapReport: Codable, Sendable, Equatable {
+    static let supportedFormatVersion = 1
 
-    public struct Settings: Codable, Sendable, Equatable {
-        public let frameWidthMillimetres: Double
+    struct Settings: Codable, Sendable, Equatable {
+        let frameWidthMillimetres: Double
         /// Grain and tone are measured with every image filtered down to this long edge, one pixel pitch on the film.
         /// Rims are measured in mm at each image's own pitch.
-        public let longEdgePixels: Int
-        public let tileSize: Int
-        public let clipThreshold: Double
-        public let haloThreshold: Double
+        let longEdgePixels: Int
+        let tileSize: Int
+        let clipThreshold: Double
+        let haloThreshold: Double
 
         /// `longEdges` are those of every image compared; the smallest sets the pitch.
-        public init(
+        init(
             frameWidthMillimetres: Double = MeasuredFrame.defaultFrameWidthMillimetres,
-            longEdges: [Int],
-            tileSize: Int = GrainMetrics.defaultTileSize,
-            clipThreshold: Double = HalationMetrics.defaultClipThreshold,
-            haloThreshold: Double = HalationMetrics.defaultHaloThreshold
+            longEdges: [Int]
         ) {
             self.frameWidthMillimetres = frameWidthMillimetres
             self.longEdgePixels = max(1, Int(Double(longEdges.min() ?? 1) / MeasuredFrame.minimumReduction))
-            self.tileSize = tileSize
-            self.clipThreshold = clipThreshold
-            self.haloThreshold = haloThreshold
+            tileSize = GrainMetrics.tileSize
+            clipThreshold = HalationMetrics.clipThreshold
+            haloThreshold = HalationMetrics.haloThreshold
         }
     }
 
-    public struct ImageReport: Codable, Sendable, Equatable {
-        public let name: String
-        public let width: Int
-        public let height: Int
-        public let grain: GrainMetrics
-        public let halation: HalationMetrics
-        public let toneColor: ToneColorMetrics
+    struct ImageReport: Codable, Sendable, Equatable {
+        let name: String
+        let width: Int
+        let height: Int
+        let grain: GrainMetrics
+        let halation: HalationMetrics
+        let toneColor: ToneColorMetrics
 
-        public static func measure(_ frame: MeasuredFrame, settings: Settings) -> ImageReport {
+        static func measure(_ frame: MeasuredFrame, settings: Settings) -> ImageReport {
             let resampled = frame.resampled(toLongEdge: settings.longEdgePixels)
             return ImageReport(
                 name: frame.name,
                 width: frame.width,
                 height: frame.height,
-                grain: GrainMetrics.measure(resampled, tileSize: settings.tileSize),
-                halation: HalationMetrics.measure(
-                    frame, clipThreshold: settings.clipThreshold, haloThreshold: settings.haloThreshold),
+                grain: GrainMetrics.measure(resampled),
+                halation: HalationMetrics.measure(frame),
                 toneColor: ToneColorMetrics.measure(resampled)
             )
         }
     }
 
-    public struct GapRow: Codable, Sendable, Equatable {
-        public let metric: String
-        public let unit: String
-        public let reference: Double?
-        public let render: Double?
+    struct GapRow: Codable, Sendable, Equatable {
+        let metric: String
+        let unit: String
+        let reference: Double?
+        let render: Double?
         /// `render − reference` when both are available; the short way around for hues.
-        public let delta: Double?
+        let delta: Double?
     }
 
-    public let formatVersion: Int
-    public let settings: Settings
-    public let reference: Aggregate
-    public let render: Aggregate
-    public let gaps: [GapRow]
-    public let referenceImages: [ImageReport]
-    public let renderImages: [ImageReport]
+    let formatVersion: Int
+    let settings: Settings
+    let reference: Aggregate
+    let render: Aggregate
+    let gaps: [GapRow]
+    let referenceImages: [ImageReport]
+    let renderImages: [ImageReport]
 
     /// Compares frames at the coarsest pitch among them.
-    public static func compare(reference: [MeasuredFrame], render: [MeasuredFrame]) -> ScanGapReport {
+    static func compare(reference: [MeasuredFrame], render: [MeasuredFrame]) -> ScanGapReport {
         let frames = reference + render
         precondition(!frames.isEmpty, "compare requires at least one frame")
         let settings = Settings(
@@ -85,7 +81,7 @@ public struct ScanGapReport: Codable, Sendable, Equatable {
     }
 
     /// Compares images already measured with `settings`.
-    public static func compare(
+    static func compare(
         referenceReports: [ImageReport],
         renderReports: [ImageReport],
         settings: Settings
@@ -104,23 +100,23 @@ public struct ScanGapReport: Codable, Sendable, Equatable {
     }
 
     private static func gapRows(reference: Aggregate, render: Aggregate) -> [GapRow] {
-        func row(_ metric: String, _ unit: String, _ value: (Aggregate) -> Double?) -> GapRow {
+        func row(
+            _ metric: String, _ unit: String, difference: (Double, Double) -> Double = { $1 - $0 }, _ value: (Aggregate) -> Double?
+        ) -> GapRow {
             let (a, b) = (value(reference), value(render))
-            let delta: Double? = if let a, let b { b - a } else { nil }
+            let delta: Double? = if let a, let b { difference(a, b) } else { nil }
             return GapRow(metric: metric, unit: unit, reference: a, render: b, delta: delta)
         }
         func hueRow(_ metric: String, _ value: (Aggregate) -> Double?) -> GapRow {
-            let (a, b) = (value(reference), value(render))
-            let delta: Double? = if let a, let b { HueStatistics.difference(from: a, to: b) } else { nil }
-            return GapRow(metric: metric, unit: "°", reference: a, render: b, delta: delta)
+            row(metric, "°", difference: HueStatistics.difference(from:to:), value)
         }
 
         var rows = [
             row("Grain luma RMS", "codes", \.medianLumaRMSCodes),
             row("Grain density RMS", "D", \.medianDensityRMS),
         ]
-        rows += GrainMetrics.zoneNames.enumerated().map { i, zone in
-            row("Grain density RMS, \(zone)", "D") { $0.medianZoneDensityRMS[i] }
+        rows += BrightnessZone.allCases.enumerated().map { i, zone in
+            row("Grain density RMS, \(zone.rawValue)", "D") { $0.medianZoneDensityRMS[i] }
         }
         rows += [
             row("Grain amplitude skew", "—", \.medianAmplitudeSkew),
@@ -139,7 +135,7 @@ public struct ScanGapReport: Codable, Sendable, Equatable {
             hueRow("Highlight hue", \.meanHighlightHueDegrees),
             row("Mean saturation", "0–1", \.meanSaturation),
         ]
-        let bandWidth = 256 / Double(ToneColorMetrics.brightnessBands)
+        let bandWidth = ToneColorMetrics.bandWidth
         rows += (0..<ToneColorMetrics.brightnessBands).map { band in
             let (from, to) = (Int((Double(band) * bandWidth).rounded()), Int((Double(band + 1) * bandWidth).rounded()))
             return row("Saturation, luma \(from)–\(to)", "0–1") { $0.meanSaturationByBrightness[band] }
@@ -147,13 +143,13 @@ public struct ScanGapReport: Codable, Sendable, Equatable {
         return rows
     }
 
-    public func jsonData() throws -> Data {
+    func jsonData() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(self)
     }
 
-    public func markdownSummary() -> String {
+    func markdownSummary() -> String {
         let posix = Locale(identifier: "en_US_POSIX")
         func format(_ value: Double?, signed: Bool = false) -> String {
             guard let value else { return "—" }

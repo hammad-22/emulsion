@@ -2,7 +2,7 @@ import Foundation
 
 /// CLI driver for `emulsion-measure` (MOV-175).
 public enum MeasureTool {
-    public static let supportedExtensions: Set<String> = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif"]
+    static let supportedExtensions: Set<String> = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif"]
     static let usageExitCode: Int32 = 64
     static let failureExitCode: Int32 = 1
 
@@ -24,7 +24,7 @@ public enum MeasureTool {
         }
     }
 
-    public static func perform(_ command: MeasureCommand) throws -> String {
+    static func perform(_ command: MeasureCommand) throws -> String {
         switch command {
         case .help:
             return MeasureCommand.usage + "\n"
@@ -59,7 +59,7 @@ public enum MeasureTool {
         return urls
     }
 
-    /// Decodes, measures and releases one image at a time: a 24 MP frame takes about 1 GB.
+    /// Decodes, measures and releases one image at a time: a 24 MP frame takes about 2 GB.
     private static func measure(_ urls: [URL], settings: ScanGapReport.Settings) throws -> [ScanGapReport.ImageReport] {
         try urls.map { url in
             try autoreleasepool {

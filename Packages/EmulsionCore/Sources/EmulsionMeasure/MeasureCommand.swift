@@ -1,11 +1,11 @@
 import Foundation
 
-/// Parsed command line for `emulsion-measure` (MOV-175).
-public enum MeasureCommand: Equatable, Sendable {
+/// Parsed command line for `emulsion-measure`.
+enum MeasureCommand: Equatable, Sendable {
     case help
     case compare(reference: URL, render: URL, out: URL?, frameWidthMillimetres: Double)
 
-    public static let usage = """
+    static let usage = """
         Usage:
           emulsion-measure --reference <dir> --render <dir> [--out <dir>] [--frame-width-mm <mm>]
           emulsion-measure --help
@@ -14,7 +14,7 @@ public enum MeasureCommand: Equatable, Sendable {
         and emits numbers-only JSON and Markdown gap reports (never image crops).
         """
 
-    public init(arguments: [String]) throws(MeasureError) {
+    init(arguments: [String]) throws(MeasureError) {
         if arguments.isEmpty || arguments == ["--help"] || arguments == ["-h"] || arguments == ["help"] {
             self = .help
             return

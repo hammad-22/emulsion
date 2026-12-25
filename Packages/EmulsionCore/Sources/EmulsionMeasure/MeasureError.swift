@@ -1,6 +1,6 @@
 import Foundation
 
-public enum MeasureError: LocalizedError, Equatable {
+enum MeasureError: LocalizedError, Equatable {
     case missingCommandLineOption(String)
     case unknownOption(String)
     case duplicateOption(String)
@@ -11,7 +11,7 @@ public enum MeasureError: LocalizedError, Equatable {
     case noImagesFound(String)
     case unreadableImage(String)
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .missingCommandLineOption(let option): "Missing required option \(option)."
         case .unknownOption(let option): "Unknown option \(option)."

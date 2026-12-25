@@ -3,19 +3,19 @@ import Foundation
 import ImageIO
 import simd
 
-/// Decoded Display P3 frame in display codes (0–255) for whole-frame scan vs render measurement (MOV-175).
+/// Decoded Display P3 frame in display codes (0–255) for whole-frame scan vs render measurement.
 ///
 /// Pixels stay strictly in memory during measurement; reports emit aggregate numbers only.
-public struct MeasuredFrame: Sendable {
+struct MeasuredFrame: Sendable {
     /// Default 35 mm full-frame long-edge width (mm) matching `FilmLook.frameWidthMillimetres`.
-    public static let defaultFrameWidthMillimetres = 36.0
+    static let defaultFrameWidthMillimetres = 36.0
 
-    public let name: String
-    public let width: Int
-    public let height: Int
-    public let frameWidthMillimetres: Double
+    let name: String
+    let width: Int
+    let height: Int
+    let frameWidthMillimetres: Double
     /// Row-major Display P3 display codes in `[0, 255]`.
-    public let codes: [SIMD3<Double>]
+    let codes: [SIMD3<Double>]
     /// Per pixel, the share of its light from pixels with any channel at the end of its range.
     let clippedShare: [Float]
 
@@ -23,11 +23,11 @@ public struct MeasuredFrame: Sendable {
     private static let clippedCodes = (low: 1.0, high: 254.0)
 
     /// Film-plane millimetres per pixel along the frame's long edge.
-    public var millimetresPerPixel: Double {
+    var millimetresPerPixel: Double {
         frameWidthMillimetres / Double(max(width, height))
     }
 
-    public init(
+    init(
         name: String,
         width: Int,
         height: Int,
@@ -58,7 +58,7 @@ public struct MeasuredFrame: Sendable {
     }
 
     /// Loads a full-resolution image into Display P3 display codes. EXIF orientation is ignored: no metric depends on it.
-    public init(contentsOf url: URL, frameWidthMillimetres: Double = defaultFrameWidthMillimetres) throws {
+    init(contentsOf url: URL, frameWidthMillimetres: Double = defaultFrameWidthMillimetres) throws {
         guard frameWidthMillimetres > 0 && frameWidthMillimetres.isFinite else {
             throw MeasureError.invalidFrameWidth(frameWidthMillimetres)
         }
@@ -129,10 +129,7 @@ public struct MeasuredFrame: Sendable {
 
     /// Display-linear Display P3 luminance Y in [0, 1].
     static func linearLuminance(_ c: SIMD3<Double>) -> Double {
-        let r = decodeChannel(c.x)
-        let g = decodeChannel(c.y)
-        let b = decodeChannel(c.z)
-        return 0.2289745640697488 * r + 0.6917385218365064 * g + 0.079286914093745 * b
+        luma(SIMD3(decodeChannel(c.x), decodeChannel(c.y), decodeChannel(c.z)))
     }
 
     static func encodeChannel(_ linear: Double) -> Double {

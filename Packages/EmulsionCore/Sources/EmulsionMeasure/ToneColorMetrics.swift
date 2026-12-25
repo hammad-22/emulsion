@@ -1,25 +1,14 @@
 import Foundation
 import simd
 
-/// Whole-frame tone and color statistics: per-channel histograms, shadow/highlight hue, and saturation by brightness (MOV-175).
-public struct ToneColorMetrics: Codable, Sendable, Equatable {
-    public static let histogramBins = 16
-    public static let brightnessBands = 5
+/// Whole-frame tone and color statistics: per-channel histograms, shadow/highlight hue, and saturation by brightness.
+struct ToneColorMetrics: Codable, Sendable, Equatable {
+    static let histogramBins = 16
+    static let brightnessBands = 5
+    static let bandWidth = 256 / Double(brightnessBands)
     /// Fine histogram bins (0.25-code resolution) for O(N) constant-memory quantile calculation.
     private static let quantileBins = 1024
 
-    public struct ChannelSummary: Codable, Sendable, Equatable {
-        public let mean: Double
-        public let p05: Double
-        public let p50: Double
-        public let p95: Double
-        /// 16 normalized histogram bins spanning `[0, 255]`, summing to 1.
-        public let histogram: [Double]
-    }
-
-    public let red: ChannelSummary
-    public let green: ChannelSummary
-    public let blue: ChannelSummary
     /// Hue and saturation are measured on means of blocks this wide, to average color grain down.
     private static let blockSize = 8
     /// Each block's color is multiplied by that of the block this many to its right. Their grain is unrelated and cancels
@@ -30,59 +19,53 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
     /// Least saturation of the mean color for it to have a hue.
     private static let minimumHueSaturation = 0.02
 
+    struct ChannelSummary: Codable, Sendable, Equatable {
+        let mean: Double
+        let p05: Double
+        let p50: Double
+        let p95: Double
+        /// 16 normalized histogram bins spanning `[0, 255]`, summing to 1.
+        let histogram: [Double]
+    }
+
+    let red: ChannelSummary
+    let green: ChannelSummary
+    let blue: ChannelSummary
     /// Hue (degrees, 0–360) of the mean color of the shadows (`luma < 64`); nil if they are neutral on average.
-    public let shadowHueDegrees: Double?
+    let shadowHueDegrees: Double?
     /// The same for the highlights (`luma >= 192`).
-    public let highlightHueDegrees: Double?
+    let highlightHueDegrees: Double?
     /// RMS saturation across 5 equal luma bands spanning `[0, 256)` (`51.2` codes each); nil for a band no block falls in.
     /// A color's saturation is its distance from gray over its largest channel, 1 for a pure primary or secondary.
-    public let saturationByBrightness: [Double?]
+    let saturationByBrightness: [Double?]
     /// The same over every band.
-    public let meanSaturation: Double?
+    let meanSaturation: Double?
 
-    public static func measure(_ frame: MeasuredFrame) -> ToneColorMetrics {
-        let count = frame.codes.count
-        var rBins = [Int](repeating: 0, count: quantileBins)
-        var gBins = [Int](repeating: 0, count: quantileBins)
-        var bBins = [Int](repeating: 0, count: quantileBins)
-        var rSum = 0.0
-        var gSum = 0.0
-        var bSum = 0.0
-
-        let fineScale = Double(quantileBins - 1) / 255.0
-        for c in frame.codes {
-            let rx = min(255.0, max(0.0, c.x))
-            let gy = min(255.0, max(0.0, c.y))
-            let bz = min(255.0, max(0.0, c.z))
-            rSum += rx
-            gSum += gy
-            bSum += bz
-            rBins[Int((rx * fineScale).rounded())] += 1
-            gBins[Int((gy * fineScale).rounded())] += 1
-            bBins[Int((bz * fineScale).rounded())] += 1
-
-        }
-
+    static func measure(_ frame: MeasuredFrame) -> ToneColorMetrics {
         var squares = [[Double]](repeating: [], count: brightnessBands)
         var shadows = SIMD3<Double>.zero
         var highlights = SIMD3<Double>.zero
         for row in blockMeans(frame) {
             for (column, color) in row.enumerated() where color.max() >= minimumBlockCode {
                 let luma = MeasuredFrame.luma(color)
-                if luma < 64 { shadows += color } else if luma >= 192 { highlights += color }
+                switch BrightnessZone(luma: luma) {
+                case .shadows: shadows += color
+                case .midtones: break
+                case .highlights: highlights += color
+                }
                 guard column + pairDistance < row.count, row[column + pairDistance].max() >= minimumBlockCode else { continue }
-                let band = min(brightnessBands - 1, Int(luma / (256.0 / Double(brightnessBands))))
+                let band = min(brightnessBands - 1, Int(luma / bandWidth))
                 squares[band].append(simd_dot(chroma(color), chroma(row[column + pairDistance])))
             }
         }
         func rootMean(_ values: [Double]) -> Double? {
-            values.isEmpty ? nil : max(0, values.reduce(0, +) / Double(values.count)).squareRoot()
+            values.mean.map { max(0, $0).squareRoot() }
         }
 
         return ToneColorMetrics(
-            red: summarize(fineBins: rBins, sum: rSum, count: count),
-            green: summarize(fineBins: gBins, sum: gSum, count: count),
-            blue: summarize(fineBins: bBins, sum: bSum, count: count),
+            red: summarize(frame.codes, channel: 0),
+            green: summarize(frame.codes, channel: 1),
+            blue: summarize(frame.codes, channel: 2),
             shadowHueDegrees: hue(ofMean: shadows),
             highlightHueDegrees: hue(ofMean: highlights),
             saturationByBrightness: squares.map(rootMean),
@@ -114,12 +97,20 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
         }
     }
 
-    private static func summarize(fineBins: [Int], sum: Double, count: Int) -> ChannelSummary {
-        let invN = 1.0 / Double(max(1, count))
+    private static func summarize(_ codes: [SIMD3<Double>], channel: Int) -> ChannelSummary {
+        let count = codes.count
+        var fineBins = [Int](repeating: 0, count: quantileBins)
+        var sum = 0.0
+        let fineScale = Double(quantileBins - 1) / 255.0
+        for color in codes {
+            let code = min(255.0, max(0.0, color[channel]))
+            sum += code
+            fineBins[Int((code * fineScale).rounded())] += 1
+        }
+        let invN = 1.0 / Double(count)
         let mean = sum * invN
         let binStep = 255.0 / Double(quantileBins - 1)
         func quantile(_ q: Double) -> Double {
-            guard count > 0 else { return 0 }
             let target = Int((q * Double(count - 1)).rounded())
             var cumulative = 0
             for (i, c) in fineBins.enumerated() {
