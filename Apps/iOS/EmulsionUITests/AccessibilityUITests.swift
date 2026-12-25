@@ -80,8 +80,10 @@ final class AccessibilityUITests: XCTestCase {
         defer { app.removeSamples() }
         try keepProof(app, named: "RTL library")
         let ruler = try openAdjustments(app)
+        // The folded Duo's ruler is vertical.
+        let end = ruler.frame.height > ruler.frame.width ? CGVector(dx: 0.7, dy: 0.4) : CGVector(dx: 0.3, dy: 0.7)
         let start = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.7))
-        start.press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+        start.press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: end))
         let value = try XCTUnwrap(ruler.value as? String)
         XCTAssertNotEqual(value, "0.0 EV", "Dragging the ruler adjusts it right to left")
         try keepProof(app, named: "RTL editor")
