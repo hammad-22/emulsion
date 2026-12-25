@@ -121,6 +121,7 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
 
 ## Hard rules
 - Film/input math changes go into the Metal kernel *and* its Swift mirror, with metallibs rebuilt in the same commit.
+- A change to a saved setting, or to how one renders, follows `docs/RECIPES.md`, "When a version changes" (recipe format, engine model, fixtures).
 - Every new input declares its `InputContract` (`docs/ENGINE.md`, "Input contracts"); never describe a display-referred source as scene light.
 - Don't call anything "physical", "accurate" or "like stock X" without a measurement or a primary source. Label artistic choices as artistic.
 - No third-party copyleft code or data (GPL, AGPL, LGPL, CC BY-SA) in the engine or apps: the project is AGPL-3.0-only and the owner must hold every right (MOV-94). No film brand names in the product (MOV-92).
