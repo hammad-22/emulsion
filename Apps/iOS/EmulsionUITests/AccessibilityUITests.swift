@@ -105,9 +105,9 @@ final class AccessibilityUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrast, 4.5, "\(text.label) measures \(contrast):1")
             print("Measured contrast \(contrast):1 for \"\(text.label)\"")
         }
-        // Unfolded, the Duo always shows the recipes instead.
-        if app.buttons["Recipe"].exists { app.buttons["Recipe"].tap() }
-        XCTAssertTrue(app.buttons["Everyday"].waitForExistence(timeout: 5), "VoiceOver still reaches the recipes")
+        // Unfolded, the Duo keeps the recipes beside the picture instead of behind a button.
+        let recipe = app.buttons["Recipe"]
+        if recipe.exists { XCTAssertFalse(recipe.isEnabled, "Recipes would open behind the message") }
     }
 
     @MainActor

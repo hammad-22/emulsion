@@ -19,6 +19,8 @@ struct ViewfinderView<Accessory: View>: View {
 
     var body: some View {
         image
+            // The pause message covers the picture and its controls.
+            .accessibilityHidden(model.visibleInterruption != nil)
             .overlay { paused }
             .overlay(alignment: .topLeading) { timingOverlay }
             .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
@@ -38,18 +40,12 @@ struct ViewfinderView<Accessory: View>: View {
             .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
             .overlay { FocusReticle(point: model.focusPoint) }
-            // The pause message covers the picture; the accessory's controls stay reachable.
-            .accessibilityHidden(isPaused)
             .overlay(alignment: .bottom) { accessory }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var isPaused: Bool {
-        if case .interrupted = model.status { true } else { false }
-    }
-
     @ViewBuilder private var paused: some View {
-        if case .interrupted(let interruption) = model.status {
+        if let interruption = model.visibleInterruption {
             CameraPausedView(interruption: interruption)
         }
     }
@@ -133,6 +129,13 @@ private struct ViewfinderLayerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView { display.view }
     func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+extension CameraModel {
+    /// Why the pause message covers the viewfinder, or nil when it doesn't.
+    var visibleInterruption: CameraInterruption? {
+        if case .interrupted(let interruption) = status { interruption } else { nil }
+    }
 }
 
 private struct CameraPausedView: View {
