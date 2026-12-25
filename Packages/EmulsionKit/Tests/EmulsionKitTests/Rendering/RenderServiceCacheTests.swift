@@ -58,8 +58,10 @@ struct RenderServiceCacheTests {
         let relaunched = library.reopened().renderService
         _ = try await relaunched.image(url, warmer, maxDimension: 300)
         #expect(await relaunched.developCount == 1, "another edit")
-        _ = try await relaunched.image(url, .init(), maxDimension: 400)
-        #expect(await relaunched.developCount == 1, "another size within the step reuses the develop")
+        var cooler = Adjustments()
+        cooler.warmth = -0.5
+        _ = try await relaunched.image(url, cooler, maxDimension: 400)
+        #expect(await relaunched.developCount == 1, "a third edit, at another size within the step, reuses the develop")
 
         try TestPhoto.detailedJPEG.write(to: url)
         let afterChange = library.reopened().renderService
