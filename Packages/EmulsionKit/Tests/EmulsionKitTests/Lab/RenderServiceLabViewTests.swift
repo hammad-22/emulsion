@@ -18,7 +18,7 @@ import Testing
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
         let plain = try await library.renderService.image(url, .init(), maxDimension: 300)
-        #expect(try await library.renderService.image(url, .init(), maxDimension: 300, render: .standard) === plain)
+        #expect(try await library.renderService.image(url, .init(), maxDimension: 300, variant: .standard) === plain)
     }
 
     @Test func anIsolatedViewDiffersFromTheRenderAndIsNotCached() async throws {
@@ -28,7 +28,8 @@ import Testing
         let plain = try await service.image(url, .init(), maxDimension: 300)
         let files = LabFixtures.files(in: library.thumbnailsFolder)
 
-        let grainOnly = try await service.image(url, .init(), maxDimension: 300, render: LabRender(view: .grainOnly, viewGainStops: 3))
+        let grainOnly = try await service.image(
+            url, .init(), maxDimension: 300, variant: RenderVariant(isolating: .grain, isolationGainStops: 3))
         #expect(grainOnly.dataProvider?.data != plain.dataProvider?.data)
         #expect((grainOnly.width, grainOnly.height) == (plain.width, plain.height))
         #expect(service.cachedThumbnail(url, .init(), maxDimension: 300) === plain, "the cached render is still the ordinary one")
@@ -37,7 +38,7 @@ import Testing
     }
 
     @Test func aOneEffectViewRefinesWhenTheClippedLightLands() async throws {
-        let halationOnly = try await Self.beforeAndAfterTheMeasurement(LabRender(view: .halationOnly))
+        let halationOnly = try await Self.beforeAndAfterTheMeasurement(RenderVariant(isolating: .halation))
         #expect(TestPixels.difference(halationOnly.first, halationOnly.refined).max > 0, "the view changed with the measured light")
         let normal = try await Self.beforeAndAfterTheMeasurement(nil)
         #expect(TestPixels.difference(normal.first, normal.refined).max > 0, "control: the ordinary render changed too")
@@ -48,7 +49,7 @@ import Testing
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
         library.renderService.open(url)
         let view = try await library.renderService.refinableImage(
-            url, .neutral, maxDimension: Self.previewSmallerThanThePhoto, render: LabRender(view: .halationOnly))
+            url, .neutral, maxDimension: Self.previewSmallerThanThePhoto, variant: RenderVariant(isolating: .halation))
         #expect(view.refinement == nil)
         await library.renderService.close(url).value
     }
@@ -57,17 +58,17 @@ import Testing
     /// light is its own and the render can't change (iOS: no byte changed; macOS: 1 code in 2 to 6 bytes, rounding).
     private static let previewSmallerThanThePhoto: CGFloat = 256
 
-    /// `render` (the ordinary render when nil) of the clipped-highlight estimate, before and after the open photo's
+    /// `variant` (the ordinary render when nil) of the clipped-highlight estimate, before and after the open photo's
     /// clipped light is measured, from a service of its own so the first render is made without it.
-    private static func beforeAndAfterTheMeasurement(_ render: LabRender?) async throws -> (first: CGImage, refined: CGImage) {
+    private static func beforeAndAfterTheMeasurement(_ variant: RenderVariant?) async throws -> (first: CGImage, refined: CGImage) {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
         let service = library.renderService
         service.open(url)
         func image() async throws -> (image: CGImage, refinement: Task<Void, Never>?) {
             let size = previewSmallerThanThePhoto
-            guard let render else { return try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: size) }
-            return try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: size, render: render)
+            guard let variant else { return try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: size) }
+            return try await service.refinableImage(url, .clippedHighlightEstimate, maxDimension: size, variant: variant)
         }
         let first = try await image()
         await (try #require(first.refinement, "made before the measurement")).value
