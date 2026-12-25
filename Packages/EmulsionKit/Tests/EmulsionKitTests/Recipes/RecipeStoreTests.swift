@@ -78,6 +78,31 @@ struct RecipeStoreTests {
         }
     }
 
+    /// Looks saved in format 1 load, and the next save writes the whole collection in the newest format, values kept.
+    @Test func looksSavedInFormatOneLoadAndAreRewrittenInTheNewestFormat() throws {
+        let library = TestLibrary()
+        try FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
+        let index = library.folder.appending(path: StoredFileName.recipes)
+        let saved = """
+            [{"formatVersion": 1, "engineModel": "emulsion-default-v1", "id": "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11",
+              "name": "Evening", "summary": "",
+              "adjustments": {"exposure": 1.2, "warmth": 0.4, "tint": -0.2, "color": 0, "highlights": 0, "shadows": 0,
+                              "grain": 0.25, "halation": 0.5}}]
+            """
+        try Data(saved.utf8).write(to: index)
+
+        let store = RecipeStore(folder: library.folder)
+        #expect(store.loadError == nil)
+        let evening = try #require(store.recipes.first)
+        #expect(evening.name == "Evening" && evening.adjustments.exposure == 1.2 && evening.adjustments.halation == 0.5)
+        #expect(evening.adjustments.backing == .remJet && evening.adjustments.stock == .standard)
+
+        let added = try store.save(name: "New", adjustments: Adjustments())
+        let rewritten = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [[String: Any]])
+        #expect(rewritten.compactMap { $0["formatVersion"] as? Int } == [Recipe.formatVersion, Recipe.formatVersion])
+        #expect(RecipeStore(folder: library.folder).recipes == [evening, added])
+    }
+
     @Test func writeFailureKeepsVisibleAndPersistedLooks() throws {
         let library = TestLibrary()
         let store = RecipeStore(folder: library.folder)
