@@ -3,7 +3,7 @@ import simd
 
 @testable import EmulsionCore
 
-/// CIEDE2000 on Display P3 output (Sharma, Wu & Dalal 2005; docs/CONSTANTS.md).
+/// CIEDE2000 on Display P3 output (`ColorMath.deltaE2000`; Sharma, Wu & Dalal 2005; docs/CONSTANTS.md).
 enum ColorDifference {
     private static let displayP3 = InputColorSpace.displayP3
     private static let white = ColorMath.xyz(displayP3.primaries.white)
@@ -14,9 +14,7 @@ enum ColorDifference {
 
     /// No chromatic adaptation: both images compared share the display's D65 white.
     static func lab(fromDisplayP3 encoded: SIMD3<Double>) -> SIMD3<Double> {
-        let xyz = xyz(fromDisplayP3: encoded) / white
-        let f = SIMD3(labCompand(xyz.x), labCompand(xyz.y), labCompand(xyz.z))
-        return SIMD3(116 * f.y - 16, 500 * (f.x - f.y), 200 * (f.y - f.z))
+        ColorMath.cieLab(fromXYZ: xyz(fromDisplayP3: encoded), white: white)
     }
 
     static func xyz(fromDisplayP3 encoded: SIMD3<Double>) -> SIMD3<Double> {
@@ -29,63 +27,7 @@ enum ColorDifference {
 
     private static func decode(_ v: Double) -> Double { ColorMath.decode(v, curve: displayP3.curve) }
 
-    /// Sourced: CIE 1976, ε = 216/24389, κ = 24389/27.
-    private static func labCompand(_ t: Double) -> Double {
-        t > 216.0 / 24389 ? cbrt(t) : (24389.0 / 27 * t + 16) / 116
-    }
-
-    static func deltaE2000(_ lab1: SIMD3<Double>, _ lab2: SIMD3<Double>) -> Double {
-        let chromaMean = (hypot(lab1.y, lab1.z) + hypot(lab2.y, lab2.z)) / 2
-        let chromaMean7 = pow(chromaMean, 7)
-        let g = 0.5 * (1 - (chromaMean7 / (chromaMean7 + pow(25, 7))).squareRoot())
-        let a1 = (1 + g) * lab1.y
-        let a2 = (1 + g) * lab2.y
-        let c1 = hypot(a1, lab1.z)
-        let c2 = hypot(a2, lab2.z)
-        let h1 = hueDegrees(a1, lab1.z)
-        let h2 = hueDegrees(a2, lab2.z)
-
-        let deltaL = lab2.x - lab1.x
-        let deltaC = c2 - c1
-        let chromaProduct = c1 * c2
-        var deltaHue = 0.0
-        if chromaProduct != 0 {
-            deltaHue = h2 - h1
-            if deltaHue > 180 { deltaHue -= 360 } else if deltaHue < -180 { deltaHue += 360 }
-        }
-        let deltaH = 2 * chromaProduct.squareRoot() * sin(radians(deltaHue / 2))
-
-        let lMean = (lab1.x + lab2.x) / 2
-        let cMean = (c1 + c2) / 2
-        var hMean = h1 + h2
-        if chromaProduct != 0 {
-            hMean = abs(h1 - h2) <= 180 ? hMean / 2 : (hMean < 360 ? (hMean + 360) / 2 : (hMean - 360) / 2)
-        }
-        let t =
-            1 - 0.17 * cos(radians(hMean - 30)) + 0.24 * cos(radians(2 * hMean)) + 0.32 * cos(radians(3 * hMean + 6))
-            - 0.20 * cos(radians(4 * hMean - 63))
-        let lOffset = (lMean - 50) * (lMean - 50)
-        let sL = 1 + 0.015 * lOffset / (20 + lOffset).squareRoot()
-        let sC = 1 + 0.045 * cMean
-        let sH = 1 + 0.015 * cMean * t
-        let cMean7 = pow(cMean, 7)
-        let rC = 2 * (cMean7 / (cMean7 + pow(25, 7))).squareRoot()
-        let deltaTheta = 30 * exp(-pow((hMean - 275) / 25, 2))
-        let rT = -sin(radians(2 * deltaTheta)) * rC
-
-        let l = deltaL / sL
-        let c = deltaC / sC
-        let h = deltaH / sH
-        return (l * l + c * c + h * h + rT * c * h).squareRoot()
-    }
-
-    private static func hueDegrees(_ a: Double, _ b: Double) -> Double {
-        guard a != 0 || b != 0 else { return 0 }
-        let h = atan2(b, a) * 180 / .pi
-        return h < 0 ? h + 360 : h
-    }
-
-    private static func radians(_ degrees: Double) -> Double { degrees * .pi / 180 }
+    static func deltaE2000(_ lab1: SIMD3<Double>, _ lab2: SIMD3<Double>) -> Double { ColorMath.deltaE2000(lab1, lab2) }
 
     struct Summary: Codable, Equatable, Sendable {
         let mean: Double

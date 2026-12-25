@@ -46,52 +46,28 @@ struct LookMatchingTests {
     }
 
     @Test("OKLab SWD, luminance-quantile L1, ΔE00 and ΔE_ITP increase monotonically with exposure and warmth shifts")
-    func metricsAreMonotonicUnderExposureAndWarmthShifts() {
-        let model = FilmLook.stock
-        let truth = LookMatchingRecipe(exposureStops: 0, printerLights: .zero, saturation: 1)
-
-        var prevExposureSWD = -1.0
-        var prevExposureLum = -1.0
-        var prevExposureDE00 = -1.0
-        var prevExposureITP = -1.0
-        for stops in [0.0, 0.25, 0.5, 1.0] {
-            let report = LookMatchingBenchmark.evaluate(
-                model: model,
-                groundTruth: truth,
-                candidate: LookMatchingRecipe(exposureStops: stops)
-            )
-            #expect(report.overallOKLabSWD > prevExposureSWD)
-            #expect(report.overallLuminanceQuantileL1 > prevExposureLum)
-            #expect(report.overallMeanDeltaE00 > prevExposureDE00)
-            #expect(report.overallMeanDeltaEITP > prevExposureITP)
-            prevExposureSWD = report.overallOKLabSWD
-            prevExposureLum = report.overallLuminanceQuantileL1
-            prevExposureDE00 = report.overallMeanDeltaE00
-            prevExposureITP = report.overallMeanDeltaEITP
+    func metricsGrowWithTheShift() {
+        typealias Metrics = LookMatchingEvaluationReport.Metrics
+        func expectGrowth(_ candidates: [LookMatchingRecipe], _ metrics: [KeyPath<Metrics, Double>]) {
+            let reports = candidates.map {
+                LookMatchingBenchmark.evaluate(model: FilmLook.stock, groundTruth: LookMatchingRecipe(), candidate: $0).overall
+            }
+            for metric in metrics {
+                let values = reports.map { $0[keyPath: metric] }
+                #expect(zip(values, values.dropFirst()).allSatisfy { $0 < $1 }, "\(metric): \(values)")
+            }
         }
-
-        var prevWarmthSWD = -1.0
-        var prevWarmthDE00 = -1.0
-        var prevWarmthITP = -1.0
-        for warmth in [0.0, 0.05, 0.12, 0.25] {
-            let report = LookMatchingBenchmark.evaluate(
-                model: model,
-                groundTruth: truth,
-                candidate: LookMatchingRecipe(printerLights: SIMD3(warmth, 0, -warmth))
-            )
-            #expect(report.overallOKLabSWD > prevWarmthSWD)
-            #expect(report.overallMeanDeltaE00 > prevWarmthDE00)
-            #expect(report.overallMeanDeltaEITP > prevWarmthITP)
-            prevWarmthSWD = report.overallOKLabSWD
-            prevWarmthDE00 = report.overallMeanDeltaE00
-            prevWarmthITP = report.overallMeanDeltaEITP
-        }
+        expectGrowth(
+            [0.0, 0.25, 0.5, 1.0].map { LookMatchingRecipe(exposureStops: $0) },
+            [\.oklabSWD, \.luminanceQuantileL1, \.meanDeltaE00, \.meanDeltaEITP])
+        expectGrowth(
+            [0.0, 0.05, 0.12, 0.25].map { LookMatchingRecipe(printerLights: SIMD3($0, 0, -$0)) },
+            [\.oklabSWD, \.meanDeltaE00, \.meanDeltaEITP])
     }
 
     @Test("Synthetic recovery benchmark is exact for matching recipe, disjoint from fitting scenes, and deterministic")
     func syntheticRecoveryBenchmarkExactAndDeterministic() throws {
-        // Verify train and held-out scenes are strictly disjoint.
-        let heldOutFlat = LookMatchingBenchmark.heldOutScenes.values.flatMap { $0 }
+        let heldOutFlat = LookMatchingEvaluationReport.SceneCategory.allCases.flatMap(\.heldOutScenes)
         for trainColor in LookMatchingBenchmark.fittingScenes {
             #expect(!heldOutFlat.contains(trainColor))
         }
@@ -101,10 +77,10 @@ struct LookMatchingTests {
 
         let exact = LookMatchingBenchmark.evaluate(model: model, groundTruth: recipe, candidate: recipe)
         #expect(exact.categories.count == LookMatchingEvaluationReport.SceneCategory.allCases.count)
-        #expect(exact.overallOKLabSWD == 0)
-        #expect(exact.overallLuminanceQuantileL1 == 0)
-        #expect(exact.overallMaxDeltaE00 == 0)
-        #expect(exact.overallMaxDeltaEITP == 0)
+        #expect(exact.overall.oklabSWD == 0)
+        #expect(exact.overall.luminanceQuantileL1 == 0)
+        #expect(exact.overall.maxDeltaE00 == 0)
+        #expect(exact.overall.maxDeltaEITP == 0)
 
         let perturbed = LookMatchingRecipe(exposureStops: 0.10, printerLights: SIMD3(-0.04, 0.02, 0.05), saturation: 0.92)
         let r1 = LookMatchingBenchmark.evaluate(model: model, groundTruth: recipe, candidate: perturbed)
@@ -114,55 +90,6 @@ struct LookMatchingTests {
         #expect(try r1.reportJSON() == r2.reportJSON())
         #expect(r1.markdownSummary().contains("skin-tones"))
         #expect(r1.markdownSummary().contains("bright-neon"))
-    }
-
-    /// Sharma, Wu & Dalal (2005), Color Res. Appl. 30(1), Table 1: all 34 CIEDE2000 test pairs (L*a*b*) and the
-    /// published ΔE00, 4 decimals. The same table Tools/color-references/generate_delta_e_references.py checks.
-    static let sharmaPairs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
-        (SIMD3(50.0000, 2.6772, -79.7751), SIMD3(50.0000, 0.0000, -82.7485), 2.0425),
-        (SIMD3(50.0000, 3.1571, -77.2803), SIMD3(50.0000, 0.0000, -82.7485), 2.8615),
-        (SIMD3(50.0000, 2.8361, -74.0200), SIMD3(50.0000, 0.0000, -82.7485), 3.4412),
-        (SIMD3(50.0000, -1.3802, -84.2814), SIMD3(50.0000, 0.0000, -82.7485), 1.0000),
-        (SIMD3(50.0000, -1.1848, -84.8006), SIMD3(50.0000, 0.0000, -82.7485), 1.0000),
-        (SIMD3(50.0000, -0.9009, -85.5211), SIMD3(50.0000, 0.0000, -82.7485), 1.0000),
-        (SIMD3(50.0000, 0.0000, 0.0000), SIMD3(50.0000, -1.0000, 2.0000), 2.3669),
-        (SIMD3(50.0000, -1.0000, 2.0000), SIMD3(50.0000, 0.0000, 0.0000), 2.3669),
-        (SIMD3(50.0000, 2.4900, -0.0010), SIMD3(50.0000, -2.4900, 0.0009), 7.1792),
-        (SIMD3(50.0000, 2.4900, -0.0010), SIMD3(50.0000, -2.4900, 0.0010), 7.1792),
-        (SIMD3(50.0000, 2.4900, -0.0010), SIMD3(50.0000, -2.4900, 0.0011), 7.2195),
-        (SIMD3(50.0000, 2.4900, -0.0010), SIMD3(50.0000, -2.4900, 0.0012), 7.2195),
-        (SIMD3(50.0000, -0.0010, 2.4900), SIMD3(50.0000, 0.0009, -2.4900), 4.8045),
-        (SIMD3(50.0000, -0.0010, 2.4900), SIMD3(50.0000, 0.0010, -2.4900), 4.8045),
-        (SIMD3(50.0000, -0.0010, 2.4900), SIMD3(50.0000, 0.0011, -2.4900), 4.7461),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(50.0000, 0.0000, -2.5000), 4.3065),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(73.0000, 25.0000, -18.0000), 27.1492),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(61.0000, -5.0000, 29.0000), 22.8977),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(56.0000, -27.0000, -3.0000), 31.9030),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(58.0000, 24.0000, 15.0000), 19.4535),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(50.0000, 3.1736, 0.5854), 1.0000),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(50.0000, 3.2972, 0.0000), 1.0000),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(50.0000, 1.8634, 0.5757), 1.0000),
-        (SIMD3(50.0000, 2.5000, 0.0000), SIMD3(50.0000, 3.2592, 0.3350), 1.0000),
-        (SIMD3(60.2574, -34.0099, 36.2677), SIMD3(60.4626, -34.1751, 39.4387), 1.2644),
-        (SIMD3(63.0109, -31.0961, -5.8663), SIMD3(62.8187, -29.7946, -4.0864), 1.2630),
-        (SIMD3(61.2901, 3.7196, -5.3901), SIMD3(61.4292, 2.2480, -4.9620), 1.8731),
-        (SIMD3(35.0831, -44.1164, 3.7933), SIMD3(35.0232, -40.0716, 1.5901), 1.8645),
-        (SIMD3(22.7233, 20.0904, -46.6940), SIMD3(23.0331, 14.9730, -42.5619), 2.0373),
-        (SIMD3(36.4612, 47.8580, 18.3852), SIMD3(36.2715, 50.5065, 21.2231), 1.4146),
-        (SIMD3(90.8027, -2.0831, 1.4410), SIMD3(91.1528, -1.6435, 0.0447), 1.4441),
-        (SIMD3(90.9257, -0.5406, -0.9208), SIMD3(88.6381, -0.8985, -0.7239), 1.5381),
-        (SIMD3(6.7747, -0.2908, -2.4247), SIMD3(5.8714, -0.0985, -2.2286), 0.6377),
-        (SIMD3(2.0776, 0.0795, -1.1350), SIMD3(0.9033, -0.0636, -0.5514), 0.9082),
-    ]
-
-    @Test("CIEDE2000 reproduces all 34 Sharma, Wu & Dalal (2005) test pairs, in both orders")
-    func deltaE2000MatchesSharmaTable() {
-        for (i, (lab1, lab2, published)) in Self.sharmaPairs.enumerated() {
-            let forward = LookMatchingMetrics.deltaE2000(lab1, lab2)
-            let backward = LookMatchingMetrics.deltaE2000(lab2, lab1)
-            #expect(abs(forward - published) <= 0.5e-4, "pair \(i + 1): \(forward) vs published \(published)")
-            #expect(abs(forward - backward) < 1e-12, "pair \(i + 1) is not symmetric")
-        }
     }
 
     /// ITU-R BT.2124-0 Annex 4's worked example. The XYZ measurement [36, 15, 190] cd/m² reproduces the printed ITP to
@@ -215,7 +142,7 @@ struct LookMatchingTests {
     func oklabMatchesOttossonTable(xyz: SIMD3<Double>, published: SIMD3<Double>) {
         let lab = LookMatchingMetrics.oklab(fromXYZ: xyz)
         #expect(simd_reduce_max(simd_abs(lab - published)) <= 1e-3, "\(lab) vs \(published)")
-        let roundTrip = LookMatchingMetrics.oklab(fromLinearP3: LookMatchingMetrics.linearP3(fromOKLab: lab))
+        let roundTrip = OutputGamut.oklab(fromLinearP3: OutputGamut.linearP3(fromOKLab: lab))
         #expect(simd_reduce_max(simd_abs(roundTrip - lab)) < 1e-12)
     }
 
@@ -223,8 +150,8 @@ struct LookMatchingTests {
     /// SWD slices depend on for run-to-run determinism.
     @Test("SplitMix64 reproduces its reference sequence")
     func splitMixMatchesReference() {
-        var rng = LookMatchingMetrics.SplitMix64(seed: 1_234_567)
-        let outputs = (0..<5).map { _ in rng.nextUInt64() }
+        var random = SplitMix64(seed: 1_234_567)
+        let outputs = (0..<5).map { _ in random.next() }
         #expect(
             outputs == [
                 6_457_827_717_110_365_317, 3_203_168_211_198_807_973, 9_817_491_932_198_370_423,

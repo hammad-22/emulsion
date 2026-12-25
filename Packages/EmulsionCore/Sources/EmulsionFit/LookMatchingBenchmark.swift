@@ -2,7 +2,9 @@ import EmulsionCore
 import Foundation
 import simd
 
-/// Compact parametric film recipe for synthetic look-matching recovery benchmarks (MOV-209).
+/// Compact parametric film recipe for synthetic look-matching recovery benchmarks (MOV-209): exactly the arguments
+/// `FilmModel.render` takes, so a fitted recipe can be one no user edit produces. Leaves out the rating and exposure
+/// the renderer adds for an edit's film speed.
 struct LookMatchingRecipe: Codable, Sendable, Equatable {
     let exposureStops: Double
     /// Printer lights, log10 (as `FilmModel.render` takes them).
@@ -27,10 +29,59 @@ struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
         case skinTones = "skin-tones"
         case foliage = "foliage"
         case brightNeon = "bright-neon"
+
+        /// Held-out scene-linear Display P3 samples: synthetic and illustrative, chosen by hand, not measured. Kept
+        /// disjoint from `LookMatchingBenchmark.fittingScenes` so look fitters are evaluated on unseen content.
+        var heldOutScenes: [SIMD3<Double>] {
+            switch self {
+            case .neutralAndSnow:
+                [
+                    SIMD3(0.02, 0.02, 0.02),
+                    SIMD3(0.06, 0.06, 0.06),
+                    SIMD3(0.18, 0.18, 0.18),
+                    SIMD3(0.45, 0.46, 0.48),
+                    SIMD3(0.88, 0.90, 0.94),  // sunlit snow highlight
+                    SIMD3(1.60, 1.65, 1.72),  // bright snow over diffuse white
+                ]
+            case .skinTones:
+                [
+                    // A ten-step light-to-deep skin ramp (scene Y ≈ 0.58 down to 0.03). Not the published Monk Skin Tone
+                    // swatches, and it stops short of their lightest steps: illustrative only.
+                    SIMD3(0.68, 0.56, 0.47),
+                    SIMD3(0.60, 0.47, 0.37),
+                    SIMD3(0.52, 0.39, 0.29),
+                    SIMD3(0.43, 0.31, 0.22),
+                    SIMD3(0.34, 0.23, 0.16),
+                    SIMD3(0.26, 0.17, 0.11),
+                    SIMD3(0.19, 0.12, 0.075),
+                    SIMD3(0.13, 0.080, 0.050),
+                    SIMD3(0.085, 0.052, 0.034),
+                    SIMD3(0.050, 0.032, 0.022),
+                ]
+            case .foliage:
+                [
+                    SIMD3(0.04, 0.10, 0.03),
+                    SIMD3(0.09, 0.19, 0.05),
+                    SIMD3(0.15, 0.28, 0.07),
+                    SIMD3(0.22, 0.34, 0.10),
+                    SIMD3(0.12, 0.16, 0.06),
+                    SIMD3(0.28, 0.24, 0.08),
+                ]
+            case .brightNeon:
+                [
+                    SIMD3(2.40, 0.15, 0.35),  // red-magenta neon
+                    SIMD3(0.12, 2.10, 0.45),  // green neon
+                    SIMD3(0.18, 0.55, 2.60),  // blue-cyan neon
+                    SIMD3(2.80, 1.35, 0.10),  // amber sodium lamp
+                    SIMD3(1.90, 0.18, 2.20),  // violet neon
+                    SIMD3(0.15, 2.40, 2.10),  // cyan neon
+                ]
+            }
+        }
     }
 
-    struct CategorySummary: Codable, Sendable, Equatable {
-        let category: SceneCategory
+    /// The metrics between ground-truth and candidate renders of one set of scenes.
+    struct Metrics: Codable, Sendable, Equatable {
         let sampleCount: Int
         let oklabSWD: Double
         let luminanceQuantileL1: Double
@@ -38,98 +89,53 @@ struct LookMatchingEvaluationReport: Codable, Sendable, Equatable {
         let maxDeltaE00: Double
         let meanDeltaEITP: Double
         let maxDeltaEITP: Double
+
+        init(truth: [SIMD3<Double>], candidate: [SIMD3<Double>], deltaE00: [Double], deltaEITP: [Double]) {
+            sampleCount = truth.count
+            oklabSWD = LookMatchingMetrics.slicedWassersteinOKLab(linearP3: truth, candidate) ?? .nan
+            luminanceQuantileL1 = LookMatchingMetrics.luminanceQuantileL1(linearP3: truth, candidate) ?? .nan
+            (meanDeltaE00, maxDeltaE00) = (deltaE00.mean, deltaE00.max() ?? 0)
+            (meanDeltaEITP, maxDeltaEITP) = (deltaEITP.mean, deltaEITP.max() ?? 0)
+        }
+
+        func markdownRow(_ label: String) -> String {
+            "| \(label) "
+                + String(
+                    format: "| %d | %.5f | %.5f | %.3f | %.3f | %.3f | %.3f |",
+                    sampleCount, oklabSWD, luminanceQuantileL1, meanDeltaE00, maxDeltaE00, meanDeltaEITP, maxDeltaEITP)
+        }
+    }
+
+    struct CategorySummary: Codable, Sendable, Equatable {
+        let category: SceneCategory
+        let metrics: Metrics
     }
 
     let stockName: String
     let groundTruth: LookMatchingRecipe
     let candidate: LookMatchingRecipe
     let sliceCount: Int
-    let overallOKLabSWD: Double
-    let overallLuminanceQuantileL1: Double
-    let overallMeanDeltaE00: Double
-    let overallMaxDeltaE00: Double
-    let overallMeanDeltaEITP: Double
-    let overallMaxDeltaEITP: Double
+    let overall: Metrics
     let categories: [CategorySummary]
 
     func markdownSummary() -> String {
-        var lines = [
-            "# Look-Matching Synthetic Recovery Evaluation (MOV-209)",
-            "",
-            "Stock: `\(stockName)` · Slices: \(sliceCount)",
-            "",
-            "| Category | Samples | OKLab SWD | Lum q-L1 | Mean ΔE00 | Max ΔE00 | Mean ΔE_ITP | Max ΔE_ITP |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-            String(
-                format: "| **overall** | %d | %.5f | %.5f | %.3f | %.3f | %.3f | %.3f |",
-                categories.reduce(0) { $0 + $1.sampleCount },
-                overallOKLabSWD, overallLuminanceQuantileL1,
-                overallMeanDeltaE00, overallMaxDeltaE00,
-                overallMeanDeltaEITP, overallMaxDeltaEITP
-            ),
-        ]
-        for c in categories {
-            lines.append(
-                "| \(c.category.rawValue) "
-                    + String(
-                        format: "| %d | %.5f | %.5f | %.3f | %.3f | %.3f | %.3f |",
-                        c.sampleCount, c.oklabSWD, c.luminanceQuantileL1,
-                        c.meanDeltaE00, c.maxDeltaE00,
-                        c.meanDeltaEITP, c.maxDeltaEITP
-                    )
-            )
-        }
+        let lines =
+            [
+                "# Look-Matching Synthetic Recovery Evaluation (MOV-209)",
+                "",
+                "Stock: `\(stockName)` · Slices: \(sliceCount)",
+                "",
+                "| Category | Samples | OKLab SWD | Lum q-L1 | Mean ΔE00 | Max ΔE00 | Mean ΔE_ITP | Max ΔE_ITP |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+                overall.markdownRow("**overall**"),
+            ] + categories.map { $0.metrics.markdownRow($0.category.rawValue) }
         return lines.joined(separator: "\n") + "\n"
     }
 }
 
 /// Disjoint train / held-out synthetic scene palettes and evaluation runner for MOV-209 & MOV-210.
 enum LookMatchingBenchmark {
-    /// Held-out scene-linear Display P3 samples covering neutral/snow, light-to-deep skin, foliage, and bright neon.
-    /// Synthetic and illustrative: chosen by hand, not measured.
-    /// Kept disjoint from `fittingScenes` so look fitters are evaluated on unseen content.
-    static let heldOutScenes: [LookMatchingEvaluationReport.SceneCategory: [SIMD3<Double>]] = [
-        .neutralAndSnow: [
-            SIMD3(0.02, 0.02, 0.02),
-            SIMD3(0.06, 0.06, 0.06),
-            SIMD3(0.18, 0.18, 0.18),
-            SIMD3(0.45, 0.46, 0.48),
-            SIMD3(0.88, 0.90, 0.94),  // sunlit snow highlight
-            SIMD3(1.60, 1.65, 1.72),  // bright snow over diffuse white
-        ],
-        .skinTones: [
-            // A ten-step light-to-deep skin ramp (scene Y ≈ 0.58 down to 0.03). Not the published Monk Skin Tone
-            // swatches, and it stops short of their lightest steps: illustrative only.
-            SIMD3(0.68, 0.56, 0.47),
-            SIMD3(0.60, 0.47, 0.37),
-            SIMD3(0.52, 0.39, 0.29),
-            SIMD3(0.43, 0.31, 0.22),
-            SIMD3(0.34, 0.23, 0.16),
-            SIMD3(0.26, 0.17, 0.11),
-            SIMD3(0.19, 0.12, 0.075),
-            SIMD3(0.13, 0.080, 0.050),
-            SIMD3(0.085, 0.052, 0.034),
-            SIMD3(0.050, 0.032, 0.022),
-        ],
-        .foliage: [
-            SIMD3(0.04, 0.10, 0.03),
-            SIMD3(0.09, 0.19, 0.05),
-            SIMD3(0.15, 0.28, 0.07),
-            SIMD3(0.22, 0.34, 0.10),
-            SIMD3(0.12, 0.16, 0.06),
-            SIMD3(0.28, 0.24, 0.08),
-        ],
-        .brightNeon: [
-            SIMD3(2.40, 0.15, 0.35),  // red-magenta neon
-            SIMD3(0.12, 2.10, 0.45),  // green neon
-            SIMD3(0.18, 0.55, 2.60),  // blue-cyan neon
-            SIMD3(2.80, 1.35, 0.10),  // amber sodium lamp
-            SIMD3(1.90, 0.18, 2.20),  // violet neon
-            SIMD3(0.15, 2.40, 2.10),  // cyan neon
-        ],
-    ]
-
-    /// Disjoint synthetic scenes intended for fitting (no shared RGB vectors with `heldOutScenes`).
+    /// Disjoint synthetic scenes intended for fitting (no color shared with any `SceneCategory.heldOutScenes`).
     static let fittingScenes: [SIMD3<Double>] = [
         SIMD3(0.03, 0.03, 0.03),
         SIMD3(0.12, 0.12, 0.12),
@@ -143,62 +149,37 @@ enum LookMatchingBenchmark {
         SIMD3(1.80, 0.90, 0.25),
     ]
 
+    /// Renders every held-out scene with the ground truth on `model` and the candidate on `candidateModel` (default
+    /// `model`), and reports the metrics per category and over all scenes.
     static func evaluate(
         model: FilmModel,
         candidateModel: FilmModel? = nil,
         stockName: String = "default",
         groundTruth: LookMatchingRecipe,
-        candidate: LookMatchingRecipe,
-        sliceCount: Int = 64,
-        seed: UInt64 = 0xE11A_2090_57D0_0001
+        candidate: LookMatchingRecipe
     ) -> LookMatchingEvaluationReport {
-        let evalCandidateModel = candidateModel ?? model
-        var allTruth: [SIMD3<Double>] = []
-        var allCand: [SIMD3<Double>] = []
-        var summaries: [LookMatchingEvaluationReport.CategorySummary] = []
-
-        for category in LookMatchingEvaluationReport.SceneCategory.allCases {
-            let scenes = heldOutScenes[category] ?? []
-            let truthRendered = scenes.map { groundTruth.apply(to: $0, model: model) }
-            let candRendered = scenes.map { candidate.apply(to: $0, model: evalCandidateModel) }
-            allTruth.append(contentsOf: truthRendered)
-            allCand.append(contentsOf: candRendered)
-
-            let de00 = zip(truthRendered, candRendered).map { LookMatchingMetrics.deltaE2000(linearP3: $0, $1) }
-            let deITP = zip(truthRendered, candRendered).map { LookMatchingMetrics.deltaEITP(linearP3: $0, $1) }
-            summaries.append(
-                LookMatchingEvaluationReport.CategorySummary(
-                    category: category,
-                    sampleCount: scenes.count,
-                    oklabSWD: LookMatchingMetrics.slicedWassersteinOKLab(
-                        linearP3: truthRendered, candRendered, sliceCount: sliceCount, seed: seed
-                    ) ?? .nan,
-                    luminanceQuantileL1: LookMatchingMetrics.luminanceQuantileL1(linearP3: truthRendered, candRendered) ?? .nan,
-                    meanDeltaE00: de00.mean,
-                    maxDeltaE00: de00.max() ?? 0,
-                    meanDeltaEITP: deITP.mean,
-                    maxDeltaEITP: deITP.max() ?? 0
-                )
-            )
+        typealias Report = LookMatchingEvaluationReport
+        var (allTruth, allCandidate, allDeltaE00, allDeltaEITP) = ([SIMD3<Double>](), [SIMD3<Double>](), [Double](), [Double]())
+        let categories = Report.SceneCategory.allCases.map { category in
+            let scenes = category.heldOutScenes
+            let truth = scenes.map { groundTruth.apply(to: $0, model: model) }
+            let rendered = scenes.map { candidate.apply(to: $0, model: candidateModel ?? model) }
+            let deltaE00 = zip(truth, rendered).map { LookMatchingMetrics.deltaE2000(linearP3: $0, $1) }
+            let deltaEITP = zip(truth, rendered).map { LookMatchingMetrics.deltaEITP(linearP3: $0, $1) }
+            allTruth += truth
+            allCandidate += rendered
+            allDeltaE00 += deltaE00
+            allDeltaEITP += deltaEITP
+            return Report.CategorySummary(
+                category: category, metrics: .init(truth: truth, candidate: rendered, deltaE00: deltaE00, deltaEITP: deltaEITP))
         }
-
-        let overallDE00 = zip(allTruth, allCand).map { LookMatchingMetrics.deltaE2000(linearP3: $0, $1) }
-        let overallDEITP = zip(allTruth, allCand).map { LookMatchingMetrics.deltaEITP(linearP3: $0, $1) }
-
-        return LookMatchingEvaluationReport(
+        return Report(
             stockName: stockName,
             groundTruth: groundTruth,
             candidate: candidate,
-            sliceCount: sliceCount,
-            overallOKLabSWD: LookMatchingMetrics.slicedWassersteinOKLab(
-                linearP3: allTruth, allCand, sliceCount: sliceCount, seed: seed
-            ) ?? .nan,
-            overallLuminanceQuantileL1: LookMatchingMetrics.luminanceQuantileL1(linearP3: allTruth, allCand) ?? .nan,
-            overallMeanDeltaE00: overallDE00.mean,
-            overallMaxDeltaE00: overallDE00.max() ?? 0,
-            overallMeanDeltaEITP: overallDEITP.mean,
-            overallMaxDeltaEITP: overallDEITP.max() ?? 0,
-            categories: summaries
+            sliceCount: LookMatchingMetrics.defaultSliceCount,
+            overall: .init(truth: allTruth, candidate: allCandidate, deltaE00: allDeltaE00, deltaEITP: allDeltaEITP),
+            categories: categories
         )
     }
 }
