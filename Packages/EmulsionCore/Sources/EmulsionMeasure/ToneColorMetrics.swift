@@ -11,7 +11,7 @@ struct ToneColorMetrics: Codable, Sendable, Equatable {
 
     /// Hue and saturation are measured on means of blocks this wide, to average color grain down.
     private static let blockSize = 8
-    /// Each block's color is multiplied by that of the block this many to its right. Their grain is unrelated and cancels
+    /// Each block's color is multiplied by those of the blocks this many to its right and below. Their grain is unrelated and cancels
     /// over many pairs, where one block's own saturation is never negative and would add up.
     private static let pairDistance = 2
     /// Blocks darker than this (largest channel, codes) have no meaningful HSV saturation.
@@ -45,17 +45,23 @@ struct ToneColorMetrics: Codable, Sendable, Equatable {
         var squares = [[Double]](repeating: [], count: brightnessBands)
         var shadows = SIMD3<Double>.zero
         var highlights = SIMD3<Double>.zero
-        for row in blockMeans(frame) {
-            for (column, color) in row.enumerated() where color.max() >= minimumBlockCode {
-                let luma = MeasuredFrame.luma(color)
-                switch BrightnessZone(luma: luma) {
+        func band(_ color: SIMD3<Double>) -> Int { min(brightnessBands - 1, Int(MeasuredFrame.luma(color) / bandWidth)) }
+        let blocks = blockMeans(frame)
+        for (row, colors) in blocks.enumerated() {
+            for (column, color) in colors.enumerated() where color.max() >= minimumBlockCode {
+                switch BrightnessZone(luma: MeasuredFrame.luma(color)) {
                 case .shadows: shadows += color
                 case .midtones: break
                 case .highlights: highlights += color
                 }
-                guard column + pairDistance < row.count, row[column + pairDistance].max() >= minimumBlockCode else { continue }
-                let band = min(brightnessBands - 1, Int(luma / bandWidth))
-                squares[band].append(simd_dot(chroma(color), chroma(row[column + pairDistance])))
+                for (otherRow, otherColumn) in [(row, column + pairDistance), (row + pairDistance, column)]
+                where otherRow < blocks.count && otherColumn < colors.count {
+                    let other = blocks[otherRow][otherColumn]
+                    guard other.max() >= minimumBlockCode else { continue }
+                    let square = simd_dot(chroma(color), chroma(other))
+                    squares[band(color)].append(square)
+                    squares[band(other)].append(square)
+                }
             }
         }
         func rootMean(_ values: [Double]) -> Double? {

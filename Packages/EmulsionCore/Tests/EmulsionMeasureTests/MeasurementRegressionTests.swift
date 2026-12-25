@@ -358,4 +358,41 @@ struct MeasurementRegressionTests {
         #expect(try abs(#require(zones[0].lumaRMSCodes) - 4) < 0.3)
         #expect(try abs(#require(zones[1].lumaRMSCodes) - 12) < 0.9)
     }
+
+    @Test("A lamp between a blue sky and a warm street keeps its halo", arguments: [20.0, 40])
+    func twoToneBackgroundKeepsTheHalo(peak: Double) {
+        let (width, height) = (2880, 480)
+        let grain = Self.clumpedGrain(width: width, height: height, rms: 4, sigma: 0, seed: 89)
+        let codes = (0..<width * height).map { i in
+            let (x, y) = (Double(i % width % 240 - 120), Double(i / width % 240 - 120))
+            let edge = (hypot(x, y) - 8) * 0.012
+            if edge <= 0 { return SIMD3<Double>(repeating: 255) }
+            let ground = y < 0 ? SIMD3<Double>(30, 40, 75) : SIMD3(75, 50, 28)
+            return simd_max(grain[i] + ground + SIMD3(peak * max(0, 1 - edge / 0.5), 0, 0), .zero)
+        }
+        let metrics = HalationMetrics.measure(MeasuredFrame(name: "dusk", width: width, height: height, codes: codes))
+        #expect(metrics.measuredSourceCount == 24)
+        #expect(metrics.haloedSourceCount >= 22, "\(metrics.haloedSourceCount)")
+    }
+
+    @Test("Each zone's grain is corrected for its own clump size", arguments: [(2.0, 0.0), (0, 2)])
+    func zonesAreCorrectedSeparately(shadowSigma: Double, midtoneSigma: Double) throws {
+        let (width, height) = (960, 640)
+        let shadow = Self.clumpedGrain(width: width, height: height / 2, rms: 5, sigma: shadowSigma, seed: 97)
+        let midtone = Self.clumpedGrain(width: width, height: height / 2, rms: 5, sigma: midtoneSigma, seed: 101)
+        let codes = shadow.map { SIMD3(repeating: 28 + $0.x) } + midtone.map { SIMD3(repeating: 128 + $0.x) }
+        let zones = GrainMetrics.measure(MeasuredFrame(name: "zones", width: width, height: height, codes: codes)).zones
+        #expect(try abs(#require(zones[0].lumaRMSCodes) / 5 - 1) < 0.07)
+        #expect(try abs(#require(zones[1].lumaRMSCodes) / 5 - 1) < 0.07)
+    }
+
+    @Test("Saturation does not depend on which way a picture is stored")
+    func saturationIgnoresOrientation() throws {
+        let (width, height) = (480, 320)
+        func color(_ row: Int) -> SIMD3<Double> { (row / 40).isMultiple(of: 2) ? SIMD3(180, 60, 60) : SIMD3(60, 60, 180) }
+        let upright = MeasuredFrame(name: "u", width: width, height: height, codes: (0..<width * height).map { color($0 / width) })
+        let sideways = MeasuredFrame(name: "s", width: height, height: width, codes: (0..<width * height).map { color($0 % height) })
+        let saturation = try #require(ToneColorMetrics.measure(upright).meanSaturation)
+        #expect(try abs(#require(ToneColorMetrics.measure(sideways).meanSaturation) - saturation) < 1e-9)
+    }
 }

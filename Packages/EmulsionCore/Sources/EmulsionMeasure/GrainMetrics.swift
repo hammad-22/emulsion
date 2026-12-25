@@ -168,9 +168,11 @@ struct GrainMetrics: Codable, Sendable, Equatable {
         }
 
         var selected: [TileStats] = []
+        // Corrected zone by zone: a scan's shadows can carry finer or coarser noise than its midtones.
         for zone in BrightnessZone.allCases {
             let inZone = flat.filter { BrightnessZone(luma: $0.meanLuma) == zone }.sorted { $0.meanLuma < $1.meanLuma }
             guard inZone.count >= minimumZoneTiles else { continue }
+            var quietest: [TileStats] = []
             let groupCount = max(1, inZone.count / brightnessGroupSize)
             for group in 0..<groupCount {
                 let tiles = inZone[(group * inZone.count / groupCount)..<((group + 1) * inZone.count / groupCount)]
@@ -178,21 +180,22 @@ struct GrainMetrics: Codable, Sendable, Equatable {
                 let depth = selectionDepth(kept: kept, of: tiles.count)
                 for var stats in tiles.sorted(by: { $0.lumaRMS < $1.lumaRMS }).prefix(kept) {
                     stats.depth = depth
-                    selected.append(stats)
+                    quietest.append(stats)
                 }
             }
+            let bias = readingBias(radialNoisePowerSpectrum(tiles: quietest.map(\.detrendedDensities), tile: tile))
+            for i in quietest.indices {
+                let gain = 1 / (bias.detrended * max(0.5, 1 - quietest[i].depth * bias.spread))
+                quietest[i].lumaRMS *= gain
+                quietest[i].densityRMS *= gain
+            }
+            selected += quietest
         }
         guard !selected.isEmpty else { return .none }
 
         let spectrum = radialNoisePowerSpectrum(tiles: selected.map(\.detrendedDensities), tile: tile)
         let nps = Array(spectrum.power.prefix(tile / 2 + 1))
         let highToLow = highToLowPowerRatio(nps)
-        let bias = readingBias(spectrum, tile: tile)
-        for i in selected.indices {
-            let gain = 1 / (bias.detrended * max(0.5, 1 - selected[i].depth * bias.spread))
-            selected[i].lumaRMS *= gain
-            selected[i].densityRMS *= gain
-        }
 
         let zones = BrightnessZone.allCases.map { zone in
             let inZone = selected.filter { BrightnessZone(luma: $0.meanLuma) == zone }
@@ -234,7 +237,7 @@ struct GrainMetrics: Codable, Sendable, Equatable {
     /// - `detrended`: the share of the RMS left after the plane fit takes 3 of the tile's modes, all at low frequency.
     /// - `spread`: the relative deviation of a tile's RMS. The variance of a mean square is 2 Σ P² / (Σ P)², half that for
     ///   its square root.
-    private static func readingBias(_ spectrum: (power: [Double], modes: [Int]), tile: Int) -> (detrended: Double, spread: Double) {
+    private static func readingBias(_ spectrum: (power: [Double], modes: [Int])) -> (detrended: Double, spread: Double) {
         let total = zip(spectrum.power, spectrum.modes).reduce(0) { $0 + $1.0 * Double($1.1) }
         guard total > 0, spectrum.power.count > 2 else { return (1, 0) }
         let squares = zip(spectrum.power, spectrum.modes).reduce(0) { $0 + $1.0 * $1.0 * Double($1.1) }

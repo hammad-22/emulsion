@@ -125,7 +125,7 @@ struct HalationMetrics: Codable, Sendable, Equatable {
             guard bin >= 0, bin < binCount else { continue }
             let c = frame.codes[idx]
             perSourceBinExcess[owner][bin].append(redExcess(c))
-            guard bin < searchSpan else { continue }
+            guard bin < searchSpan || bin >= bgStartBin else { continue }
             let offset = SIMD2(Double(idx % w), Double(idx / w)) - centers[owner]
             let turn = atan2(offset.y, offset.x) / (2 * .pi) + 0.5
             perSourceBinSectors[owner][bin].append(UInt8(min(sectorCount - 1, Int(turn * Double(sectorCount)))))
@@ -140,6 +140,8 @@ struct HalationMetrics: Codable, Sendable, Equatable {
             guard outer.count >= minimumBackgroundPixels, let background = outer.median else { continue }
             measuredSourceCount += 1
             let noise = robustDeviation(outer, around: background)
+            let outerSectors = perSourceBinSectors[owner][bgStartBin...].flatMap { $0 }
+            let backgrounds = sectorMedians(outer, sectors: outerSectors, minimumPixels: minimumPeakPixels).map { $0 ?? background }
             let profile = bins.map { $0.median.map { $0 - background } }
 
             let candidates = (0..<searchSpan).compactMap { bin -> (bin: Int, value: Double)? in
@@ -149,7 +151,7 @@ struct HalationMetrics: Codable, Sendable, Equatable {
                 let own = robustDeviation(bins[bin], around: value + background)
                 let standardError = max(
                     1.2533 * max(noise, own) / Double(count).squareRoot(),
-                    sectorStandardError(bins[bin], sectors: perSourceBinSectors[owner][bin]))
+                    sectorStandardError(bins[bin], sectors: perSourceBinSectors[owner][bin], backgrounds: backgrounds))
                 return value >= peakStandardErrors * standardError ? (bin, value) : nil
             }
             guard let peak = candidates.max(by: { $0.value < $1.value }) else { continue }
@@ -166,11 +168,18 @@ struct HalationMetrics: Codable, Sendable, Equatable {
         1.4826 * (values.map { abs($0 - center) }.median ?? 0)
     }
 
-    /// Standard error of a ring's level from how much its directions disagree; 0 when only one direction has pixels.
-    private static func sectorStandardError(_ values: [Double], sectors: [UInt8]) -> Double {
-        let medians = (0..<sectorCount).compactMap { sector -> Double? in
+    private static func sectorMedians(_ values: [Double], sectors: [UInt8], minimumPixels: Int = 1) -> [Double?] {
+        (0..<sectorCount).map { sector in
             let own = zip(values, sectors).filter { $0.1 == sector }.map(\.0)
-            return own.median
+            return own.count >= minimumPixels ? own.median : nil
+        }
+    }
+
+    /// Standard error of a ring's level from how much its directions disagree, each over its own background, since a lamp
+    /// can stand between a blue sky and a warm wall; 0 when only one direction has pixels.
+    private static func sectorStandardError(_ values: [Double], sectors: [UInt8], backgrounds: [Double]) -> Double {
+        let medians = zip(sectorMedians(values, sectors: sectors), backgrounds).compactMap { median, background in
+            median.map { $0 - background }
         }
         guard medians.count > 1, let mean = medians.mean else { return 0 }
         let count = Double(medians.count)
