@@ -40,7 +40,6 @@ public actor MockCameraSource: CameraSource {
 
     private(set) var isRunning = false
     private(set) var lastFocusPoint: CGPoint?
-    private(set) var lastCaptureFlashMode: CameraFlashMode?
     private(set) var lastCaptureResolution: AppSettings.Resolution?
     /// Every dark-frame bracket asked for, in order; for tests.
     private(set) var darkFrameRequests: [HighlightBracket] = []
@@ -199,7 +198,6 @@ public actor MockCameraSource: CameraSource {
         _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
     ) async throws(CameraError) -> CapturedPhoto {
         lastCaptureResolution = resolution
-        lastCaptureFlashMode = flashMode
         guard availableRAWFormats.contains(format) else { throw .rawUnsupported }
         if let captureGate {
             captureGate.started.yield()
