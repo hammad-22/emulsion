@@ -8,10 +8,12 @@ import UniformTypeIdentifiers
 public struct PhotoExport: Transferable {
     private let session: EditSession
     private let format: Renderer.ExportFormat
+    private let includeLocation: Bool
 
-    public init(session: EditSession, format: Renderer.ExportFormat) {
+    public init(session: EditSession, format: Renderer.ExportFormat, includeLocation: Bool) {
         self.session = session
         self.format = format
+        self.includeLocation = includeLocation
     }
 
     public static var transferRepresentation: some TransferRepresentation {
@@ -27,7 +29,7 @@ public struct PhotoExport: Transferable {
     }
 
     func write() async throws -> URL {
-        let data = try await session.exportData(format: format)
+        let data = try await session.exportData(format: format, includeLocation: includeLocation)
         return try await ExportFolder.write(data, named: Self.fileName(of: session.photo, format: format))
     }
 

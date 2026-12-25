@@ -53,10 +53,15 @@ struct EditorToolbar: ToolbarContent {
 
     /// Not `.secondaryAction`: the share sheet opens as a popover, and from the system overflow it has no source view and traps.
     private var moreMenu: some View {
-        Menu("More", systemImage: "ellipsis") {
-            ShareLink(item: PhotoExport(session: session, format: settings.format), preview: SharePreview("Photo")) {
+        @Bindable var settings = settings
+        return Menu("More", systemImage: "ellipsis") {
+            ShareLink(
+                item: PhotoExport(session: session, format: settings.format, includeLocation: settings.includeLocationOnExport),
+                preview: SharePreview("Photo")
+            ) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
+            Toggle("Include Location", systemImage: "location", isOn: $settings.includeLocationOnExport)
             Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
         }
         .confirmationDialog("Delete this photo?", isPresented: $isConfirmingDelete) {
@@ -82,7 +87,7 @@ struct EditorToolbar: ToolbarContent {
         isExporting = true
         defer { isExporting = false }
         do {
-            try await session.saveToPhotos(format: settings.format)
+            try await session.saveToPhotos(format: settings.format, includeLocation: settings.includeLocationOnExport)
             exportResult = .saved
         } catch {
             exportResult = .failed(error.localizedDescription)

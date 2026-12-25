@@ -2,7 +2,9 @@ import CoreImage
 import EmulsionCore
 import EmulsionFixtures
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 
 @testable import EmulsionKit
 
@@ -15,6 +17,26 @@ enum TestPhoto {
         return CIContext(options: [.useSoftwareRenderer: true])
             .jpegRepresentation(of: SceneFixtures.patches(), colorSpace: space)!
     }()
+
+    /// A small gray JPEG with a capture date and a location.
+    static func located() throws -> Data {
+        let gray = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
+        let image = try #require(CIContext(options: [.useSoftwareRenderer: true]).createCGImage(gray, from: gray.extent))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        let properties: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:01 09:15:00"],
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.77, kCGImagePropertyGPSLatitudeRef: "N"],
+        ]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        try #require(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    static func properties(of data: Data) throws -> [CFString: Any] {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
 
     /// A JPEG with fine detail (stripes over a gradient), where JPEG compression shows.
     static let detailedSize = (width: 640, height: 480)

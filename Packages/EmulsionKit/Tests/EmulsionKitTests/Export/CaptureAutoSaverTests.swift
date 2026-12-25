@@ -1,5 +1,6 @@
 import EmulsionCore
 import Foundation
+import ImageIO
 import Testing
 
 @testable import EmulsionKit
@@ -67,6 +68,20 @@ struct CaptureAutoSaverTests {
         #expect(await album.dates == [photo.created], "dated when it was taken, however late it develops")
         #expect(library.settings.capturesToSave.isEmpty)
         #expect(saver.errorMessage == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func anAddedCaptureHasItsLocationOnlyWhenChosen(includeLocation: Bool) async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        library.settings.includeLocationOnExport = includeLocation
+        let album = Album()
+        let saver = saver(library, album)
+        saver.add(try await library.store.add(TestPhoto.located(), fileExtension: "jpg").id)
+        await saver.work?.value
+
+        let data = try #require(await album.added.first)
+        #expect((try TestPhoto.properties(of: data)[kCGImagePropertyGPSDictionary] != nil) == includeLocation)
     }
 
     @Test func nothingIsAddedWhileTheSettingIsOff() async {

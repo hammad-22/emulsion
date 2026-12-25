@@ -14,7 +14,7 @@ struct PhotoExportTests {
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
         let session = EditSession(photo: photo, store: library.store)
         defer { session.close() }
-        let export = PhotoExport(session: session, format: format)
+        let export = PhotoExport(session: session, format: format, includeLocation: false)
         #expect(export.exportedContentTypes() == [type])
         session.adjustments.exposure = 1
 
@@ -26,6 +26,18 @@ struct PhotoExportTests {
         let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
         #expect(properties[kCGImagePropertyProfileName] as? String == "Display P3")
         #expect(properties[kCGImagePropertyDepth] as? Int == bitDepth)
+    }
+
+    @Test(arguments: [false, true])
+    func theSharedFileHasTheLocationOnlyWhenChosen(includeLocation: Bool) async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.located(), fileExtension: "jpg")
+        let session = EditSession(photo: photo, store: library.store)
+        defer { session.close() }
+
+        let data = try await PhotoExport(session: session, format: .jpeg, includeLocation: includeLocation).exported(as: .jpeg)
+
+        #expect((try TestPhoto.properties(of: data)[kCGImagePropertyGPSDictionary] != nil) == includeLocation)
     }
 
     @Test func theFileIsNamedForWhenThePhotoWasTaken() throws {

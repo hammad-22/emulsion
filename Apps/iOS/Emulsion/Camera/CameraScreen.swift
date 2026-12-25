@@ -57,8 +57,9 @@ struct CameraScreen: View {
     private var canDevelop: Bool { model != nil && scenePhase != .background }
     private var isLive: Bool { model != nil && scenePhase == .active && !showsLibrary }
 
+    /// Waits for the other errors: iOS drops an alert asked for while another shows.
     @ViewBuilder private var autoSaveErrorAlert: some View {
-        if let model {
+        if let model, model.error == nil, store.lastError == nil {
             @Bindable var saver = model.autoSaver
             Color.clear.alert(saver.errorMessage ?? "", isPresented: Binding(isPresenting: $saver.errorMessage)) {}
         }

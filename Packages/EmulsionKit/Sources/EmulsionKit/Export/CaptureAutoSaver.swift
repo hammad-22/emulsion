@@ -64,7 +64,8 @@ public final class CaptureAutoSaver {
         developing = id
         do {
             let result = await Result {
-                try await store.renderService.export(store.url(for: photo), photo.adjustments, format: settings.format)
+                try await store.renderService.export(
+                    store.url(for: photo), photo.adjustments, format: settings.format, includeLocation: settings.includeLocationOnExport)
             }
             await developedGate?()
             // Paused meanwhile: the render may have failed or lost its GPU, and the photo is back in line.

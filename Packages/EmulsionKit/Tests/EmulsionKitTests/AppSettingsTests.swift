@@ -54,6 +54,16 @@ struct AppSettingsTests {
         library.settings.turnOffAutoSave()
         #expect(!library.reopenedSettings().autoSave)
     }
+
+    @Test func includeLocationOnExportIsOffByDefaultAndPersists() {
+        let library = TestLibrary()
+        #expect(!library.settings.includeLocationOnExport)
+
+        library.settings.includeLocationOnExport = true
+
+        #expect(library.reopenedSettings().includeLocationOnExport)
+        #expect(library.settingsDefaults.bool(forKey: "includeLocationOnExport"))
+    }
 }
 
 @MainActor

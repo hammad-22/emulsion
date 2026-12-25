@@ -1,10 +1,28 @@
 import EmulsionCore
+import Foundation
+import ImageIO
 import Testing
 
 @testable import EmulsionKit
 
 @MainActor
 struct EditSessionTests {
+    @Test func saveToPhotosPreservesDateAndMakesLocationOptIn() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.located(), fileExtension: "jpg")
+        let session = EditSession(photo: photo, store: library.store)
+        defer { session.close() }
+
+        let defaultProps = try TestPhoto.properties(of: try await session.exportData(format: .jpeg))
+        let defaultExif = try #require(defaultProps[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        #expect(defaultExif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:12:01 09:15:00")
+        #expect(defaultProps[kCGImagePropertyGPSDictionary] == nil)
+
+        let withLocationProps = try TestPhoto.properties(of: try await session.exportData(format: .jpeg, includeLocation: true))
+        let gps = try #require(withLocationProps[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+        #expect(abs(((gps[kCGImagePropertyGPSLatitude] as? Double) ?? 0) - 37.77) < 1e-3)
+    }
+
     @Test func closeWritesTheLastChangeAtOnce() async throws {
         let library = TestLibrary()
         let session = EditSession(photo: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"), store: library.store)

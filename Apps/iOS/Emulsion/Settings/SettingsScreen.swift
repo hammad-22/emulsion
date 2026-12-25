@@ -23,10 +23,13 @@ struct SettingsScreen: View {
                     Picker("Format", selection: $settings.format) {
                         ForEach([Renderer.ExportFormat.heic, .jpeg], id: \.self) { Text($0.title) }
                     }
+                    Toggle("Include Location", isOn: $settings.includeLocationOnExport)
                 } header: {
                     Text("Export")
                 } footer: {
-                    Text("HEIC keeps 10-bit color in a smaller file. JPEG is 8-bit and opens almost everywhere.")
+                    Text(
+                        "HEIC keeps 10-bit color in a smaller file. JPEG is 8-bit and opens almost everywhere. Location is where the photo was taken, if the original has it."
+                    )
                 }
             }
             .navigationTitle("Settings")
