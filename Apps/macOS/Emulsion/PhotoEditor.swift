@@ -11,7 +11,7 @@ struct PhotoEditor: View {
     @Binding var strip: Bool
     let open: (PhotoRecord) -> Void
     @Environment(\.scenePhase) private var scenePhase
-    let export: (Renderer.ExportFormat) -> Void
+    let export: (PhotoExport) -> Void
     let saveToPhotos: () -> Void
     let delete: () -> Void
     @State private var comparison = Comparison.edit
@@ -82,6 +82,10 @@ struct PhotoEditor: View {
                 Menu("Export", systemImage: "square.and.arrow.up") {
                     Button("Export JPEG…") { export(.jpeg) }
                     Button("Export HEIC…") { export(.heic) }
+                    Section("For Grading") {
+                        Button("Export Negative (DPX)…") { export(.negative) }
+                        Button("Export Print LUT…") { export(.printLUT) }
+                    }.disabled(!session.hasNegative)
                     Divider()
                     Button("Save to Photos", action: saveToPhotos)
                 }.disabled(exporting)
