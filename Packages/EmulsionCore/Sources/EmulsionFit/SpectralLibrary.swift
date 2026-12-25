@@ -12,6 +12,9 @@ struct SpectralLibrary: Sendable {
     static let siblingFolderName = "spectral-library"
     /// USGS v7 ASCII marks deleted channels (bad bands) with -1.23e34 (data release metadata, doi:10.5066/F7RR1WDJ).
     private static let usgsDeletedChannelThreshold = -1e30
+    /// Negative lamp power down to this fraction of the peak is spectrometer dark-subtraction noise, clamped to 0;
+    /// a tolerance, not a measured noise level.
+    private static let illuminantNoiseFloorFraction = 1e-3
 
     let grid: SpectralGrid
     let samples: [SpectralSample]
@@ -81,15 +84,19 @@ struct SpectralLibrary: Sendable {
         }
         switch kind {
         case .reflectance:
-            if let bad = values.first(where: { $0 < 0 || $0 > 1 }) {
+            // Only the samples bracketing the grid are read; infrared channels beyond it may be noisy.
+            let first = wavelengths.lastIndex { $0 <= grid.startNanometers } ?? 0
+            let last = wavelengths.firstIndex { $0 >= grid.endNanometers } ?? wavelengths.count - 1
+            if let bad = values[first...last].first(where: { $0 < 0 || $0 > 1 }) {
                 throw .invalidTable(file: file, reason: "reflectance sample \(bad) is outside [0, 1].")
             }
             return DigitizedCurve(name: file, x: wavelengths, y: values).resampled(onto: grid.wavelengths, edge: .hold)
         case .illuminant:
-            if let bad = values.first(where: { $0 < 0 }) {
-                throw .invalidTable(file: file, reason: "illuminant SPD sample \(bad) is negative.")
+            let noiseFloor = -illuminantNoiseFloorFraction * (values.max() ?? 0)
+            if let bad = values.first(where: { $0 < noiseFloor }) {
+                throw .invalidTable(file: file, reason: "illuminant SPD sample \(bad) is negative beyond the noise floor.")
             }
-            return binAverages(wavelengths: wavelengths, values: values, onto: grid)
+            return binAverages(wavelengths: wavelengths, values: values.map { max(0, $0) }, onto: grid)
         }
     }
 

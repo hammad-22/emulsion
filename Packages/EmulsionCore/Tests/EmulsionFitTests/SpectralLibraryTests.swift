@@ -141,6 +141,32 @@ struct SpectralLibraryTests {
         try expectRefused(entry(id: "tampered", file: "sample.csv", sha: String(repeating: "0", count: 64)))
     }
 
+    @Test("Clamps a lamp's dark-noise negatives to 0 but refuses real negative power")
+    func clampsIlluminantNoiseNegatives() throws {
+        let values = try SpectralLibrary.parseAndResample(
+            text: "350,-0.0004\n380,-0.0004\n560,1.0\n780,0.0\n", unit: .nanometers, kind: .illuminant, grid: .standard,
+            file: "noisy.csv")
+        let zeroed = try SpectralLibrary.parseAndResample(
+            text: "350,0\n380,0\n560,1.0\n780,0.0\n", unit: .nanometers, kind: .illuminant, grid: .standard, file: "zeroed.csv")
+        #expect(values == zeroed)
+        #expect(throws: FitError.self) {
+            _ = try SpectralLibrary.parseAndResample(
+                text: "380,-0.1\n560,1.0\n780,0.0\n", unit: .nanometers, kind: .illuminant, grid: .standard, file: "bad.csv")
+        }
+    }
+
+    @Test("Checks the reflectance range only where the grid reads it (USGS infrared noise is ignored)")
+    func ignoresOutOfRangeReflectanceOutsideTheGrid() throws {
+        let values = try SpectralLibrary.parseAndResample(
+            text: "0.35,0.2\n0.80,0.3\n2.20,1.003\n2.40,-0.01\n", unit: .micrometers, kind: .reflectance, grid: .standard,
+            file: "usgs.txt")
+        #expect(values.allSatisfy { $0 >= 0.2 && $0 <= 0.3 })
+        #expect(throws: FitError.self) {
+            _ = try SpectralLibrary.parseAndResample(
+                text: "0.35,0.2\n0.79,1.2\n2.20,0.3\n", unit: .micrometers, kind: .reflectance, grid: .standard, file: "bad.txt")
+        }
+    }
+
     @Test("Refuses reflectance outside [0, 1]")
     func refusesOutOfRangeReflectance() {
         #expect(throws: FitError.self) {
