@@ -10,8 +10,7 @@ enum StockDataAudit {
     static let rangeRounding = 0.0005
 
     static func findings(for stock: DigitizedStock) -> [String] {
-        let drawnFall = stock.manifest.filmType == .reflectionPaper ? paperShoulderFall : 0
-        return stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + falling(stock.characteristic, drawnFall: drawnFall)
+        stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + reversals(stock.characteristic, filmType: stock.manifest.filmType)
     }
 
     static func offGrid(_ chart: DigitizedChart) -> [String] {
@@ -33,18 +32,23 @@ enum StockDataAudit {
         }
     }
 
-    static func falling(_ chart: DigitizedChart, drawnFall: Double = 0) -> [String] {
+    /// Slides lose density with exposure; everything else gains it, though a paper may fall slightly past its maximum.
+    static func reversals(_ chart: DigitizedChart, filmType: StockManifest.FilmType) -> [String] {
         let pixel = tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit
+        let drawnFall = filmType == .reflectionPaper ? paperShoulderFall : 0
+        let falls = filmType == .slideFilm
         return chart.curves.flatMap { curve in
             let maximum = curve.y.max() ?? 0
-            var peak = -Double.infinity
+            var extreme = falls ? Double.infinity : -Double.infinity
             var findings: [String] = []
             for (x, y) in zip(curve.x, curve.y) {
-                let tolerance = peak == maximum ? max(pixel, drawnFall) : pixel
-                if y < peak - tolerance {
-                    findings.append("\(chart.file): \(curve.name) falls to \(y) at \(x), below its earlier \(peak).")
+                let tolerance = extreme == maximum ? max(pixel, drawnFall) : pixel
+                if falls ? y > extreme + tolerance : y < extreme - tolerance {
+                    findings.append(
+                        "\(chart.file): \(curve.name) \(falls ? "rises" : "falls") to \(y) at \(x), "
+                            + "\(falls ? "above" : "below") its earlier \(extreme).")
                 }
-                peak = max(peak, y)
+                extreme = falls ? min(extreme, y) : max(extreme, y)
             }
             return findings
         }

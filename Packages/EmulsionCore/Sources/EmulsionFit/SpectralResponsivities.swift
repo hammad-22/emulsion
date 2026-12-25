@@ -11,8 +11,13 @@ struct SpectralResponsivities: Sendable, Equatable {
     let wavelengths: [Double]
     let channels: [[Double]]
 
+    /// Each channel's mean wavelength, nm.
+    var centroids: [Double] { channels.map { $0.dot(wavelengths) / $0.reduce(0, +) } }
+
+    static func transmittance(_ spectralDensity: [Double]) -> [Double] { spectralDensity.map { pow(10, -$0) } }
+
     func densities(of spectralDensity: [Double]) -> [Double] {
-        let transmittance = spectralDensity.map { pow(10, -$0) }
+        let transmittance = Self.transmittance(spectralDensity)
         return channels.map { weights in -log10(weights.dot(transmittance) / weights.reduce(0, +)) }
     }
 }
