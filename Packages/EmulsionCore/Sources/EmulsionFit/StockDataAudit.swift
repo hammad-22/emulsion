@@ -34,11 +34,13 @@ enum StockDataAudit {
     }
 
     static func falling(_ chart: DigitizedChart, drawnFall: Double = 0) -> [String] {
-        let tolerance = max(tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit, drawnFall)
+        let pixel = tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit
         return chart.curves.flatMap { curve in
+            let maximum = curve.y.max() ?? 0
             var peak = -Double.infinity
             var findings: [String] = []
             for (x, y) in zip(curve.x, curve.y) {
+                let tolerance = peak == maximum ? max(pixel, drawnFall) : pixel
                 if y < peak - tolerance {
                     findings.append("\(chart.file): \(curve.name) falls to \(y) at \(x), below its earlier \(peak).")
                 }

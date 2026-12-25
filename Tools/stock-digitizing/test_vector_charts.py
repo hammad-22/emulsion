@@ -36,6 +36,10 @@ class VectorChartTests(unittest.TestCase):
     def test_only_stroked_paths_outside_defs_count(self):
         self.assertEqual([width for _, width in self.paths], [0.5, 1.0, 1.0])
 
+    def test_a_page_without_stroke_attributes_is_an_error(self):
+        with self.assertRaisesRegex(vector.VectorChartError, "no stroked paths"):
+            vector.stroked_paths(PAGE.replace(b"stroke=", b"data-stroke="))
+
     def test_reads_a_curve_in_data_units(self):
         curves, x_cal, _ = vector.read_curves(self.paths, chart())
         xs, ys, _, _ = curves["red"]

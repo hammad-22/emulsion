@@ -40,7 +40,8 @@ Some sheets (E-4070) draw their charts as vector paths, which `pdfimages` can't 
 `"vector": true` is read by `vector_charts.py` from the PDF's own path coordinates: `ticks` are places in
 points from the page's top left, and each curve's `path` is its position among the page's stroked paths
 (from 0). There is no line following, so nothing is smoothed, bridged or shared. A path number says
-nothing about which curve it is: check the overlay against the chart's labels. Tests:
+nothing about which curve it is: check the overlay against the chart's labels. Run with poppler 26.08.0;
+one built on an old cairo writes strokes as CSS, which the reader refuses. Tests:
 `python -I Tools/stock-digitizing/test_vector_charts.py`.
 
 The paper's manifest is not in `StockData` (`"bundled": false`, so `--manifests` skips it): it has no second tracing for `compare_tracings.py`. It is kept

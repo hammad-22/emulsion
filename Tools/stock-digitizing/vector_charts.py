@@ -40,6 +40,8 @@ def stroked_paths(svg):
             visit(child)
 
     visit(ElementTree.fromstring(svg))
+    if not paths:
+        raise VectorChartError("no stroked paths on the page: not a vector chart, or poppler's cairo writes strokes as CSS (use a newer one)")
     return paths
 
 

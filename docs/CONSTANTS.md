@@ -623,7 +623,7 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
   to three decimals, and the digitizer resamples onto grid points up to half a pixel beyond the traced
   ends), and characteristic curves that never fall by more than one chart pixel of density below their
   running maximum: a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
-  2383 chart). Reflection papers may fall 0.03 D (`paperShoulderFall`,
+  2383 chart). Past its maximum, a reflection paper may fall 0.03 D (`paperShoulderFall`,
   engineering choice): E-4070 draws red falling 0.020 D past its maximum.
 
 # Tests (EmulsionCoreTests, EmulsionFitTests)
