@@ -56,6 +56,8 @@ final class CameraFoldUITests: XCTestCase {
 
     @MainActor
     private func expectControls(of app: XCUIApplication, clearOf regions: [CGRect]) throws {
+        // A control may share an edge with a region; frames round to a fraction of a point.
+        let regions = regions.map { $0.insetBy(dx: 0.5, dy: 0.5) }
         var checked = 0
         // Frames are whole even where a scroll view cuts the element off.
         func visit(_ element: any XCUIElementSnapshot, visible: CGRect) {

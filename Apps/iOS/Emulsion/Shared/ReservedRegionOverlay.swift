@@ -16,12 +16,8 @@ import SwiftUI
     private struct ReservedRegionOverlay: View {
         var body: some View {
             GeometryReader { geometry in
-                outlines(
-                    geometry.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).map(\.frame), .red,
-                    AccessibilityID.foldRegion)
-                outlines(
-                    geometry.reservedRegions(kind: .occlusion, layoutDirectionBehavior: .fixed).map(\.frame), .yellow,
-                    AccessibilityID.cutoutRegion)
+                outlines(geometry.reservedRegions(kind: .division).map(\.frame), .red, AccessibilityID.foldRegion)
+                outlines(geometry.reservedRegions(kind: .occlusion).map(\.frame), .yellow, AccessibilityID.cutoutRegion)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
