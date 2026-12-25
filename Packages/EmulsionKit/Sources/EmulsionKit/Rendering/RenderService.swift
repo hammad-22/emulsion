@@ -45,9 +45,6 @@ public actor RenderService {
     /// consumer: the app has one photo store.
     nonisolated let measuredExposureAnchors: AsyncStream<(URL, StoredExposureAnchor)>
     private nonisolated let measuredExposureAnchor: AsyncStream<(URL, StoredExposureAnchor)>.Continuation
-    /// iOS refuses GPU work in the background without an error, so an anchor measured then, or across it, can read 0:
-    /// it isn't kept, or the photo would stay too dark. `visit` counts the times the app left.
-    private nonisolated let background = Mutex((isIn: false, visit: 0))
     /// The photo open in the editor, set from the main actor before its first render is asked for.
     nonisolated let openPhoto = Mutex<URL?>(nil)
     /// The open photo's RAW decoder, kept so a white balance drag renders each step without
@@ -413,12 +410,7 @@ public actor RenderService {
 
     /// Loads the renderer and samples the viewfinder's preview inverse, so the first frame
     /// doesn't wait for either.
-    /// Off the actor once that's done, so returning to the camera doesn't wait for an export.
-    public nonisolated func prepareViewfinder() async throws {
-        if viewfinderRenderer.withLock({ $0 == nil }) { try await makeViewfinderRenderer() }
-    }
-
-    private func makeViewfinderRenderer() throws {
+    public func prepareViewfinder() throws {
         let renderer = try engine()
         let pixel = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
         _ = renderer.developer.viewfinderNegative(from: pixel)
@@ -489,12 +481,11 @@ public actor RenderService {
     /// a white balance change reuses it.
     private func develop(_ url: URL, maxDimension: CGFloat?, whiteBalance: CameraWhiteBalance?) throws -> Negative {
         let known = knownExposureAnchor(url)
-        let visit = foregroundVisit
         let developed = try engine().developer.develop(
             Self.contents(of: url), maxDimension: maxDimension, whiteBalance: whiteBalance, exposureAnchorStops: known)
         fileReadCount += 1
         // Only RAW has an anchor (non-RAW develops report no as-shot white balance).
-        if known == nil, developed.asShotWhiteBalance != nil { remember(developed.exposureAnchorStops, for: url, measuredIn: visit) }
+        if known == nil, developed.asShotWhiteBalance != nil { remember(developed.exposureAnchorStops, for: url) }
         return developed
     }
 
@@ -507,11 +498,10 @@ public actor RenderService {
         guard open == url else { return nil }
         if let kept = openDecoder { return kept.decoder }
         let known = knownExposureAnchor(url)
-        let visit = foregroundVisit
         let decoder = try engine().developer.rawDecoder(Self.contents(of: url), maxDimension: maxDimension, exposureAnchorStops: known)
         fileReadCount += 1
         openDecoder = (url, decoder == nil ? .infinity : maxDimension, decoder)
-        if let decoder, known == nil { remember(decoder.exposureAnchorStops, for: url, measuredIn: visit) }
+        if let decoder, known == nil { remember(decoder.exposureAnchorStops, for: url) }
         return decoder
     }
 
@@ -522,22 +512,12 @@ public actor RenderService {
     }
 
     /// Remembers a measured anchor and reports it for the photo store to save (MOV-141).
-    func remember(_ stops: Double, for url: URL, measuredIn visit: Int?) {
-        guard let visit, visit == foregroundVisit, let source = FileIdentity(url) else { return }
+    private func remember(_ stops: Double, for url: URL) {
+        guard let source = FileIdentity(url) else { return }
         exposureAnchorMeasurements += 1
         let anchor = StoredExposureAnchor(stops: stops, source: source)
         exposureAnchors.withLock { $0[url] = anchor }
         measuredExposureAnchor.yield((url, anchor))
-    }
-
-    /// Nil in the background.
-    nonisolated var foregroundVisit: Int? { background.withLock { $0.isIn ? nil : $0.visit } }
-
-    nonisolated func setInBackground(_ isIn: Bool) {
-        background.withLock {
-            if isIn, !$0.isIn { $0.visit += 1 }
-            $0.isIn = isIn
-        }
     }
 
     /// The file's bytes, mapped where that's safe: a kept decoder holds them for as long as the
