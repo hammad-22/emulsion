@@ -4,13 +4,14 @@ enum StockDataAudit {
     static let gridTolerance = 1e-6
     /// A tracing can't resolve less than a chart pixel (0.006 D on 250D, 0.016 D on 2383).
     static let tracingTolerancePixels = 1.0
+    /// How far a paper's density may really fall past its maximum, D: E-4070 draws red falling 0.020.
+    static let paperShoulderFall = 0.03
     /// The manifest rounds `xRange` to three decimals.
     static let rangeRounding = 0.0005
 
     static func findings(for stock: DigitizedStock) -> [String] {
-        // A paper sheet may really draw its density falling past the maximum (E-4070, red).
-        let falling = stock.manifest.filmType == .reflectionPaper ? [] : falling(stock.characteristic)
-        return stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + falling
+        let drawnFall = stock.manifest.filmType == .reflectionPaper ? paperShoulderFall : 0
+        return stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + falling(stock.characteristic, drawnFall: drawnFall)
     }
 
     static func offGrid(_ chart: DigitizedChart) -> [String] {
@@ -32,8 +33,8 @@ enum StockDataAudit {
         }
     }
 
-    static func falling(_ chart: DigitizedChart) -> [String] {
-        let tolerance = tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit
+    static func falling(_ chart: DigitizedChart, drawnFall: Double = 0) -> [String] {
+        let tolerance = max(tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit, drawnFall)
         return chart.curves.flatMap { curve in
             var peak = -Double.infinity
             var findings: [String] = []
