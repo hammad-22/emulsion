@@ -371,9 +371,9 @@ have no format stability or migration.
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
   `pairMates` are read once at init. The session: `edit`, `groups`, `controls(for:)`, `resetToApproved`, `reseed`, `shuffleLeak`, `apply` (`LabLooks`),
   `save(to:)` and `toggleSlot`, `holdMode`, `render` (a `RenderVariant`: the tuning, the comparison edit for the hold
-  mode, the isolated effect and gain), `readoutText` and `copyableReadout()`, `settingsFile()` and `exportWithSettings`. `look` is one rule,
-  observed: the look last applied in the editor (`EditSession.appliedLook`, set by `apply`, cleared by `reset()`, so the
-  editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
+  mode, the isolated effect and gain), `readoutText` and `copyableReadout()`, `settingsFile()` and
+  `exportWithSettings`. `look` is one rule, observed: the look last applied in the editor (`EditSession.appliedLook`,
+  set by `apply`, cleared by `reset()`, so the editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
   left on (the sidecar's `lookID`, written by `apply` and `close()`). `reference` is that look's values.
   `settingsFile().exifComment()` is always whole JSON within `maximumCommentLength`: past it, only the tuning that
   differs from approved with the look and device, and past that a pointer to the settings file.
@@ -386,6 +386,8 @@ have no format stability or migration.
   lab; `LabSession.render` builds it directly (MOV-196). `RenderService.image` and
   `refinableImage(_:_:maxDimension:variant:)` with nothing isolated are exactly the `tuning:` calls, so `.standard` is
   the main app's render and cache path; with an effect, the uncached one-effect path below.
+  `RenderVariant.rendersWholeEdit(of:)` is the one rule for which applies; `RenderedPhoto` asks it before showing a
+  cached render.
 - **Owned by the UI session (MOV-189):** the SwiftUI environment key carrying the variant, and `RenderedPhoto` rendering
   it and showing `comparison` in place of the original. Nothing in EmulsionUI changed here.
 - **One effect alone:** `LabViewMode` (normal, halation, grain or light leak only) maps directly to
