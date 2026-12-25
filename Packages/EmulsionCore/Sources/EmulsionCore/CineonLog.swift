@@ -17,5 +17,5 @@ enum CineonLog {
     static func density(code: SIMD3<Double>) -> SIMD3<Double> { (code - baseCode) * densityPerCode }
 
     /// The kernels' `encoding`: the signal (code / 1023) of minimum density and per unit density.
-    static var kernelArgument: CIVector { CIVector(x: baseCode / maximumCode, y: 1 / (densityPerCode * maximumCode)) }
+    static var kernelArgument: CIVector { CIVector(x: baseCode / maximumCode, y: 1 / (densityPerCode * maximumCode), z: 0, w: 0) }
 }

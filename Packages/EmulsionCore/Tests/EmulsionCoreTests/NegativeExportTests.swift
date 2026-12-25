@@ -32,30 +32,46 @@ import simd
     static let roundTrips = scenes.keys.sorted().flatMap { scene in looks.keys.sorted().map { RoundTrip(scene: scene, look: $0) } }
     static let luts = Result { try looks.mapValues { ParsedCube(try renderer.printLUT($0)) } }
 
-    /// ΔE00 of the DPX through the LUT against the direct render, per pixel, and the pixel's codes.
-    static func differences(_ scene: String, _ look: String) throws -> [(deltaE: Double, codes: SIMD3<Double>)] {
+    /// How a pixel's light reaches the DPX.
+    enum Path: CaseIterable { case carried, outsideLayerGamut, pastCineonRange }
+
+    /// ΔE00 of the DPX through the LUT against the direct render, per pixel, by how its light reached the DPX.
+    static func differences(_ scene: String, _ look: String) throws -> [Path: [Double]] {
         let adjustments = try #require(looks[look])
-        let negative = Negative(image: try #require(scenes[scene])(), contract: .sceneReferred)
+        let model = adjustments.model
+        let image = try #require(scenes[scene])
+        let negative = Negative(image: try image(), contract: .sceneReferred)
         let file = ParsedDPX(try renderer.negativeDPX(negative, adjustments))
         let direct = Fixtures.encodedFloats(try renderer.render(negative, adjustments), space: Renderer.outputSpace)
+        let light = Fixtures.encodedFloats(negative.image, space: linearP3)
         let lut = try #require(try luts.get()[look])
-        return file.codes.enumerated().map { index, codes in
+        var differences: [Path: [Double]] = [:]
+        for (index, codes) in file.codes.enumerated() {
             // Fixtures read the bottom row first, DPX the top.
-            let (x, row) = (index % file.width, index / file.width)
-            let expected = direct[(file.height - 1 - row) * file.width + x]
-            return (ColorDifference.deltaE2000(displayP3: lut.apply(codes), expected), codes)
+            let source = (file.height - 1 - index / file.width) * file.width + index % file.width
+            let exposure = model.sensitivity * FilmModel.saturated(light[source], adjustments.printSaturation)
+            let path: Path =
+                codes.max() >= CineonLog.maximumCode
+                ? .pastCineonRange : exposure.min() <= FilmModel.layerExposureFloor ? .outsideLayerGamut : .carried
+            differences[path, default: []].append(ColorDifference.deltaE2000(displayP3: lut.apply(codes), direct[source]))
         }
+        return differences.mapValues { $0.sorted() }
     }
 
+    /// The limits docs/ENGINE.md states ("Negative and print apart"). Light outside the layers' gamut loses what the
+    /// clamped exposure can't carry, so it gets a looser one; light past code 1023 is clipped by the format, so none.
     @Test(arguments: roundTrips) func negativeThroughTheLUTIsTheDirectPrint(_ trip: RoundTrip) throws {
-        let all = try Self.differences(trip.scene, trip.look)
-        let inside = all.filter { $0.codes.max() < CineonLog.maximumCode }.map(\.deltaE).sorted()
-        let clipped = all.filter { $0.codes.max() >= CineonLog.maximumCode }.map(\.deltaE).sorted()
-        let mean = inside.reduce(0, +) / Double(inside.count)
-        print(
-            "MOV-183 \(trip): mean \(mean) p99 \(inside[inside.count * 99 / 100]) max \(inside.last ?? 0); "
-                + "clipped \(clipped.count)/\(all.count) max \(clipped.last ?? 0)")
-        #expect(mean <= 0.5)
+        let differences = try Self.differences(trip.scene, trip.look)
+        for path in Path.allCases {
+            guard let values = differences[path], let largest = values.last else { continue }
+            let mean = values.reduce(0, +) / Double(values.count)
+            print("MOV-183 \(trip) \(path): \(values.count) pixels, mean \(mean), p99 \(values[values.count * 99 / 100]), max \(largest)")
+            switch path {
+            case .carried: #expect(mean <= 0.3 && largest <= 1.5)
+            case .outsideLayerGamut: #expect(largest <= 6)
+            case .pastCineonRange: break
+            }
+        }
     }
 
     // MARK: The negative
@@ -79,7 +95,7 @@ import simd
         #expect(file.text(8, 8) == "V2.0")
         #expect(file.u32(4) == 8192 && file.u32(808) == 8192, "image data offset")
         #expect(Int(file.u32(16)) == file.bytes.count && file.bytes.count == 8192 + 12 * 4, "file size")
-        #expect((file.width, file.height) == (4, 3))
+        #expect(file.width == 4 && file.height == 3)
         #expect(file.u16(768) == 0 && file.u16(770) == 1, "left to right, top to bottom; one element")
         #expect(Array(file.bytes[800..<804]) == [50, 1, 1, 10], "R, G, B; printing density transfer and colorimetry; 10 bits")
         #expect(file.u16(804) == 1 && file.u16(806) == 0, "method A, not run-length encoded")
@@ -118,9 +134,11 @@ import simd
         let file = ParsedDPX(try Self.renderer.negativeDPX(Negative(image: ramp, contract: .sceneReferred), .neutral))
         #expect(file.codes.count == 2 * height)
         let greens = stride(from: 0, to: file.codes.count, by: 2).map { file.codes[$0].y }
-        #expect(zip(greens, greens.dropFirst()).allSatisfy { $0 <= $1 }, "darkest row first, as in the photo")
-        #expect(try #require(greens.last) - greens[0] > 400)
-        #expect(Set(stride(from: 1, to: file.codes.count, by: 2).map { file.codes[$0].y }).count == 1)
+        let rising = zip(greens, greens.dropFirst()).allSatisfy { $0 <= $1 }
+        #expect(rising, "darkest row first, as in the photo")
+        #expect(greens[height - 1] - greens[0] > 400)
+        let grays = Set(stride(from: 1, to: file.codes.count, by: 2).map { file.codes[$0].y })
+        #expect(grays.count == 1)
     }
 
     // MARK: What goes where
@@ -161,8 +179,7 @@ import simd
             guard light.min() > 0.02, light.max() < 0.9 else { continue }
             let expected = SIMD3((0..<3).map { Fixtures.encode(light[$0]) })
             let difference = ColorDifference.deltaE2000(displayP3: lut.value(r, g, b), expected)
-            print("MOV-183 LUT node \(r),\(g),\(b): ΔE00 \(difference)")
-            #expect(difference < 0.5)
+            #expect(difference < 0.05)
         }
     }
     static let printedByNeutralLUT = Result { ParsedCube(try renderer.printLUT(.neutral)) }
