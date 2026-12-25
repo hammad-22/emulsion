@@ -20,6 +20,7 @@ public final class AppSettings {
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
         static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
         static let captureFormat = "captureFormat", showsOuterDisplayPreview = "showsOuterDisplayPreview"
+        static let includeLocationOnExport = "includeLocationOnExport"
     }
 
     public var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
@@ -29,6 +30,10 @@ public final class AppSettings {
     /// The viewfinder and shutter on an open iPhone Duo's outer display, for the person being photographed.
     public var showsOuterDisplayPreview: Bool {
         didSet { defaults.set(showsOuterDisplayPreview, forKey: Key.showsOuterDisplayPreview) }
+    }
+    /// Whether exported photos include the original file's GPS location (MOV-91); off by default (MOV-126).
+    public var includeLocationOnExport: Bool {
+        didSet { defaults.set(includeLocationOnExport, forKey: Key.includeLocationOnExport) }
     }
     /// A snapshot, so it survives the recipe being deleted from the saved looks.
     public var recipe: Recipe { didSet { defaults.set(try? recipe.encoded(), forKey: Key.recipe) } }
@@ -61,6 +66,7 @@ public final class AppSettings {
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic
         showsOuterDisplayPreview = defaults.object(forKey: Key.showsOuterDisplayPreview) as? Bool ?? true
+        includeLocationOnExport = defaults.bool(forKey: Key.includeLocationOnExport)
         recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
         renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
     }

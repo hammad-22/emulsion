@@ -119,8 +119,8 @@ Dark frames for measuring clipped highlights (MOV-158; docs/ENGINE.md, "Measured
 until the measured path is calibrated on a device). Nothing here has run on a phone: every capability is checked at
 runtime, every failure ends in "no map" with the reason in `HighlightCaptureReport`, and the main photo is kept.
 
-- **Main shot unchanged.** Its settings come from `PhotoRequest.main`, which never sees the bracket; dark frames are a
-  second request after the main photo is delivered, so they never delay or alter it.
+- **Main shot unchanged.** `AVCameraSource.capture` sets it up without reading the bracket; dark frames are a second
+  request after the main photo is delivered, so they never delay or alter it.
 - **Frames.** Bayer RAW (listed beside ProRAW once ProRAW is enabled, AVCapturePhotoOutput.h), `.speed` (required for
   Bayer), about 12 MP (the measurement develops at 2048 px), zoom 1 (required for Bayer). `DarkFramePlan` shortens the
   exposure first, then lowers ISO, within the active format's limits; it never changes the aperture, so dark frames see
@@ -394,7 +394,8 @@ have no format stability or migration.
   tuning, image), replaced by each new tuned render, matched exactly, cleared by `remove`. `latestRender(_:_:tuning:)`
   takes the edit, so its tuning is keyed by the same rule as the stored render (a digicam edit's is approved);
   `latestRender(_:)` is the main app's. Develops (`previews`) don't depend on the tuning and are shared.
-  `export(..., comment:)` writes the comment as the Exif user comment, the only metadata (`Renderer.export`).
+  `export(..., comment:)` writes the comment as the Exif user comment, beside the original's capture date and
+  camera data (`ExportMetadata`, MOV-91).
 - **What the screens bind to:** `LabSession`, one open photo. It wraps an `EditSession`, so ordinary edits still reach
   the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
