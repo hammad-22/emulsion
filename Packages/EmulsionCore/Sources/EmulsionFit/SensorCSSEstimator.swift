@@ -59,8 +59,9 @@ enum SensorCSSEstimator {
     ///
     /// Dividing by η makes this linear in the curves and in 1/η together: `lampSPD · S_c - observed[c] · (1/η) ≈ 0`, with
     /// the constant term of 1/η fixed at 1. Channels barely overlap, so a smooth η is hard to tell from unequal channel
-    /// gains; small residuals alone do not prove the curves are right, and a camera that is close to the average, gains
-    /// included, can come out slightly worse than the average itself.
+    /// gains; small residuals alone do not prove the curves are right. The curve shapes improve on the average camera's, but the
+    /// relative gains are often off: with ideal gains, the average shapes score better on more than half of random
+    /// synthetic cameras. Subtract the black level from `observed` first.
     static func estimateFromGrating(
         lampSPD: [Double],
         observed: [[Double]],
@@ -221,7 +222,8 @@ enum SensorCSSEstimator {
         return errNorm / truthNorm
     }
 
-    /// The score a solver must beat: the average camera's shapes with the best possible gain for each channel.
+    /// The self-check's baseline: the average camera's shapes with the best possible gain for each channel. It uses the
+    /// true gains, which a solver doesn't have, so losing to it on another camera is not a failure by itself.
     static func averageShapeError(basis: Basis, truth: [[Double]]) -> Double {
         let scaled = zip(basis.mean, truth).map { mean, channel in
             let gain = mean.dot(channel) / mean.dot(mean)

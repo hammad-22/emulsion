@@ -304,7 +304,7 @@ public enum FitTool {
         )
         let summary = String(
             format:
-                "# Sensor CSS Self-Check (MOV-207)\n\nSynthetic camera only: these errors say nothing about a real sensor.\n\n"
+                "# Sensor CSS Self-Check (MOV-207)\n\nOne fixed synthetic camera: these errors say nothing about other cameras or a real sensor.\n\n"
                 + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
                 + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n"
                 + "- Average camera's shapes with ideal channel gains: %.4f (%.2f%%)\n"
