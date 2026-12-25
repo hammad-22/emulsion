@@ -107,6 +107,6 @@ curves agree to a few hundredths except on steep flanks and at the 2383 peaks.
    because their layer cannot be identified; the magenta- and cyan-forming columns start at their
    labelled branches.
 7. Licensing: the datasheets are © Eastman Kodak Company and are not redistributed here. The
-   numbers are our own readings of the published curves; until the MOV-94 review clears, only these
-   manifests are published. See `NOTICE` and `docs/STOCK-DATA.md`.
+   numbers are our own readings of the published curves; only these manifests and the fitted
+   parameters are published, the traced curves stay local (`docs/DECISIONS.md`, 12 Nov 2026). See `NOTICE` and `docs/STOCK-DATA.md`.
    Product names identify the source documents only.
