@@ -32,7 +32,11 @@ public actor RenderService {
     static let maxPreviewDimension: CGFloat = 2560
     /// Preview sizes are rounded up to this step, so resizes (iPhone Duo fold/unfold, Mac
     /// windows) reuse a cached develop instead of decoding the RAW again for every size.
-    private let previewSizeStep: CGFloat = 256
+    private static let previewSizeStep: CGFloat = 256
+    /// The long edge a request for `requested` pixels is rendered at.
+    static func previewDimension(for requested: CGFloat) -> CGFloat {
+        (min(requested, maxPreviewDimension) / previewSizeStep).rounded(.up) * previewSizeStep
+    }
     /// Each file's exposure anchor, restored from its photo record or measured on its first develop,
     /// so later develops (other sizes, white balances, export, relaunches) skip measuring it while
     /// the file is unchanged. Outside the actor so `PhotoStore` can restore anchors before the first render.
@@ -98,7 +102,7 @@ public actor RenderService {
         _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight?,
         measured: Bool
     ) throws -> Negative {
-        let maxDimension = (min(requested, Self.maxPreviewDimension) / previewSizeStep).rounded(.up) * previewSizeStep
+        let maxDimension = Self.previewDimension(for: requested)
         let key = Self.previewKey(url) + "\(Int(maxDimension))"
         let renderer = try engine()
         if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
