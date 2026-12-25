@@ -121,6 +121,20 @@ struct HalationGlowCacheTests {
         }
     }
 
+    @Test func aMapsDigestCoversItsLightSourceAndCeilings() throws {
+        func map(
+            light: Float = 3, source: HighlightEnergyMap.Source = .darkFrame, ceilingStops: Double = 5, lowerBoundCeiling: [Float]? = nil
+        ) -> HighlightEnergyMap {
+            HighlightEnergyMap(
+                width: 1, height: 1, imageWidth: 1, imageHeight: 1, values: [light, 2, 1, 0.5], source: source, ceilingStops: ceilingStops,
+                clippedShare: 1, lowerBoundShare: 0.5, unmatchedShare: 0, lowerBoundCeilingStops: lowerBoundCeiling)
+        }
+        #expect(map().digest == map().digest)
+        for other in [map(light: 4), map(source: .gainMap), map(ceilingStops: 6), map(lowerBoundCeiling: [2])] {
+            #expect(other.digest != map().digest)
+        }
+    }
+
     @Test func theLabTuningRebuildsTheGlow() throws {
         let preview = try Self.preview(width: 1600)
         let cache = try #require(preview.glowCache)

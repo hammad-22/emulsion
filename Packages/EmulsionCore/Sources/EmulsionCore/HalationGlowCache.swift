@@ -10,7 +10,7 @@ final class HalationGlowCache: Sendable {
         let edit: Adjustments
         let tuning: HalationTuning
         /// The map's digest, not the map: a map can be 16 MB, and the cache lives as long as its preview.
-        let highlightLight: SHA256Digest?
+        let highlightMap: SHA256Digest?
         let whiteBalanceTransform: WhiteBalanceTransform?
         let measuredMaxReturn: Double
     }

@@ -35,8 +35,8 @@ public struct HighlightEnergyMap: Sendable, Equatable {
     public let lowerBoundCeilingStops: [Float]?
     /// Some cell is at least partly a lower bound, so the renderer runs the look's estimate there.
     public let hasLowerBounds: Bool
-    /// Identifies the light the kernels read, so a cache can key on it without holding the map.
-    let lightDigest: SHA256Digest
+    /// Identifies the map (its cells, sizes, source and ceilings), so a cache can key on it without holding it.
+    let digest: SHA256Digest
 
     /// The halo is convolved on a 40 µm grid, about 900 cells across a 36 mm frame; finer cells can't change it.
     public static let maxLongEdge = 1024
@@ -69,9 +69,11 @@ public struct HighlightEnergyMap: Sendable, Equatable {
         self.lowerBoundCeilingStops = lowerBoundCeilingStops
         var hasher = SHA256()
         for size in [width, height, imageWidth, imageHeight] { withUnsafeBytes(of: size) { hasher.update(bufferPointer: $0) } }
+        withUnsafeBytes(of: ceilingStops) { hasher.update(bufferPointer: $0) }
+        hasher.update(data: Data(source.rawValue.utf8))
         values.withUnsafeBytes { hasher.update(bufferPointer: $0) }
         lowerBoundCeilingStops?.withUnsafeBytes { hasher.update(bufferPointer: $0) }
-        lightDigest = hasher.finalize()
+        digest = hasher.finalize()
         hasLowerBounds = stride(from: Self.channels - 1, to: values.count, by: Self.channels).contains { values[$0] > 0 }
     }
 

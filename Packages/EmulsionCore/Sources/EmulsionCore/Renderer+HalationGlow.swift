@@ -13,7 +13,7 @@ extension Renderer {
         }
         guard let cache = negative.glowCache else { return try make().overImage }
         let key = HalationGlowCache.Key(
-            edit: a.glowInputs, tuning: tuning, highlightLight: negative.highlightEnergy?.lightDigest,
+            edit: a.glowInputs, tuning: tuning, highlightMap: negative.highlightEnergy?.digest,
             whiteBalanceTransform: negative.whiteBalanceTransform, measuredMaxReturn: measuredMaxReturn)
         return try cache.glow(for: key, make: make, render: materialized).overImage
     }
