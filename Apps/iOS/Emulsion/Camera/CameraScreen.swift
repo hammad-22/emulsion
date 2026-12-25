@@ -23,6 +23,7 @@ struct CameraScreen: View {
                 )
                 .allowsHitTesting(!showsLibrary)
                 .accessibilityHidden(showsLibrary)
+                .outerDisplayPreview(of: model)
             }
         }
         // Presenting from here while the library covers the camera would dismiss the cover.
