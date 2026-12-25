@@ -56,3 +56,22 @@ struct ExposureAnchorTests {
         #expect(ExposureAnchor.stops(linear: Self.linear, profile: Self.scaled(Self.linear, by: gain)) == expected)
     }
 }
+
+/// A render the GPU refuses, as iOS does once the app is in the background (MOV-224).
+struct ExposureAnchorReadbackTests {
+    @Test func aFailedReadbackIsReportedInsteadOfReadAsBlack() throws {
+        let failing = try FailingRender.apply(
+            withExtent: CGRect(x: 0, y: 0, width: 8, height: 8), inputs: [CIImage(color: .white)], arguments: nil)
+        #expect(throws: (any Error).self) {
+            try ExposureAnchor.pixels(failing, context: RAWDevelopSupport.rendererLikeContext)
+        }
+    }
+}
+
+private final class FailingRender: CIImageProcessorKernel {
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?, arguments: [String: Any]?, output: any CIImageProcessorOutput
+    ) throws {
+        throw EmulsionError.renderFailed
+    }
+}

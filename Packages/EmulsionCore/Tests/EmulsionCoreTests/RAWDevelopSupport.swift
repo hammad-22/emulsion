@@ -67,7 +67,7 @@ enum RAWDevelopSupport {
     static func decode(
         _ data: Data, maxDimension: CGFloat? = nil, whiteBalance: CameraWhiteBalance? = nil, anchor: ExposureAnchor.Choice = .measured
     ) throws -> Negative {
-        guard let decoder = RAWDevelopTests.developer.rawDecoder(data, maxDimension: maxDimension, anchor: anchor) else {
+        guard let decoder = try RAWDevelopTests.developer.rawDecoder(data, maxDimension: maxDimension, anchor: anchor) else {
             throw EmulsionError.unsupportedPhoto
         }
         return try decoder.decode(whiteBalance: whiteBalance)

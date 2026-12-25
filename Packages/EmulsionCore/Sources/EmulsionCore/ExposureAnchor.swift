@@ -19,15 +19,15 @@ enum ExposureAnchor {
     static let range = -2.0...5.0
 
     /// Needs Apple's rendering bypassed and draft mode off; `context` must cache intermediates.
-    static func stops(of raw: CIRAWFilter, context: CIContext) -> Double {
-        let linear = pixels(raw.outputImage, context: context)
+    static func stops(of raw: CIRAWFilter, context: CIContext) throws -> Double {
+        defer { context.clearCaches() }
+        let linear = try pixels(raw.outputImage, context: context)
         // Only these two: changing boostShadowAmount or contrastAmount too forces a new decode.
         raw.localToneMapAmount = 1
         raw.boostAmount = 1
-        let profile = pixels(raw.outputImage, context: context)
+        let profile = try pixels(raw.outputImage, context: context)
         raw.localToneMapAmount = 0
         raw.boostAmount = 0
-        context.clearCaches()
         return stops(linear: linear, profile: profile)
     }
 
@@ -62,18 +62,10 @@ enum ExposureAnchor {
         return kr * Double(c.x) + (1 - kr - kb) * Double(c.y) + kb * Double(c.z)
     }
 
-    /// Float readback, so values above 1 and below 0 survive.
-    private static func pixels(_ image: CIImage?, context: CIContext) -> [SIMD4<Float>] {
+    /// Float readback, so values above 1 and below 0 survive. Throws when the render fails: iOS refuses GPU work in the
+    /// background, and unwritten pixels would measure as an anchor of 0 (MOV-224).
+    static func pixels(_ image: CIImage?, context: CIContext) throws -> [SIMD4<Float>] {
         guard let image, !image.extent.isEmpty, !image.extent.isInfinite else { return [] }
-        let bounds = image.extent.integral
-        let width = Int(bounds.width)
-        var pixels = [SIMD4<Float>](repeating: .zero, count: width * Int(bounds.height))
-        pixels.withUnsafeMutableBytes { buffer in
-            guard let base = buffer.baseAddress else { return }
-            context.render(
-                image, toBitmap: base, rowBytes: width * MemoryLayout<SIMD4<Float>>.stride, bounds: bounds, format: .RGBAf,
-                colorSpace: Renderer.workingSpace)
-        }
-        return pixels
+        return try context.floats(of: image, in: image.extent.integral, colorSpace: Renderer.workingSpace)
     }
 }
