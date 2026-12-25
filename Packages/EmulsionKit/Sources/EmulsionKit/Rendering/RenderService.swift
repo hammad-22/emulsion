@@ -430,9 +430,9 @@ public actor RenderService {
     }
 
     /// Full-resolution develop and encode, look baked in. Runs on this actor, so its full-size RAW
-    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". Preserves capture date
-    /// and camera EXIF/TIFF metadata from `url` (MOV-91); GPS is included only when `includeLocation` is true.
-    /// The lab build passes its `tuning` and its settings as the Exif user `comment` (MOV-179).
+    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". Keeps the
+    /// original's capture date and camera data, and its location only with `includeLocation` (MOV-91). The lab
+    /// build passes its `tuning` and its settings as the Exif user `comment` (MOV-179).
     public func export(
         _ url: URL,
         _ adjustments: Adjustments,
@@ -450,10 +450,10 @@ public actor RenderService {
         try Task.checkCancellation()
         let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
         let carried = try attaching(map, to: full, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
-        let metadata = ExportMetadata(contentsOf: url)
         return try renderer.export(
             renderer.render(carried.negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
-            format: format, comment: comment, metadata: metadata, includeLocation: includeLocation)
+            format: format, comment: comment,
+            metadata: ExportMetadata(contentsOf: url, includingLocation: includeLocation))
     }
 
     /// Reads and develops the file with its exposure anchor; the anchor is measured as shot, so

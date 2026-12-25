@@ -46,7 +46,9 @@ struct EditorToolbar: ToolbarContent {
             .alert(exportResult?.message ?? "", isPresented: Binding(isPresenting: $exportResult)) {}
             .sensoryFeedback(trigger: exportResult) { _, result in result?.feedback }
         }
-        ToolbarItem(placement: .secondaryAction) {
+        ToolbarItemGroup(placement: .secondaryAction) {
+            @Bindable var settings = settings
+            Toggle("Include Location", systemImage: "location", isOn: $settings.includeLocationOnExport)
             Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 .confirmationDialog("Delete this photo?", isPresented: $isConfirmingDelete) {
                     Button("Delete Photo", role: .destructive) {

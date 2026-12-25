@@ -100,6 +100,26 @@ final class LibraryToEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testLocationIsIncludedOnlyAfterTurningItOn() throws {
+        let app = try launchSampleLibrary()
+        defer { removeSamples(app) }
+        app.photos.firstMatch.tap()
+        let location = app.buttons["Include Location"]
+
+        app.buttons["More"].tap()
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertFalse(location.isSelected, "Location is off until the user turns it on")
+        keepScreenshot(app, named: "Include Location off")
+        location.tap()
+
+        app.buttons["More"].tap()
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertTrue(location.isSelected)
+        keepScreenshot(app, named: "Include Location on")
+        location.tap()
+    }
+
+    @MainActor
     func testAdjustmentGroupValueAndHitRegions() throws {
         let app = try launchSampleLibrary()
         defer { removeSamples(app) }

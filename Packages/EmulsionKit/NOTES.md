@@ -365,7 +365,8 @@ have no format stability or migration.
   tuning, image), replaced by each new tuned render, matched exactly, cleared by `remove`. `latestRender(_:_:tuning:)`
   takes the edit, so its tuning is keyed by the same rule as the stored render (a digicam edit's is approved);
   `latestRender(_:)` is the main app's. Develops (`previews`) don't depend on the tuning and are shared.
-  `export(..., comment:)` writes the comment as the Exif user comment, the only metadata (`Renderer.export`).
+  `export(..., comment:)` writes the comment as the Exif user comment, beside the original's capture date and
+  camera data (`ExportMetadata`, MOV-91).
 - **What the screens bind to:** `LabSession`, one open photo. It wraps an `EditSession`, so ordinary edits still reach
   the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
