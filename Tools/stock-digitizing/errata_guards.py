@@ -33,7 +33,7 @@ KNOWN_ERRATA: tuple[DatasheetErratum, ...] = (
         id="kodak-h1-5203-ss-labels",
         documents=("H-1-5203",),
         chart_kind="spectralSensitivity",
-        summary="Spectral Sensitivity Y-axis labels 3.0..0.0 sit ~0.8 units (~1 gridline) below their gridlines; 4.0 is right.",
+        summary="Spectral Sensitivity Y-axis labels 3.0..0.0 sit ~0.75-0.8 units below their gridlines; 4.0 is right.",
         mitigation="Anchor Y-axis calibration to the frame and 5 horizontal gridlines (4.0..0.0), not printed tick text.",
     ),
     DatasheetErratum(
@@ -68,22 +68,22 @@ KNOWN_ERRATA: tuple[DatasheetErratum, ...] = (
         id="kodak-f4017-f4001-bw-errata",
         documents=("F-4017", "F-4001"),
         chart_kind="spectralSensitivity,mtf",
-        summary="Tri-X (F-4017 p.7) SS legend swaps D=0.3/D=1.0 (inference); Mar 2018 F-4001 pasted T-Max 100 MTF & SS.",
-        mitigation="Reject Mar 2018 F-4001 (require Apr 2019 revision); verify Tri-X higher curve is D=0.3.",
+        summary="Tri-X (F-4017 p.7) SS legend swaps D=0.3/D=1.0 (inference); Mar 2018 F-4001 reused T-Max 100 MTF & SS (fixed from Jul 2018).",
+        mitigation="Require a checked F-4001 revision (Jul 2018 or Apr 2019); verify Tri-X higher curve is D=0.3.",
     ),
     DatasheetErratum(
         id="kodak-e4071-e4000-swaps",
         documents=("E-4071", "E-4000"),
         chart_kind="spectralSensitivity,spectralDyeDensity",
-        summary="E-4071 swaps SS and Dye chart titles; E-4000 (2018) copied 2005 E100GX F009_0524AC plots.",
+        summary="E-4071 (Mar 2013 copy checked) swaps SS and Dye chart titles; E-4000 (2018) copied 2005 E100GX F009_0524AC plots.",
         mitigation="Identify E-4071 charts by Y-axis quantity (log sensitivity vs density), not title text.",
     ),
     DatasheetErratum(
         id="fuji-modern-rc-pib-ss-axis",
-        documents=("AF3-0198E6", "AF3-0252E7", "AF3-0250U2", "AF3-0212E3", "AF3-0212E5"),
+        documents=("AF3-0252E7", "AF3-0250U2", "AF3-0254U"),
         chart_kind="spectralSensitivity",
         summary="Modern 2018–2026 Crystal Archive RC PIBs plot SS on a 0–1 relative axis of uncertain linear/log scale.",
-        mitigation="Refuse modern RC PIBs for quantitative SS digitization; use legacy AF3-198E, AF3-212E, or AF3-0172E7.",
+        mitigation="Refuse the checked modern RC PIBs for quantitative SS digitization; legacy AF3-198E implies a log axis.",
     ),
     DatasheetErratum(
         id="fuji-kb505e-3513di-shifted-char",
@@ -95,7 +95,7 @@ KNOWN_ERRATA: tuple[DatasheetErratum, ...] = (
 )
 
 BLOCKED_MODERN_FUJI_RC_PIBS: frozenset[str] = frozenset(
-    {"AF3-0198E6", "AF3-0252E7", "AF3-0250U2", "AF3-0212E3", "AF3-0212E5"}
+    {"AF3-0252E7", "AF3-0250U2", "AF3-0254U"}
 )
 
 # Characteristic charts whose G and B curves are drawn offset from R on purpose (captioned).
@@ -178,11 +178,11 @@ def validate_source_document(document: str, revision: str, chart_kind: str) -> N
     rev_norm = revision.strip().lower()
 
     if doc_norm == "F-4001":
-        # Allowlist only the verified Apr 2019 revision (rejecting Mar 2018 / 2018-03 / empty / unverified revisions).
-        if not re.search(r"(\bapr(il)?\.?\s+2019\b|\b2019[-/]0?4\b)", rev_norm):
+        # Allowlist the revisions checked to carry P3200's own charts (Jul 2018, Apr 2019); Mar 2018 reused T-Max 100's.
+        if not re.search(r"(\bjul(y)?\.?\s+2018\b|\b2018[-/]0?7\b|\bapr(il)?\.?\s+2019\b|\b2019[-/]0?4\b)", rev_norm):
             raise ErrataValidationError(
-                f"Kodak F-4001 requires the verified April 2019 revision (got {revision!r}); "
-                "earlier revisions such as March 2018 pasted T-Max 100's MTF and Spectral Sensitivity."
+                f"Kodak F-4001 requires a checked revision, July 2018 or April 2019 (got {revision!r}); "
+                "the March 2018 revision reused T-Max 100's MTF and Spectral Sensitivity."
             )
 
     if chart_kind == "characteristic" and doc_norm in SHIFTED_CHARACTERISTIC_DOCUMENTS:
@@ -195,7 +195,7 @@ def validate_source_document(document: str, revision: str, chart_kind: str) -> N
     if chart_kind == "spectralSensitivity" and doc_norm in BLOCKED_MODERN_FUJI_RC_PIBS:
         raise ErrataValidationError(
             f"Fujifilm {document} plots Spectral Sensitivity on an uncertain 0–1 relative scale; "
-            "use legacy AF3-198E, AF3-212E, or AF3-0172E7 instead."
+            "legacy AF3-198E implies a log axis (a 1.0 scale bar) but does not print it."
         )
 
 

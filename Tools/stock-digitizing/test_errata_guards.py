@@ -43,10 +43,10 @@ class ErrataGuardsTests(unittest.TestCase):
 
     def test_rejects_buggy_revisions_and_modern_fuji_rc_pibs(self) -> None:
         for bad_revision in ("March 2018", "Mar. 2018", "2018-03", "", "2017"):
-            with self.assertRaisesRegex(guards.ErrataValidationError, "April 2019"):
+            with self.assertRaisesRegex(guards.ErrataValidationError, "July 2018 or April 2019"):
                 guards.validate_source_document("F-4001", bad_revision, "spectralSensitivity")
-        # Verified Apr 2019 F-4001 formats are allowed.
-        for good_revision in ("April 2019", "Apr 2019", "2019-04"):
+        # Revisions checked to carry P3200's own charts are allowed.
+        for good_revision in ("April 2019", "Apr 2019", "2019-04", "July 2018", "2018-07"):
             guards.validate_source_document("F-4001", good_revision, "spectralSensitivity")
 
         with self.assertRaisesRegex(guards.ErrataValidationError, "0–1 relative scale"):
