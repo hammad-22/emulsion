@@ -48,7 +48,7 @@ struct FullSizeRenderTests {
             let balance = look.developWhiteBalance
             let data = try Data(contentsOf: url)
             let renderer = try Renderer()
-            let anchor = try #require(renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
+            let anchor = try #require(try renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
             let reference = TileComparison.pixels(
                 try renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor, whiteBalance: balance), look)))
             // Another context decoding the same file first changed which renders corrupted.
@@ -138,7 +138,7 @@ func everyRAWDevelopIsAnOwnedBuffer(_ mosaic: SyntheticDNG.Mosaic, maxDimension:
         negative.image.pixelBuffer.map(CVPixelBufferGetPixelFormatType) == kCVPixelFormatType_64RGBAHalf
     }
     #expect(isHalfFloatBuffer(try developer.develop(dng, maxDimension: maxDimension)))
-    let decoder = try #require(developer.rawDecoder(dng, maxDimension: maxDimension))
+    let decoder = try #require(try developer.rawDecoder(dng, maxDimension: maxDimension))
     #expect(isHalfFloatBuffer(try decoder.negative()))
     #expect(isHalfFloatBuffer(try decoder.negative(whiteBalance: CameraWhiteBalance(temperature: 3200, tint: 0))))
 }

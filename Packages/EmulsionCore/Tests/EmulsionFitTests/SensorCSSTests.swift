@@ -108,7 +108,7 @@ struct SensorCSSTests {
             SensorCSSEstimator.buildBasis(grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)))
         let truth = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
         let observations = try [
-            (PlanckianIlluminant.tungstenCCT, 1.0), (PlanckianIlluminant.daylightCCT, secondMatrixScale),
+            (PlanckianIlluminant.cieAKelvin, 1.0), (PlanckianIlluminant.daylightCCT, secondMatrixScale),
         ].map { kelvin, scale in
             SensorCSSEstimator.MatrixObservation(
                 illuminantKelvin: kelvin, colorMatrix: scale * (try specColorMatrix(camera: truth, grid: grid, kelvin: kelvin)))

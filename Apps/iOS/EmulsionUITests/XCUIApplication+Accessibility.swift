@@ -8,6 +8,11 @@ extension XCUIApplication {
         static let rightToLeft = ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"]
     }
 
+    /// Whether the window has the room of an unfolded iPhone Duo, read from its shape so that a missing expanded layout
+    /// fails instead of passing as a compact one.
+    @MainActor
+    var expectsExpandedCanvas: Bool { min(frame.width, frame.height) >= 600 }
+
     var photos: XCUIElementQuery { buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo from'")) }
 
     @MainActor
