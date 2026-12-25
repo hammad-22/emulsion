@@ -191,7 +191,7 @@ Header fields and packing are sourced from SMPTE ST 268-1:2014
 - Descriptor 50 (R, G, B), packing method A: three 10-bit values per 32-bit word, red in the top bits,
   two padding bits at the bottom. Big-endian (magic number `SDPX`), left to right, top to bottom.
 - Image data starts at byte 8192, the block size the standard recommends. Numeric fields we don't know
-  are all ones, text fields empty: no date, name or location is written.
+  are all ones (the seven unused image elements too), text fields empty: no date, name or location is written.
 
 ## CubeLUT
 

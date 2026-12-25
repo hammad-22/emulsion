@@ -61,9 +61,11 @@ struct DPXFile {
         signal > 0 ? UInt32((min(signal, 1) * Float(CineonLog.maximumCode)).rounded()) : 0
     }
 
-    /// Numbers a writer doesn't know are all ones; text and reserved space stay zero.
+    /// Numbers a writer doesn't know are all ones, those of the seven image elements we don't have included; text,
+    /// alignment and reserved space stay zero.
     private mutating func markUnknownFields() {
-        let unknown = [660..<664, 1408..<1432, 1620..<1628, 1636..<1644, 1712..<1732, 1920..<1972]
+        let unusedElements = (1..<8).map { 780 + 72 * $0 }.map { $0..<$0 + 40 }
+        let unknown = [660..<664, 1408..<1432, 1620..<1628, 1636..<1644, 1712..<1732, 1920..<1931, 1932..<1972] + unusedElements
         for range in unknown { data.replaceSubrange(range, with: repeatElement(0xFF, count: range.count)) }
     }
 

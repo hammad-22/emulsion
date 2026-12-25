@@ -99,6 +99,8 @@ import simd
         #expect(Array(file.bytes[800..<804]) == [50, 1, 1, 10], "R, G, B; printing density transfer and colorimetry; 10 bits")
         #expect(file.u16(804) == 1 && file.u16(806) == 0, "method A, not run-length encoded")
         #expect(file.u32(792) == 1023 && Float(bitPattern: file.u32(796)) == 2.048, "code 1023 is 2.048 density over code 0")
+        #expect(file.u32(852) == .max && file.u32(1284 + 36) == .max, "elements 2 and 8 are undefined")
+        #expect(file.u32(820) == 0 && file.bytes[1931] == 0, "description and alignment are zero")
     }
 
     @Test func codesAreTheModelsPrintingDensityInCineonLog() throws {
@@ -163,6 +165,46 @@ import simd
         let digicam = RegressionCase.adjust { $0.process = .digicam }
         #expect(throws: EmulsionError.noNegativeToExport) { try Self.renderer.negativeDPX(Self.patches, digicam) }
         #expect(throws: EmulsionError.noNegativeToExport) { try Self.renderer.printLUT(digicam) }
+    }
+
+    // MARK: Spatial effects
+
+    /// The largest ΔE00 of the DPX through its LUT against the direct render, light past code 1023 aside.
+    static func largestDifference(_ negative: Negative, _ edit: Adjustments) throws -> Double {
+        let file = ParsedDPX(try renderer.negativeDPX(negative, edit))
+        let lut = ParsedCube(try renderer.printLUT(edit))
+        let direct = Fixtures.encodedFloats(try renderer.render(negative, edit), space: Renderer.outputSpace)
+        let differences = file.codes.enumerated().filter { $0.element.max() < CineonLog.maximumCode }.map { index, codes in
+            let source = (file.height - 1 - index / file.width) * file.width + index % file.width
+            return ColorDifference.deltaE2000(displayP3: lut.apply(codes), direct[source])
+        }
+        return try #require(differences.max())
+    }
+
+    /// A lamp on the seam between two strips, on a photo whose extent doesn't start at the origin.
+    @Test func halationAndLightLeakCrossTheStrips() throws {
+        let height = 2600
+        let image = Fixtures.image(width: 96, height: height, space: SceneFixtures.linearP3) { x, y in
+            let fromTop = height - 1 - y
+            let lamp = abs(x - 48) < 12 && abs(fromTop - 2048) < 12
+            let wave = 1 + 0.5 * sin(Float(x + fromTop) / 40)
+            return lamp ? SIMD3<Float>(6, 5, 4) : SIMD3<Float>(0.1, 0.12, 0.16) * wave
+        }
+        let negative = Negative(image: image.transformed(by: CGAffineTransform(translationX: 37, y: -19)), contract: .sceneReferred)
+        let edit = RegressionCase.adjust { ($0.halation, $0.lightLeak, $0.lightLeakVariation) = (1, 0.6, 74) }
+        let codes = try Self.renderer.negativeDPX(negative, edit)
+        #expect(try codes != Self.renderer.negativeDPX(negative, RegressionCase.adjust(edit) { $0.halation = 0 }))
+        #expect(try codes != Self.renderer.negativeDPX(negative, RegressionCase.adjust(edit) { $0.lightLeak = 0 }))
+        let largest = try Self.largestDifference(negative, edit)
+        #expect(largest <= 2)
+    }
+
+    @Test func measuredHighlightsReachTheNegative() throws {
+        let (estimated, measured) = MeasuredCoreTests.negatives(HighlightTruthScenes.nightLamps())
+        let edit = RegressionCase.adjust(CuratedLooks.nightGlow) { ($0.grain, $0.highlights, $0.shadows) = (0, 0, 0) }
+        #expect(try Self.renderer.negativeDPX(measured, edit) != Self.renderer.negativeDPX(estimated, edit))
+        let largest = try Self.largestDifference(measured, edit)
+        #expect(largest <= 2)
     }
 
     // MARK: The LUT
