@@ -32,7 +32,11 @@ public actor RenderService {
     static let maxPreviewDimension: CGFloat = 2560
     /// Preview sizes are rounded up to this step, so resizes (iPhone Duo fold/unfold, Mac
     /// windows) reuse a cached develop instead of decoding the RAW again for every size.
-    private let previewSizeStep: CGFloat = 256
+    private static let previewSizeStep: CGFloat = 256
+    /// The long edge a request for `requested` pixels is rendered at.
+    static func previewDimension(for requested: CGFloat) -> CGFloat {
+        (min(requested, maxPreviewDimension) / previewSizeStep).rounded(.up) * previewSizeStep
+    }
     /// Each file's exposure anchor, restored from its photo record or measured on its first develop,
     /// so later develops (other sizes, white balances, export, relaunches) skip measuring it while
     /// the file is unchanged. Outside the actor so `PhotoStore` can restore anchors before the first render.
@@ -98,7 +102,7 @@ public actor RenderService {
         _ url: URL, maxDimension requested: CGFloat, whiteBalance: CameraWhiteBalance?, clippedLight: ClippedLight?,
         measured: Bool
     ) throws -> Negative {
-        let maxDimension = (min(requested, Self.maxPreviewDimension) / previewSizeStep).rounded(.up) * previewSizeStep
+        let maxDimension = Self.previewDimension(for: requested)
         let key = Self.previewKey(url) + "\(Int(maxDimension))"
         let renderer = try engine()
         if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
@@ -433,23 +437,44 @@ public actor RenderService {
     }
 
     /// Full-resolution develop and encode, look baked in. Runs on this actor, so its full-size RAW
-    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". The lab build passes its
-    /// `tuning` and its settings as the Exif user `comment`, the only metadata written (MOV-179).
+    /// decode never overlaps a preview's; see Packages/EmulsionKit/NOTES.md, "RenderService". Keeps the
+    /// original's capture date and camera data, and its location only with `includeLocation` (MOV-91). The lab
+    /// build passes its `tuning` and its settings as the Exif user `comment` (MOV-179).
     public func export(
-        _ url: URL, _ adjustments: Adjustments, format: Renderer.ExportFormat, tuning: LabTuning = .approved, comment: String? = nil
+        _ url: URL,
+        _ adjustments: Adjustments,
+        format: Renderer.ExportFormat,
+        tuning: LabTuning = .approved,
+        comment: String? = nil,
+        includeLocation: Bool = false
     ) throws -> Data {
+        let negative = try fullSizeNegative(url, adjustments)
+        return try engine().export(
+            engine().render(negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
+            format: format, comment: comment,
+            metadata: ExportMetadata(contentsOf: url, includingLocation: includeLocation))
+    }
+
+    /// The full-resolution simulated negative as a Cineon log DPX (`Renderer.negativeDPX`, MOV-183).
+    public func negativeDPX(_ url: URL, _ adjustments: Adjustments) throws -> Data {
+        try engine().negativeDPX(fullSizeNegative(url, adjustments), adjustments)
+    }
+
+    /// The print that turns `negativeDPX` into the look, as a `.cube` file (`Renderer.printLUT`).
+    public func printLUT(_ adjustments: Adjustments) throws -> Data {
+        try engine().printLUT(adjustments)
+    }
+
+    /// The photo developed at full size, with its measured highlights when renders use them.
+    private func fullSizeNegative(_ url: URL, _ adjustments: Adjustments) throws -> Negative {
         try Task.checkCancellation()
-        let renderer = try engine()
         // The full-size decode isn't held beside the editor's own: the next preview develop
         // makes that decoder again.
         if openDecoder?.url == url { openDecoder = nil }
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
         let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
-        let carried = try attaching(map, to: full, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
-        return try renderer.export(
-            renderer.render(carried.negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
-            format: format, comment: comment)
+        return try attaching(map, to: full, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false).negative
     }
 
     /// Reads and develops the file with its exposure anchor; the anchor is measured as shot, so

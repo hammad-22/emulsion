@@ -17,5 +17,6 @@ struct EmulsionApp: App {
                 .environment(recipes)
         }
         .defaultSize(width: initialSize.width, height: initialSize.height)
+        .commands { LibraryCommands() }
     }
 }

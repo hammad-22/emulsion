@@ -83,7 +83,10 @@ struct RecipeStrip: View {
 
     private var chips: some View {
         ForEach(recipes) { recipe in
-            RecipeChip(recipe: recipe, previewImage: previews[recipe.id], isSelected: recipe.id == selection.id, scrollAxis: axis) {
+            RecipeChip(
+                recipe: recipe, previewImage: previews[recipe.id], isMirrored: model.facesViewer, isSelected: recipe.id == selection.id,
+                scrollAxis: axis
+            ) {
                 select(recipe)
             }
             .id(recipe.id)
@@ -102,6 +105,7 @@ struct RecipeStrip: View {
 private struct RecipeChip: View {
     let recipe: Recipe
     let previewImage: CGImage?
+    let isMirrored: Bool
     let isSelected: Bool
     let scrollAxis: Axis
     let action: () -> Void
@@ -139,6 +143,7 @@ private struct RecipeChip: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
+                        .scaleEffect(x: isMirrored ? -1 : 1)
                 }
             }
             .overlay(alignment: .bottomTrailing) {

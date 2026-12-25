@@ -1,5 +1,13 @@
 # Decisions
 
+## 25 December 2026: light leaks on JPEG and HEIC print as on RAW (delegated, pending owner review, MOV-191)
+
+Where a leak supplies the light, a JPEG or HEIC now prints it through the film like a RAW, instead of keeping the photo's
+own tone and colour on it. Leaks on these photos get brighter and richer, and lose a green cast; RAW, and photos without a
+leak, are unchanged. Film's white is dimmer than a photo's pure white, so pure white under a strong leak settles to film's
+white, as on RAW. The engine identifier stays the same (`docs/RECIPES.md`, "When a version changes": nothing is released
+yet). The before and after pictures are in the pull request.
+
 ## 25 December 2026: old photos print with the current engine (delegated, pending owner review, MOV-178)
 
 Saved looks and photo edits from any earlier version always open. After an engine update an old photo prints with the new
@@ -8,6 +16,13 @@ changed. Chosen over keeping old engines (every old renderer would have to ship 
 photo (nothing to compare against yet). It can still change: no version has been released, and the rules keep a per-photo
 note possible. The full policy, with the threshold for a new engine identifier, is in `docs/RECIPES.md`, "When a version
 changes".
+
+## 24 December 2026: a film backing menu beside Halation (MOV-143)
+
+The default backing and every strength stay as they were (whether the default changes is still open, MOV-32). The editor
+offers two backings, "Anti-Halation" and "No Backing": the undercoat and rem-jet return the same light, so they are one
+choice. "No Backing" also turns on the lamp energy the owner picked for the night looks (below), because a removed
+backing alone leaves no visible rim around a clipped lamp. Chosen while the owner was away; easy to change later.
 
 ## 16 November 2026: the night looks' lamp energy is the stronger option (owner, MOV-148)
 
