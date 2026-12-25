@@ -9,24 +9,15 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Five jobs at most: GitHub runs five macOS jobs at once on this plan, so a sixth would wait for a free runner.
 jobs:
-  engine:
-    name: Engine tests, lint, kernels
+  checks:
+    name: Lint, kernels, Mac app
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      - name: Select newest Xcode
-        run: |
-          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
-          echo "Using $XCODE"
-
-      - name: Toolchain versions
-        run: |
-          xcodebuild -version
-          swift --version
+      - uses: ./.github/actions/select-xcode
 
       - name: Lint (swift format)
         run: swift format lint --strict --recursive Packages Apps Tools
@@ -34,6 +25,17 @@ jobs:
       # Compile-only for now: byte-for-byte comparison needs path-independent builds (MOV-123).
       - name: Kernels compile
         run: sh Tools/build-kernels.sh
+
+      - name: Mac app builds
+        run: xcodebuild -project Apps/macOS/Emulsion.xcodeproj -scheme Emulsion -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+  engine:
+    name: Engine tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: ./.github/actions/select-xcode
 
       # The required-tests check (MOV-147's guards) must itself stay in the suite.
       - name: Required tests are checked
@@ -61,6 +63,26 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
+      - name: Upload failed-test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4, MIT
+        with:
+          name: test-diagnostics-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ~/Library/Logs/DiagnosticReports/*.ips
+            ~/Library/Logs/DiagnosticReports/*.crash
+          if-no-files-found: warn
+          retention-days: 14
+
+  kit-macos:
+    name: App logic and shared UI tests (macOS)
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: ./.github/actions/select-xcode
+
       - name: App logic tests (EmulsionKit)
         working-directory: Packages/EmulsionKit
         shell: bash
@@ -70,23 +92,59 @@ jobs:
         working-directory: Packages/EmulsionUI
         run: swift test
 
+      # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
+      - name: Upload failed-test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4, MIT
+        with:
+          name: test-diagnostics-kit-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/emulsionkit-macos-tests.log
+            ~/Library/Logs/DiagnosticReports/*.ips
+            ~/Library/Logs/DiagnosticReports/*.crash
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The slow half runs the listed suites and the other half skips exactly those, so a new suite always runs in one.
+  kit-ios:
+    name: App logic tests on iOS (${{ matrix.half }})
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: slow renders
+            id: slow
+            flag: -only-testing
+          - half: everything else
+            id: rest
+            flag: -skip-testing
+    env:
+      SLOW_SUITES: MeasuredPreviewExportTests RenderServiceHighlightEnergyTests HighlightMapStorageTests RenderVariantTests
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: ./.github/actions/select-xcode
+
       - name: App logic tests on iOS (EmulsionKit)
         working-directory: Packages/EmulsionKit
+        shell: bash
         run: |
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(devices, reverse=True) for d in devices[runtime] if d["name"] == "iPhone 17 Pro"))')
-          xcodebuild test -scheme EmulsionKit -destination "platform=iOS Simulator,id=$DEVICE_ID"
-
-      - name: Mac app builds
-        run: xcodebuild -project Apps/macOS/Emulsion.xcodeproj -scheme Emulsion -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+          FILTER=()
+          for SUITE in $SLOW_SUITES; do
+            grep -rqE "struct $SUITE\b" Tests || { echo "::error::No suite named $SUITE; update SLOW_SUITES"; exit 1; }
+            FILTER+=("${{ matrix.flag }}:EmulsionKitTests/$SUITE")
+          done
+          xcodebuild test -scheme EmulsionKit -destination "platform=iOS Simulator,id=$DEVICE_ID" "${FILTER[@]}"
 
       # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
       - name: Upload failed-test diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4, MIT
         with:
-          name: test-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-diagnostics-kit-ios-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/emulsionkit-macos-tests.log
             ~/Library/Logs/DiagnosticReports/*.ips
             ~/Library/Logs/DiagnosticReports/*.crash
           if-no-files-found: warn
