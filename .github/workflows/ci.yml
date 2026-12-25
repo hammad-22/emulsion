@@ -9,11 +9,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# xcode-27 is GitHub's beta image with the Xcode this project is written in; macos-26 stops at Xcode 26.
 # Two jobs, not more: GitHub runs five macOS jobs at once on this plan, and every open pull request shares them.
 jobs:
   mac:
     name: Engine tests, lint, kernels
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       # The tests loop over pixels in Swift, which is many times slower unoptimized. The iOS tests stay unoptimized:
@@ -26,6 +27,9 @@ jobs:
       - name: Lint (swift format)
         run: swift format lint --strict --recursive Packages Apps Tools
 
+      - name: Install the Metal compiler
+        # The xcode-27 image leaves it out.
+        run: xcodebuild -downloadComponent MetalToolchain
       # Compile-only for now: byte-for-byte comparison needs path-independent builds (MOV-123).
       - name: Kernels compile
         run: sh Tools/build-kernels.sh
@@ -83,7 +87,7 @@ jobs:
 
   ios:
     name: App logic tests on iOS
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -93,7 +97,8 @@ jobs:
         working-directory: Packages/EmulsionKit
         shell: bash
         run: |
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(devices, reverse=True) for d in devices[runtime] if d["name"] == "iPhone 17 Pro"))')
+          # The image has no iPhone 17 Pro, a target phone, so make one on its newest iOS.
+          DEVICE_ID=$(xcrun simctl create "iPhone 17 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
           xcodebuild test -scheme EmulsionKit -destination "platform=iOS Simulator,id=$DEVICE_ID"
 
       # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
