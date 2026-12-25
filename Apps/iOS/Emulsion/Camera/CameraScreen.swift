@@ -17,6 +17,7 @@ struct CameraScreen: View {
                 CameraContent(model: model, showsLibrary: $showsLibrary, transition: libraryTransition)
                     .allowsHitTesting(!showsLibrary)
                     .accessibilityHidden(showsLibrary)
+                    .outerDisplayPreview(of: model)
             }
         }
         .environment(\.colorScheme, .dark)

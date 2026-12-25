@@ -22,6 +22,13 @@ public final class CameraModel {
     public struct ViewfinderImage: Sendable {
         public let image: CGImage
         public let zoom: LensOption?
+        let camera: CameraIdentity?
+        public var aspectRatio: CGFloat { CGFloat(image.width) / CGFloat(image.height) }
+
+        /// People expect to see themselves as in a mirror; the photo itself is never mirrored.
+        public func isMirrored(in directions: CameraDirections) -> Bool {
+            camera.map(directions.facesViewer) ?? false
+        }
     }
 
     public var status: Status {
@@ -34,6 +41,21 @@ public final class CameraModel {
     public var flashMode: CameraFlashMode {
         capabilities?.flashModes.contains(requestedFlashMode) == true ? requestedFlashMode : .off
     }
+    /// Seen from the viewfinder.
+    public private(set) var directions = CameraDirections.byPosition
+    /// Whether the viewfinder's camera points at the person holding the phone.
+    public var facesViewer: Bool { capabilities?.camera.map(directions.facesViewer) ?? false }
+    public var canSwitchCamera: Bool { oppositeCamera != nil }
+    private var oppositeCamera: CameraIdentity? {
+        guard let capabilities, let camera = capabilities.camera else { return nil }
+        let usable = capabilities.cameras.filter { !camerasWithoutRAW.contains($0) }
+        // A front camera pointing away can be left with no opposite; the rear lenses are still better than it.
+        return directions.opposite(of: camera, among: usable) ?? (camera.isFront ? usable.first { !$0.isFront } : nil)
+    }
+    /// Known only after trying: AVFoundation lists RAW formats for a connected camera.
+    private var camerasWithoutRAW: Set<CameraIdentity> = []
+    /// What the active camera was last checked against.
+    @ObservationIgnored private var followedDirections = CameraDirections.byPosition
     private var isSelectingLens = false
     private var isChangingExposure = false
     public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
@@ -68,6 +90,9 @@ public final class CameraModel {
     private let viewfinderRenderer: any CameraViewfinderRendering
     private let settings: AppSettings
     @ObservationIgnored private var recipeFrames: SourceStream<CameraFrame>?
+    @ObservationIgnored private let companionImageStream = SourceStream<ViewfinderImage>(bufferingPolicy: .bufferingNewest(1))
+    /// The latest `follow`, kept so tests can wait for it.
+    @ObservationIgnored private(set) var directionChange: Task<Void, Never>?
     @ObservationIgnored private var nextRecipeFrame: ContinuousClock.Instant?
     @ObservationIgnored private var lastLensSelection: ContinuousClock.Instant?
     @ObservationIgnored private var hasReportedViewfinderFailure = false
@@ -154,18 +179,59 @@ public final class CameraModel {
         guard acceptsInput, let current = capabilities,
             lens != current.lens || zoomFactor != current.zoomFactor
         else { return }
+        await change { () throws(CameraError) in try await source.select(lens, zoomFactor: zoomFactor) }
+    }
+
+    /// Between the camera pointing away and the one facing the person holding the phone.
+    public func switchCamera() async {
+        guard acceptsInput, let oppositeCamera else { return }
+        await use(oppositeCamera)
+    }
+
+    /// Directions seen from the viewfinder, which change as an iPhone Duo folds. A front camera turned away from the viewer
+    /// is replaced once the camera is free, so a photo in flight finishes on its own camera. Rear lenses always stay: they
+    /// are the better cameras, and one turned toward the viewer is how Duo takes a selfie with it.
+    public func follow(_ directions: CameraDirections) {
+        self.directions = directions
+        directionChange?.cancel()
+        directionChange = Task { [weak self] in
+            // Checks the model itself: the emitted value can be out of date by the time it arrives.
+            for await _ in Observations({ [weak self] in self?.acceptsInput }) where self?.acceptsInput != false { break }
+            guard !Task.isCancelled, let self else { return }
+            let previous = followedDirections
+            followedDirections = directions
+            guard let camera = capabilities?.camera, camera.isFront, previous.facesViewer(camera), !directions.facesViewer(camera),
+                let oppositeCamera
+            else { return }
+            await use(oppositeCamera)
+        }
+    }
+
+    private func use(_ camera: CameraIdentity) async {
+        switch await change({ () throws(CameraError) in try await source.use(camera) }) {
+        case nil: focusPoint = nil
+        case .rawUnsupported: camerasWithoutRAW.insert(camera)
+        default: break
+        }
+    }
+
+    /// Holds the last frame on screen while the source swaps lenses or cameras.
+    @discardableResult
+    private func change(_ swap: () async throws(CameraError) -> CameraCapabilities) async -> CameraError? {
         isSelectingLens = true
         defer {
             isSelectingLens = false
             takeWaitingPress()
         }
         do {
-            let updated = try await source.select(lens, zoomFactor: zoomFactor)
-            guard lifecycle == .running else { return }
+            let updated = try await swap()
+            guard lifecycle == .running else { return nil }
             lastLensSelection = .now
             capabilities = updated
+            return nil
         } catch {
             if lifecycle == .running { self.error = error }
+            return error
         }
     }
 
@@ -316,13 +382,18 @@ public final class CameraModel {
                 let zoom = capabilities.flatMap { settings in
                     settings.lenses.first { $0.lens == settings.lens && $0.zoomFactor == settings.zoomFactor }
                 }
-                continuation.yield(ViewfinderImage(image: image, zoom: zoom))
+                let shown = ViewfinderImage(image: image, zoom: zoom, camera: capabilities?.camera)
+                continuation.yield(shown)
+                companionImageStream.yield(shown)
             }
             continuation.finish()
         }
         continuation.onTermination = { _ in delivery.cancel() }
         return images
     }
+
+    /// What `viewfinderImages` shows, for a second display: nothing is rendered again.
+    public func companionImages() -> AsyncStream<ViewfinderImage> { companionImageStream.makeStream() }
 
     private func canShow(_ frame: CameraFrame) -> Bool {
         // Keep the last displayed frame while swapping inputs or rendering an older buffered frame.

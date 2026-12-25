@@ -83,15 +83,36 @@ struct CameraContent: View {
                                 .transition(.opacity)
                         }
                     } else if !isWide {
-                        zoomPicker
-                            .frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
-                            .padding(.horizontal, usesFoldedControls ? FilmLabLayout.inset : 0)
+                        zoomAndDirection
+                            .padding(.horizontal, FilmLabLayout.inset)
                             .transition(.opacity)
                     }
                 }
                 .padding(.bottom, FilmLabLayout.gap)
             }
         }
+    }
+
+    /// Over the picture, as the header has no room for the direction controls on a folded Duo without shrinking it.
+    private var zoomAndDirection: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: 0) {
+                // Balances the trailing controls, so the zoom stays centered.
+                if !usesFoldedControls { directionControls.hidden() }
+                zoomPicker.frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
+                Spacer(minLength: 0)
+                directionControls
+            }
+            VStack(alignment: .trailing, spacing: 0) {
+                directionControls
+                zoomPicker.frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var directionControls: some View {
+        CameraDirectionControls(model: model)
+            .shadow(color: .black, radius: LensPicker.labelShadowRadius)
     }
 
     @ViewBuilder private var zoomPicker: some View {

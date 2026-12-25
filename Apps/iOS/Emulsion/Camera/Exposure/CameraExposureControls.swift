@@ -74,6 +74,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         .modifier(CameraISOMeter(model: model, isVisible: showsAutoISO, iso: $meteredISO))
         .onChange(of: model.status) { _, _ in setActiveControl(nil) }
         .onChange(of: model.capabilities?.lens) { _, _ in setActiveControl(nil) }
+        .onChange(of: model.capabilities?.camera) { _, _ in setActiveControl(nil) }
         .onChange(of: model.focusPoint) { _, point in
             if point != nil { setActiveControl(nil) }
         }
@@ -89,7 +90,10 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
 
     private var cameraRail: some View {
         VStack(spacing: FilmLabLayout.gap) {
-            CaptureFormatBar(model: model)
+            HStack {
+                CaptureFormatBar(model: model)
+                CameraDirectionControls(model: model)
+            }
             Spacer(minLength: 0)
             if usesVerticalControls {
                 HStack(spacing: FilmLabLayout.compact) {

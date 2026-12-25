@@ -15,7 +15,10 @@ public actor MockCameraSource: CameraSource {
     private let captureError: CameraError?
     private let rawFormats: [RAWFormat]
     private let failingFormats: Set<RAWFormat>
-    private let lenses: [LensOption]
+    private let rearLenses: [LensOption]
+    private let camerasWithoutRAW: Set<CameraIdentity>
+    private let cameras: [CameraIdentity]
+    private var camera = MockCameraSource.rearCamera
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
     private let exposureGate: CaptureGate?
@@ -46,6 +49,12 @@ public actor MockCameraSource: CameraSource {
     /// Each delivered frame's flash mode, in step with `capturedFormats`.
     private(set) var capturedFlashModes: [CameraFlashMode] = []
 
+    nonisolated static let rearCamera = CameraIdentity(id: "stand-in-rear", isFront: false)
+    nonisolated static let frontCamera = CameraIdentity(id: "stand-in-front", isFront: true)
+    private static let frontLens = LensOption(lens: .ultraWide, magnification: 1)
+    /// An open iPhone Duo with the app on its outer display: the rear lenses point at the viewer.
+    public static let turnedAround = CameraDirections(toward: [rearCamera], away: [frontCamera])
+
     private static let defaultLenses = [
         LensOption(lens: .ultraWide, magnification: 0.5), LensOption(lens: .wide, magnification: 1),
         LensOption(lens: .telephoto, magnification: 4),
@@ -59,19 +68,31 @@ public actor MockCameraSource: CameraSource {
         self.init(startError: error)
     }
 
+    /// Five zoom stops, as a Pro iPhone has with its native crops.
+    public static func withNativeZoom() -> MockCameraSource {
+        MockCameraSource(lenses: [
+            LensOption(lens: .ultraWide, magnification: 0.5), LensOption(lens: .wide, magnification: 1),
+            LensOption(lens: .wide, magnification: 2, zoomFactor: 2), LensOption(lens: .telephoto, magnification: 4),
+            LensOption(lens: .telephoto, magnification: 8, zoomFactor: 2),
+        ])
+    }
+
     /// `rawFormats`: what every lens offers. `failingFormats` fail to capture.
     init(
         startError: CameraError? = nil, captureError: CameraError? = nil, lenses: [LensOption] = defaultLenses,
         rawFormats: [RAWFormat] = RAWFormat.allCases, failingFormats: Set<RAWFormat> = [], captureGate: CaptureGate? = nil,
         flashModes: [CameraFlashMode] = CameraFlashMode.allCases, automaticallyDeliversFrames: Bool = true,
         canned: CannedCapture? = nil, darkFramesFail: Bool = false, darkFramesHang: Bool = false, darkFrameTimeout: Duration? = nil,
-        exposureGate: CaptureGate? = nil
+        exposureGate: CaptureGate? = nil,
+        frontCameras: [CameraIdentity] = [frontCamera], camerasWithoutRAW: Set<CameraIdentity> = []
     ) {
         self.startError = startError
         self.captureError = captureError
         self.rawFormats = rawFormats
         self.failingFormats = failingFormats
-        self.lenses = lenses
+        rearLenses = lenses
+        self.camerasWithoutRAW = camerasWithoutRAW
+        cameras = [Self.rearCamera] + frontCameras
         self.captureGate = captureGate
         self.exposureGate = exposureGate
         self.flashModes = flashModes
@@ -140,6 +161,18 @@ public actor MockCameraSource: CameraSource {
         self.zoomFactor = zoomFactor
         return capabilities
     }
+
+    public func use(_ camera: CameraIdentity) throws(CameraError) -> CameraCapabilities {
+        guard cameras.contains(camera) else { throw .unavailable }
+        guard !camerasWithoutRAW.contains(camera) else { throw .rawUnsupported }
+        self.camera = camera
+        lens = lenses.contains { $0.lens == .wide } ? .wide : lenses[0].lens
+        zoomFactor = 1
+        manualExposure = nil
+        return capabilities
+    }
+
+    private var lenses: [LensOption] { camera.isFront ? [Self.frontLens] : rearLenses }
 
     public func readExposure() -> CameraExposure? {
         isRunning ? simulatedExposure : nil
@@ -286,7 +319,8 @@ public actor MockCameraSource: CameraSource {
             rawFormat: rawFormats.contains(.proRAW) ? .proRAW : .bayer,
             availableRAWFormats: availableRAWFormats, unzoomedRAWFormats: rawFormats,
             supportsFullResolution: lens != .ultraWide && zoomFactor == 1,
-            exposure: simulatedExposure, flashModes: flashModes, darkFrames: Self.darkFrameCapabilities)
+            exposure: simulatedExposure, flashModes: camera.isFront ? [.off] : flashModes, darkFrames: Self.darkFrameCapabilities,
+            camera: camera, cameras: cameras)
     }
 
     /// As on device, Bayer RAW is uncropped only (`AVCameraSource.capture`).
@@ -310,7 +344,9 @@ public actor MockCameraSource: CameraSource {
             apertureStops: [])
     }
 
-    private var sampleIndex: Int { lenses.filter { $0.zoomFactor == 1 }.firstIndex { $0.lens == lens } ?? 0 }
+    private var sampleIndex: Int {
+        camera.isFront ? rearLenses.count : lenses.filter { $0.zoomFactor == 1 }.firstIndex { $0.lens == lens } ?? 0
+    }
 
     private var sampleURL: URL? {
         let urls = PhotoStore.sampleURLs
