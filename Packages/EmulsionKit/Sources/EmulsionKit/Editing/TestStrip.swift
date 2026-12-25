@@ -24,8 +24,8 @@ public enum TestStrip: CaseIterable, Sendable {
 
     /// Shift the strip at an endpoint to keep all five prints distinct.
     public func prints(of edit: Adjustments) -> [Adjustments] {
-        let step = range.upperBound - range.lowerBound
-        let spacing = step / (self == .grain ? 5 : 8)
+        let span = range.upperBound - range.lowerBound
+        let spacing = span / (self == .grain ? 5 : 8)
         let current = value(in: edit)
         let below = Int(((current - range.lowerBound) / spacing).rounded(.down))
         let above = Int(((range.upperBound - current) / spacing).rounded(.down))

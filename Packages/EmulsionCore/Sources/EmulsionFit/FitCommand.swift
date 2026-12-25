@@ -6,7 +6,7 @@ enum FitCommand: Equatable {
     case list(manifests: URL?, data: URL?)
     case check(manifests: URL?, data: URL?)
     case negative(NegativeOptions)
-    case dyes(StockOptions)
+    case dyes(DyesOptions)
     case upsample(out: URL?)
     case sensor(out: URL?, showHelp: Bool)
 
@@ -32,13 +32,21 @@ enum FitCommand: Equatable {
         var bundledDefault: URL? = nil
     }
 
+    struct DyesOptions: Equatable {
+        var shared: StockOptions
+        /// Separated-dye reference stock ID used as basis prior for composite-only still C-41 stocks (MOV-220).
+        var priorStock: String? = nil
+        /// Maximum bounded wavelength shift (nm) allowed when adapting the dye prior (default 15 nm).
+        var maxWavelengthShiftNm: Double? = nil
+    }
+
     /// `--manifests`, when the command takes it.
     var manifestsDirectory: URL? {
         switch self {
         case .help, .upsample, .sensor: nil
         case .list(let manifests, _), .check(let manifests, _): manifests
         case .negative(let options): options.shared.manifests
-        case .dyes(let options): options.manifests
+        case .dyes(let options): options.shared.manifests
         }
     }
 
@@ -48,7 +56,7 @@ enum FitCommand: Equatable {
         case .help, .upsample, .sensor: nil
         case .list(_, let data), .check(_, let data): data
         case .negative(let options): options.shared.data
-        case .dyes(let options): options.data
+        case .dyes(let options): options.shared.data
         }
     }
 
@@ -61,6 +69,7 @@ enum FitCommand: Equatable {
                                 [--mid-gray-log-exposure <log10 lux-s>] [--fit-date YYYY-MM-DD] [--name <text>]
                                 [--bundled-default <file>]
           emulsion-fit dyes --stock <id> --out <dir> [--standards <dir>] [--data <dir>] [--manifests <dir>]
+                            [--prior-stock <id>] [--max-shift-nm <nm>]
           emulsion-fit upsample [--out <dir>]
           emulsion-fit sensor [--out <dir>] [--help]
 
@@ -73,6 +82,8 @@ enum FitCommand: Equatable {
                      else \(StandardsTables.siblingFolderName)/ beside the reference data.
         --bundled-default  negative, \(FittedStock.defaultSourceStock) only: also write the engine's bundled default
                      (named "\(FittedStock.bundledDefaultName)", no film brand in its provenance) to <file>.
+        --prior-stock  dyes, composite-only still C-41 stocks: separated-dye camera-negative stock ID used as dye prior.
+        --max-shift-nm  dyes, composite-only still C-41 stocks: max bounded dye wavelength shift in nm (default 15).
         """
 
     init(arguments: [String]) throws(CommandLineError) {
@@ -82,7 +93,7 @@ enum FitCommand: Equatable {
             case "help", "--help", "-h": []
             case "list", "check": ["--data", "--manifests"]
             case "negative": StockOptions.names.union(["--base", "--mid-gray-log-exposure", "--fit-date", "--name", "--bundled-default"])
-            case "dyes": StockOptions.names
+            case "dyes": StockOptions.names.union(["--prior-stock", "--max-shift-nm"])
             case "upsample": ["--out"]
             case "sensor": ["--out"]
             default: throw .unknownCommand(command)
@@ -101,7 +112,17 @@ enum FitCommand: Equatable {
         case "check": self = .check(manifests: manifests, data: data)
         case "upsample": self = .upsample(out: options["--out"].map(Self.directory))
         case "sensor": self = .sensor(out: options["--out"].map(Self.directory), showHelp: false)
-        case "dyes": self = .dyes(try Self.stockOptions(options, command: command))
+        case "dyes":
+            self = .dyes(
+                DyesOptions(
+                    shared: try Self.stockOptions(options, command: command),
+                    priorStock: options["--prior-stock"],
+                    maxWavelengthShiftNm: try options["--max-shift-nm"].map { text throws(CommandLineError) in
+                        guard let value = Double(text), value.isFinite, value >= 0 else {
+                            throw .invalidNonNegativeNumber(option: "--max-shift-nm", text: text)
+                        }
+                        return value == 0 ? 0.0 : value
+                    }))
         case "negative":
             self = .negative(
                 NegativeOptions(

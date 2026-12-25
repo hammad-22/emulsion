@@ -43,12 +43,26 @@ extension XCUIApplication {
     }
 
     @MainActor
-    func openFirstPhoto() {
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10))
-        photos.firstMatch.tap()
+    func openFirstPhoto() { openPhoto(at: 0) }
+
+    @MainActor
+    func openPhoto(at index: Int) {
+        let photo = photos.element(boundBy: index)
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        photo.tap()
         let editPhoto = buttons["Edit Photo"]
         if editPhoto.waitForExistence(timeout: 2) { editPhoto.tap() }
         XCTAssertTrue(buttons["Looks"].waitForExistence(timeout: 5))
+    }
+
+    /// Answers the Photos permission prompt, which appears once the export has rendered, unless it was answered before.
+    @MainActor
+    func allowPhotoLibraryAdds() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"].firstMatch
+        let deadline = Date.now.addingTimeInterval(30)
+        while Date.now < deadline, !alerts.firstMatch.exists {
+            if allow.waitForExistence(timeout: 1) { return allow.tap() }
+        }
     }
 
     @MainActor

@@ -13,11 +13,12 @@ struct LibraryContactSheet: View {
     let title: LocalizedStringKey
     let symbol: String
     let frames: [LibraryFrame]
-    @Binding var selection: UUID?
+    let selection: LibrarySelection
     @Binding var thumbnailWidth: Double
     @Binding var oldestFirst: Bool
-    let open: (PhotoRecord) -> Void
+    let open: (UUID) -> Void
     let rate: (UUID, Int) -> Void
+    let delete: (Set<UUID>) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var sheetFocused: Bool
@@ -34,20 +35,20 @@ struct LibraryContactSheet: View {
     }
 
     private var days: [Day] {
-        let ordered = oldestFirst ? Array(frames.reversed()) : frames
-        let grouped = Dictionary(grouping: ordered) { Calendar.current.startOfDay(for: $0.photo.created) }
+        let grouped = Dictionary(grouping: frames) { Calendar.current.startOfDay(for: $0.photo.created) }
         return grouped.map { Day(id: $0.key, frames: $0.value) }
             .sorted { oldestFirst ? $0.id < $1.id : $0.id > $1.id }
-    }
-
-    private var selectedFrame: LibraryFrame? {
-        frames.first { $0.id == selection }
     }
 
     var body: some View {
         ScrollViewReader { scroller in
             sheet
-                .onAppear { if let selection { scroller.scrollTo(selection, anchor: .center) } }
+                .onAppear {
+                    if let photo = selection.photos.anchor { scroller.scrollTo(photo, anchor: .center) }
+                }
+                .onChange(of: selection.photos.anchor) { _, photo in
+                    if let photo { scroller.scrollTo(photo) }
+                }
         }
     }
 
@@ -80,15 +81,19 @@ struct LibraryContactSheet: View {
         .focusEffectDisabled()
         .focused($sheetFocused)
         .onKeyPress { press in
-            guard let frame = selectedFrame,
-                press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty
-            else { return .ignored }
-            if press.key == .return {
-                open(frame.photo)
-                return .handled
+            guard press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+            switch press.key {
+            case .leftArrow: selection.photos.move(by: -1, in: selection.shown)
+            case .rightArrow: selection.photos.move(by: 1, in: selection.shown)
+            case .return:
+                guard let photo = selection.single else { return .ignored }
+                open(photo)
+            default:
+                guard let value = Int(press.characters), PhotoRatings.range.contains(value), !selection.photos.ids.isEmpty else {
+                    return .ignored
+                }
+                for id in selection.photos.ids { rate(id, value) }
             }
-            guard let value = Int(press.characters), PhotoRatings.range.contains(value) else { return .ignored }
-            rate(frame.id, value)
             return .handled
         }
         .toolbar {
@@ -114,12 +119,16 @@ struct LibraryContactSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if let selectedFrame {
+            if selection.photos.ids.count > 1 {
+                Text("\(selection.photos.ids.count) Selected").foregroundStyle(.secondary)
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(selection.photos.ids) }.buttonStyle(.glass)
+            }
+            if let photo = selection.single {
                 Text("0–5 Rate  ·  ↵ Open")
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Press zero through five to rate, or Return to open")
-                Button("Open Photo", systemImage: "arrow.up.right") { open(selectedFrame.photo) }
+                Button("Open Photo", systemImage: "arrow.up.right") { open(photo) }
                     .buttonStyle(.glass)
             }
         }
@@ -144,13 +153,15 @@ struct LibraryContactSheet: View {
                 spacing: Layout.frameSpacing
             ) {
                 ForEach(day.frames) { frame in
-                    LibraryFrameCard(frame: frame, isSelected: selection == frame.id) {
-                        selection = frame.id
+                    LibraryFrameCard(frame: frame, isSelected: selection.photos.ids.contains(frame.id)) {
+                        selection.photos.click(frame.id, .init(NSEvent.modifierFlags), in: selection.shown)
                         sheetFocused = true
                     } open: {
-                        open(frame.photo)
+                        open(frame.id)
                     } rate: {
                         rate(frame.id, $0)
+                    } delete: {
+                        delete(selection.photos.ids.contains(frame.id) ? selection.photos.ids : [frame.id])
                     }
                 }
             }
@@ -164,6 +175,7 @@ private struct LibraryFrameCard: View {
     let select: () -> Void
     let open: () -> Void
     let rate: (Int) -> Void
+    let delete: () -> Void
 
     @State private var hovering = false
 
@@ -188,6 +200,8 @@ private struct LibraryFrameCard: View {
             .accessibilityAction(named: Text("Open photo"), open)
             .contextMenu {
                 Button("Open Photo", action: open)
+                Divider()
+                Button("Delete…", role: .destructive, action: delete)
             }
 
             HStack(spacing: 5) {
@@ -214,5 +228,11 @@ private struct LibraryFrameCard: View {
                 .allowsHitTesting(false)
         }
         .onHover { hovering = $0 }
+    }
+}
+
+extension PhotoSelection.Click {
+    fileprivate init(_ modifiers: NSEvent.ModifierFlags) {
+        self = modifiers.contains(.command) ? .toggle : modifiers.contains(.shift) ? .extend : .only
     }
 }

@@ -5,7 +5,8 @@ import Foundation
 /// and Tools/build-kernels.sh).
 struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
-    let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain: CIColorKernel
+    let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain, filmSystemRelativeLeaked: CIColorKernel
+    let negativeToCineon, cineonToPrint: CIColorKernel
     let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
     let printGrain, printGrainLab, labDifference, scanToning, lightLeak, lightnessGuide, localTone: CIColorKernel
@@ -19,6 +20,9 @@ struct Kernels {
         filmSystemRelative = try load("filmSystemRelative")
         filmSystemPlain = try load("filmSystemPlain")
         filmSystemRelativePlain = try load("filmSystemRelativePlain")
+        filmSystemRelativeLeaked = try load("filmSystemRelativeLeaked")
+        negativeToCineon = try load("negativeToCineon")
+        cineonToPrint = try load("cineonToPrint")
         displayToScene = try load("displayToScene")
         inputTransform = try load("inputTransform")
         ycbcrInputTransform = try load("ycbcrInputTransform")
