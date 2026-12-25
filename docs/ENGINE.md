@@ -338,6 +338,15 @@ Night looks (MOV-148; `PerformanceProbe`, `SliderDragProbe`, Mac only, 27 Nov 20
 
 At this load the 12 MP and 48 MP rows were inconsistent (a look-only 48 MP render took 254 ms against 37 ms above) and are left out. The viewfinder was also timed alone, interleaving the looks frame by frame (1920 × 1440 frame with display-white lamps, 60 frames after 5 of warm-up, two runs at load 70–260; this branch against main): default 8.6 / 6.3 ms (main 7.4 / 4.9), halation off 4.3 / 3.1 (main 4.6 / 3.3); Night Glow 12.4 / 8.4 (main 13.2 / 9.1), estimate off 12.6 / 8.4, halation off 10.3 / 6.9; Tungsten 800 8.3 / 6.6, estimate off 8.8 / 6.4, halation off 4.4 / 3.2. The clipped-highlight estimate runs on every viewfinder frame of Night Glow and Tungsten 800 (it changes the frame) at no measurable cost; the 40 µm halation convolution costs 3–4 ms a frame, 1.2–1.4 ms more than main's. Both stay in the viewfinder: neither passes max(25%, 2 ms) over the look without it or over main. A limitation not yet verified on device (MOV-121). A drag in the editor (`SliderDragProbe`, 12 MP synthetic, 1600 px, estimate on): Warmth 110 / 114 updates/s (Bayer / linear), white balance 25 / 80 (26 / 75 without the estimate); its full-size measurement took 77–79 ms on these 12 MP files.
 
+Kept halation glow (MOV-187; `PerformanceProbe.testSliderDragGlowTimings`, Mac only, 25 Dec 2026): a 40-step drag at 1600 × 1200, every step rendered with and without the cache in alternating order. The machine was overloaded (load average 525–598), so only the comparisons within a run mean anything. Medians in ms, with / without the cache, three runs:
+
+| Drag | Exposure (glow reused) | Color (glow rebuilt) |
+| --- | ---: | ---: |
+| Grain only | 7.7 / 7.1, 4.8 / 4.6, 4.4 / 4.4 | 5.7 / 5.6, 5.3 / 5.8, 5.3 / 5.3 |
+| Halation only | 2.7 / 8.3, 4.3 / 12.1, 3.4 / 10.0 | 6.5 / 6.9, 9.6 / 9.7, 11.9 / 11.3 |
+| Both | 6.0 / 15.9, 3.7 / 8.4, 6.3 / 15.2 | 16.1 / 18.3, 8.9 / 9.1, 11.0 / 10.9 |
+| Tungsten 800 | 10.4 / 29.4, 3.8 / 11.7, 3.6 / 10.9 | 22.5 / 22.3, 11.2 / 11.4, 11.9 / 12.6 |
+
 **Device numbers are still needed.**
 
 ## Non-film looks: Digicam 2004
