@@ -1,5 +1,12 @@
 # Decisions
 
+## 24 December 2026: a film backing menu beside Halation (MOV-143)
+
+The default backing and every strength stay as they were (whether the default changes is still open, MOV-32). The editor
+offers two backings, "Anti-Halation" and "No Backing": the undercoat and rem-jet return the same light, so they are one
+choice. "No Backing" also turns on the lamp energy the owner picked for the night looks (below), because a removed
+backing alone leaves no visible rim around a clipped lamp. Chosen while the owner was away; easy to change later.
+
 ## 16 November 2026: the night looks' lamp energy is the stronger option (owner, MOV-148)
 
 The owner judged night-glow-v3 good and picked its "stronger" option as the default: lamp energy Night Glow 8.8 stops,
