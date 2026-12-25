@@ -39,6 +39,16 @@ public struct RenderVariant: Hashable, Sendable {
     public static let standard = RenderVariant()
 
     public var isStandard: Bool { self == .standard }
+
+    /// Whether `adjustments` render as the whole edit, so the edit's cached renders can stand in for it.
+    public func rendersWholeEdit(of adjustments: Adjustments) -> Bool {
+        effectAlone(in: adjustments) == nil
+    }
+
+    /// The effect to render alone; nil for the whole edit. The digicam process has no one-effect views.
+    func effectAlone(in adjustments: Adjustments) -> LabIsolatedEffect? {
+        adjustments.process == .film ? isolating : nil
+    }
 }
 
 extension RenderService {
@@ -55,7 +65,7 @@ extension RenderService {
     public nonisolated func refinableImage(
         _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat, variant: RenderVariant
     ) async throws -> (image: CGImage, refinement: Task<Void, Never>?) {
-        guard let effect = variant.isolating, adjustments.process == .film else {
+        guard let effect = variant.effectAlone(in: adjustments) else {
             return try await refinableImage(url, adjustments, maxDimension: maxDimension, tuning: variant.tuning)
         }
         return try await refinableIsolatedImage(

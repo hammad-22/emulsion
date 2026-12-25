@@ -88,6 +88,27 @@ import Testing
         session.close()
     }
 
+    @Test func theRenderCarriesEveryViewAndHoldMode() async throws {
+        let library = TestLibrary()
+        let (session, _) = try await session(library)
+        session.edit = LabFixtures.tunedEdit
+        session.viewGainStops = 2.5
+        for view in LabViewMode.allCases {
+            session.viewMode = view
+            #expect(session.render.isolating == view.isolatedEffect, "\(view)")
+            #expect(session.render.isolationGainStops == 2.5)
+            #expect(session.render.tuning == session.edit.tuning)
+        }
+        for holdMode in LabHoldMode.allCases {
+            session.holdMode = holdMode
+            let held = holdMode.edit(holding: session.edit)
+            #expect(session.render.comparison?.adjustments == held?.adjustments, "\(holdMode)")
+            #expect(session.render.comparison?.tuning == held?.tuning, "\(holdMode)")
+            #expect((session.render.comparison == nil) == (holdMode == .original), "\(holdMode)")
+        }
+        session.close()
+    }
+
     @Test func slotsSwitchKeepingTheSeed() async throws {
         let library = TestLibrary()
         let (session, _) = try await session(library)
@@ -137,11 +158,10 @@ import Testing
         let library = TestLibrary()
         let (session, _) = try await session(library)
         session.viewMode = .grainOnly
-        #expect(session.render.variant.isolating == .grain)
+        #expect(session.render.isolating == .grain)
         let digicam = try #require(CuratedLooks.recipes.first { $0.adjustments.process == .digicam })
         session.apply(digicam)
-        #expect(session.render.view == .normal)
-        #expect(session.render.variant.isolating == nil)
+        #expect(session.render.isolating == nil)
         #expect(session.viewMode == .grainOnly, "kept for when the edit is film again")
         session.close()
     }
