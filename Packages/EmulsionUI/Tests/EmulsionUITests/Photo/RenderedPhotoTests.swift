@@ -4,7 +4,7 @@ import Testing
 @testable import EmulsionUI
 
 struct RenderedPhotoTests {
-    private static func pixel() throws -> CGImage {
+    static func pixel() throws -> CGImage {
         let context = try #require(
             CGContext(
                 data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,

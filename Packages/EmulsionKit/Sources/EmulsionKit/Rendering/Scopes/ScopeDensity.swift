@@ -5,16 +5,15 @@ import Foundation
 public struct ScopeDensity: Equatable, Sendable {
     public static let levels = 256
 
-    public let columns: Int
+    let columns: Int
     /// Column by column, `levels` counts each.
-    public let counts: [UInt32]
+    let counts: [UInt32]
 
-    public subscript(column: Int, level: Int) -> Int { Int(counts[column * Self.levels + level]) }
+    subscript(column: Int, level: Int) -> Int { Int(counts[column * Self.levels + level]) }
 
     /// The trace as light on black. Each count is shown against `fullBrightness`, on a square-root scale so sparse
     /// detail stays visible.
-    public func trace(red: Double, green: Double, blue: Double, fullBrightness: Double) -> CGImage? {
-        let tint = [red, green, blue]
+    func trace(tint: SIMD3<Double>, fullBrightness: Double) -> CGImage? {
         var pixels = [UInt8](repeating: 255, count: columns * Self.levels * 4)
         for column in 0..<columns {
             for level in 0..<Self.levels {

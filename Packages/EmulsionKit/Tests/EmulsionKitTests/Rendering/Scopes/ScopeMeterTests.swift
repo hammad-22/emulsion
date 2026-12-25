@@ -121,7 +121,7 @@ import Testing
         var counts = [UInt32](repeating: 0, count: 2 * ScopeDensity.levels)
         counts[255] = 100
         counts[ScopeDensity.levels] = 25
-        let trace = try #require(ScopeDensity(columns: 2, counts: counts).trace(red: 1, green: 0, blue: 1, fullBrightness: 100))
+        let trace = try #require(ScopeDensity(columns: 2, counts: counts).trace(tint: SIMD3(1, 0, 1), fullBrightness: 100))
         #expect(try ScopeChart.pixel(trace, x: 0, y: 0) == (255, 0, 255), "level 255 is the top row")
         #expect(try ScopeChart.pixel(trace, x: 1, y: 255) == (128, 0, 128), "a quarter of the pixels is half as bright")
         #expect(try ScopeChart.pixel(trace, x: 1, y: 0) == (0, 0, 0))

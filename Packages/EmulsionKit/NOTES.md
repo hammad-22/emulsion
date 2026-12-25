@@ -321,7 +321,7 @@ Waveform, RGB parade, vectorscope and false color for the Mac app (MOV-69), meas
 - **What the numbers are.** The frame is converted to 8-bit sRGB, as `RGBHistogram` does, and every pixel is counted. The waveform is Rec. 709 luma of the code values, the parade is the codes themselves, and the vectorscope is Rec. 709 Cb and Cr (128 is neutral). False color uses linear luminance in stops from 18% gray *as displayed*, after the print; it is not scene exposure. Display white is 2.47 stops above 18%.
 - **How it counts.** Core Image writes each pixel's cell number (column × 256 + level, or Cb × 256 + Cr) into a 32-bit float texture, and Apple's `MPSImageHistogram` counts all 65,536 cells in one pass, so there is no kernel of our own. Cell numbers carry an extra ½ because whole numbers sat on bin edges and two bins miscounted. Use one channel per pass: with 65,536 entries a four-channel texture counts all channels into the first (measured on an M4 Max, macOS 27.2).
 - **False color** adds one `CIColorThreshold` step per zone, in linear light, so zone edges don't follow a table's spacing. It reads the 8-bit sRGB texture, not the `CGImage`: Core Image linearized code 13 of a `CGImage` 3% too dark, which moved it a zone down.
-- **Timings:** `EMULSION_PERF=1 swift test -c release -Xswiftc -enable-testing --filter ScopeProbe`. At the largest preview (2560 × 1920) on an M4 Max each takes 4 to 7 ms.
+- **Timings:** `EMULSION_PERF=1 swift test -c release -Xswiftc -enable-testing --filter ScopeProbe`. At the largest preview (2560 × 1920) on an M4 Max each took 3 to 8 ms, depending on what else the Mac was doing.
 
 ## ThumbnailFiles
 

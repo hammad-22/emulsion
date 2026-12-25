@@ -22,9 +22,18 @@ public struct ScopePanel: View {
     }
 }
 
+extension Color {
+    fileprivate static let scopeBackground = Color(white: 0.068)
+}
+
+extension View {
+    /// The dark plate every scope is drawn on, the histogram included.
+    func scopeBackground() -> some View {
+        padding(6).background(Color.scopeBackground, in: .rect(cornerRadius: 9))
+    }
+}
+
 private struct TraceScope: View {
-    /// The histogram's.
-    private static let background = Color(white: 0.068)
     let kind: ScopeKind
     @Environment(\.previewScope) private var scope
     @State private var traces = FrameReading<[CGImage]>()
@@ -34,7 +43,7 @@ private struct TraceScope: View {
             Canvas { context, size in
                 let plots = plotAreas(in: size)
                 // Screen needs something under it, or the traces' black shows.
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Self.background))
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.scopeBackground))
                 context.blendMode = .screen
                 for (trace, area) in zip(traces.value ?? [], plots) {
                     context.draw(Image(decorative: trace, scale: 1), in: area)
@@ -46,8 +55,7 @@ private struct TraceScope: View {
                     LevelGraticule.draw(in: &context, size: size, dividers: plots.dropFirst().map(\.minX))
                 }
             }
-            .frame(height: kind == .vectorscope ? 200 : 128).padding(6)
-            .background(Self.background, in: .rect(cornerRadius: 9))
+            .frame(height: kind == .vectorscope ? 200 : 128).scopeBackground()
             .overlay { if traces.failed { Text("Scope unavailable") } }
             .accessibilityElement().accessibilityLabel(accessibilityLabel).accessibilityAddTraits(.isImage)
             .help(help)

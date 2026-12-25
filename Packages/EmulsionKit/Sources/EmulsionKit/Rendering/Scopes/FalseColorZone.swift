@@ -4,12 +4,12 @@ import Foundation
 /// convention (green for middle gray, red for white), not a measurement.
 public struct FalseColorZone: Equatable, Sendable {
     /// Linear luminance of middle gray, where display white is 1.
-    public static let middleGray = 0.18
+    static let middleGray = 0.18
     /// Display white is log2(1 / 0.18) = 2.47 stops above middle gray; red starts just below it.
     static let whiteStops = 2.45
 
     /// Where the band starts; nil for the darkest, which has no lower end.
-    public let lowerStops: Double?
+    let lowerStops: Double?
     public let label: String
     /// sRGB code values, 0 to 1.
     public let red, green, blue: Double
