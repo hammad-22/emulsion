@@ -21,7 +21,10 @@ struct CameraScreen: View {
         }
         // Presenting from here while the library covers the camera would dismiss the cover.
         .background {
-            if !showsLibrary { Color.clear.libraryErrorAlert(store) }
+            if !showsLibrary {
+                Color.clear.libraryErrorAlert(store)
+                if let model { AutoSaveErrorAlert(saver: model.autoSaver) }
+            }
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
@@ -36,6 +39,9 @@ struct CameraScreen: View {
             #endif
             model = camera
         }
+        .onChange(of: canDevelop, initial: true) { _, canDevelop in
+            if canDevelop { model?.autoSaver.resume() } else { model?.autoSaver.pause() }
+        }
         .task(id: isLive) {
             if isLive { await model?.start() } else { await model?.stop() }
         }
@@ -46,6 +52,8 @@ struct CameraScreen: View {
         }
     }
 
+    /// iOS refuses GPU work in the background.
+    private var canDevelop: Bool { model != nil && scenePhase != .background }
     private var isLive: Bool { model != nil && scenePhase == .active && !showsLibrary }
 
     private static func makeSource() -> any CameraSource {
@@ -57,5 +65,13 @@ struct CameraScreen: View {
         #else
             AVCameraSource()
         #endif
+    }
+}
+
+private struct AutoSaveErrorAlert: View {
+    @Bindable var saver: CaptureAutoSaver
+
+    var body: some View {
+        Color.clear.alert(saver.errorMessage ?? "", isPresented: Binding(isPresenting: $saver.errorMessage)) {}
     }
 }

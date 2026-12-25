@@ -316,6 +316,25 @@ the recipe being deleted from the saved looks; missing or unreadable reads as th
 `CuratedLooks` is a constant, non-empty list (EmulsionCore's `RecipeTests`), so the precondition on
 it can't fail.
 
+`capturesToSave` is `CaptureAutoSaver`'s line, not a preference; it is here so it is stored with the setting it serves.
+
+## CaptureAutoSaver
+
+- Camera captures are developed at full size and added to Photos one at a time, as Save to Photos does, after the
+  library has stored them; the shutter never waits. Exports hold `RenderService`'s actor, but viewfinder frames run
+  beside it, so the camera stays live. Imports are never auto-saved.
+- iOS refuses GPU work in the background, so `pause()` puts the photo being developed back in line and its render is
+  discarded; `resume()` develops it again, also after a relaunch (`AppSettings.capturesToSave`).
+- A photo leaves the stored line before it is developed: if a full-size develop ends the app (memory), the next launch
+  skips it instead of failing the same way. That photo is then only in Emulsion's library.
+- Refused access turns the setting off, so it reports once rather than at every shot.
+- **Unverified on a device:** the viewfinder's frame rate while a 48 MP capture develops, and memory with the camera running.
+
+## PhotoExport
+
+- The file is developed when the share sheet asks for it, not when it opens, so opening the sheet costs nothing and the
+  file has the latest edit. Save to Files is the share sheet's own action.
+
 ## Lab
 
 The lab build (MOV-179) is an internal research tool, never a product: it judges engine parameters on a real phone so

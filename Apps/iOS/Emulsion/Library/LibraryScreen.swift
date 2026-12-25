@@ -12,6 +12,7 @@ struct LibraryScreen: View {
     @State private var selection = LibrarySelection()
     @State private var previewID: PhotoRecord.ID?
     @State private var importError: String?
+    @State private var showsSettings = false
     @Namespace private var editorTransition
     /// An even column count for the grid beside the preview (HIG, iPhone Duo inner display).
     private static let expandedColumnCount = 4
@@ -37,10 +38,16 @@ struct LibraryScreen: View {
                         Button("Camera", systemImage: "camera") { dismiss() }
                     }
                 }
+                if !selection.isActive {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Settings", systemImage: "gearshape") { showsSettings = true }
+                    }
+                }
                 if !store.photos.isEmpty {
                     LibraryToolbar(selection: $selection) { importError = $0.localizedDescription }
                 }
             }
+            .sheet(isPresented: $showsSettings) { SettingsScreen() }
             .deletionConfirmation($selection.pendingDeletion) { ids in
                 selection = LibrarySelection()
                 Task { await store.delete(ids) }

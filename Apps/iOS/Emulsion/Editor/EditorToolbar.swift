@@ -47,6 +47,11 @@ struct EditorToolbar: ToolbarContent {
             .sensoryFeedback(trigger: exportResult) { _, result in result?.feedback }
         }
         ToolbarItem(placement: .secondaryAction) {
+            ShareLink(item: PhotoExport(session: session, format: settings.format), preview: SharePreview("Photo")) {
+                Label("Share…", systemImage: "square.and.arrow.up")
+            }
+        }
+        ToolbarItem(placement: .secondaryAction) {
             Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 .confirmationDialog("Delete this photo?", isPresented: $isConfirmingDelete) {
                     Button("Delete Photo", role: .destructive) {

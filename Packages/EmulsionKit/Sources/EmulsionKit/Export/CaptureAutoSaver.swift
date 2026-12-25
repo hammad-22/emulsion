@@ -1,0 +1,78 @@
+import EmulsionCore
+import Foundation
+import Observation
+
+/// Develops camera captures and adds them to Photos while `AppSettings.autoSave` is on. See
+/// Packages/EmulsionKit/NOTES.md, "CaptureAutoSaver".
+@MainActor @Observable
+public final class CaptureAutoSaver {
+    /// Set it to nil once shown.
+    public var errorMessage: String?
+
+    private let store: PhotoStore
+    private let settings: AppSettings
+    private let addToPhotos: @Sendable (Data) async throws -> Void
+    private var isPaused = false
+    /// The capture being developed, which `pause()` puts back in line.
+    private var developing: PhotoRecord.ID?
+    @ObservationIgnored private(set) var work: Task<Void, Never>?
+
+    init(
+        store: PhotoStore, settings: AppSettings,
+        addToPhotos: @escaping @Sendable (Data) async throws -> Void = { try await PhotoLibrarySaver.save($0) }
+    ) {
+        self.store = store
+        self.settings = settings
+        self.addToPhotos = addToPhotos
+    }
+
+    func add(_ id: PhotoRecord.ID) {
+        guard settings.autoSave else { return }
+        settings.capturesToSave.append(id)
+        saveNext()
+    }
+
+    /// Call when the app comes to the foreground; also saves what an earlier launch left.
+    public func resume() {
+        isPaused = false
+        saveNext()
+    }
+
+    /// Call when the app goes to the background, where iOS refuses GPU work.
+    public func pause() {
+        isPaused = true
+        guard let developing else { return }
+        settings.capturesToSave.insert(developing, at: 0)
+        self.developing = nil
+    }
+
+    private func saveNext() {
+        guard work == nil else { return }
+        work = Task {
+            while !isPaused, !settings.capturesToSave.isEmpty {
+                await save(settings.capturesToSave.removeFirst())
+            }
+            work = nil
+        }
+    }
+
+    private func save(_ id: PhotoRecord.ID) async {
+        guard let photo = store.photo(id) else { return }
+        developing = id
+        do {
+            let result = await Result {
+                try await store.renderService.export(store.url(for: photo), photo.adjustments, format: settings.format)
+            }
+            // Paused meanwhile: the render may have failed or lost its GPU, and the photo is back in line.
+            guard developing == id else { return }
+            developing = nil
+            try await addToPhotos(result.get())
+        } catch PhotoLibrarySaver.Failure.denied {
+            settings.autoSave = false
+            settings.capturesToSave = []
+            errorMessage = PhotoLibrarySaver.Failure.denied.localizedDescription
+        } catch {
+            errorMessage = String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
+        }
+    }
+}

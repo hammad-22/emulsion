@@ -1,0 +1,145 @@
+import EmulsionCore
+import Foundation
+import Testing
+
+@testable import EmulsionKit
+
+@MainActor
+struct CaptureAutoSaverTests {
+    /// Stands in for Photos: the test process must never add to the real library.
+    private actor Album {
+        private(set) var added: [Data] = []
+        private let failure: (any Error)?
+        init(failure: (any Error)? = nil) { self.failure = failure }
+        func add(_ data: Data) throws {
+            if let failure { throw failure }
+            added.append(data)
+        }
+    }
+
+    private func saver(_ library: TestLibrary, _ album: Album) -> CaptureAutoSaver {
+        CaptureAutoSaver(store: library.store, settings: library.settings) { try await album.add($0) }
+    }
+
+    private func camera(_ library: TestLibrary, _ saver: CaptureAutoSaver) async -> CameraModel {
+        let model = CameraModel(
+            source: MockCameraSource(), store: library.store, settings: library.settings, viewfinderRenderer: library.renderService,
+            autoSaver: saver)
+        await model.start()
+        return model
+    }
+
+    @Test func aCaptureIsAddedWithItsLookInTheChosenFormat() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        library.settings.format = .jpeg
+        library.settings.recipe = try TestLooks.curated(1)
+        let album = Album()
+        let saver = saver(library, album)
+        let model = await camera(library, saver)
+
+        await model.capture()
+        await saver.work?.value
+
+        let photo = try #require(model.lastCapture)
+        let expected = try await library.renderService.export(library.store.url(for: photo), photo.adjustments, format: .jpeg)
+        #expect(await album.added == [expected])
+        #expect(library.settings.capturesToSave.isEmpty)
+        #expect(saver.errorMessage == nil)
+    }
+
+    @Test func nothingIsAddedWhileTheSettingIsOff() async {
+        let library = TestLibrary()
+        let album = Album()
+        let saver = saver(library, album)
+        let model = await camera(library, saver)
+
+        await model.capture()
+
+        #expect(model.lastCapture != nil)
+        #expect(saver.work == nil)
+        #expect(await album.added.isEmpty)
+    }
+
+    @Test func aCaptureInterruptedByLeavingTheAppIsSavedOnceOnReturn() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        saver.add(photo.id)
+        while library.settings.capturesToSave.contains(photo.id) { await Task.yield() }
+        saver.pause()
+        await saver.work?.value
+
+        #expect(await album.added.isEmpty, "a render the background may have broken isn't used")
+        #expect(library.reopenedSettings().capturesToSave == [photo.id], "kept across launches")
+
+        saver.resume()
+        await saver.work?.value
+
+        #expect(await album.added.count == 1)
+        #expect(library.reopenedSettings().capturesToSave.isEmpty)
+    }
+
+    /// Developing a full-size photo takes gigabytes; one that ends the app must not end every launch after it.
+    @Test func aCaptureLeavesTheStoredLineBeforeItIsDeveloped() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let saver = saver(library, Album())
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        saver.add(photo.id)
+        while library.settings.capturesToSave.contains(photo.id) { await Task.yield() }
+
+        #expect(library.reopenedSettings().capturesToSave.isEmpty)
+        await saver.work?.value
+    }
+
+    @Test func aDeletedCaptureIsSkipped() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let photos = try await library.addPhotos(2)
+        saver.pause()
+        for photo in photos { saver.add(photo.id) }
+        await library.store.delete(photos[0].id)
+
+        saver.resume()
+        await saver.work?.value
+
+        #expect(await album.added.count == 1)
+        #expect(saver.errorMessage == nil)
+    }
+
+    @Test func refusedAccessTurnsAutoSaveOffAndSaysWhy() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let saver = saver(library, Album(failure: PhotoLibrarySaver.Failure.denied))
+        for photo in try await library.addPhotos(2) { saver.add(photo.id) }
+
+        await saver.work?.value
+
+        #expect(!library.settings.autoSave)
+        #expect(library.settings.capturesToSave.isEmpty)
+        #expect(saver.errorMessage == PhotoLibrarySaver.Failure.denied.localizedDescription)
+    }
+
+    @Test func aFailedSaveIsReportedAndTheNextOneStillRuns() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let photos = try await library.addPhotos(2)
+        try Data("not a photo".utf8).write(to: library.store.url(for: photos[0]))
+
+        for photo in photos { saver.add(photo.id) }
+        await saver.work?.value
+
+        #expect(saver.errorMessage != nil)
+        #expect(await album.added.count == 1)
+        #expect(library.settings.autoSave)
+    }
+}

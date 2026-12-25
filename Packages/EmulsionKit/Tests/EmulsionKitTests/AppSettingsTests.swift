@@ -39,6 +39,21 @@ struct AppSettingsTests {
 
         #expect(library.reopenedSettings().captureFormat == .automatic)
     }
+
+    @Test func autoSaveStaysOnOnlyWithAccessToPhotos() async throws {
+        let library = TestLibrary()
+        #expect(!library.settings.autoSave)
+
+        await #expect(throws: PhotoLibrarySaver.Failure.denied) {
+            try await library.settings.turnOnAutoSave { throw PhotoLibrarySaver.Failure.denied }
+        }
+        #expect(!library.reopenedSettings().autoSave)
+
+        try await library.settings.turnOnAutoSave {}
+        #expect(library.reopenedSettings().autoSave)
+        library.settings.turnOffAutoSave()
+        #expect(!library.reopenedSettings().autoSave)
+    }
 }
 
 @MainActor

@@ -50,6 +50,7 @@ public final class CameraModel {
     @ObservationIgnored public var recordsViewfinderTiming = false
     /// Told about every stored capture; nil stores nothing beyond the photo itself.
     @ObservationIgnored public var captureRecorder: (@MainActor (PhotoRecord.ID, CaptureInfo) -> Void)?
+    public let autoSaver: CaptureAutoSaver
     public var recipe: Recipe {
         get { settings.recipe }
         set { settings.recipe = newValue }
@@ -73,11 +74,15 @@ public final class CameraModel {
         self.init(source: source, store: store, settings: settings, viewfinderRenderer: store.renderService)
     }
 
-    init(source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering) {
+    init(
+        source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering,
+        autoSaver: CaptureAutoSaver? = nil
+    ) {
         self.source = source
         self.store = store
         self.settings = settings
         self.viewfinderRenderer = viewfinderRenderer
+        self.autoSaver = autoSaver ?? CaptureAutoSaver(store: store, settings: settings)
         followEvents()
     }
 
@@ -241,6 +246,7 @@ public final class CameraModel {
             results.append(CaptureResult(photo: record, info: photo.info))
             lastCaptures = results
             captureRecorder?(record.id, photo.info)
+            autoSaver.add(record.id)
         }
     }
 
