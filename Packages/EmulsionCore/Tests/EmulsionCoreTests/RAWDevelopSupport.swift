@@ -54,9 +54,8 @@ enum RAWDevelopSupport {
         Developed(chart: chart, try decode(data, maxDimension: maxDimension, whiteBalance: whiteBalance, anchor: anchor))
     }
 
-    /// Measured worst 9.5e-4 (relative to the larger of the value and `halfFloatFloor`); a half-float step is 2^-10.
-    static let halfFloatTolerance = 0.002
-    static let halfFloatFloor = 0.01
+    /// Relative spacing of half-float values: storing a develop in half float can move even its mean this much.
+    static let halfFloatStep = 1.0 / 1024
     static let rendererLikeContext = CIContext(options: Renderer.contextOptions)
 
     /// Linear values read through a context with the renderer's options (half-float working format), bottom row first.
