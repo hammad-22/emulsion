@@ -2,6 +2,8 @@
 # Runs a build or test command when one of this Mac's build slots is free, so parallel agent sessions queue instead of
 # swapping. Usage: Tools/build-slot.sh swift test
 # Slots are shared by every checkout. EMULSION_BUILD_SLOTS overrides the count (default: one per four cores).
+# macOS frees a slot when its holder exits, crashes or is killed. After EMULSION_BUILD_SLOT_WAIT seconds (default 1800)
+# the command starts without one, so a hung build can never block every session.
 set -eu
 
 [ $# -gt 0 ] || { echo "usage: $0 command [arguments]" >&2; exit 64; }
@@ -11,6 +13,8 @@ set -eu
 cores=$(sysctl -n hw.ncpu)
 slots=${EMULSION_BUILD_SLOTS:-$((cores / 4 > 0 ? cores / 4 : 1))}
 case $slots in '' | *[!0-9]* | 0) echo "EMULSION_BUILD_SLOTS must be a positive whole number" >&2; exit 64 ;; esac
+limit=${EMULSION_BUILD_SLOT_WAIT:-1800}
+case $limit in '' | *[!0-9]*) echo "EMULSION_BUILD_SLOT_WAIT must be a whole number of seconds" >&2; exit 64 ;; esac
 folder=${EMULSION_BUILD_SLOT_DIR:-$HOME/Library/Caches/emulsion-build-slots}
 mkdir -p "$folder"
 
@@ -28,7 +32,13 @@ while :; do
     fi
     slot=$((slot + 1))
   done
-  [ "$waited" -ne 0 ] || echo "build-slot: all $slots slots are busy, waiting" >&2
+  if [ "$waited" -ge "$limit" ]; then
+    echo "build-slot: no slot after ${waited}s, starting without one" >&2
+    exec 9>&-
+    EMULSION_IN_BUILD_SLOT=1 exec "$@"
+  fi
+  [ $((waited % 300)) -ne 0 ] ||
+    echo "build-slot: all $slots slots are busy; waited ${waited}s, starting without one after ${limit}s" >&2
   sleep 2
   waited=$((waited + 2))
 done
