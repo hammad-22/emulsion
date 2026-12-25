@@ -6,6 +6,8 @@ import UIKit
 struct PhotoGrid: View {
     @Binding var selection: LibrarySelection
     let transition: Namespace.ID
+    /// Shown as a contact sheet, a section for each roll; nil for one grid of the whole library.
+    var rolls: [PhotoRoll]? = nil
     var columnCount: Int? = nil
     var previewID: PhotoRecord.ID? = nil
     let edit: (PhotoRecord.ID) -> Void
@@ -17,34 +19,51 @@ struct PhotoGrid: View {
     @State private var selectionDrag: SelectionDrag?
     /// Three columns on a 402 pt wide iPhone; more as the canvas widens.
     private static let minimumCellWidth: CGFloat = 110
-    private var adaptiveColumn: GridItem { GridItem(.adaptive(minimum: Self.minimumCellWidth), spacing: FilmLabLayout.gridSpacing) }
+    private var spacing: CGFloat { rolls == nil ? FilmLabLayout.gridSpacing : FilmLabLayout.compact }
+    private var adaptiveColumn: GridItem { GridItem(.adaptive(minimum: Self.minimumCellWidth), spacing: spacing) }
+    private var shownPhotos: [PhotoRecord] { rolls?.flatMap { $0.frames.map(\.photo) } ?? store.photos }
 
     private var columns: [GridItem] {
         guard let columnCount else { return [adaptiveColumn] }
-        return Array(repeating: GridItem(.flexible(), spacing: FilmLabLayout.gridSpacing), count: columnCount)
+        return Array(repeating: GridItem(.flexible(), spacing: spacing), count: columnCount)
     }
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: FilmLabLayout.gridSpacing) {
-                ForEach(store.photos) { photo in
-                    PhotoCell(photo: photo, isPreviewed: previewID == photo.id, selection: $selection, edit: edit, activate: activate)
-                        .matchedTransitionSource(id: photo.id, in: transition)
-                        .background {
-                            if selection.isActive {
-                                GeometryReader { geometry in
-                                    Color.clear.preference(
-                                        key: CellFrames.self, value: [photo.id: geometry.frame(in: .named(gridSpace))])
-                                }
-                            }
+            LazyVGrid(columns: columns, spacing: spacing) {
+                if let rolls {
+                    ForEach(rolls) { roll in
+                        Section {
+                            ForEach(roll.frames) { cell($0.photo, frameNumber: $0.number) }
+                        } header: {
+                            RollHeader(roll: roll)
                         }
+                    }
+                } else {
+                    ForEach(store.photos) { cell($0) }
                 }
             }
+            .padding(.horizontal, rolls == nil ? 0 : FilmLabLayout.inset)
             .coordinateSpace(name: gridSpace)
             .onPreferenceChange(CellFrames.self) { cellFrames = $0 }
             .gesture(selectionPan)
         }
         .onChange(of: selection.isActive) { _, _ in endSelectionDrag() }
+    }
+
+    private func cell(_ photo: PhotoRecord, frameNumber: Int? = nil) -> some View {
+        PhotoCell(
+            photo: photo, frameNumber: frameNumber, isPreviewed: previewID == photo.id, selection: $selection, edit: edit,
+            activate: activate
+        )
+        .matchedTransitionSource(id: photo.id, in: transition)
+        .background {
+            if selection.isActive {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: CellFrames.self, value: [photo.id: geometry.frame(in: .named(gridSpace))])
+                }
+            }
+        }
     }
 
     private var selectionPan: GridSelectionPan {
@@ -61,7 +80,7 @@ struct PhotoGrid: View {
 
     private func updateSelection(from start: CGPoint, to current: CGPoint) {
         if selectionDrag == nil, let first = photo(at: start) {
-            selectionDrag = SelectionDrag(first: first, initial: selection.photos, ordered: store.photos.map(\.id))
+            selectionDrag = SelectionDrag(first: first, initial: selection.photos, ordered: shownPhotos.map(\.id))
         }
         guard var drag = selectionDrag, let last = photo(at: current), last != drag.last,
             let start = drag.indices[drag.first], let end = drag.indices[last]
@@ -233,6 +252,8 @@ private struct GridSelectionPan: UIGestureRecognizerRepresentable {
 
 private struct PhotoCell: View {
     let photo: PhotoRecord
+    /// On a contact sheet, which also shows the whole frame.
+    let frameNumber: Int?
     let isPreviewed: Bool
     @Binding var selection: LibrarySelection
     let edit: (PhotoRecord.ID) -> Void
@@ -247,23 +268,19 @@ private struct PhotoCell: View {
         Button {
             if selection.isActive { selection.toggle(photo.id) } else { activate(photo.id) }
         } label: {
-            PhotoThumbnail(url: store.url(for: photo), adjustments: photo.adjustments)
-                .overlay {
-                    if isPreviewed && !selection.isActive {
-                        Rectangle().strokeBorder(Color.primary, lineWidth: FilmLabLayout.hairline)
-                    }
+            VStack(spacing: FilmLabLayout.hairline) {
+                thumbnail
+                if let frameNumber {
+                    Text(frameNumber, format: .number)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
-                .overlay { if isSelected { Color.white.opacity(Self.selectedWash) } }
-                .overlay(alignment: .bottomTrailing) {
-                    if selection.isActive { SelectionBadge(isSelected: isSelected) }
-                }
-                #if LAB
-                    .labCaptureTag(photo.id)
-                #endif
+            }
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Photo from \(photo.created, format: .dateTime.day().month().year().hour().minute())"))
-        .accessibilityValue(photo.isEdited ? Text("Edited") : Text(""))
+        .accessibilityValue(spokenDetails)
         .accessibilityAddTraits(isSelected || (!selection.isActive && isPreviewed) ? .isSelected : [])
         .contextMenu {
             if !selection.isActive {
@@ -272,5 +289,29 @@ private struct PhotoCell: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { selection.pendingDeletion = [photo.id] }
             }
         }
+    }
+
+    private var thumbnail: some View {
+        PhotoThumbnail(url: store.url(for: photo), adjustments: photo.adjustments, contentMode: frameNumber == nil ? .fill : .fit)
+            .overlay {
+                if isPreviewed && !selection.isActive {
+                    Rectangle().strokeBorder(Color.primary, lineWidth: FilmLabLayout.hairline)
+                }
+            }
+            .overlay { if isSelected { Color.white.opacity(Self.selectedWash) } }
+            .overlay(alignment: .bottomTrailing) {
+                if selection.isActive { SelectionBadge(isSelected: isSelected) }
+            }
+            #if LAB
+                .labCaptureTag(photo.id)
+            #endif
+    }
+
+    private var spokenDetails: Text {
+        let details = [
+            frameNumber.map { String(localized: "Frame \($0)") },
+            photo.isEdited ? String(localized: "Edited") : nil,
+        ]
+        return Text(details.compactMap(\.self), format: .list(type: .and, width: .narrow))
     }
 }

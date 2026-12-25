@@ -33,6 +33,15 @@ struct AppSettingsTests {
         #expect(library.settingsDefaults.string(forKey: "captureFormat") == "both")
     }
 
+    @Test func contactSheetIsOffUntilChosenThenPersists() {
+        let library = TestLibrary()
+        #expect(!library.settings.showsContactSheet)
+
+        library.settings.showsContactSheet = true
+
+        #expect(library.reopenedSettings().showsContactSheet)
+    }
+
     @Test func unknownCaptureFormatFallsBackToAutomatic() {
         let library = TestLibrary()
         library.settingsDefaults.set("film", forKey: "captureFormat")
