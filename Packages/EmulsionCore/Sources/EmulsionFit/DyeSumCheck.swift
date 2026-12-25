@@ -58,15 +58,10 @@ struct DyeSumCheck: Sendable, Equatable {
 
     static func compared(_ chart: DigitizedChart, _ comparison: Comparison) -> DyeSumCheck? {
         guard let samples = samples(chart, comparison) else { return nil }
-        guard let scales = comparison.fixedScales ?? bestNonNegativeScales(samples) else { return nil }
+        let scales = comparison.fixedScales ?? NormalEquations.solveNonNegativeLeastSquares(columns: samples.dyes, rhs: samples.neutral)
         return DyeSumCheck(
             comparison: comparison, neutral: samples.neutralName, scales: scales, wavelengths: samples.wavelengths,
             residuals: residuals(samples, scales))
-    }
-
-    /// Exact: the convex optimum is the unconstrained fit on some subset of the three dyes.
-    private static func bestNonNegativeScales(_ samples: Samples) -> [Double]? {
-        NormalEquations.solveNonNegativeLeastSquares(columns: samples.dyes, rhs: samples.neutral)
     }
 
     private struct Samples {

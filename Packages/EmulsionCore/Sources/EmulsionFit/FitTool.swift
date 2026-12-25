@@ -165,7 +165,7 @@ public enum FitTool {
                     dyeRow(id, "diagnostic: \($0.label)", $0.check, isAcceptance: false)
                 }
             } else {
-                dyeRows.append("\(id): no dye and neutral spectra to compare")
+                dyeRows.append("\(id): no separate dye spectra to compare with the neutral")
             }
         }
         lines += [
@@ -214,21 +214,11 @@ public enum FitTool {
     private static func dyes(_ options: FitCommand.DyesOptions, in directory: URL, referenceData: URL, standards: URL) throws -> String {
         let standards = try StandardsTables.load(from: standards)
         let stock = try DigitizedStock.load(id: options.shared.stock, from: directory, referenceData: referenceData)
-        if CompositeDyeReconstruction.hasSeparatedDyes(stock.spectralDyeDensity),
-            options.priorStock != nil || options.maxWavelengthShiftNm != nil
-        {
-            throw DyeSetError.unexpectedDyePrior(stock: stock.id)
+        let prior = try options.priorStock.map { id in
+            try CompositeDyeReconstruction.DyePrior(stock: DigitizedStock.load(id: id, from: directory, referenceData: referenceData))
         }
-        let prior: CompositeDyeReconstruction.DyePrior?
-        if let priorStockID = options.priorStock {
-            let loadedPrior = try DigitizedStock.load(id: priorStockID, from: directory, referenceData: referenceData)
-            prior = try CompositeDyeReconstruction.DyePrior(stock: loadedPrior)
-        } else {
-            prior = nil
-        }
-        let maxShift = options.maxWavelengthShiftNm ?? CompositeDyeReconstruction.defaultMaxWavelengthShiftNm
         let report = try NegativeDyeSetReport.making(
-            stock, standards: standards, tool: toolName, dyePrior: prior, maxWavelengthShiftNm: maxShift)
+            stock, standards: standards, tool: toolName, dyePrior: prior, maxWavelengthShiftNm: options.maxWavelengthShiftNm)
         let summary = NegativeDyeSetSummary.text(report)
         try createDirectory(options.shared.out)
         try write(report.reportJSON(), to: options.shared.out.appending(path: "\(stock.id).dye-set.json"))

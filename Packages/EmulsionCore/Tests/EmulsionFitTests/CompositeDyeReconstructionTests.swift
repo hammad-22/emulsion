@@ -172,24 +172,55 @@ struct CompositeDyeReconstructionTests {
             let shifted = try CompositeDyeReconstruction.reconstruct(
                 chart: chart, stock: "synthetic-c41", prior: prior, maxWavelengthShiftNm: limit)
 
-            #expect(shifted.summary.midscaleRMS < unshifted.summary.midscaleRMS)
-            #expect(shifted.summary.midscaleMaxAbsResidual < 0.01, "max |r| = \(shifted.summary.midscaleMaxAbsResidual)")
+            #expect(shifted.midscale.rms < unshifted.midscale.rms)
+            #expect(shifted.midscale.maxAbsResidual < 0.01, "max |r| = \(shifted.midscale.maxAbsResidual)")
             #expect(shifted.midscale.meetsTarget)
             #expect(shifted.summary.priorStock == "synthetic-ecn2-prior")
             #expect(shifted.summary.provenanceNote.contains("CD-4"))
             for (got, expected) in zip(shifted.summary.wavelengthShiftsNm, trueShifts) {
                 #expect(abs(got - expected) < 0.5, "limit \(limit): shift \(got) vs \(expected)")
             }
-            for (got, expected) in zip(shifted.summary.midscaleAmounts, trueAmounts) {
+            for (got, expected) in zip(shifted.midscale.amounts, trueAmounts) {
                 #expect(abs(got - expected) < 0.02, "limit \(limit): amount \(got) vs \(expected)")
             }
+            #expect(shifted.summary.dyesAtShiftLimit.isEmpty)
         }
 
         // Tiny shift limit exercises the fallback sub-schedule cleanly.
         let tinyChart = try Self.syntheticCompositeChart(prior: prior, trueShifts: [0.01, 0, 0], trueAmounts: trueAmounts)
         let tinyResult = try CompositeDyeReconstruction.reconstruct(
             chart: tinyChart, stock: "tiny", prior: prior, maxWavelengthShiftNm: 0.02)
-        #expect(tinyResult.summary.midscaleMaxAbsResidual < 0.005)
+        #expect(tinyResult.midscale.maxAbsResidual < 0.005)
+    }
+
+    @Test("Wavelengths where a shifted prior dye would be untraced are left out of the fit")
+    func fitUsesOnlyTracedPriorWavelengths() throws {
+        let full = try Self.syntheticPrior()
+        let chart = try Self.syntheticCompositeChart(prior: full, trueShifts: [8, 10, 12], trueAmounts: [0.85, 0.92, 0.78])
+        let traced = try CompositeDyeReconstruction.DyePrior(
+            stock: "traced-from-410",
+            dyes: full.dyes.map { curve in
+                let kept = curve.x.indices.filter { curve.x[$0] >= 410 }
+                return DigitizedCurve(name: curve.name, x: kept.map { curve.x[$0] }, y: kept.map { curve.y[$0] })
+            })
+        let result = try CompositeDyeReconstruction.reconstruct(chart: chart, stock: "s", prior: traced)
+        #expect(result.midscale.wavelengths.first == 430)
+        for (got, expected) in zip(result.summary.wavelengthShiftsNm, [8.0, 10, 12]) {
+            #expect(abs(got - expected) < 0.5, "shift \(got) vs \(expected)")
+        }
+    }
+
+    @Test("A shift that stops at the limit is named in the summary and the provenance note")
+    func shiftAtTheLimitIsFlagged() throws {
+        let prior = try Self.syntheticPrior()
+        let chart = try Self.syntheticCompositeChart(prior: prior, trueShifts: [12, 0, 0], trueAmounts: [0.85, 0.92, 0.78])
+        let summary = try CompositeDyeReconstruction.reconstruct(
+            chart: chart, stock: "s", prior: prior, maxWavelengthShiftNm: 5
+        ).summary
+        #expect(summary.dyesAtShiftLimit.contains(.cyan))
+        #expect(summary.provenanceNote.contains("At the shift limit"))
+        let fixed = try CompositeDyeReconstruction.reconstruct(chart: chart, stock: "s", prior: prior, maxWavelengthShiftNm: 0)
+        #expect(fixed.summary.dyesAtShiftLimit.isEmpty)
     }
 
     @Test("NegativeDyeSetReport reconstructs composite C-41 stock end-to-end and keeps separated-dye stocks untouched")
@@ -213,6 +244,12 @@ struct CompositeDyeReconstructionTests {
         #expect(throws: DyeSetError.missingDyePrior(stock: "synthetic-c41-400")) {
             _ = try NegativeDyeSetReport.making(compositeStock, standards: standards, tool: "test")
         }
+
+        // `emulsion-fit negative` has no --prior-stock, so its error must point at the command that does.
+        let error = #expect(throws: NegativeFitError.self) {
+            _ = try NegativeFitReport.fitting(compositeStock, standards: standards, midGrayLogExposure: -1, tool: "test")
+        }
+        #expect(error?.errorDescription?.contains("emulsion-fit dyes --prior-stock") == true)
 
         // With a dye prior, full report & printing-density conversions succeed with non-contradictory provenance.
         let report = try NegativeDyeSetReport.making(compositeStock, standards: standards, tool: "test", dyePrior: prior)
@@ -242,6 +279,10 @@ struct CompositeDyeReconstructionTests {
             _ = try NegativeDyeSetReport.making(sepStock, standards: standards, tool: "test", dyePrior: prior)
         }
 
+        #expect(throws: DyeSetError.unexpectedDyePrior(stock: "synthetic-ecn2-250d")) {
+            _ = try NegativeDyeSetReport.making(sepStock, standards: standards, tool: "test", maxWavelengthShiftNm: 5)
+        }
+
         // Print film cannot be used as a camera-negative dye prior.
         let printStock = try Self.syntheticStock(
             id: "synthetic-print-2383", filmType: .printFilm, dyeChart: sepChart, trueDyeSet: sepDyeSet, standards: standards)
@@ -269,20 +310,26 @@ struct CompositeDyeReconstructionTests {
         #expect(!negZero.summary.provenanceNote.contains("±-0.0"))
 
         // All-negative net neutral produces zero dye amounts without error.
-        let negCSV = "wavelength_nm,midscale_neutral,minimum_density\n400,0.2,0.5\n500,0.2,0.5\n600,0.2,0.5\n"
+        let negCSV =
+            (["wavelength_nm,midscale_neutral,minimum_density"]
+            + stride(from: 400, through: 700, by: 10).map { "\($0),0.2,0.5" }).joined(separator: "\n") + "\n"
         let negChart = try DigitizedChart(
             kind: .spectralDyeDensity, entry: Self.dummyChartEntry(curves: ["midscale_neutral", "minimum_density"]),
             file: "neg.csv", text: negCSV, sha256: DigitizedChart.sha256(of: Data(negCSV.utf8)))
         let negResult = try CompositeDyeReconstruction.reconstruct(chart: negChart, stock: "neg", prior: prior, maxWavelengthShiftNm: 0)
-        #expect(negResult.summary.midscaleAmounts == [0, 0, 0])
+        #expect(negResult.midscale.amounts == [0, 0, 0])
 
-        // No overlap with 400–700 nm throws `.noMidscaleOverlap`.
+        // Too little of 400–700 nm to determine six parameters, or a limit wider than the prior's traced span.
         let outOfSpanCSV = "wavelength_nm,midscale_neutral,minimum_density\n360,0.5,0.2\n370,0.5,0.2\n"
         let outOfSpanChart = try DigitizedChart(
             kind: .spectralDyeDensity, entry: Self.dummyChartEntry(curves: ["midscale_neutral", "minimum_density"]),
             file: "out.csv", text: outOfSpanCSV, sha256: DigitizedChart.sha256(of: Data(outOfSpanCSV.utf8)))
-        #expect(throws: DyeSetError.noMidscaleOverlap("out")) {
+        let minimum = CompositeDyeReconstruction.minimumFitWavelengths
+        #expect(throws: DyeSetError.tooFewFitWavelengths(stock: "out", count: 0, minimum: minimum)) {
             _ = try CompositeDyeReconstruction.reconstruct(chart: outOfSpanChart, stock: "out", prior: prior)
+        }
+        #expect(throws: DyeSetError.tooFewFitWavelengths(stock: "s", count: 0, minimum: minimum)) {
+            _ = try CompositeDyeReconstruction.reconstruct(chart: chart, stock: "s", prior: prior, maxWavelengthShiftNm: 1e18)
         }
     }
 }

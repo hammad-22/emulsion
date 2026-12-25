@@ -9,6 +9,8 @@ import Foundation
 enum CompositeDyeReconstruction {
     /// Default maximum per-dye wavelength shift (nm) allowed when adapting a separated-dye prior to a C-41 stock.
     static let defaultMaxWavelengthShiftNm = 15.0
+    /// Twice the six fitted parameters (three amounts, three shifts); with fewer, a small residual proves nothing.
+    static let minimumFitWavelengths = 12
     /// Base fine pattern-search step schedule (nm) for deterministic bounded refinement of dye wavelength shifts.
     private static let baseRefinementStepsNm = [4.0, 2.0, 1.0, 0.5, 0.2, 0.05]
     /// Minimum coordinate-descent pass cap per step size so large bounds can always reach their edges.
@@ -52,6 +54,14 @@ enum CompositeDyeReconstruction {
             self.stock = stock
             self.dyes = dyes
         }
+
+        /// Where every dye is traced whatever its shift within the limit, so no fitted sample rests on a held end value.
+        func isTraced(at wavelength: Double, shiftLimit: Double) -> Bool {
+            dyes.allSatisfy { curve in
+                guard let first = curve.x.first, let last = curve.x.last else { return false }
+                return wavelength - shiftLimit >= first && wavelength + shiftLimit <= last
+            }
+        }
     }
 
     struct Summary: Codable, Sendable, Equatable {
@@ -59,11 +69,8 @@ enum CompositeDyeReconstruction {
         /// Fitted wavelength shifts (nm) applied to prior dyes in [cyan, magenta, yellow] order.
         let wavelengthShiftsNm: [Double]
         let maxAllowedShiftNm: Double
-        /// Fitted non-negative dye amounts [cyan, magenta, yellow] reproducing `midscale_neutral − minimum_density`.
-        let midscaleAmounts: [Double]
-        let midscaleRMS: Double
-        let midscaleMaxAbsResidual: Double
-        let wavelengthOfMax: Double
+        /// Dyes whose shift stopped at the limit: the prior may not suit this stock, or the limit is too tight.
+        let dyesAtShiftLimit: [NegativeDyeSet.Dye]
         /// Explicit provenance note flagging the CD-4 (C-41) vs separated-dye prior approximation.
         let provenanceNote: String
     }
@@ -104,8 +111,11 @@ enum CompositeDyeReconstruction {
         let kept = aligned.x.indices.filter { i in
             NegativeDyeSetReport.midscaleWavelengths.contains(aligned.x[i])
                 && aligned.x[i].truncatingRemainder(dividingBy: NegativeDyeSetReport.midscaleWavelengthStep) == 0
+                && prior.isTraced(at: aligned.x[i], shiftLimit: shiftLimit)
         }
-        guard !kept.isEmpty else { throw .noMidscaleOverlap(stock) }
+        guard kept.count >= minimumFitWavelengths else {
+            throw .tooFewFitWavelengths(stock: stock, count: kept.count, minimum: minimumFitWavelengths)
+        }
 
         let midscaleWavelengths = kept.map { aligned.x[$0] }
         let targetNet = kept.map { i in aligned.columns[0][i] - aligned.columns[1][i] }
@@ -175,22 +185,25 @@ enum CompositeDyeReconstruction {
         )
 
         let shiftsText = String(format: "C %+.2f nm, M %+.2f nm, Y %+.2f nm", bestShifts[0], bestShifts[1], bestShifts[2])
+        let dyesAtShiftLimit =
+            shiftLimit > 0 ? zip(NegativeDyeSet.Dye.allCases, bestShifts).filter { abs($0.1) >= shiftLimit }.map(\.0) : []
+        let limitNote =
+            dyesAtShiftLimit.isEmpty
+            ? "" : " At the shift limit, so not a free fit: \(dyesAtShiftLimit.map(\.rawValue).joined(separator: ", "))."
         let provenanceNote =
             "Composite C-41 dye reconstruction (MOV-220): target datasheet publishes only Midscale Neutral and Minimum Density "
             + "(no separated C/M/Y dye curves). Reconstructed using separated-dye camera-negative prior \(prior.stock) "
-            + "approximating still C-41 (CD-4) image dyes (e.g., CD-3/ECN-2 prior) with bounded wavelength shifts (\(shiftsText); "
+            + "approximating still C-41 (CD-4) image dyes with bounded wavelength shifts (\(shiftsText); "
             + String(
                 format: "limit ±%.1f nm). Midscale Neutral fit: RMS %.4f D, max |r| %.4f D at %.0f nm.",
                 shiftLimit, rms, maxAbs, wavelengthOfMax)
+            + limitNote
 
         let summary = Summary(
             priorStock: prior.stock,
             wavelengthShiftsNm: bestShifts,
             maxAllowedShiftNm: shiftLimit,
-            midscaleAmounts: best.amounts,
-            midscaleRMS: rms,
-            midscaleMaxAbsResidual: maxAbs,
-            wavelengthOfMax: wavelengthOfMax,
+            dyesAtShiftLimit: dyesAtShiftLimit,
             provenanceNote: provenanceNote
         )
         return Result(dyeSet: dyeSet, zeroEdgeDyeSet: zeroEdgeDyeSet, midscale: midscale, summary: summary)

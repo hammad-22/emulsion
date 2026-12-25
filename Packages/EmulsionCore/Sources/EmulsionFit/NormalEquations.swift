@@ -17,7 +17,7 @@ enum NormalEquations {
         return solve(columns.flatMap { a in columns.map { weightedDot(a, $0) } }, columns.map { weightedDot($0, rhs) })
     }
 
-    /// Exact non-negative least squares for small column counts by enumerating every active subset.
+    /// Exact for small column counts: the convex optimum is the unconstrained fit on some subset of the columns.
     static func solveNonNegativeLeastSquares(columns: [[Double]], rhs: [Double]) -> [Double] {
         var best = (scales: [Double](repeating: 0, count: columns.count), cost: rhs.sumOfSquares)
         for subset in 1..<(1 << columns.count) {
