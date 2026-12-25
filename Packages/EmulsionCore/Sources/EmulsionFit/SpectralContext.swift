@@ -13,7 +13,7 @@ struct SpectralContext: Sendable {
         self.grid = grid
         self.illuminantKelvin = illuminantKelvin
         let observer = grid.wavelengths.map(AnalyticObserver.xyz(nanometers:))
-        let illuminant = grid.wavelengths.map { PlanckianIlluminant.relativePower(nanometers: $0, kelvin: illuminantKelvin) }
+        let illuminant = PlanckianIlluminant.spectrum(on: grid, kelvin: illuminantKelvin)
         let whiteY = zip(observer, illuminant).reduce(0.0) { $0 + $1.0.y * $1.1 * grid.stepNanometers }
         let scale = grid.stepNanometers / whiteY
         weights = zip(observer, illuminant).map { $0 * ($1 * scale) }

@@ -169,8 +169,8 @@ struct SpectralUpsamplingTests {
 
     @Test("The report keeps its context's illuminant")
     func reportKeepsTheIlluminant() {
-        let report = UpsamplingComparison.run(context: SpectralContext(illuminantKelvin: PlanckianIlluminant.tungstenCCT))
-        #expect(report.illuminantKelvin == PlanckianIlluminant.tungstenCCT)
+        let report = UpsamplingComparison.run(context: SpectralContext(illuminantKelvin: PlanckianIlluminant.cieAKelvin))
+        #expect(report.illuminantKelvin == PlanckianIlluminant.cieAKelvin)
     }
 
     @Test("upsample --out writes byte-identical files on every run")
