@@ -37,12 +37,12 @@ struct MeasuredPreviewRimProbe {
         }
         let map = try #require(try developer.measureHighlights(main: main, darkFrames: darkFrames)).map
         let renderer = EmulsionTestCase.sharedRenderer
-        let fullDecoder = try #require(developer.rawDecoder(main))
+        let fullDecoder = try #require(try developer.rawDecoder(main))
         let anchor = fullDecoder.exposureAnchorStops
         let edge = CGFloat(Self.previewEdge)
-        let previewDecoder = try #require(developer.rawDecoder(main, maxDimension: edge, exposureAnchorStops: anchor))
+        let previewDecoder = try #require(try developer.rawDecoder(main, maxDimension: edge, exposureAnchorStops: anchor))
         let sampleDecoder = try #require(
-            developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
+            try developer.rawDecoder(main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: anchor))
         let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
         var glowLook = CuratedLooks.nightGlow
         glowLook.grain = 0

@@ -55,7 +55,7 @@ struct PreviewExportGlowTests {
             lightKelvin == kelvin ? export : try renderer.developer.develop(data, whiteBalance: whiteBalance(lightKelvin))
         let edge = CGFloat(scene.width / 2)
         let decoder = try #require(
-            renderer.developer.rawDecoder(data, maxDimension: edge, exposureAnchorStops: export.exposureAnchorStops))
+            try renderer.developer.rawDecoder(data, maxDimension: edge, exposureAnchorStops: export.exposureAnchorStops))
         let preview = try renderer.preview(
             decoder.negative(whiteBalance: whiteBalance(kelvin)), longestEdge: edge,
             clippedLight: renderer.measureClippedLight(of: measured), atItsWhiteBalance: lightKelvin == kelvin)
