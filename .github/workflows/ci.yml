@@ -10,12 +10,16 @@ concurrency:
   cancel-in-progress: true
 
 # xcode-27 is GitHub's beta image with the Xcode this project is written in; macos-26 stops at Xcode 26.
-# Five jobs at most: GitHub runs five macOS jobs at once on this plan, so a sixth would wait for a free runner.
+# Two jobs, not more: GitHub runs five macOS jobs at once on this plan, and every open pull request shares them.
 jobs:
-  checks:
-    name: Lint, kernels, Mac app
+  mac:
+    name: Engine tests, lint, kernels
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      # The tests loop over pixels in Swift, which is many times slower unoptimized. The iOS tests stay unoptimized:
+      # they mostly wait for the GPU, and the slower build cancels the gain.
+      OPTIMIZED: -Xswiftc -O
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: ./.github/actions/select-xcode
@@ -27,17 +31,6 @@ jobs:
       - name: Kernels compile
         run: sh Tools/build-kernels.sh
 
-      - name: Mac app builds
-        run: xcodebuild -project Apps/macOS/Emulsion.xcodeproj -scheme Emulsion -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
-
-  engine:
-    name: Engine tests
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-      - uses: ./.github/actions/select-xcode
-
       # The required-tests check (MOV-147's guards) must itself stay in the suite.
       - name: Required tests are checked
         run: grep -q 'func requiredTestsExist()' Packages/EmulsionCore/Tests/EmulsionCoreTests/RequiredTests.swift
@@ -47,7 +40,7 @@ jobs:
         env:
           EMULSION_REGRESSION_REPORT: ${{ runner.temp }}/visual-regression
           EMULSION_REGRESSION_IMAGES: all
-        run: swift test
+        run: swift test $OPTIMIZED
 
       - name: Visual regression summary
         if: always()
@@ -64,41 +57,24 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
-      - name: Upload failed-test diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4, MIT
-        with:
-          name: test-diagnostics-engine-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ~/Library/Logs/DiagnosticReports/*.ips
-            ~/Library/Logs/DiagnosticReports/*.crash
-          if-no-files-found: warn
-          retention-days: 14
-
-  kit-macos:
-    name: App logic and shared UI tests (macOS)
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-      - uses: ./.github/actions/select-xcode
-
       - name: App logic tests (EmulsionKit)
         working-directory: Packages/EmulsionKit
         shell: bash
-        run: swift test 2>&1 | tee "$RUNNER_TEMP/emulsionkit-macos-tests.log"
+        run: swift test $OPTIMIZED 2>&1 | tee "$RUNNER_TEMP/emulsionkit-macos-tests.log"
 
       - name: Shared UI interaction tests (EmulsionUI)
         working-directory: Packages/EmulsionUI
         run: swift test
 
+      - name: Mac app builds
+        run: xcodebuild -project Apps/macOS/Emulsion.xcodeproj -scheme Emulsion -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
       # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
       - name: Upload failed-test diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4, MIT
         with:
-          name: test-diagnostics-kit-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-diagnostics-mac-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/emulsionkit-macos-tests.log
             ~/Library/Logs/DiagnosticReports/*.ips
@@ -106,23 +82,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # The slow half runs the listed suites and the other half skips exactly those, so a new suite always runs in one.
-  kit-ios:
-    name: App logic tests on iOS (${{ matrix.half }})
+  ios:
+    name: App logic tests on iOS
     runs-on: xcode-27
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - half: slow renders
-            id: slow
-            flag: -only-testing
-          - half: everything else
-            id: rest
-            flag: -skip-testing
-    env:
-      SLOW_SUITES: MeasuredPreviewExportTests RenderServiceHighlightEnergyTests HighlightMapStorageTests RenderVariantTests
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: ./.github/actions/select-xcode
@@ -133,19 +96,14 @@ jobs:
         run: |
           # The image has no iPhone 17 Pro, a target phone, so make one on its newest iOS.
           DEVICE_ID=$(xcrun simctl create "iPhone 17 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
-          FILTER=()
-          for SUITE in $SLOW_SUITES; do
-            grep -rqE "struct $SUITE\b" Tests || { echo "::error::No suite named $SUITE; update SLOW_SUITES"; exit 1; }
-            FILTER+=("${{ matrix.flag }}:EmulsionKitTests/$SUITE")
-          done
-          xcodebuild test -scheme EmulsionKit -destination "platform=iOS Simulator,id=$DEVICE_ID" "${FILTER[@]}"
+          xcodebuild test -scheme EmulsionKit -destination "platform=iOS Simulator,id=$DEVICE_ID"
 
       # MOV-127: retain the crashing frame if the Swift Testing process exits with signal 11 again.
       - name: Upload failed-test diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4, MIT
         with:
-          name: test-diagnostics-kit-ios-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-diagnostics-ios-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ~/Library/Logs/DiagnosticReports/*.ips
             ~/Library/Logs/DiagnosticReports/*.crash
