@@ -32,6 +32,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 sh Tools/build-kernels.sh                                    # after any .metal change (both sources, one metallib)
 (cd Packages/EmulsionCore && swift test)                     # must stay green
 (cd Packages/EmulsionKit && swift test)                      # app logic; also on iOS, see its AGENTS.md
+(cd Packages/EmulsionCore && swift test -Xswiftc -O --scratch-path .build/optimized)  # whole suite much faster, as on CI; same for EmulsionKit
 (cd Packages/EmulsionUI && swift test)                       # shared control interaction tests
 .venv/bin/python -I Tools/color-references/generate_input_references.py    # after changing input reference samples
 .venv/bin/python -I Tools/color-references/generate_delta_e_references.py  # after changing ΔE / chart references
@@ -79,7 +80,7 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
   - For third-party-derived data, publish residual numbers, not plots of the source curves. Proof uses only media we may publish (synthetic or CC0-derived); never the owner's or third-party photos.
   - **Embed, don't link:** images appear inline in the description (`<img src="…" width="360">` in a Before | After table), never as a text link the reviewer has to click. Recordings appear inline too: a GIF embedded the same way, with a link to the full video beside it if there is one.
   - Proof images and recordings go on a `proof/<issue>` branch (e.g. `proof/mov-54`), linked from the PR by a commit-pinned `raw.githubusercontent.com/.../<sha>/...` URL. Never commit them to `main` or a feature branch (MOV-131).
-- **CI test crashes:** inspect the `test-diagnostics-<run>-<attempt>` artifact for the test log and macOS crash reports (MOV-127). Keep the failing exit status; don't mask crashes with retries.
+- **CI test crashes:** inspect the `test-diagnostics-<job>-<run>-<attempt>` artifact for the test log and macOS crash reports (MOV-127). Keep the failing exit status; don't mask crashes with retries.
 - **Run the app in the Simulator** for any app change; don't stop at "it compiles". Use the iPhone 17 Pro and iPhone Duo simulators.
 - **PR descriptions** cover what, why, proof, testing and the Linear issue. No attribution footers in PR descriptions and no `Co-Authored-By` lines in commit messages.
 - **Review before the PR, then open it as a draft:**
