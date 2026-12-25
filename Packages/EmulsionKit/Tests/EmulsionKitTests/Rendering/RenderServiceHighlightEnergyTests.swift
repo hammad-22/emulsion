@@ -253,6 +253,34 @@ struct RenderServiceHighlightEnergyTests {
         await measurement.value
     }
 
+    /// The open photo rendered at two white balances by two views (say the editor and a thumbnail of an earlier edit): a
+    /// render at a fitted one leaves the other's queued fit alone. `RenderedPhoto` awaits a refinement once, so a
+    /// cancelled fit would leave the thumbnail carried by the wrong transform.
+    @Test func aRenderAtAFittedWhiteBalanceKeepsAnothersQueuedFit() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.captureWithDarkFrames())
+        library.settings.rendersMeasuredHighlights = true
+        let service = library.renderService
+        var editor = try Self.nightLook()
+        editor.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 0)
+        var thumbnail = editor
+        thumbnail.whiteBalance = CameraWhiteBalance(temperature: 6500, tint: 0)
+        let rest = RestGate()
+        await service.setWhiteBalanceFitGate { await rest.wait() }
+        service.open(url)
+        _ = try await service.image(url, editor, maxDimension: 256)
+
+        let standIn = try await service.refinableImage(url, thumbnail, maxDimension: 256)
+        editor.exposure = 0.1
+        _ = try await service.image(url, editor, maxDimension: 256)
+        await rest.release()
+        await standIn.refinement?.value
+
+        #expect(await service.whiteBalanceFitCount == 2, "the thumbnail's fit ran")
+        #expect(try await service.refinableImage(url, thumbnail, maxDimension: 256).refinement == nil)
+        await service.close(url).value
+    }
+
     @Test func alternatingBetweenTwoWhiteBalancesFitsTwiceNotPerRender() async throws {
         let library = TestLibrary()
         library.settings.rendersMeasuredHighlights = true
@@ -274,6 +302,15 @@ struct RenderServiceHighlightEnergyTests {
             _ = try await service.image(url, coolLook, maxDimension: 256)
         }
         #expect(await service.whiteBalanceFitCount == 2, "each distinct white balance is fitted once and cached per photo")
+        let map = try #require(library.store.highlightMapURL(for: photo))
+        for look in [warmLook, coolLook] {
+            let fresh = TestLibrary()
+            fresh.settings.rendersMeasuredHighlights = true
+            fresh.renderService.useHighlightMap(map, for: url)
+            let fitted = try await fresh.renderService.image(url, look, maxDimension: 256)
+            let kept = try await service.image(url, look, maxDimension: 256)
+            #expect(TestPixels.rgba(kept) == TestPixels.rgba(fitted), "a kept transform renders as a new fit does")
+        }
 
         // Fill to capacity (warm, cool, e0, e1), promote `warm` to MRU, then add `e2` to evict LRU (`cool`).
         let fillCount = RenderService.keptFitsPerPhoto - 2

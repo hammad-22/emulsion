@@ -1,42 +1,42 @@
 import EmulsionCore
 import Foundation
 
-/// A RAW photo's as-shot white-balance sample, made once, and a bounded LRU cache of transforms fitted from it (MOV-197).
+/// A RAW photo's as-shot white-balance sample, made once, and the transforms last used of those fitted from it (MOV-197).
 struct WhiteBalanceFit {
     let asShot: WhiteBalanceSample
-    /// Ordered oldest → most recently used; bounded by `RenderService.keptFitsPerPhoto`.
-    private(set) var entries: [(whiteBalance: CameraWhiteBalance, transform: WhiteBalanceTransform)] = []
+    /// Least recently used first; at most `RenderService.keptFitsPerPhoto`.
+    private var entries: [(whiteBalance: CameraWhiteBalance, transform: WhiteBalanceTransform)] = []
 
-    var latest: (whiteBalance: CameraWhiteBalance, transform: WhiteBalanceTransform)? { entries.last }
+    init(asShot: WhiteBalanceSample) { self.asShot = asShot }
 
+    /// The transform last used, whatever its white balance.
+    var latest: WhiteBalanceTransform? { entries.last?.transform }
+
+    func holds(_ whiteBalance: CameraWhiteBalance) -> Bool { entries.contains { $0.whiteBalance == whiteBalance } }
+
+    /// The transform kept for `whiteBalance`, now the last used.
     mutating func transform(for whiteBalance: CameraWhiteBalance) -> WhiteBalanceTransform? {
         guard let index = entries.firstIndex(where: { $0.whiteBalance == whiteBalance }) else { return nil }
-        let entry = entries.remove(at: index)
-        entries.append(entry)
-        return entry.transform
+        entries.append(entries.remove(at: index))
+        return latest
     }
 
-    mutating func insert(_ transform: WhiteBalanceTransform, for whiteBalance: CameraWhiteBalance, limit: Int) {
-        precondition(limit > 0, "keptFitsPerPhoto must be positive")
-        if let index = entries.firstIndex(where: { $0.whiteBalance == whiteBalance }) {
-            entries.remove(at: index)
-        }
+    mutating func keep(_ transform: WhiteBalanceTransform, for whiteBalance: CameraWhiteBalance) {
+        entries.removeAll { $0.whiteBalance == whiteBalance }
         entries.append((whiteBalance, transform))
-        if entries.count > limit {
-            entries.removeFirst(entries.count - limit)
-        }
+        if entries.count > RenderService.keptFitsPerPhoto { entries.removeFirst() }
     }
 }
 
-/// Carrying a stored highlight energy map, measured as shot, to the develop's white balance (MOV-158 / MOV-197):
-/// transforms are fitted once per photo and white balance from two small develops (`WhiteBalanceTransform`), on this
-/// actor, and kept in a bounded per-photo LRU cache. The open photo's white balance drag fits nothing per step: its
-/// renders use the most recently used transform until the control rests (`clippedLightRemeasureDelay`), then one fit
-/// runs and the editor renders again.
+/// Carrying a stored highlight energy map, measured as shot, to the develop's white balance (MOV-158): the transform is
+/// fitted once per photo and white balance from two small develops (`WhiteBalanceTransform`), on this actor, and the last
+/// few used are kept. The open photo's white balance drag fits nothing per step: its renders use the transform last used
+/// until the control rests (`clippedLightRemeasureDelay`), then one fit runs and the editor renders again.
 extension RenderService {
     /// Photos whose fits are kept besides the open one: a fit holds a 256 px sample (about 0.6 MB).
     static let keptWhiteBalanceFits = 4
-    /// Distinct white-balance transforms kept per photo (each entry is a 3×3 matrix + fit diagnostics, ~120 bytes).
+    /// White balances whose transforms are kept per photo, the last used (each small: a 3×3 and its fit's diagnostics).
+    /// An engineering choice.
     static let keptFitsPerPhoto = 4
 
     /// `negative` with `map`, carried to `whiteBalance`; `pendingFit`, when a transform fitted at another white balance
@@ -47,16 +47,12 @@ extension RenderService {
     ) throws -> (negative: Negative, pendingFit: Task<Void, Never>?) {
         guard let map else { return (negative, nil) }
         guard negative.asShotWhiteBalance != nil, let whiteBalance else { return (negative.withHighlightEnergy(map), nil) }
-        if var fit = whiteBalanceFits[url], let cached = fit.transform(for: whiteBalance) {
-            whiteBalanceFits[url] = fit
-            if defersFit, queuedWhiteBalanceFit?.url == url {
-                queuedWhiteBalanceFit?.task.cancel()
-                queuedWhiteBalanceFit = nil
-            }
-            return (negative.withHighlightEnergy(map, whiteBalanceTransform: cached), nil)
+        // A fit queued for another white balance stays queued: another view of the photo may be awaiting it.
+        if let kept = whiteBalanceFits[url]?.transform(for: whiteBalance) {
+            return (negative.withHighlightEnergy(map, whiteBalanceTransform: kept), nil)
         }
         if defersFit, let latest = whiteBalanceFits[url]?.latest, openPhoto.withLock({ $0 }) == url {
-            return (negative.withHighlightEnergy(map, whiteBalanceTransform: latest.transform), queueWhiteBalanceFit(url, whiteBalance))
+            return (negative.withHighlightEnergy(map, whiteBalanceTransform: latest), queueWhiteBalanceFit(url, whiteBalance))
         }
         let transform = try fitWhiteBalanceTransform(url, whiteBalance)
         return (negative.withHighlightEnergy(map, whiteBalanceTransform: transform), nil)
@@ -73,7 +69,7 @@ extension RenderService {
         var fit = try whiteBalanceFits[url] ?? WhiteBalanceFit(asShot: decoder.whiteBalanceSample(nil))
         let transform = try WhiteBalanceTransform(from: fit.asShot, to: decoder.whiteBalanceSample(whiteBalance))
         whiteBalanceFitCount += 1
-        fit.insert(transform, for: whiteBalance, limit: Self.keptFitsPerPhoto)
+        fit.keep(transform, for: whiteBalance)
         keep(fit, for: url)
         return transform
     }
@@ -96,9 +92,8 @@ extension RenderService {
 
     private func fitQueued(_ url: URL, _ whiteBalance: CameraWhiteBalance) {
         guard !Task.isCancelled, openPhoto.withLock({ $0 }) == url else { return }
-        if whiteBalanceFits[url]?.entries.contains(where: { $0.whiteBalance == whiteBalance }) != true {
-            _ = try? fitWhiteBalanceTransform(url, whiteBalance)
-        }
+        // An export may have fitted it while the control rested.
+        if whiteBalanceFits[url]?.holds(whiteBalance) != true { _ = try? fitWhiteBalanceTransform(url, whiteBalance) }
         if queuedWhiteBalanceFit?.url == url, queuedWhiteBalanceFit?.whiteBalance == whiteBalance { queuedWhiteBalanceFit = nil }
     }
 
