@@ -132,16 +132,23 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var shape: Double
         /// Hand-tuned stand-in for the print dyes' unwanted absorptions (`FilmModel.printDyes`); each row sums to 1.
         public var dyes: simd_double3x3
+        /// A photo paper seen by reflected light, printed on instead of the film above, whose values must still be valid;
+        /// nil, or absent in the file, means the film, seen by transmitted light.
+        public var reflection: Reflection?
 
-        public init(gamma: SIMD3<Double>, minimumDensity: Double, densityRange: Double, shape: Double, dyes: simd_double3x3) {
+        public init(
+            gamma: SIMD3<Double>, minimumDensity: Double, densityRange: Double, shape: Double, dyes: simd_double3x3,
+            reflection: Reflection? = nil
+        ) {
             self.gamma = gamma
             self.minimumDensity = minimumDensity
             self.densityRange = densityRange
             self.shape = shape
             self.dyes = dyes
+            self.reflection = reflection
         }
 
-        private enum CodingKeys: String, CodingKey { case gamma, minimumDensity, densityRange, shape, dyes }
+        private enum CodingKeys: String, CodingKey { case gamma, minimumDensity, densityRange, shape, dyes, reflection }
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,6 +157,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
             densityRange = try c.decode(Double.self, forKey: .densityRange)
             shape = try c.decode(Double.self, forKey: .shape)
             dyes = try c.decodeMatrix(forKey: .dyes)
+            reflection = try c.decodeIfPresent(Reflection.self, forKey: .reflection)
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -159,6 +167,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
             try c.encode(densityRange, forKey: .densityRange)
             try c.encode(shape, forKey: .shape)
             try c.encodeMatrix(dyes, forKey: .dyes)
+            try c.encodeIfPresent(reflection, forKey: .reflection)
         }
     }
 
@@ -253,7 +262,7 @@ extension FilmStock {
 }
 
 extension KeyedDecodingContainer {
-    fileprivate func decodeMatrix(forKey key: Key) throws -> simd_double3x3 {
+    func decodeMatrix(forKey key: Key) throws -> simd_double3x3 {
         let rows = try decode([SIMD3<Double>].self, forKey: key)
         guard rows.count == 3 else {
             throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Expected 3 rows, found \(rows.count).")
@@ -263,7 +272,7 @@ extension KeyedDecodingContainer {
 }
 
 extension KeyedEncodingContainer {
-    fileprivate mutating func encodeMatrix(_ m: simd_double3x3, forKey key: Key) throws {
+    mutating func encodeMatrix(_ m: simd_double3x3, forKey key: Key) throws {
         try encode(m.rows, forKey: key)
     }
 }

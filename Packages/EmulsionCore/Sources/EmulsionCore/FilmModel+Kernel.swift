@@ -19,11 +19,13 @@ extension FilmModel {
             CIVector(toeRate, w: 0),
             CIVector(negativeShoulderExposure, w: 0),
             CIVector(shoulderRate, w: 0),
-        ] + CIVector.rows(of: toeRows) + CIVector.rows(of: shoulderRows) + [
-            CIVector(printGamma, w: printRange),
-            CIVector(x: printDmin, y: printShape, z: saturation, w: highlightChromaRetention),
-            CIVector(total, w: 0),
-        ] + CIVector.rows(of: printDyes)
+        ] + CIVector.rows(of: toeRows) + CIVector.rows(of: shoulderRows)
+            + (paper?.kernelArguments(lights: total, saturation: saturation, retention: highlightChromaRetention)
+                ?? [
+                    CIVector(printGamma, w: printRange),
+                    CIVector(x: printDmin, y: printShape, z: saturation, w: highlightChromaRetention),
+                    CIVector(total, w: 0),
+                ] + CIVector.rows(of: printDyes))
     }
 
     /// Kernel arguments for `displayToScene`: the zero-edit film, the soft ends and the rows of
@@ -38,6 +40,17 @@ extension FilmModel {
     /// The arguments the relative kernels take after `kernelArguments`: the soft ends and the
     /// calibrated printer lights the zero-edit print is made with.
     var relativeArguments: [CIVector] { [softEnds.vector, CIVector(printerLights, w: 0)] }
+}
+
+extension FilmModel.Paper {
+    /// The print's kernel arguments (`prt`, `misc`, `lights`, `d0`…`d2`) for the `<kernel>Paper` kernels.
+    fileprivate func kernelArguments(lights: SIMD3<Double>, saturation: Double, retention: Double) -> [CIVector] {
+        [
+            CIVector(slope, w: inverseShape.x),
+            CIVector(x: inverseShape.y, y: inverseShape.z, z: saturation, w: retention),
+            CIVector(lights, w: surfaceReflectance),
+        ] + CIVector.rows(of: density, w: baseReflectance)
+    }
 }
 
 extension Adjustments {

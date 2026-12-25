@@ -234,7 +234,7 @@ public struct Developer {
     public func sceneFromDisplay(_ image: CIImage) throws -> Negative {
         let args: [Any] = [image] + FilmLook.stock.displayToSceneArguments()
         return Negative(
-            image: try kernels.run(kernels.displayToScene, image.extent, args), contract: .displayReferred,
+            image: try kernels.run(kernels.printing(on: FilmLook.stock).displayToScene, image.extent, args), contract: .displayReferred,
             clipLevel: FilmLook.displayWhiteScene)
     }
 

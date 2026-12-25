@@ -463,7 +463,8 @@ The Williams–Clapper reflectance of a dyed gelatin layer on a diffuse white ba
   ln R continues in a straight line in d, so R and its slope stay continuous: solving for three dyes with
   unwanted absorptions can ask for a slightly negative amount near paper white.
 - **Engine table**: r(t) at 65 even steps of u = 1 − √(1 − t), read linearly in u. Measured: density error
-  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001.
+  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001. The engine carries the table, m and C as literals
+  (`PaperOptics`, kernel `paperReflectance`); `PaperReflectionTests` checks them against this derivation.
 
 ## PaperDyeSet
 
