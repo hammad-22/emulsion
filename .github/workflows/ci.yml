@@ -28,6 +28,9 @@ jobs:
         run: swift format lint --strict --recursive Packages Apps Tools
 
       # Compile-only for now: byte-for-byte comparison needs path-independent builds (MOV-123).
+      - name: Install the Metal compiler
+        # The xcode-27 image leaves it out.
+        run: xcodebuild -downloadComponent MetalToolchain
       - name: Kernels compile
         run: sh Tools/build-kernels.sh
 
