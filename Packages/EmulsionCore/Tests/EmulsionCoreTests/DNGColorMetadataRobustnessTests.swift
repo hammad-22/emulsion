@@ -126,7 +126,7 @@ struct DNGColorMetadataRobustnessTests {
     }
 
     /// A value of any type ImageIO's dictionaries hold, or none, with numbers that are often non-finite or extreme.
-    private static func hostileValue(using random: inout SplitMix) -> Any? {
+    private static func hostileValue(using random: inout SplitMix64) -> Any? {
         let extremes: [Double] = [.nan, .infinity, -.infinity, 1e308, -1e308, 1e-310, 0, -1, 65557, 21.5]
         func number() -> NSNumber {
             NSNumber(value: Bool.random(using: &random) ? extremes.randomElement(using: &random)! : .random(in: -4...4, using: &random))
@@ -153,7 +153,7 @@ struct DNGColorMetadataRobustnessTests {
             kCGImagePropertyDNGCalibrationIlluminant2, kCGImagePropertyDNGAnalogBalance, kCGImagePropertyDNGAsShotNeutral,
             kCGImagePropertyDNGAsShotWhiteXY, kCGImagePropertyDNGBaselineExposure,
         ]
-        var random = SplitMix(state: 0x206)
+        var random = SplitMix64(seed: 0x206)
         for trial in 0..<2000 {
             var dng = validDNG
             for key in keys where Bool.random(using: &random) {
@@ -219,7 +219,7 @@ struct DNGColorMetadataRobustnessTests {
         let file = [UInt8](Self.dualIlluminantDNG(cameraSignature: Self.signature, profileSignature: Self.signature))
         // Header, IFD and the tag values it points to all sit in the first kilobyte; the rest is pixels and padding.
         let metadataBytes = 1024
-        var random = SplitMix(state: 206)
+        var random = SplitMix64(seed: 206)
         for trial in 0..<400 {
             var bytes = file
             if trial.isMultiple(of: 4) {
