@@ -869,7 +869,7 @@ def main():
                     raise SystemExit(f"{stock['id']} {name}: unexpected image size")
                 print(f"{stock['id']}: {name}", file=sys.stderr)
                 entry, header, rows = digitize_chart(png, chart, stock["id"], name, args.overlays, args.traces)
-                rows = errata_guards.apply_and_validate_chart_output(stock["filmType"], name, chart, header, rows)
+                errata_guards.validate_chart_output(name, chart, header, rows)
                 digest = write_csv(out_dir / chart["file"], header, rows)
                 charts[name] = {"file": entry["file"], "sha256": digest} | {k: v for k, v in entry.items() if k != "file"}
         manifest = {

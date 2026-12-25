@@ -41,19 +41,6 @@ class ErrataGuardsTests(unittest.TestCase):
         curves = {"cyan": [0.02, 1.00, 0.05], "magenta": [0.01, 0.99, 0.04], "yellow": [0.02, 1.01, 0.01]}
         guards.validate_dye_normalization(curves, "peak-normalized")
 
-    def test_catches_unshifted_fujifilm_3513di_print_curves_and_accepts_unshifted_after_undo(self) -> None:
-        # Fujifilm KB-505E draws G 1.0 log H left and B 2.0 log H left of R.
-        raw_curves = {
-            "red": [(-1.0, 0.1), (0.0, 2.0), (1.0, 3.8)],
-            "green": [(-2.1, 0.1), (-1.1, 2.0), (-0.1, 3.8)],
-            "blue": [(-3.0, 0.1), (-2.0, 2.0), (-1.0, 3.8)],
-        }
-        with self.assertRaisesRegex(guards.ErrataValidationError, "spread by 2.00 log H"):
-            guards.validate_print_neutral_alignment(raw_curves)
-
-        unshifted = guards.undo_characteristic_shifts(raw_curves, {"green": 1.0, "blue": 2.0})
-        guards.validate_print_neutral_alignment(unshifted)
-
     def test_rejects_buggy_revisions_and_modern_fuji_rc_pibs(self) -> None:
         for bad_revision in ("March 2018", "Mar. 2018", "2018-03", "", "2017"):
             with self.assertRaisesRegex(guards.ErrataValidationError, "April 2019"):
@@ -67,39 +54,35 @@ class ErrataGuardsTests(unittest.TestCase):
         # Legacy AF3-212E is allowed.
         guards.validate_source_document("AF3-212E", "2000s", "spectralSensitivity")
 
-    def test_export_pipeline_hook_validates_dye_normalization_and_applies_print_shifts(self) -> None:
-        # Un-shifted 3513DI print characteristic rows are rejected by the export hook.
+    def test_refuses_fujifilm_shifted_characteristic_charts(self) -> None:
+        # KB-505E / KB-0707E draw G and B shifted from R; digitize.py can't undo that yet.
+        for document in ("KB-505E", "KB-0707E"):
+            with self.assertRaisesRegex(guards.ErrataValidationError, "shifted"):
+                guards.validate_source_document(document, "2005", "characteristic")
+        guards.validate_source_document("KB-505E", "2005", "spectralDyeDensity")
+
+    def test_print_curves_offset_in_log_h_pass_unchanged(self) -> None:
+        # Regression: 2383's R/G/B curves are about 0.3 log H apart at D = 2.0 (R 1.24, G 0.94, B 0.62),
+        # which an earlier neutral-alignment guard rejected. Print curves need not align in log H.
         header = ["log_exposure_lux_s", "red", "green", "blue"]
-        unshifted_rows = [
-            ["-3.00", "", "", "0.1000"],
-            ["-2.10", "", "0.1000", ""],
-            ["-2.00", "", "", "2.0000"],
-            ["-1.10", "", "2.0000", ""],
-            ["-1.00", "0.1000", "", "3.8000"],
-            ["-0.10", "", "3.8000", ""],
-            ["0.00", "2.0000", "", ""],
-            ["1.00", "3.8000", "", ""],
+        rows = [
+            ["0.30", "", "", "1.0000"],
+            ["0.60", "", "1.0000", "2.0000"],
+            ["0.95", "1.0000", "2.0000", "3.0000"],
+            ["1.25", "2.0000", "3.0000", ""],
+            ["1.50", "3.0000", "", ""],
         ]
-        with self.assertRaisesRegex(guards.ErrataValidationError, "spread by 2.00 log H"):
-            guards.apply_and_validate_chart_output("printFilm", "characteristic", {}, header, unshifted_rows)
+        snapshot = [list(r) for r in rows]
+        guards.validate_chart_output("characteristic", {}, header, rows)
+        self.assertEqual(rows, snapshot)
 
-        # Configuring xShiftsLogH undoes the shift and passes neutral alignment.
-        shifted_rows = guards.apply_and_validate_chart_output(
-            "printFilm",
-            "characteristic",
-            {"xShiftsLogH": {"green": 1.0, "blue": 2.0}, "xDecimals": 2},
-            header,
-            unshifted_rows,
-        )
-        self.assertTrue(any(r[0] == "0.00" and r[1] == "2.0000" and r[3] == "2.0000" for r in shifted_rows))
-
-        # Contradictory peak-normalized dye declaration is rejected by the export hook.
+    def test_export_hook_validates_declared_dye_normalization(self) -> None:
         dye_header = ["wavelength_nm", "cyan", "magenta", "yellow"]
         dye_rows = [["450", "0.0500", "0.0400", "0.8100"], ["550", "0.1000", "0.8900", "0.0200"], ["650", "1.0900", "0.0800", "0.0100"]]
         with self.assertRaisesRegex(guards.ErrataValidationError, "peak-normalized"):
-            guards.apply_and_validate_chart_output(
-                "printFilm", "spectralDyeDensity", {"dyeNormalization": "peak-normalized"}, dye_header, dye_rows
-            )
+            guards.validate_chart_output("spectralDyeDensity", {"dyeNormalization": "peak-normalized"}, dye_header, dye_rows)
+        guards.validate_chart_output("spectralDyeDensity", {"dyeNormalization": "visual-neutral"}, dye_header, dye_rows)
+        guards.validate_chart_output("spectralDyeDensity", {}, dye_header, dye_rows)
 
     def test_digitize_isolated_mode_does_not_fail_on_errata_guards_import(self) -> None:
         digitize_path = pathlib.Path(__file__).with_name("digitize.py")

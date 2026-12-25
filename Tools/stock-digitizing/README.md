@@ -97,7 +97,7 @@ from `docs/STOCK-DATA.md`:
 6. **`F-4017` (Tri-X 400, p. 7) & `F-4001` (T-Max P3200, Mar 2018):** Tri-X SS legend swaps `D=0.3` and `D=1.0` (inference); Mar 2018 `F-4001` pasted T-Max 100's MTF & SS (rejected by `validate_source_document`; use Apr 2019).
 7. **`E-4071` (Endura Premier Metallic) & `E-4000` (Ektachrome E100):** `E-4071` swaps SS & Dye chart titles; `E-4000` copied 2005 E100GX `F009_0524AC`.
 8. **Fujifilm 2018–2026 Crystal Archive RC PIBs (`AF3-0198E6`, `AF3-0252E7`, `AF3-0250U2`, `AF3-0212E3`/`E5`):** Colored SS chart uses a `0–1` relative axis of uncertain linear/log scale (rejected by `validate_source_document`; use legacy `AF3-198E`, `AF3-212E`, or `AF3-0172E7`).
-9. **Fujifilm `KB-505E` / `KB-0707E` (ETERNA-CP 3513DI):** Deliberately shifts G `-1.0 log H` and B `-2.0 log H` from R (undo with `undo_characteristic_shifts` and verify with `validate_print_neutral_alignment`); sharpness plot is rectangular-wave CTF, not sinusoidal MTF.
+9. **Fujifilm `KB-505E` / `KB-0707E` (ETERNA-CP 3513DI):** Deliberately shifts G `-1.0 log H` and B `-2.0 log H` from R to avoid overlapping. `digitize.py` doesn't undo chart shifts yet (the CSV, the manifest's spans and the overlay would all need the same offset), so `validate_source_document` refuses these characteristic charts. A print film's R/G/B curves aren't aligned in log H anyway (2383's are about 0.3 log H apart at D = 2.0), so alignment can't stand in for a shift check. The sharpness plot is a square-wave CTF, not a sinusoidal MTF.
 
 ## Limits
 

@@ -90,13 +90,16 @@ KNOWN_ERRATA: tuple[DatasheetErratum, ...] = (
         documents=("KB-505E", "KB-0707E"),
         chart_kind="characteristic,mtf",
         summary="ETERNA-CP 3513DI char shifts G left 1.0 log H and B left 2.0 log H from R; sharpness plot is square-wave CTF, not MTF.",
-        mitigation="Undo shifts (+1.0 G, +2.0 B) and verify neutral alignment at D = 2.0; do not treat CTF as sinusoidal MTF.",
+        mitigation="Refuse the characteristic chart until digitize.py can undo the shift; do not treat CTF as sinusoidal MTF.",
     ),
 )
 
 BLOCKED_MODERN_FUJI_RC_PIBS: frozenset[str] = frozenset(
     {"AF3-0198E6", "AF3-0252E7", "AF3-0250U2", "AF3-0212E3", "AF3-0212E5"}
 )
+
+# Characteristic charts whose G and B curves are drawn offset from R on purpose (captioned).
+SHIFTED_CHARACTERISTIC_DOCUMENTS: frozenset[str] = frozenset({"KB-505E", "KB-0707E"})
 
 
 def validate_axis_ticks(
@@ -169,56 +172,6 @@ def validate_dye_normalization(
             )
 
 
-def undo_characteristic_shifts(
-    curves: Mapping[str, Sequence[tuple[float, float]]],
-    shifts_log_h: Mapping[str, float],
-) -> dict[str, list[tuple[float, float]]]:
-    """Add per-channel horizontal log-H offsets to undo deliberate chart shifts (e.g. Fujifilm KB-505E G +1.0, B +2.0)."""
-    out: dict[str, list[tuple[float, float]]] = {}
-    for channel, points in curves.items():
-        shift = float(shifts_log_h.get(channel, 0.0))
-        out[channel] = [(x + shift, y) for x, y in points]
-    return out
-
-
-def _log_h_at_density(points: Sequence[tuple[float, float]], target_density: float) -> float | None:
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        if (y0 <= target_density <= y1) or (y1 <= target_density <= y0):
-            if y1 == y0:
-                return 0.5 * (x0 + x1)
-            t = (target_density - y0) / (y1 - y0)
-            return x0 + t * (x1 - x0)
-    return None
-
-
-def validate_print_neutral_alignment(
-    curves: Mapping[str, Sequence[tuple[float, float]]],
-    reference_density: float = 2.0,
-    max_spread_log_h: float = 0.35,
-) -> None:
-    """Verify that a gray-balanced print film's R/G/B curves align in log H at mid-high density.
-
-    Catches un-shifted Fujifilm ETERNA-CP 3513DI (KB-505E / KB-0707E) curves where G is drawn
-    1.0 log H left of R and B is drawn 2.0 log H left of R.
-    """
-    positions: dict[str, float] = {}
-    for channel in ("red", "green", "blue"):
-        if channel not in curves:
-            raise ErrataValidationError(f"print neutral alignment requires channel {channel!r}.")
-        pos = _log_h_at_density(curves[channel], reference_density)
-        if pos is None:
-            raise ErrataValidationError(f"channel {channel!r} does not cross D = {reference_density}.")
-        positions[channel] = pos
-
-    spread = max(positions.values()) - min(positions.values())
-    if spread > max_spread_log_h:
-        formatted = ", ".join(f"{k}={v:.2f}" for k, v in positions.items())
-        raise ErrataValidationError(
-            f"print characteristic curves are spread by {spread:.2f} log H at D = {reference_density} "
-            f"({formatted}; max {max_spread_log_h:.2f}). Did you forget to undo a deliberate G/B shift?"
-        )
-
-
 def validate_source_document(document: str, revision: str, chart_kind: str) -> None:
     """Reject known buggy datasheet revisions or non-quantitative charts before digitizing."""
     doc_norm = document.strip().upper()
@@ -232,6 +185,13 @@ def validate_source_document(document: str, revision: str, chart_kind: str) -> N
                 "earlier revisions such as March 2018 pasted T-Max 100's MTF and Spectral Sensitivity."
             )
 
+    if chart_kind == "characteristic" and doc_norm in SHIFTED_CHARACTERISTIC_DOCUMENTS:
+        raise ErrataValidationError(
+            f"Fujifilm {document} draws the G and B characteristic curves shifted in log H from R to avoid "
+            "overlapping; digitize.py does not undo chart shifts (the CSV, manifest spans and overlay would all "
+            "need the same offset), so this chart can't be traced yet."
+        )
+
     if chart_kind == "spectralSensitivity" and doc_norm in BLOCKED_MODERN_FUJI_RC_PIBS:
         raise ErrataValidationError(
             f"Fujifilm {document} plots Spectral Sensitivity on an uncertain 0–1 relative scale; "
@@ -239,58 +199,24 @@ def validate_source_document(document: str, revision: str, chart_kind: str) -> N
         )
 
 
-def _rows_to_curve_points(
-    header: Sequence[str], rows: Sequence[Sequence[str]]
-) -> dict[str, list[tuple[float, float]]]:
-    curves: dict[str, list[tuple[float, float]]] = {name: [] for name in header[1:]}
-    for row in rows:
-        x = float(row[0])
-        for name, cell in zip(header[1:], row[1:]):
-            if cell != "":
-                curves[name].append((x, float(cell)))
-    return curves
-
-
-def apply_and_validate_chart_output(
-    film_type: str,
+def validate_chart_output(
     chart_kind: str,
     chart_cfg: Mapping[str, object],
     header: Sequence[str],
     rows: Sequence[Sequence[str]],
-) -> list[list[str]]:
-    """Apply configured horizontal shifts and run curve-level errata guards before writing CSVs."""
-    curves = _rows_to_curve_points(header, rows)
-    out_rows = [list(r) for r in rows]
-
-    raw_shifts = chart_cfg.get("xShiftsLogH")
-    if isinstance(raw_shifts, Mapping) and raw_shifts:
-        shifts = {str(k): float(v) for k, v in raw_shifts.items()}
-        curves = undo_characteristic_shifts(curves, shifts)
-        # Re-merge shifted (x, y) columns onto the sorted union of x grid points.
-        decimals = int(chart_cfg.get("xDecimals", 2))
-        by_x: dict[float, dict[str, float]] = {}
-        for name, pts in curves.items():
-            for x, y in pts:
-                key = round(x, decimals)
-                by_x.setdefault(key, {})[name] = y
-        out_rows = []
-        for x_key in sorted(by_x):
-            x_text = f"{x_key:.{decimals}f}"
-            row = [x_text]
-            for name in header[1:]:
-                val = by_x[x_key].get(name)
-                row.append("" if val is None else f"{val:.4f}")
-            out_rows.append(row)
-
-    if chart_kind == "spectralDyeDensity":
-        declared = chart_cfg.get("dyeNormalization")
-        if isinstance(declared, str):
-            validate_dye_normalization({k: [y for _, y in pts] for k, pts in curves.items()}, declared)
-
-    if film_type == "printFilm" and chart_kind == "characteristic":
-        validate_print_neutral_alignment(curves)
-
-    return out_rows
+) -> None:
+    """Run curve-level errata guards on a traced chart before its CSV is written. Never changes the rows."""
+    if chart_kind != "spectralDyeDensity":
+        return
+    declared = chart_cfg.get("dyeNormalization")
+    if not isinstance(declared, str):
+        return
+    curves: dict[str, list[float]] = {name: [] for name in header[1:]}
+    for row in rows:
+        for name, cell in zip(header[1:], row[1:]):
+            if cell != "":
+                curves[name].append(float(cell))
+    validate_dye_normalization(curves, declared)
 
 
 def validate_charts_config(config_path: pathlib.Path | str) -> list[str]:
