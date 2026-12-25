@@ -2,6 +2,9 @@ import XCTest
 
 /// The film backing beside Halation (MOV-143): removed, Halation at 100, then put back.
 final class BackingUITests: XCTestCase {
+    /// The sample with lamps, last by file name.
+    private static let streetLights = 2
+
     @MainActor
     func testRemovingAndRestoringTheBacking() throws {
         let app = try XCUIApplication.launchSampleLibrary()
@@ -42,10 +45,10 @@ final class BackingUITests: XCTestCase {
         choose("No Backing", in: app)
     }
 
-    /// Opens the first photo's Halation ruler, checking the backing appears only with it.
+    /// Opens the street lights' Halation ruler, checking the backing appears only with it.
     @MainActor
     private func openHalation(in app: XCUIApplication) -> XCUIElement {
-        app.openFirstPhoto()
+        app.openPhoto(at: Self.streetLights)
         let ruler = app.otherElements.matching(identifier: AccessibilityID.adjustmentRuler)
             .matching(NSPredicate(format: "label == 'Halation'")).firstMatch
         // Unfolded, the adjustments show without the button.

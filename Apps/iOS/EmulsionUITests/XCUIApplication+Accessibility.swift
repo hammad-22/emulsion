@@ -43,9 +43,13 @@ extension XCUIApplication {
     }
 
     @MainActor
-    func openFirstPhoto() {
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10))
-        photos.firstMatch.tap()
+    func openFirstPhoto() { openPhoto(at: 0) }
+
+    @MainActor
+    func openPhoto(at index: Int) {
+        let photo = photos.element(boundBy: index)
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        photo.tap()
         let editPhoto = buttons["Edit Photo"]
         if editPhoto.waitForExistence(timeout: 2) { editPhoto.tap() }
         XCTAssertTrue(buttons["Looks"].waitForExistence(timeout: 5))
