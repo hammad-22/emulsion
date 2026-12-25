@@ -19,8 +19,8 @@ public final class AppSettings {
     private enum Key {
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
         static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
-        static let captureFormat = "captureFormat", includeLocationOnExport = "includeLocationOnExport"
-        static let capturesToSave = "capturesToSave"
+        static let captureFormat = "captureFormat", showsOuterDisplayPreview = "showsOuterDisplayPreview"
+        static let includeLocationOnExport = "includeLocationOnExport", capturesToSave = "capturesToSave"
     }
 
     /// Captures are also added to Photos (`CaptureAutoSaver`). Turn it on with `turnOnAutoSave()`, which asks for access.
@@ -28,6 +28,10 @@ public final class AppSettings {
     public var format: Renderer.ExportFormat { didSet { defaults.set(format.rawValue, forKey: Key.format) } }
     public var resolution: Resolution { didSet { defaults.set(resolution.rawValue, forKey: Key.resolution) } }
     public var captureFormat: CaptureFormatChoice { didSet { defaults.set(captureFormat.rawValue, forKey: Key.captureFormat) } }
+    /// The viewfinder and shutter on an open iPhone Duo's outer display, for the person being photographed.
+    public var showsOuterDisplayPreview: Bool {
+        didSet { defaults.set(showsOuterDisplayPreview, forKey: Key.showsOuterDisplayPreview) }
+    }
     /// Whether exported photos include the original file's GPS location (MOV-91); off by default (MOV-126).
     public var includeLocationOnExport: Bool {
         didSet { defaults.set(includeLocationOnExport, forKey: Key.includeLocationOnExport) }
@@ -68,6 +72,7 @@ public final class AppSettings {
         format = Renderer.ExportFormat(rawValue: defaults.string(forKey: Key.format) ?? "") ?? .heic
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic
+        showsOuterDisplayPreview = defaults.object(forKey: Key.showsOuterDisplayPreview) as? Bool ?? true
         includeLocationOnExport = defaults.bool(forKey: Key.includeLocationOnExport)
         recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
         renderService.rendersMeasuredHighlights = rendersMeasuredHighlights

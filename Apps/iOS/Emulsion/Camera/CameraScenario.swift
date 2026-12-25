@@ -7,6 +7,11 @@ import Foundation
         case denied, restricted, failed
         case inUse = "in-use"
         case multitasking, overheated, critical
+        /// An open iPhone Duo: turned around with the app on its outer display, or showing the outer-display preview.
+        case turnedAround = "turned-around"
+        case outerDisplay = "outer-display"
+        /// A Pro iPhone's five zoom stops.
+        case nativeZoom = "native-zoom"
 
         static var launched: CameraScenario? {
             UserDefaults.standard.string(forKey: LaunchArgument.cameraScenario).flatMap(CameraScenario.init)
@@ -16,7 +21,7 @@ import Foundation
 
         func makeSource() -> MockCameraSource {
             if let startError { return MockCameraSource(failingStartWith: startError) }
-            let source = MockCameraSource()
+            let source = self == .nativeZoom ? MockCameraSource.withNativeZoom() : MockCameraSource()
             if let event {
                 Task {
                     try? await Task.sleep(for: Self.eventDelay)
@@ -25,6 +30,8 @@ import Foundation
             }
             return source
         }
+
+        var directions: CameraDirections? { self == .turnedAround ? MockCameraSource.turnedAround : nil }
 
         private var startError: CameraError? {
             switch self {
