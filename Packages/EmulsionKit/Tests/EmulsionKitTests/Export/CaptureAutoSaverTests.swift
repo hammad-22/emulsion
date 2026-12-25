@@ -173,6 +173,11 @@ struct CaptureAutoSaverTests {
         #expect(await album.added.isEmpty)
 
         library.store.close(photo)
+        library.store.open(photo)
+        try await Task.sleep(for: .seconds(1))
+        #expect(await album.added.isEmpty, "opened again at once")
+
+        library.store.close(photo)
         await saver.work?.value
         #expect(await album.added.count == 1)
     }

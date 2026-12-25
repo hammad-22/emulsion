@@ -68,7 +68,8 @@ public final class CaptureAutoSaver {
             while !isPaused, !settings.capturesToSave.isEmpty {
                 try? await Task.sleep(for: headStart)
                 await untilNoPhotoIsOpen()
-                guard !isPaused, !settings.capturesToSave.isEmpty else { continue }
+                // Another photo can open before the wait's end arrives here.
+                guard !isPaused, store.openPhoto == nil, !settings.capturesToSave.isEmpty else { continue }
                 await save(settings.capturesToSave.removeFirst())
             }
             work = nil
