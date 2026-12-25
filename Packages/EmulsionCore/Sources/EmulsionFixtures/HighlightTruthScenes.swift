@@ -94,6 +94,19 @@ public enum HighlightTruthScenes {
         return canvas.scene("adjacentLamps", regions: [dim, bright])
     }
 
+    /// Two lamps whose bulbs no 10-stop frame holds (12 stops over the clip), in warm glass 3 stops over it: a globe
+    /// wider than halation's reach (0.5 mm on the film) around its bulb, and a compact lamp; and a window 2 stops over the
+    /// clip. On dark ground.
+    public static func nightSaturatedLamps() -> Scene {
+        var canvas = Canvas(ground: nightGround)
+        let globe = canvas.disc(center: (130, 180), radius: 20, light: warm * level(clipStops + 3), name: "globe r20 +6.5")
+        canvas.disc(center: (130, 180), radius: 3, light: warm * level(clipStops + 12), name: "")
+        let lamp = canvas.disc(center: (250, 180), radius: 4, light: warm * level(clipStops + 3), name: "lamp r4 +6.5")
+        canvas.disc(center: (250, 180), radius: 1, light: warm * level(clipStops + 12), name: "")
+        let window = canvas.rectangle(x: 360..<420, y: 130..<220, light: warm * level(clipStops + 2), name: "window 60x90 +5.5")
+        return canvas.scene("nightSaturatedLamps", regions: [lamp, globe, window])
+    }
+
     /// A shaded lantern at +5.5 stops on dark ground.
     public static func nightLantern(radius: Int = 14) -> Scene {
         var canvas = Canvas(ground: nightGround)

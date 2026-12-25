@@ -64,7 +64,7 @@ public enum FitTool {
             let local = try requiredStandards(options.shared.standards)
             return (try negative(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .dyes(let options):
-            let local = try requiredStandards(options.standards)
+            let local = try requiredStandards(options.shared.standards)
             return (try dyes(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .paper(let options):
             let local = try requiredStandards(options.shared.standards)
@@ -169,7 +169,8 @@ public enum FitTool {
                 }
             } else {
                 let reason =
-                    filmType == .reflectionPaper ? "reflection paper, see emulsion-fit paper" : "no dye and neutral spectra to compare"
+                    filmType == .reflectionPaper
+                    ? "reflection paper, see emulsion-fit paper" : "no separate dye spectra to compare with the neutral"
                 dyeRows.append("\(id): \(reason)")
             }
         }
@@ -216,16 +217,20 @@ public enum FitTool {
             + "The report and plot table contain traced samples: keep them out of the repository.\n"
     }
 
-    private static func dyes(_ options: FitCommand.StockOptions, in directory: URL, referenceData: URL, standards: URL) throws -> String {
+    private static func dyes(_ options: FitCommand.DyesOptions, in directory: URL, referenceData: URL, standards: URL) throws -> String {
         let standards = try StandardsTables.load(from: standards)
-        let stock = try DigitizedStock.load(id: options.stock, from: directory, referenceData: referenceData)
-        let report = try NegativeDyeSetReport.making(stock, standards: standards, tool: toolName)
+        let stock = try DigitizedStock.load(id: options.shared.stock, from: directory, referenceData: referenceData)
+        let prior = try options.priorStock.map { id in
+            try CompositeDyeReconstruction.DyePrior(stock: DigitizedStock.load(id: id, from: directory, referenceData: referenceData))
+        }
+        let report = try NegativeDyeSetReport.making(
+            stock, standards: standards, tool: toolName, dyePrior: prior, maxWavelengthShiftNm: options.maxWavelengthShiftNm)
         let summary = NegativeDyeSetSummary.text(report)
-        try createDirectory(options.out)
-        try write(report.reportJSON(), to: options.out.appending(path: "\(stock.id).dye-set.json"))
-        try write(Data(summary.utf8), to: options.out.appending(path: "\(stock.id).dye-set.md"))
-        try write(Data(report.neutralScaleTable().utf8), to: options.out.appending(path: "\(stock.id).neutral-scale.csv"))
-        return summary + "\nWrote \(stock.id).dye-set.json, .dye-set.md, .neutral-scale.csv to \(options.out.path)\n"
+        try createDirectory(options.shared.out)
+        try write(report.reportJSON(), to: options.shared.out.appending(path: "\(stock.id).dye-set.json"))
+        try write(Data(summary.utf8), to: options.shared.out.appending(path: "\(stock.id).dye-set.md"))
+        try write(Data(report.neutralScaleTable().utf8), to: options.shared.out.appending(path: "\(stock.id).neutral-scale.csv"))
+        return summary + "\nWrote \(stock.id).dye-set.json, .dye-set.md, .neutral-scale.csv to \(options.shared.out.path)\n"
     }
 
     private static func paper(_ options: FitCommand.PaperOptions, in directory: URL, referenceData: URL, standards: URL) throws

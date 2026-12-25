@@ -156,7 +156,8 @@ struct DyeSetTests {
             stock: NegativeFitReport.targetStock, out: URL(filePath: "/tmp/unused", directoryHint: .isDirectory))
         let home = FitCommandTests.home
         #expect(throws: CommandLineError.noReferenceData(FitCommandTests.missingData)) {
-            try FitTool.perform(.dyes(options), environment: FitCommandTests.missingData, standardsEnvironment: nil, home: home)
+            try FitTool.perform(
+                .dyes(.init(shared: options)), environment: FitCommandTests.missingData, standardsEnvironment: nil, home: home)
         }
         let data = FileManager.default.temporaryDirectory.appending(
             path: "emulsion-tracings-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -165,7 +166,7 @@ struct DyeSetTests {
         let sibling = data.deletingLastPathComponent().appending(path: StandardsTables.siblingFolderName, directoryHint: .isDirectory)
         try #require(!sibling.isExistingDirectory)
         #expect(throws: CommandLineError.noStandardsDirectory(sibling.path)) {
-            try FitTool.perform(.dyes(options), environment: data.path, standardsEnvironment: nil, home: home)
+            try FitTool.perform(.dyes(.init(shared: options)), environment: data.path, standardsEnvironment: nil, home: home)
         }
     }
 
