@@ -8,7 +8,7 @@ enum StockDataAudit {
     static let rangeRounding = 0.0005
 
     static func findings(for stock: DigitizedStock) -> [String] {
-        stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + falling(stock.characteristic)
+        stock.charts.flatMap { offGrid($0) + outsideTracedRange($0) } + reversals(stock.characteristic, filmType: stock.manifest.filmType)
     }
 
     static func offGrid(_ chart: DigitizedChart) -> [String] {
@@ -30,16 +30,20 @@ enum StockDataAudit {
         }
     }
 
-    static func falling(_ chart: DigitizedChart) -> [String] {
+    /// Slides lose density with exposure; everything else gains it.
+    static func reversals(_ chart: DigitizedChart, filmType: StockManifest.FilmType) -> [String] {
         let tolerance = tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit
+        let falls = filmType == .slideFilm
         return chart.curves.flatMap { curve in
-            var peak = -Double.infinity
+            var extreme = falls ? Double.infinity : -Double.infinity
             var findings: [String] = []
             for (x, y) in zip(curve.x, curve.y) {
-                if y < peak - tolerance {
-                    findings.append("\(chart.file): \(curve.name) falls to \(y) at \(x), below its earlier \(peak).")
+                if falls ? y > extreme + tolerance : y < extreme - tolerance {
+                    findings.append(
+                        "\(chart.file): \(curve.name) \(falls ? "rises" : "falls") to \(y) at \(x), "
+                            + "\(falls ? "above" : "below") its earlier \(extreme).")
                 }
-                peak = max(peak, y)
+                extreme = falls ? min(extreme, y) : max(extreme, y)
             }
             return findings
         }

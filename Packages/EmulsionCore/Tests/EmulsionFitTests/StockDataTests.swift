@@ -81,8 +81,9 @@ struct StockDataTests {
     }
 
     @Test(.enabled(if: referenceDataAvailable), arguments: presentStocks)
-    func characteristicCurvesNeverFallBeyondTracingTolerance(_ id: String) throws {
-        #expect(try StockDataAudit.falling(Self.load(id).characteristic) == [])
+    func characteristicCurvesNeverReverseBeyondTracingTolerance(_ id: String) throws {
+        let stock = try Self.load(id)
+        #expect(StockDataAudit.reversals(stock.characteristic, filmType: stock.manifest.filmType) == [])
     }
 
     @Test(.enabled(if: referenceDataAvailable), arguments: presentStocks)

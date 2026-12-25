@@ -32,7 +32,7 @@ in the manifests is of the PNG written by poppler 26.08.0; another poppler may e
 writes each chart at 3x with the traced centreline (curve colour = measured, orange =
 interpolated) and the resampled grid values (circles); look at them after any config change.
 `--traces` writes the raw per-pixel traces. `--only <stock id>` limits a run to one stock. Each stock in `charts.json` states its `filmType`
-(`cameraNegative` or `printFilm`), copied to the manifest with each chart's `gridStep`.
+(`cameraNegative`, `printFilm`, `reflectionPaper` or `slideFilm`), copied to the manifest with each chart's `gridStep`.
 
 ## Cross-check and proof plots
 
