@@ -80,28 +80,18 @@ public final class Renderer: @unchecked Sendable {
     func exposedFilm(_ negative: Negative, _ a: Adjustments, tuning: HalationTuning = .approved) throws -> (
         exposure: Exposure, glow: CIImage?
     ) {
-        // A measured map gives the film the true light and replaces the estimate, which then only raises the map's lower
-        // bounds (MOV-158). The estimate reads a preview's attached clipped highlights, else the clipped scene's own
-        // (never the leak's).
         let measured = try measuredHighlights(of: negative, a)
-        let exposure = try exposure(of: negative, measured: measured, a)
-        var estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?
-        if a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
-            let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
-        {
-            let highlights =
-                try negative.clippedHighlights
-                ?? kernels.clippedHighlights(
-                    of: measured?.clippedScene ?? negative.image, clipLevel: clipLevel, light: measured?.light)
-            estimate = (energy, highlights)
+        var exposure = try exposure(of: negative, measured: measured, a)
+        // Core Image keeps a computed scene (a leak, true light) in half float when the film and the glow both read it,
+        // but computes it in float for the film alone. An intermediate keeps a render with a kept glow bit-identical.
+        if a.halation > 0, negative.glowCache != nil, exposure.light !== negative.image {
+            exposure.light = exposure.light.insertingIntermediate(cache: true)
         }
         // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
         // (`Kernels.printGrain`).
         let glow =
             a.halation > 0
-            ? try kernels.halationGlow(
-                of: exposure.light, model: a.model, saturation: a.printSaturation, estimate: estimate, measured: measured,
-                tuning: tuning) : nil
+            ? try halationGlow(negative, scene: exposure.light, measured: measured, a, tuning: tuning) : nil
         return (exposure, glow)
     }
 
@@ -158,13 +148,14 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// Renders the negative into a half-float buffer once, so edits never re-run the develop (a RAW develop already is
-    /// one, MOV-147); its clipped highlights read that buffer lazily.
+    /// one, MOV-147); its clipped highlights read that buffer lazily. Edits of the result share its halation glow
+    /// (`HalationGlowCache`).
     public func materialize(_ negative: Negative) throws -> Negative {
         let buffered = negative.image.pixelBuffer.map { CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_64RGBAHalf } ?? false
         if buffered, negative.clippedHighlights != nil { return negative }
         let image = buffered ? negative.image : try materialized(negative.image)
-        guard let clipLevel = negative.clipLevel, clipLevel > 0 else { return negative.with(image: image, clippedHighlights: nil) }
-        return negative.with(image: image, clippedHighlights: try kernels.clippedHighlights(of: image, clipLevel: clipLevel))
+        let highlights = try negative.clipLevel.flatMap { $0 > 0 ? try kernels.clippedHighlights(of: image, clipLevel: $0) : nil }
+        return negative.with(image: image, clippedHighlights: highlights, glowCache: HalationGlowCache())
     }
 
     /// `developed` fitted within `longestEdge` and materialized, with `clippedLight` attached if given (ENGINE.md).
@@ -188,7 +179,7 @@ public final class Renderer: @unchecked Sendable {
             highlights.surround = try kernels.surround(
                 of: highlights.light, scene: preview.image, clipLevel: clipLevel, keep: materialized)
         }
-        return preview.with(image: preview.image, clippedHighlights: highlights)
+        return preview.with(image: preview.image, clippedHighlights: highlights, glowCache: HalationGlowCache())
     }
 
     /// The clipped light, kept at most `ClippedLight.longEdge` long, and surround of a full-size develop; nil without a clip level.
