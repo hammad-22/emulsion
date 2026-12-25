@@ -19,11 +19,6 @@ struct CameraScreen: View {
                     .accessibilityHidden(showsLibrary)
             }
         }
-        // Presenting from here while the library covers the camera would dismiss the cover. The camera's own alert goes
-        // first: a second one at once might never show, leaving its error set and the hardware shutter off.
-        .background {
-            if !showsLibrary && model?.error == nil { Color.clear.libraryErrorAlert(store) }
-        }
         .environment(\.colorScheme, .dark)
         .tint(.white)
         #if LAB

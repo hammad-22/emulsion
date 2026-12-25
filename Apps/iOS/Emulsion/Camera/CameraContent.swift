@@ -5,7 +5,7 @@ import EmulsionUI
 import SwiftUI
 
 struct CameraContent: View {
-    @Bindable var model: CameraModel
+    let model: CameraModel
     @Binding var showsLibrary: Bool
     let transition: Namespace.ID
 
@@ -56,7 +56,7 @@ struct CameraContent: View {
             if event.phase == .ended { Task { await model.pressHardwareShutter() } }
         }
         .sensoryFeedback(.impact(flexibility: .rigid), trigger: model.captureCount)
-        .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
+        .modifier(CameraAlerts(model: model, store: store, showsLibrary: showsLibrary))
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -125,7 +125,6 @@ struct CameraContent: View {
 
     private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
 
-    // The library's save errors show as an alert over the camera (`CameraScreen`).
     private var usesHardwareShutter: Bool { model.handlesHardwareShutter && store.lastError == nil && !showsLibrary }
 
     // The cover display's side safe area belongs to the system status and camera area.
@@ -133,4 +132,30 @@ struct CameraContent: View {
 
     private var isWide: Bool { horizontalSizeClass == .regular || verticalSizeClass == .compact }
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
+}
+
+/// The camera's and the library's errors, one at a time: iOS drops an alert asked for while another shows, which would leave
+/// its error set and the hardware shutter off.
+private struct CameraAlerts: ViewModifier {
+    let model: CameraModel
+    let store: PhotoStore
+    let showsLibrary: Bool
+    @State private var shownError: CameraError?
+
+    func body(content: Content) -> some View {
+        content
+            .alert(Text(shownError?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $shownError)) {}
+            .onChange(of: nextError, initial: true) { _, error in
+                if let error { shownError = error }
+            }
+            .onChange(of: shownError) { _, error in
+                if error == nil { model.error = nil }
+            }
+            .background {
+                // Presenting from here while the library covers the camera would dismiss the cover.
+                if !showsLibrary && shownError == nil { Color.clear.libraryErrorAlert(store) }
+            }
+    }
+
+    private var nextError: CameraError? { store.lastError == nil ? model.error : nil }
 }
