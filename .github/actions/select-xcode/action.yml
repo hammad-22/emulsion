@@ -1,0 +1,14 @@
+name: Select newest Xcode
+description: Points DEVELOPER_DIR at the newest installed Xcode and prints the toolchain versions.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+        echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+        echo "Using $XCODE"
+    - shell: bash
+      run: |
+        xcodebuild -version
+        swift --version
