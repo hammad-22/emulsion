@@ -22,9 +22,11 @@ extension XCUIApplication {
         return exposure
     }
 
+    /// `menuTitle` is the control's title in Duo's menu when it isn't its accessibility label, which menu items ignore;
+    /// the first match is chosen.
     @MainActor
     @discardableResult
-    func selectRuler(_ name: String, in group: String) -> XCUIElement {
+    func selectRuler(_ name: String, in group: String, menuTitle: String? = nil) -> XCUIElement {
         let ruler = ruler(name)
         if ruler.exists { return ruler }
         let picksGroup = adjustmentPicker.label == "Adjustment group"
@@ -32,7 +34,7 @@ extension XCUIApplication {
             adjustmentPicker.tap()
             if picksGroup { buttons[group].firstMatch.tap() }
         }
-        buttons[name].firstMatch.tap()
+        buttons[picksGroup ? name : menuTitle ?? name].firstMatch.tap()
         XCTAssertTrue(ruler.waitForExistence(timeout: 5), "\(group) offers \(name)")
         return ruler
     }

@@ -35,7 +35,6 @@ public struct VerticalAdjustmentPanel: View {
                                 let title = option.title(for: adjustments.process)
                                 if option.id == control.id { Label(title, systemImage: "checkmark") } else { Text(title) }
                             }
-                            .accessibilityLabel(option.accessibilityLabel(for: adjustments.process))
                         }
                     }
                 }

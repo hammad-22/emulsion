@@ -40,7 +40,7 @@ final class WhiteBalanceUITests: XCTestCase {
         XCTAssertEqual(temperature.value as? String, asShot, "A double tap returns the ruler to as shot")
         XCTAssertFalse(reset.isEnabled, "Back at as shot the photo is unedited")
 
-        let tint = app.selectRuler("White Balance Tint", in: "White Balance")
+        let tint = app.selectRuler("White Balance Tint", in: "White Balance", menuTitle: "Tint")
         tint.scrub(bySteps: 12)
         XCTAssertTrue(reset.isEnabled)
         sleep(2)
