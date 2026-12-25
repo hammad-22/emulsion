@@ -46,6 +46,37 @@ final class LibraryToEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testContactSheetNumbersFramesSelectsAcrossThemAndSurvivesRelaunch() throws {
+        let app = try launchSampleLibrary()
+        let toggle = app.buttons["Contact Sheet"]
+        defer {
+            if toggle.value as? String == "1" { toggle.tap() }
+            removeSamples(app)
+        }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Everyday · 3 frames'")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5), "The samples are one roll, named by its look")
+        XCTAssertEqual((0..<3).map { app.photos.element(boundBy: $0).value as? String }, ["Frame 1", "Frame 2", "Frame 3"])
+        sleep(2)
+        keepScreenshot(app, named: "Contact sheet")
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion, .textClipped])
+
+        app.buttons["Select"].tap()
+        app.photos.firstMatch.press(forDuration: 0.05, thenDragTo: app.photos.element(boundBy: 2))
+        XCTAssertTrue(app.navigationBars["3 Selected"].waitForExistence(timeout: 3), "A drag selects frames in roll order")
+        app.buttons["Done"].tap()
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(header.waitForExistence(timeout: 10), "The library reopens as it was left")
+        app.openFirstPhoto()
+        app.buttons["BackButton"].tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testEmptyLibraryContrast() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
         try app.audit(.contrast)
