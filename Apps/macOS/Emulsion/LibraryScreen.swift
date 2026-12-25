@@ -23,6 +23,7 @@ struct LibraryScreen: View {
     @State private var failure: String?
     @State private var inspector = true
     @State private var strip = true
+    @State private var scopes = ScopeDisplay()
 
     private enum Collection: CaseIterable {
         case all, edited, raw, selects
@@ -72,7 +73,7 @@ struct LibraryScreen: View {
                 if let session {
                     PhotoEditor(
                         session: session, frames: frames, copied: $copied,
-                        inspector: $inspector, strip: $strip, open: open,
+                        inspector: $inspector, strip: $strip, scopes: $scopes, open: open,
                         export: export, saveToPhotos: saveToPhotos, delete: { pendingDeletion = [session.photo.id] },
                         exporting: exporting, rate: rate
                     )

@@ -9,6 +9,7 @@ struct PhotoEditor: View {
     @Binding var copied: Recipe?
     @Binding var inspector: Bool
     @Binding var strip: Bool
+    @Binding var scopes: ScopeDisplay
     let open: (PhotoRecord) -> Void
     @Environment(\.scenePhase) private var scenePhase
     let export: (PhotoExport) -> Void
@@ -58,7 +59,7 @@ struct PhotoEditor: View {
             .onKeyPress(phases: [.down, .repeat], action: viewerKey)
             .simultaneousGesture(TapGesture().onEnded { viewerFocused = true })
             if inspector {
-                GradeInspector(session: session, audition: $audition, isEditable: comparison != .original)
+                GradeInspector(session: session, audition: $audition, scopePanel: $scopes.panel, isEditable: comparison != .original)
                     .environment(\.previewScope, comparison == .original ? originalScope : editScope)
                     .frame(minWidth: 314, idealWidth: 348, maxWidth: 390)
             }
@@ -120,6 +121,7 @@ struct PhotoEditor: View {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
         case "l": loupe.toggle()
+        case "f": scopes.showsFalseColor.toggle()
         default: return .ignored
         }
         return .handled
@@ -140,6 +142,8 @@ struct PhotoEditor: View {
                 Image(systemName: "rectangle.split.2x1").accessibilityLabel("Side by side").tag(Comparison.both)
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
             Spacer()
+            Toggle("False Color", systemImage: "circle.lefthalf.striped.horizontal", isOn: $scopes.showsFalseColor)
+                .toggleStyle(.button).help("False color, brightness in stops · F")
             Toggle("Loupe", systemImage: "plus.magnifyingglass", isOn: $loupe)
                 .toggleStyle(.button).help("Loupe · L")
             Picker("Zoom", selection: $zoom) {
@@ -156,6 +160,7 @@ struct PhotoEditor: View {
                 RenderedPhoto(
                     url: session.url, adjustments: audition?.adjustments ?? session.adjustments, showsOriginal: original || holdsOriginal
                 )
+                .overlay { if scopes.showsFalseColor { FalseColorOverlay() } }
                 .modifier(ViewerTools(scope: original ? originalScope : editScope, session: session, original: original, loupe: loupe))
                 .frame(width: proxy.size.width * zoom, height: proxy.size.height * zoom)
                 .modifier(HoldForOriginal(isHolding: $holdsOriginal, isEnabled: !original))

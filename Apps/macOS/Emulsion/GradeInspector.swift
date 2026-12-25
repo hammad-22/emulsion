@@ -6,13 +6,14 @@ import SwiftUI
 struct GradeInspector: View {
     @Bindable var session: EditSession
     @Binding var audition: Audition?
+    @Binding var scopePanel: ScopeDisplay.Panel
     /// False while only the original is shown, so nothing changes out of sight.
     let isEditable: Bool
     @State private var filmLab = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HistogramView().padding(16)
+            ScopePanel(panel: $scopePanel).padding(16)
             Divider()
             ScrollView {
                 VStack(spacing: 14) {
