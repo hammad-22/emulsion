@@ -40,6 +40,16 @@ extension FilmModel {
     var relativeArguments: [CIVector] { [softEnds.vector, CIVector(printerLights, w: 0)] }
 }
 
+extension Adjustments {
+    /// The film kernels' arguments for this edit, clamped: its stock, with the rating folded into the exposure and
+    /// printer lights.
+    var filmArguments: [CIVector] {
+        model.kernelArguments(
+            lights: printerLights + model.ratingPrinterLights(stops: ratingStops), exposure: exposure + ratingStops,
+            saturation: printSaturation)
+    }
+}
+
 extension FilmModel.SoftEnds {
     /// (kneeHigh, a, kneeLow, b), the kernels' `ends`.
     var vector: CIVector { CIVector(x: kneeHigh, y: a, z: kneeLow, w: b) }

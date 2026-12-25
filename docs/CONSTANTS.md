@@ -161,6 +161,50 @@ The digicam process's kernels (`Kernels/Digicam.ci.metal`) are linked into the s
 film kernels (`Tools/build-kernels.sh`). Each property is named like its Metal function, without the
 `digicam` prefix.
 
+# Negative export (EmulsionCore)
+
+What the files are and what goes in which: `ENGINE.md`, "Negative and print apart (MOV-183)".
+
+## CineonLog
+
+- **Base code 95, 0.002 density per code, 10 bits**: sourced. Kennel & Snider, "Gray-Scale Transformations
+  of Digital Film Data for Display, Conversion, and Film Recording", *SMPTE Journal* 102(12), 1993
+  (<https://journal.smpte.org/periodicals/SMPTE%20Journal/102/12/6/07238748.pdf>): 1024 codes over a 2.048
+  density range, densities taken above the negative's minimum density, which sits at code 95; the
+  data are printing density, what the print film sees.
+- Code 1023 is therefore 1.856 above minimum density; denser negative clips there.
+- The paper puts a normally exposed negative's 2% black, 18% gray and 90% white at codes 180, 470 and
+  685. We don't fit to these; the tests print where the standard stock lands (`NegativeExportTests`).
+- **Not the Cineon scanner's density.** Our printing density comes from the fitted printing-density
+  matrix (`STOCK-DATA.md`), not from the responsivities of a Cineon scanner, so the scale and base are
+  Cineon's and the channel mixing is ours.
+
+## DPXFile
+
+Header fields and packing are sourced from SMPTE ST 268-1:2014
+(<https://pub.smpte.org/pub/st268/st0268-2014_stable2015.pdf>):
+
+- Transfer characteristic and colorimetric specification 1 (printing density), with that standard's
+  defaults for 10 bits: code 0 is density 0.00, code 1023 is 2.048. Its scale has no base offset; the
+  base at code 95 is the Cineon convention above.
+- Descriptor 50 (R, G, B), packing method A: three 10-bit values per 32-bit word, red in the top bits,
+  two padding bits at the bottom. Big-endian (magic number `SDPX`), left to right, top to bottom.
+- Image data starts at byte 8192, the block size the standard recommends. Numeric fields we don't know
+  are all ones, text fields empty: no date, name or location is written.
+
+## CubeLUT
+
+- `.cube` text, `LUT_3D_SIZE` then one `R G B` line per point with red changing fastest. The layout is
+  the one other implementations of Adobe's Cube LUT Specification 1.0 read; the specification itself
+  wasn't read.
+- **65 points per axis** (`Renderer.printLUTSize`): the larger of the two sizes on our roadmap, chosen
+  for accuracy (the measured error is in `ENGINE.md`).
+
+## Renderer
+
+- **`exportRows` 512**: engineering choice. The negative is rendered and packed in strips of 512 rows, so
+  a 48 MP frame needs about 65 MB of float pixels at a time instead of 770 MB.
+
 # Test fixtures (EmulsionFixtures)
 
 ## SyntheticDNG
