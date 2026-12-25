@@ -65,14 +65,10 @@ final class LibraryToEditorUITests: XCTestCase {
     func testLibraryEditorLooksLabelsTraitsAndHitRegions() throws {
         let app = try launchSampleLibrary()
         defer { removeSamples(app) }
-        let photo = app.photos.firstMatch
         keepScreenshot(app, named: "Library accessibility")
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
-        photo.tap()
-        app.buttons["Adjust"].tap()
-        let ruler = app.otherElements[AccessibilityID.adjustmentRuler]
-        XCTAssertTrue(ruler.waitForExistence(timeout: 5))
-        XCTAssertEqual(ruler.label, "Exposure")
+        app.openFirstPhoto()
+        let ruler = app.showAdjustments()
         XCTAssertEqual(ruler.value as? String, "0.0 EV")
         keepScreenshot(app, named: "Editor accessibility")
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
@@ -86,8 +82,7 @@ final class LibraryToEditorUITests: XCTestCase {
     func testAppliedLookHasSelectedTrait() throws {
         let app = try launchSampleLibrary()
         defer { removeSamples(app) }
-        let photo = app.photos.firstMatch
-        photo.tap()
+        app.openFirstPhoto()
         app.buttons["Looks"].tap()
         let look = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm Light'")).firstMatch
         XCTAssertTrue(look.waitForExistence(timeout: 5))
@@ -124,17 +119,13 @@ final class LibraryToEditorUITests: XCTestCase {
     func testAdjustmentGroupValueAndHitRegions() throws {
         let app = try launchSampleLibrary()
         defer { removeSamples(app) }
-        let photo = app.photos.firstMatch
-        photo.tap()
-        app.buttons["Adjust"].tap()
-        XCTAssertTrue(app.otherElements[AccessibilityID.adjustmentRuler].waitForExistence(timeout: 5))
-        let group = app.descendants(matching: .any).matching(identifier: "Adjustment group").firstMatch
-        XCTAssertEqual(group.value as? String, "Light")
+        app.openFirstPhoto()
+        let exposure = app.showAdjustments()
+        XCTAssertEqual(app.adjustmentPicker.value as? String, "Light")
         try app.performAccessibilityAudit(for: .hitRegion)
-        group.tap()
-        app.buttons["Color"].tap()
-        XCTAssertEqual(group.value as? String, "Color")
-        XCTAssertEqual(app.otherElements[AccessibilityID.adjustmentRuler].label, "Warmth")
+        app.selectRuler("Warmth", in: "Color")
+        XCTAssertEqual(app.adjustmentPicker.value as? String, "Color")
+        XCTAssertFalse(exposure.exists, "The panel shows one ruler at a time")
     }
 
     @MainActor
@@ -169,39 +160,32 @@ final class LibraryToEditorUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 photo"].waitForExistence(timeout: 5))
         XCTAssertEqual(photos.count, 1, "Confirm removes exactly the selected photos")
-        firstPhoto.tap()
+        app.openFirstPhoto()
 
-        app.buttons["Adjust"].tap()
-        let exposure = app.otherElements[AccessibilityID.adjustmentRuler]
-        XCTAssertTrue(exposure.waitForExistence(timeout: 5))
+        let exposure = app.showAdjustments()
         sleep(2)
         keepScreenshot(app, named: "3 Editor")
 
         let reset = app.buttons["Reset Edits"]
         XCTAssertFalse(reset.isEnabled, "Nothing to reset before the first edit")
-        dragRuler(exposure)
+        exposure.scrub(bySteps: 12)
         XCTAssertTrue(reset.isEnabled)
         reset.tap()
         XCTAssertFalse(reset.isEnabled)
-        let scrollStart = exposure.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        let scrollEnd = exposure.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.95))
-        scrollStart.press(forDuration: 0.05, thenDragTo: scrollEnd)
-        XCTAssertFalse(reset.isEnabled, "A mostly vertical scroll must not adjust exposure")
-        dragRuler(exposure)
+        exposure.dragAcrossRuler()
+        XCTAssertFalse(reset.isEnabled, "A drag across the scale must not adjust exposure")
+        exposure.scrub(bySteps: 12)
         XCTAssertTrue(reset.isEnabled)
-        exposure.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).doubleTap()
+        exposure.doubleTapRuler()
         XCTAssertFalse(reset.isEnabled, "A double tap on the scale returns it to neutral")
-        dragRuler(exposure)
+        exposure.scrub(bySteps: 12)
         let editedExposure = exposure.value as? String
         app.buttons["Hide Adjustments"].tap()
         XCTAssertFalse(exposure.isHittable)
         app.buttons["Adjust"].tap()
         XCTAssertEqual(exposure.value as? String, editedExposure, "Hiding controls preserves the edit")
-        app.buttons["Adjustment group"].tap()
-        app.buttons["Color"].tap()
-        let warmth = app.otherElements[AccessibilityID.adjustmentRuler]
-        XCTAssertEqual(warmth.label, "Warmth")
-        dragRuler(warmth)
+        let warmth = app.selectRuler("Warmth", in: "Color")
+        warmth.scrub(bySteps: 12)
         let editedWarmth = warmth.value as? String
         sleep(2)
         keepScreenshot(app, named: "4 Edited")
@@ -215,16 +199,14 @@ final class LibraryToEditorUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        XCTAssertEqual(warmth.label, "Warmth", "The panel keeps its group when the layout changes")
+        XCTAssertTrue(warmth.exists, "The panel keeps its ruler when the layout changes")
         XCTAssertEqual(warmth.value as? String, editedWarmth, "The selected adjustment retains its value")
         keepScreenshot(app, named: "6 Landscape")
         XCUIDevice.shared.orientation = .portrait
         sleep(1)
 
-        allowPhotoLibraryAdds()
         app.buttons["Save to Photos"].tap()
-        // Lets the interruption monitor answer the permission alert.
-        app.tap()
+        app.allowPhotoLibraryAdds()
         XCTAssertTrue(app.alerts["Saved to Photos"].waitForExistence(timeout: 20))
         keepScreenshot(app, named: "7 Saved")
         app.alerts["Saved to Photos"].buttons["OK"].tap()
@@ -243,30 +225,9 @@ final class LibraryToEditorUITests: XCTestCase {
     private func removeSamples(_ app: XCUIApplication) { app.removeSamples() }
 
     @MainActor
-    private func dragRuler(_ ruler: XCUIElement) {
-        let start = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.7))
-        let end = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))
-        start.press(forDuration: 0.05, thenDragTo: end)
-    }
-
-    @MainActor
     private func deleteCurrentPhoto(_ app: XCUIApplication) {
         app.buttons["More"].tap()
         app.buttons["Delete"].tap()
         app.buttons["Delete Photo"].tap()
-    }
-
-    @MainActor
-    private func allowPhotoLibraryAdds() {
-        addUIInterruptionMonitor(withDescription: "Photo library permission") { alert in
-            // XCTest calls interruption handlers on the main thread.
-            MainActor.assumeIsolated {
-                for label in ["Allow Full Access", "Allow", "OK"] where alert.buttons[label].exists {
-                    alert.buttons[label].firstMatch.tap()
-                    return true
-                }
-                return false
-            }
-        }
     }
 }
