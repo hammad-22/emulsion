@@ -247,6 +247,9 @@ public actor RenderService {
         return (render.image, render.refinement)
     }
 
+    /// The largest render kept as a thumbnail, longest side in pixels.
+    public nonisolated static let thumbnailMaxDimension = ThumbnailCache.maxDimension
+
     /// The priority to ask for a render of this size at: thumbnails below the editor, so the
     /// actor takes a slider step ahead of queued thumbnails. See NOTES.md, "RenderService".
     public nonisolated static func priority(forMaxDimension maxDimension: CGFloat) -> TaskPriority {
