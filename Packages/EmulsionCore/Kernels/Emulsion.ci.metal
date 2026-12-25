@@ -315,13 +315,14 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage:
 }
 
 // Share of the photo's own offset from its print that stays under a light leak, per channel: the part of the layer's
-// exposure that is the photo's (light p with the leak, p0 without), gone where retention turns the print to white
-// (FilmModel.photoShare).
-float3 photoShare(float3 p, float3 p0, FilmArgs f) {
-    float3 E=max(layerExposure(p,f),float3(layerExposureFloor)), E0=max(layerExposure(p0,f),float3(layerExposureFloor));
-    float2 stops=log2(max(float2(max(p.x,max(p.y,p.z)),max(p0.x,max(p0.y,p0.z))),float2(layerExposureFloor))/0.18);
-    float2 unwhitened=1.0-smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,stops);
-    return min(E0/E,1.0)*(unwhitened.y>0.0 ? min(unwhitened.x/unwhitened.y,1.0) : 0.0);
+// exposure that is the photo's, less the white retention turns the print to under the leak (FilmModel.photoShare).
+// q and q0: the light the film sees (exposedLight) with the leak and without.
+float retentionWhiteShare(float3 q) {
+    return smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,log2(max(max(q.x,q.y),max(q.z,layerExposureFloor))/0.18));
+}
+float3 photoShare(float3 q, float3 q0, FilmArgs f) {
+    float3 E=max(layerExposure(q,f),float3(layerExposureFloor)), E0=max(layerExposure(q0,f),float3(layerExposureFloor));
+    return min(E0/E,1.0)*(1.0-max(retentionWhiteShare(q)-retentionWhiteShare(q0),0.0));
 }
 // filmSystemRelative for a photo with a light leak: where the leak's light takes over from the photo's, the print turns
 // from the photo's relative print to the film's own print of the light, as on scene light (photoShare). `unleaked` is the
@@ -337,7 +338,7 @@ extern "C" float4 filmSystemRelativeLeaked(coreimage::sample_t sample, coreimage
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
     float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
-    float3 share=photoShare(s0,toP3(unleaked.rgb/max(unleaked.a,1e-6)),f);
+    float3 share=photoShare(exposedLight(s0,f),exposedLight(toP3(unleaked.rgb/max(unleaked.a,1e-6)),f),f);
     return float4(fitP3(fromP3(mix(e,relative,share)))*a,a);
 }
 

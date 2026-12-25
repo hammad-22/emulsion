@@ -569,15 +569,15 @@ struct LightLeakTests {
         #expect(hueGap <= 5)
     }
 
-    /// The leaked relative print matches `renderRelative` with its `photoShare`, under edits, with halation off and on.
-    @Test(arguments: [0, 1.0])
-    func theLeakedRelativePrintMatchesTheSwiftMirror(halation: Double) throws {
+    /// The leaked relative print matches `renderRelative` under edits, with halation off and on.
+    @Test(arguments: [0, 1.0], [(0.4, 0.2, 0.2), (0.4, 0.2, 0.4), (0.4, -0.2, 0.4), (0.4, -0.4, 0.8), (0, 0, 0.3), (2, -0.6, 0.8)])
+    func theLeakedRelativePrintMatchesTheSwiftMirror(halation: Double, edit: (exposure: Double, color: Double, leak: Double)) throws {
         let renderer = EmulsionTestCase.sharedRenderer
         let photo = try Self.photo(
             ofNeutralPrint: Negative(image: SceneFixtures.patches(cell: 16), contract: .sceneReferred))
         var a = Adjustments.neutral
-        (a.halation, a.backing, a.exposure, a.color) = (halation, .unbacked, 0.4, 0.2)
-        (a.lightLeak, a.lightLeakVariation) = (0.8, 156)
+        (a.halation, a.backing, a.exposure, a.color) = (halation, .unbacked, edit.exposure, edit.color)
+        (a.lightLeak, a.lightLeakVariation) = (edit.leak, 156)
         let model = a.model
         let exposed = try renderer.exposedScene(photo, a)
         let gpu = Fixtures.encodedFloats(try renderer.render(photo, a), space: SceneFixtures.linearP3)
@@ -591,14 +591,17 @@ struct LightLeakTests {
             let reference = model.renderRelative(
                 estimate: unleaked[i], edited: light[i] * gain, lights: a.printerLights, saturation: a.printSaturation,
                 glow: simd_max(glows[i], .zero) * gain, layerReturn: k,
-                photoShare: model.photoShare(leaked: light[i], unleaked: unleaked[i]))
+                unleaked: unleaked[i] * gain)
             // The output gamut fit, not mirrored here, changes colours of more than mild chroma.
             guard reference.min() > 0.6 * reference.max(), reference.max() <= 1 else { continue }
             let codes = SIMD3((0..<3).map { Fixtures.encode(gpu[i][$0]) - Fixtures.encode(reference[$0]) }) * 255
             worst = max(worst, simd_reduce_max(simd_abs(codes)))
             compared += 1
         }
-        print(String(format: "LEAK relative print vs mirror: worst %.4f codes over %d pixels", worst, compared))
+        print(
+            String(
+                format: "LEAK relative print vs mirror (%.1f, %.1f, %.1f): worst %.4f codes over %d pixels", edit.exposure, edit.color,
+                edit.leak, worst, compared))
         #expect(compared > 100)
         #expect(worst <= 0.6)
     }
@@ -612,5 +615,33 @@ struct LightLeakTests {
         let before = EmulsionTestCase.codes(try renderer.render(photo, .neutral))
         let after = EmulsionTestCase.codes(try renderer.render(photo, leaked))
         #expect(zip(before, after).map { simd_reduce_max(simd_abs($1 - $0)) }.max() ?? 255 < 0.5)
+    }
+
+    /// The photo's offset gives way to the leak as the film sees the light: with the Color control down or the exposure up,
+    /// a red leak over a blue area prints the film's own colour, not the photo's blue. Largest channel gap, codes.
+    @Test(arguments: [(exposure: 0.0, saturation: 0.2, leakStops: 4.0), (exposure: 3.0, saturation: 1.0, leakStops: 6.0)])
+    func theLeakTakesOverUnderEdits(exposure: Double, saturation: Double, leakStops: Double) {
+        let model = FilmLook.stock
+        let blue = SIMD3(60.0, 110, 200) / 255
+        let estimate = model.sceneEstimate(
+            fromDisplay: SIMD3((0..<3).map { ColorMath.decode(blue[$0], curve: InputColorSpace.displayP3.curve) }))
+        let red = 0.18 * pow(2, leakStops)
+        let leak = model.inverseSensitivity * (red * LightLeak.shares[.back]!.strong)
+        let gain = pow(2, exposure)
+        let edited = (estimate + leak) * gain
+        let film = model.render(edited, saturation: saturation)
+        let photo = model.renderRelative(
+            estimate: estimate, edited: edited, lights: .zero, saturation: saturation, unleaked: estimate * gain)
+        let gap = SIMD3((0..<3).map { Fixtures.encode(min(1, photo[$0])) - Fixtures.encode(min(1, film[$0])) }) * 255
+        #expect(simd_reduce_max(simd_abs(gap)) < 6, "\(gap)")
+    }
+
+    /// Light already past retention's white (a measured highlight) keeps its print until a leak reaches it, at every level.
+    @Test(arguments: [5.0, 7.5, 9.1, 12])
+    func aLeakThatAddsNothingKeepsEveryHighlight(stops: Double) {
+        let light = SIMD3(1, 0.3, 0.2) * 0.18 * pow(2, stops)
+        #expect(FilmLook.stock.photoShare(leaked: light, unleaked: light) == .one)
+        let nudged = FilmLook.stock.photoShare(leaked: light * 1.0001, unleaked: light)
+        #expect(nudged.min() > 0.999)
     }
 }
