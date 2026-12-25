@@ -5,8 +5,8 @@ import SwiftUI
 struct CameraControls: View {
     let model: CameraModel
     let axis: Axis
-    @Binding var showsLibrary: Bool
     let transition: Namespace.ID
+    let openLibrary: () -> Void
     let isShowingRecipes: Bool
     let toggleRecipes: (() -> Void)?
 
@@ -47,6 +47,6 @@ struct CameraControls: View {
     }
 
     private var library: some View {
-        LibraryButton(photo: model.lastCapture ?? store.photos.first, transition: transition) { showsLibrary = true }
+        LibraryButton(photo: model.lastCapture ?? store.photos.first, transition: transition, action: openLibrary)
     }
 }

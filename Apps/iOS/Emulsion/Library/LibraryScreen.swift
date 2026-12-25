@@ -8,13 +8,19 @@ struct LibraryScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var path: [PhotoRecord.ID] = []
+    @State private var path: [PhotoRecord.ID]
     @State private var selection = LibrarySelection()
     @State private var previewID: PhotoRecord.ID?
     @State private var importError: String?
     @Namespace private var editorTransition
     /// An even column count for the grid beside the preview (HIG, iPhone Duo inner display).
     private static let expandedColumnCount = 4
+
+    /// `photoID` opens in the editor, with the library behind it.
+    init(editing photoID: PhotoRecord.ID? = nil) {
+        _path = State(initialValue: photoID.map { [$0] } ?? [])
+        _previewID = State(initialValue: photoID)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
