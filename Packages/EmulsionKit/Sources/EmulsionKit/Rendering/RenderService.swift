@@ -67,7 +67,7 @@ public actor RenderService {
     nonisolated let measuredHighlightsSetting = Mutex(false)
     /// Each photo's stored highlight energy map file, registered by the photo store, and the map once read.
     nonisolated let highlightMaps = Mutex(HighlightMaps())
-    /// Per RAW photo with a map, its as-shot white-balance sample and the transform last fitted (MOV-158).
+    /// Per RAW photo with a map, its as-shot white-balance sample and the transforms last used (MOV-158).
     var whiteBalanceFits: [URL: WhiteBalanceFit] = [:]
     /// The open photo's fit queued for when its white balance control rests.
     var queuedWhiteBalanceFit: (url: URL, whiteBalance: CameraWhiteBalance, task: Task<Void, Never>)?
@@ -109,7 +109,7 @@ public actor RenderService {
             markUsed(key)
             guard let clippedLight, !cached.measured else { return cached.negative }
             // The measurement arrived after this preview was made: attach it, without rendering the image again.
-            let attached = try renderer.attaching(clippedLight, to: cached.negative)
+            let attached = try renderer.attaching(clippedLight, to: cached.negative, atItsWhiteBalance: measured)
             previews[key] = (attached, cached.whiteBalance, measured)
             return attached
         }
@@ -119,7 +119,8 @@ public actor RenderService {
         developCount += 1
         // A RAW develop is already a fitted half-float buffer (MOV-147). Other photos are fitted and rendered
         // into one here, so slider moves don't redo the resize or the JPEG inversion.
-        let fitted = try renderer.preview(developed, longestEdge: maxDimension, clippedLight: clippedLight)
+        let fitted = try renderer.preview(
+            developed, longestEdge: maxDimension, clippedLight: clippedLight, atItsWhiteBalance: measured)
         previewBuildCount += 1
         previews[key] = (fitted, whiteBalance, measured)
         markUsed(key)

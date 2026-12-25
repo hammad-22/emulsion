@@ -84,12 +84,12 @@ struct CameraModelCaptureTests {
         model.cycleFlashMode()
         #expect(model.flashMode == .on)
         await model.capture()
-        #expect(await source.lastCaptureFlashMode == .on)
+        #expect(await source.capturedFlashModes.last == .on)
         #expect(await source.lastCaptureResolution == .standard)
         model.cycleFlashMode()
         #expect(model.flashMode == .auto)
         await model.capture()
-        #expect(await source.lastCaptureFlashMode == .auto)
+        #expect(await source.capturedFlashModes.last == .auto)
         #expect(await source.lastCaptureResolution == .full)
         #expect(library.settings.resolution == .full)
         model.cycleFlashMode()
@@ -105,7 +105,7 @@ struct CameraModelCaptureTests {
         model.cycleFlashMode()
         #expect(model.flashMode == .off)
         await model.capture()
-        #expect(await source.lastCaptureFlashMode == .off)
+        #expect(await source.capturedFlashModes.last == .off)
     }
 
     @Test func captureStartsWithTheRecipeAsItsEdit() async throws {

@@ -32,20 +32,29 @@ struct ViewfinderView<Accessory: View>: View {
             .aspectRatio(aspectRatio ?? uprightAspectRatioBeforeFirstFrame, contentMode: .fit)
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
             .modifier(ShutterBlink(captureCount: model.captureCount))
+            .overlay { if !isCovered { focusTarget } }
+            .overlay { if !isCovered { FocusReticle(point: model.focusPoint.map(mirrored)) } }
+            .overlay(alignment: .bottom) { if !isCovered { accessory } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The pause message covers the picture. Hiding what is under it from accessibility still left it in the
+    /// element tree, so it is removed.
+    private var isCovered: Bool { model.visibleInterruption != nil }
+
+    private var focusTarget: some View {
+        Color.clear
             .contentShape(.rect)
             .onTapGesture { activate(at: $0) }
             .accessibilityElement()
             .accessibilityLabel("Viewfinder")
-            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the centre" : "Double-tap to dismiss filters")
+            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the center" : "Double-tap to dismiss filters")
             .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
-            .overlay { FocusReticle(point: model.focusPoint.map(mirrored)) }
-            .overlay(alignment: .bottom) { accessory }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var paused: some View {
-        if case .interrupted(let interruption) = model.status {
+        if let interruption = model.visibleInterruption {
             CameraPausedView(interruption: interruption)
         }
     }
@@ -103,6 +112,13 @@ private struct ShutterBlink: ViewModifier {
     }
 }
 
+extension CameraModel {
+    /// Why the pause message covers the viewfinder, or nil when it doesn't.
+    var visibleInterruption: CameraInterruption? {
+        if case .interrupted(let interruption) = status { interruption } else { nil }
+    }
+}
+
 private struct CameraPausedView: View {
     let interruption: CameraInterruption
 
@@ -110,10 +126,10 @@ private struct CameraPausedView: View {
         ContentUnavailableView {
             Label(title, systemImage: symbol)
         } description: {
-            Text(description)
+            Text(description).foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+        .background(.regularMaterial)
         .accessibilityIdentifier(AccessibilityID.cameraPaused)
     }
 
