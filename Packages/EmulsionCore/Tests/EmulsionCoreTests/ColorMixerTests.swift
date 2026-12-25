@@ -85,9 +85,10 @@ struct ColorMixerTests {
 
     @Test(arguments: settings)
     func kernelMatchesItsMirror(_ setting: Setting) throws {
-        let image = Fixtures.row(Self.gamut.map { SIMD3<Float>($0) }, space: SceneFixtures.linearP3)
+        let colors = Self.gamut + [SIMD3(-0.1, 0.05, 1), SIMD3(-0.1, -0.2, 1), SIMD3(1, -0.05, 0.1)]
+        let image = Fixtures.row(colors.map { SIMD3<Float>($0) }, space: SceneFixtures.linearP3)
         let mixed = Fixtures.encodedFloats(try EmulsionTestCase.kernels.colorMixed(image, setting.mixer), space: SceneFixtures.linearP3)
-        for (measured, color) in zip(mixed, Self.gamut) {
+        for (measured, color) in zip(mixed, colors) {
             let expected = setting.mixer.mixed(color)
             #expect(simd_reduce_max(simd_abs(measured - expected)) < 2e-3 * expected.max(), "\(color): \(measured) vs \(expected)")
         }
@@ -180,12 +181,15 @@ struct ColorMixerTests {
     /// Hue and saturation keep the scene's P3 luminance, and full saturation leaves the gamut's colors inside it.
     @Test func hueAndSaturationKeepLuminanceAndTheGamut() {
         let saturated = Self.mixer(\.saturation) { _ in 1 }
-        let turned = Self.mixer(\.hue, Self.alternating)
+        let turned = Self.mixer(\.hue) { _ in 1 }
+        let turnedBack = Self.mixer(\.hue) { _ in -1 }
+        let both = Self.mixer { m in for band in ColorMixer.Band.allCases { m[band] = .init(hue: 1, saturation: 1) } }
         for color in Self.gamut {
-            for mixer in [saturated, turned] {
-                #expect(abs(dot(mixer.mixed(color), FilmModel.p3Luminance) / dot(color, FilmModel.p3Luminance) - 1) < 1e-6)
+            for mixer in [saturated, turned, turnedBack, both] {
+                let mixed = mixer.mixed(color)
+                #expect(abs(dot(mixed, FilmModel.p3Luminance) / dot(color, FilmModel.p3Luminance) - 1) < 1e-6)
+                #expect(mixed.min() > -1e-5 * color.max(), "\(color): \(mixed)")
             }
-            #expect(saturated.mixed(color).min() > -1e-5 * color.max(), "\(color)")
         }
     }
 
@@ -198,10 +202,23 @@ struct ColorMixerTests {
         }
     }
 
-    /// Light a camera can record outside the mixer's assumptions passes through.
+    /// Deep blue light outside P3, whose P3 luminance crosses zero, mixes without a break (review of MOV-67): no step is
+    /// far over the ramp's own.
+    @Test(arguments: settings)
+    func lightOutsideP3MixesWithoutABreak(_ setting: Setting) {
+        let effects = setting.mixer.effects
+        let steps = 4000
+        let ramp = (0...steps).map { SIMD3(-0.1, 0.1 - 0.4 * Double($0) / Double(steps), 1) }
+        #expect(dot(ramp[0], FilmModel.p3Luminance) > 0 && dot(ramp[steps], FilmModel.p3Luminance) < 0)
+        let mixed = ramp.map { ColorMixer.mixed($0, effects: effects) }
+        let largest = zip(mixed, mixed.dropFirst()).map { simd_distance($0, $1) }.max() ?? 0
+        #expect(largest < 0.005, "\(largest)")
+    }
+
+    /// Light with nothing inside P3 passes through.
     @Test func blackAndNegativeLightPassThrough() {
         let mixer = Self.settings.last!.mixer
-        for color in [SIMD3<Double>.zero, SIMD3(-0.01, -0.01, -0.02), SIMD3(0.1, -0.2, 0.05)] { #expect(mixer.mixed(color) == color) }
+        for color in [SIMD3<Double>.zero, SIMD3(-0.01, -0.01, -0.02)] { #expect(mixer.mixed(color) == color) }
     }
 
     // MARK: Renders
@@ -238,18 +255,22 @@ struct ColorMixerTests {
         }
     }
 
+    /// Lamps developed orange, like a neon sign that clips one channel, and their measured map (with lower bounds).
+    private static func orangeLamps() -> (negative: Negative, map: HighlightEnergyMap) {
+        let scene = HighlightTruthScenes.nightLamps()
+        let capture = scene.capture(darkFrames: [5], addsNoise: false)
+        let main = capture.main.map { $0 * SIMD3(1, 0.5, 0.2) }
+        let image = MeasuredHalationTests.image(main, width: scene.width, height: scene.height, space: Fixtures.linearSRGB)
+        return (Negative(image: image, contract: .sceneReferred, clipLevel: HighlightTruthScenes.clipLevel), capture.map)
+    }
+
     /// A clipped lamp's glow takes the lamp's mixed color: the source is the mixed scene's layer exposure times the same
     /// boost as unmixed, with the estimate and with a measured map's true light and lower bounds.
     @Test(arguments: [false, true])
     func aClippedLampsGlowFollowsTheMixer(_ measuredMap: Bool) throws {
         let renderer = EmulsionTestCase.sharedRenderer
-        let scene = HighlightTruthScenes.nightLamps()
-        let capture = scene.capture(darkFrames: [5], addsNoise: false)
-        // The developed lamps are orange, like a neon sign that clips one channel.
-        let main = capture.main.map { $0 * SIMD3(1, 0.5, 0.2) }
-        let image = MeasuredHalationTests.image(main, width: scene.width, height: scene.height, space: Fixtures.linearSRGB)
-        let plain = Negative(image: image, contract: .sceneReferred, clipLevel: HighlightTruthScenes.clipLevel)
-        let negative = measuredMap ? plain.withHighlightEnergy(capture.map) : plain
+        let (plain, map) = Self.orangeLamps()
+        let negative = measuredMap ? plain.withHighlightEnergy(map) : plain
         /// Per pixel, the glow source and the layer exposure of the developed scene.
         func sources(_ mixer: ColorMixer) throws -> (glow: [Float], exposure: [Float]) {
             var a = CuratedLooks.nightGlow
@@ -257,9 +278,9 @@ struct ColorMixerTests {
             let measured = try renderer.measuredHighlights(of: negative, a)
             let glow = try renderer.kernels.glowSource(
                 of: renderer.exposedScene(negative, a), model: a.model, saturation: 1,
-                estimate: renderer.highlightEstimate(of: negative, measured: measured, a), measured: measured, lit: Halation.litArgument)
+                estimate: renderer.clippedHighlightEstimate(negative, measured: measured, a), measured: measured, lit: Halation.litArgument)
             let developed = try renderer.kernels.glowSource(
-                of: renderer.kernels.colorMixed(image, mixer), model: a.model, saturation: 1, estimate: nil, measured: nil,
+                of: renderer.kernels.colorMixed(negative.image, mixer), model: a.model, saturation: 1, estimate: nil, measured: nil,
                 lit: Halation.litArgument)
             return (Kernels.floats(glow), Kernels.floats(developed))
         }
@@ -276,6 +297,25 @@ struct ColorMixerTests {
             }
         }
         #expect(boosted > 20 && turned > 20, "\(boosted) boosted pixels, \(turned) with a color to lose")
+    }
+
+    /// The lab's soft-clip share is taken again from the unmixed light: draining a lamp's color keeps its boost.
+    @Test func theLabTuningKeepsTheUnmixedSoftClipShare() throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let (negative, _) = Self.orangeLamps()
+        var tuning = HalationTuning()
+        tuning.softClipStops = 5
+        func glow(_ mixer: ColorMixer) throws -> Float {
+            var a = CuratedLooks.nightGlow
+            a.colorMixer = mixer
+            let pixels = Kernels.floats(
+                try renderer.kernels.halationGlow(
+                    of: renderer.exposedScene(negative, a), model: a.model, saturation: 1,
+                    estimate: renderer.clippedHighlightEstimate(negative, measured: nil, a), tuning: tuning))
+            return stride(from: 1, to: pixels.count, by: 4).reduce(0) { $0 + pixels[$1] }
+        }
+        let ratio = try glow(Self.mixer(\.saturation) { _ in -1 }) / glow(.init())
+        #expect(ratio > 0.5 && ratio < 2, "\(ratio)")
     }
 
     // MARK: Storage

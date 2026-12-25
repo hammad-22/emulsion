@@ -169,15 +169,16 @@ extension Kernels {
         return estimated.applyingFilter("CIMinimumCompositing", parameters: [kCIInputBackgroundImageKey: capped])
     }
 
-    /// The halation source of `scene` boosted by the clipped-highlight estimate (kernel `halationSourceClipped`, with
-    /// `lit`).
+    /// The halation source of `scene` (color-mixed) boosted by the clipped-highlight estimate (kernel
+    /// `halationSourceClipped`, with `lit`).
     func estimatedHalationSource(
         of scene: CIImage, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any],
         lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
-        try run(
+        let light = try colorMixed(clippedLight: estimate.highlights.light, estimate.highlights.colorMixer)
+        return try run(
             halationSourceClipped, scene.extent,
-            [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
+            [scene, light, estimate.highlights.surround] + exposure
                 + [CIVector(estimate.energy), CIVector(lit)])
     }
 

@@ -687,10 +687,10 @@ float mixerPurity(float3 offset) {
 extern "C" float4 colorMixer(coreimage::sample_t s, float4 b0, float4 b1, float4 b2, float4 b3,
                              float4 b4, float4 b5, float4 b6, float4 b7) {
     float a=s.a;
-    float3 rgb=s.rgb/max(a,1e-6);
-    float3 p=toP3(rgb);
+    float3 scene=toP3(s.rgb/max(a,1e-6));
+    float3 p=max(scene,0.0), outside=scene-p;
     float Y=lumaP3(p);
-    float3 lab=toLab(rgb);
+    float3 lab=toLab(fromP3(p));
     float C=length(lab.yz);
     if(!(Y>0.0 && lab.x>0.0 && C>mixerGrayChroma*lab.x)) return s;
     // ColorMixer.effect(atHue:effects:): the band the hue is in, then a monotone cubic to the next band.
@@ -711,10 +711,11 @@ extern "C" float4 colorMixer(coreimage::sample_t s, float4 b0, float4 b1, float4
     if(!(turnedY>0.0)) return s;
     float3 offset=turned/turnedY-1.0;
     float purity=mixerPurity(p/Y-1.0);
-    float kept=purity/max(mixerPurity(offset),1e-6);
+    float kept=min(purity/max(mixerPurity(offset),1e-6),1.0/max(-min(offset.x,min(offset.y,offset.z)),1e-6));
     float saturation=1.0+effect.z*(effect.z>0.0 ? 1.0-min(purity,1.0) : 1.0);
-    float light=Y*exp2(effect.w*smoothstep(0.0,mixerNeutralChroma,C/lab.x));
-    return float4(fromP3(light*(1.0+offset*(kept*saturation)))*a,a);
+    float gain=exp2(effect.w*smoothstep(0.0,mixerNeutralChroma,C/lab.x));
+    float3 mixed=gain*(Y*(1.0+offset*(kept*saturation))+outside*min(saturation,1.0));
+    return float4(fromP3(mixed)*a,a);
 }
 
 // Clipped light through colorMixer, and before it (highlightClippedLight; alpha k·Σmax(c, 0)) → the mixed light with its

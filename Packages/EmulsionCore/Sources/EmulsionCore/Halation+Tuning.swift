@@ -98,7 +98,7 @@ extension Kernels {
                 energy: Halation.tunedHighlightEnergy($0.energy, tuning: tuning),
                 highlights: ClippedHighlights(
                     light: try tunedClippedLight($0.highlights.light, tuning: tuning), surround: $0.highlights.surround,
-                    fullSizeLight: $0.highlights.fullSizeLight)
+                    fullSizeLight: $0.highlights.fullSizeLight, colorMixer: $0.highlights.colorMixer)
             )
         }
         let source = try glowSource(

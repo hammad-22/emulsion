@@ -76,8 +76,12 @@ extension ColorMixer {
     func mixed(_ scene: SIMD3<Double>) -> SIMD3<Double> { Self.mixed(scene, effects: effects) }
 
     static func mixed(_ scene: SIMD3<Double>, effects: [BandEffect]) -> SIMD3<Double> {
-        let luminance = dot(scene, FilmModel.p3Luminance)
-        let lab = OKLab.lab(fromSRGB: toSRGB * scene)
+        // Light outside P3 (a deep blue LED's negative channels) has a luminance near or below zero, so its nearest P3
+        // color is mixed and the rest carried along.
+        let inside = simd_max(scene, .zero)
+        let outside = scene - inside
+        let luminance = dot(inside, FilmModel.p3Luminance)
+        let lab = OKLab.lab(fromSRGB: toSRGB * inside)
         let chroma = simd_length(SIMD2(lab.y, lab.z))
         guard luminance > 0, lab.x > 0, chroma > grayChroma * lab.x else { return scene }
         let effect = effect(atHue: atan2(lab.z, lab.y) * 180 / .pi, effects: effects)
@@ -90,12 +94,13 @@ extension ColorMixer {
         let turnedLuminance = dot(turned, FilmModel.p3Luminance)
         guard turnedLuminance > 0 else { return scene }
         let offset = turned / turnedLuminance - 1
-        let purity = purity(scene / luminance - 1)
-        let kept = purity / max(Self.purity(offset), 1e-6)
+        let purity = purity(inside / luminance - 1)
+        // As pure as before the turn, up to the gamut's edge.
+        let kept = min(purity / max(Self.purity(offset), 1e-6), 1 / max(-offset.min(), 1e-6))
         // A boost shrinks to nothing at the gamut's edge, so it never pushes a color outside P3.
         let saturation = 1 + effect.saturation * (effect.saturation > 0 ? 1 - min(purity, 1) : 1)
-        let light = luminance * exp2(effect.stops * FilmModel.smoothstep(0, neutralChroma, chroma / lab.x))
-        return light * (1 + offset * (kept * saturation))
+        let gain = exp2(effect.stops * FilmModel.smoothstep(0, neutralChroma, chroma / lab.x))
+        return gain * (luminance * (1 + offset * (kept * saturation)) + outside * min(saturation, 1))
     }
 
     private static let toSRGB = InputColorSpace.linearP3.toWorking
@@ -111,12 +116,9 @@ extension Kernels {
         mixer.isNeutral ? scene : try run(colorMixer, scene.extent, [scene] + mixer.effects.map(\.vector))
     }
 
-    /// The light the clipped-highlight estimate adds, through `mixer`, so a lamp's glow has the lamp's mixed color. What
-    /// counts as clipped, and the surround, stay the unmixed scene's.
-    func colorMixed(_ highlights: ClippedHighlights, _ mixer: ColorMixer) throws -> ClippedHighlights {
-        guard !mixer.isNeutral else { return highlights }
-        let light = highlights.light
-        return ClippedHighlights(
-            light: try run(clippedLightMixed, light.extent, [try colorMixed(light, mixer), light]), surround: highlights.surround)
+    /// Clipped light (`highlightClippedLight`) through `mixer`, its soft-clip share kept, so a lamp's glow has the lamp's
+    /// mixed color.
+    func colorMixed(clippedLight light: CIImage, _ mixer: ColorMixer) throws -> CIImage {
+        mixer.isNeutral ? light : try run(clippedLightMixed, light.extent, [try colorMixed(light, mixer), light])
     }
 }

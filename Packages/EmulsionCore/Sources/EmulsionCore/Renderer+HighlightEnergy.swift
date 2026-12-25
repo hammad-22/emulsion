@@ -69,8 +69,8 @@ extension Renderer {
         if map.hasLowerBounds, a.usesClippedHighlightEstimate,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         {
-            let highlights = try kernels.colorMixed(
-                kernels.clippedHighlights(of: scene, clipLevel: clipLevel, light: light), a.colorMixer)
+            var highlights = try kernels.clippedHighlights(of: scene, clipLevel: clipLevel, light: light)
+            highlights.colorMixer = a.colorMixer
             estimatedSource = try kernels.lowerBoundEstimate(measured, (energy, highlights), exposure: exposure)
         }
         return Self.report(

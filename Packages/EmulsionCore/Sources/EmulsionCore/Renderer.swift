@@ -68,7 +68,7 @@ public final class Renderer: @unchecked Sendable {
         // bounds (MOV-158).
         let measured = try measuredHighlights(of: negative, a)
         let scene = try exposedScene(negative, measured: measured, a)
-        let estimate = try highlightEstimate(of: negative, measured: measured, a)
+        let estimate = try clippedHighlightEstimate(negative, measured: measured, a)
         // Halation acts inside the film kernels, on layer exposure (see `Halation`); grain on the finished picture
         // (`Kernels.printGrain`).
         let glow =
@@ -99,18 +99,19 @@ public final class Renderer: @unchecked Sendable {
         return try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation)
     }
 
-    /// The clipped-highlight estimate of `negative` under `a`, color-mixed; nil without one, or when `measured` leaves it
+    /// The clipped-highlight estimate of `negative` under `a`; nil without one, or when `measured` leaves it
     /// nothing to raise. Reads a preview's attached clipped highlights, else the clipped scene's own (never the leak's).
-    func highlightEstimate(
-        of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments
+    func clippedHighlightEstimate(
+        _ negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments
     ) throws -> (energy: SIMD4<Double>, highlights: ClippedHighlights)? {
         guard a.usesClippedHighlightEstimate, measured?.map.hasLowerBounds ?? true, let clipLevel = negative.clipLevel,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         else { return nil }
-        let highlights =
+        var highlights =
             try negative.clippedHighlights
             ?? kernels.clippedHighlights(of: measured?.clippedScene ?? negative.image, clipLevel: clipLevel, light: measured?.light)
-        return (energy, try kernels.colorMixed(highlights, a.colorMixer))
+        highlights.colorMixer = a.colorMixer
+        return (energy, highlights)
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
