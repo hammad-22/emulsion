@@ -21,6 +21,10 @@ struct GradeInspector: View {
                     ForEach(AdjustmentGroup.available(whiteBalanceAsShot: session.asShotWhiteBalance)) { group in
                         Divider()
                         AdjustmentSection(session: session, group: group)
+                        if group == .color {
+                            Divider()
+                            ColorMixerSection(mixer: $session.adjustments.colorMixer)
+                        }
                     }
                     if session.adjustments.process == .film {
                         Divider()
@@ -89,6 +93,101 @@ private struct AdjustmentSection: View {
         } label: {
             Label(group.title, systemImage: symbol).font(.headline)
         }
+    }
+}
+
+/// One of the three settings at a time for all eight color bands, so neighboring colors can be balanced together.
+private struct ColorMixerSection: View {
+    @Binding var mixer: ColorMixer
+    @State private var expanded = false
+    @State private var setting = Setting.hue
+
+    private enum Setting: CaseIterable {
+        case hue, saturation, luminance
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .hue: "Hue"
+            case .saturation: "Saturation"
+            case .luminance: "Luminance"
+            }
+        }
+
+        var keyPath: WritableKeyPath<ColorMixer.BandSettings, Double> {
+            switch self {
+            case .hue: \.hue
+            case .saturation: \.saturation
+            case .luminance: \.luminance
+            }
+        }
+
+        func track(_ band: ColorMixer.Band) -> [Color] {
+            switch self {
+            case .hue: [band.neighbor(-1).swatch, band.swatch, band.neighbor(1).swatch]
+            case .saturation: [.gray, band.swatch]
+            case .luminance: [.black, band.swatch, .white]
+            }
+        }
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(spacing: 9) {
+                Picker("Setting", selection: $setting) {
+                    ForEach(Setting.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                VStack(spacing: 9) {
+                    ForEach(ColorMixer.Band.allCases, id: \.self) { band in
+                        ValueRow(
+                            title: band.title, value: $mixer[band][dynamicMember: setting.keyPath], range: Adjustments.balanceRange,
+                            colors: setting.track(band))
+                    }
+                }
+                // New rows per setting, so a value still being typed can't land in the setting switched to.
+                .id(setting)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(setting.title))
+                Button("Reset Color Mixer") { mixer = ColorMixer() }.disabled(mixer.isNeutral)
+            }.padding(.top, 8)
+        } label: {
+            Label("Color Mixer", systemImage: "slider.horizontal.3").font(.headline)
+        }
+    }
+}
+
+extension ColorMixer.Band {
+    fileprivate var title: String {
+        switch self {
+        case .red: String(localized: "Red")
+        case .orange: String(localized: "Orange")
+        case .yellow: String(localized: "Yellow")
+        case .green: String(localized: "Green")
+        case .aqua: String(localized: "Aqua")
+        case .blue: String(localized: "Blue")
+        case .purple: String(localized: "Purple")
+        case .magenta: String(localized: "Magenta")
+        }
+    }
+
+    fileprivate var swatch: Color {
+        switch self {
+        case .red: .red
+        case .orange: .orange
+        case .yellow: .yellow
+        case .green: .green
+        case .aqua: .cyan
+        case .blue: .blue
+        case .purple: .purple
+        case .magenta: .pink
+        }
+    }
+
+    /// The band `steps` further around the hue circle.
+    fileprivate func neighbor(_ steps: Int) -> ColorMixer.Band {
+        let bands = Self.allCases
+        let index = (bands.firstIndex(of: self) ?? 0) + steps
+        return bands[(index + bands.count) % bands.count]
     }
 }
 
