@@ -134,6 +134,26 @@ final class ExportUITests: XCTestCase {
         done.tap()
     }
 
+    /// Shown together, the camera's alert closed the auto-save one before it could be read.
+    @MainActor
+    func testCameraErrorWaitsForAnAutoSaveError() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.autoSaveErrorArguments + [LaunchArgument.thenCameraError]
+        app.launch()
+        let autoSaveError = app.alerts["Test auto-save error"]
+        XCTAssertTrue(autoSaveError.waitForExistence(timeout: 30))
+        // The camera error arrives 2 seconds later.
+        let cameraError = app.alerts["The photo couldn't be taken. Try again."]
+        XCTAssertFalse(cameraError.waitForExistence(timeout: 4), "One alert at a time")
+
+        autoSaveError.buttons["OK"].tap()
+        XCTAssertTrue(cameraError.waitForExistence(timeout: 5), "The camera error still shows")
+        keepScreenshot(app, named: "Export 7 Camera error after auto-save error")
+        cameraError.buttons["OK"].tap()
+        XCTAssertTrue(cameraError.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "Each is reported once")
+    }
+
     @MainActor
     private func turnOn(_ autoSave: XCUIElement) {
         XCTAssertTrue(autoSave.waitForExistence(timeout: 5))

@@ -8,23 +8,22 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CameraModel?
     @State private var showsLibrary = false
+    @State private var autoSaveAlert: UIAlertController?
     @Namespace private var libraryTransition
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let model {
-                CameraContent(model: model, showsLibrary: $showsLibrary, transition: libraryTransition)
-                    .allowsHitTesting(!showsLibrary)
-                    .accessibilityHidden(showsLibrary)
-                    .outerDisplayPreview(of: model)
+                CameraContent(
+                    model: model, showsLibrary: $showsLibrary, showsAutoSaveError: autoSaveAlert != nil, transition: libraryTransition
+                )
+                .allowsHitTesting(!showsLibrary)
+                .accessibilityHidden(showsLibrary)
+                .outerDisplayPreview(of: model)
             }
         }
-        // Presenting from here while the library covers the camera would dismiss the cover.
-        .background {
-            if !showsLibrary { Color.clear.libraryErrorAlert(store) }
-        }
-        .autoSaveErrorAlert(model?.autoSaver)
+        .autoSaveErrorAlert(model?.autoSaver, shown: $autoSaveAlert)
         .environment(\.colorScheme, .dark)
         .tint(.white)
         #if LAB
@@ -41,6 +40,9 @@ struct CameraScreen: View {
                 guard LaunchArgument.isPresent(LaunchArgument.autoSaveError) else { return }
                 try? await Task.sleep(for: .seconds(15))
                 camera.autoSaver.errorMessage = "Test auto-save error"
+                guard LaunchArgument.isPresent(LaunchArgument.thenCameraError) else { return }
+                try? await Task.sleep(for: .seconds(2))
+                camera.error = .captureFailed
             #endif
         }
         .onChange(of: canDevelop, initial: true) { _, canDevelop in

@@ -30,12 +30,14 @@ public struct Negative: @unchecked Sendable {
     let highlightEnergy: HighlightEnergyMap?
     /// Carries the map's light, measured as shot, to this develop's white balance; nil is the identity.
     let whiteBalanceTransform: WhiteBalanceTransform?
+    /// The rendered halation glow of a materialized preview (MOV-187); nil never keeps one (exports, viewfinder frames).
+    let glowCache: HalationGlowCache?
     public var size: CGSize { image.extent.size }
 
     init(
         image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
         clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil, highlightEnergy: HighlightEnergyMap? = nil,
-        whiteBalanceTransform: WhiteBalanceTransform? = nil
+        whiteBalanceTransform: WhiteBalanceTransform? = nil, glowCache: HalationGlowCache? = nil
     ) {
         self.image = image
         self.contract = contract
@@ -45,15 +47,16 @@ public struct Negative: @unchecked Sendable {
         self.clippedHighlights = clippedHighlights
         self.highlightEnergy = highlightEnergy
         self.whiteBalanceTransform = whiteBalanceTransform
+        self.glowCache = glowCache
     }
 
     /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
-    /// highlights at that image's size.
-    func with(image: CIImage, clippedHighlights: ClippedHighlights?) -> Negative {
+    /// highlights at that image's size. It keeps no glow without a new `glowCache`: a kept one belongs to one image.
+    func with(image: CIImage, clippedHighlights: ClippedHighlights?, glowCache: HalationGlowCache? = nil) -> Negative {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
             clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: highlightEnergy,
-            whiteBalanceTransform: whiteBalanceTransform)
+            whiteBalanceTransform: whiteBalanceTransform, glowCache: glowCache)
     }
 
     /// Scaled down (Lanczos) to `longestEdge` on its long side; unchanged when it already fits.
