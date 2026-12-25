@@ -14,8 +14,9 @@ final class ExportUITests: XCTestCase {
         app.buttons["Share…"].tap()
 
         let saveToFiles = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
-        // The sheet lists it behind its own More when the row is full.
-        let moreActions = app.cells.matching(identifier: "actionGroupCell").matching(NSPredicate(format: "label == 'More'")).firstMatch
+        // The sheet lists it behind its own More (View More on iOS 27) when the row is full.
+        let moreActions = app.cells.matching(identifier: "actionGroupCell").matching(NSPredicate(format: "label IN {'More', 'View More'}"))
+            .firstMatch
         XCTAssertTrue(moreActions.waitForExistence(timeout: 30) || saveToFiles.exists, "The share sheet opens")
         keepScreenshot(app, named: "Export 1 Share sheet")
         if !saveToFiles.exists { moreActions.tap() }
