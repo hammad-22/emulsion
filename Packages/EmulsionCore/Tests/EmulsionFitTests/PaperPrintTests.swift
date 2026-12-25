@@ -42,11 +42,13 @@ struct PaperPrintTests {
             anyParameterAtBound: false, termination: .exactFit)
     }
 
-    static func chart(_ kind: DigitizedChart.Kind, _ header: [String], x: [Double], _ columns: [[Double]]) throws -> DigitizedChart {
+    static func chart(_ kind: DigitizedChart.Kind, _ header: [String], x: [Double], _ columns: [[Double]], pixelsPerUnit: Double = 1)
+        throws -> DigitizedChart
+    {
         let rows = x.indices.map { i in ([x[i]] + columns.map { $0[i] }).map { "\($0)" }.joined(separator: ",") }
         let entry = StockManifest.Chart(
             file: "t.csv", sha256: String(repeating: "0", count: 64), gridStep: 5, conditions: "", xAxis: .init(pixelsPerUnit: 1),
-            yAxis: .init(pixelsPerUnit: 1), uncertainty: .init(x: 0, y: 0, note: ""), curves: [:], cameraStops: nil)
+            yAxis: .init(pixelsPerUnit: pixelsPerUnit), uncertainty: .init(x: 0, y: 0, note: ""), curves: [:], cameraStops: nil)
         let text = ([header.joined(separator: ",")] + rows).joined(separator: "\n") + "\n"
         return try DigitizedChart(kind: kind, entry: entry, file: "t.csv", data: Data(text.utf8))
     }
@@ -201,6 +203,20 @@ struct PaperPrintTests {
         #expect(PaperPrintSummary.text(assumed).contains("unchecked"))
         let given = try Self.report(paper, dyeCurves: .singlePass)
         #expect(given.dyeCurves == .singlePass && given.dyeCurvesChosenBy == .commandLine)
+    }
+
+    @Test(arguments: [
+        (StockManifest.FilmType.printFilm, [0, 2.7, 2.68], true), (.reflectionPaper, [0, 2.7, 2.68], false),
+        (.reflectionPaper, [0, 2.7, 2.66], true), (.reflectionPaper, [0.1, 0.08, 2.7], true),
+    ])
+    func onlyPaperMayDrawASmallFallPastItsMaximum(filmType: StockManifest.FilmType, densities: [Double], isReported: Bool) throws {
+        let paper = try Self.paper(.singlePass)
+        let falling = try Self.chart(
+            .characteristic, ["log_exposure_lux_s", "red", "green", "blue"], x: [0, 5, 10],
+            Array(repeating: densities, count: 3), pixelsPerUnit: 100)
+        let findings = StockDataAudit.findings(
+            for: Self.stock("t", filmType, [falling, paper.spectralSensitivity, paper.spectralDyeDensity]))
+        #expect(findings.contains { $0.contains("falls to") } == isReported)
     }
 
     @Test func paperPrintingDensityFollowsThePapersOwnSensitivity() throws {

@@ -4,6 +4,8 @@ enum StockDataAudit {
     static let gridTolerance = 1e-6
     /// A tracing can't resolve less than a chart pixel (0.006 D on 250D, 0.016 D on 2383).
     static let tracingTolerancePixels = 1.0
+    /// How far a paper's density may really fall past its maximum, D: E-4070 draws red falling 0.020.
+    static let paperShoulderFall = 0.03
     /// The manifest rounds `xRange` to three decimals.
     static let rangeRounding = 0.0005
 
@@ -30,14 +32,17 @@ enum StockDataAudit {
         }
     }
 
-    /// Slides lose density with exposure; everything else gains it.
+    /// Slides lose density with exposure; everything else gains it, though a paper may fall slightly past its maximum.
     static func reversals(_ chart: DigitizedChart, filmType: StockManifest.FilmType) -> [String] {
-        let tolerance = tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit
+        let pixel = tracingTolerancePixels / chart.entry.yAxis.pixelsPerUnit
+        let drawnFall = filmType == .reflectionPaper ? paperShoulderFall : 0
         let falls = filmType == .slideFilm
         return chart.curves.flatMap { curve in
+            let maximum = curve.y.max() ?? 0
             var extreme = falls ? Double.infinity : -Double.infinity
             var findings: [String] = []
             for (x, y) in zip(curve.x, curve.y) {
+                let tolerance = extreme == maximum ? max(pixel, drawnFall) : pixel
                 if falls ? y > extreme + tolerance : y < extreme - tolerance {
                     findings.append(
                         "\(chart.file): \(curve.name) \(falls ? "rises" : "falls") to \(y) at \(x), "
