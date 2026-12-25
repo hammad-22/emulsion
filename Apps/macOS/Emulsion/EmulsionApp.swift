@@ -7,7 +7,7 @@ struct EmulsionApp: App {
     @State private var store = PhotoStore()
     @State private var recipes = RecipeStore()
 
-    private let initialSize = CGSize(width: 1100, height: 700)
+    private let initialSize = CGSize(width: 1380, height: 860)
 
     var body: some Scene {
         Window("Emulsion", id: "library") {
