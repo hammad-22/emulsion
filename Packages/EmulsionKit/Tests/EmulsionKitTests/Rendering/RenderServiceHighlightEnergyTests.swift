@@ -262,6 +262,7 @@ struct RenderServiceHighlightEnergyTests {
         library.settings.rendersMeasuredHighlights = true
         let service = library.renderService
         var editor = try Self.nightLook()
+        editor.halation = 0  // No clipped-light measurement, so only a fit can be a refinement.
         editor.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 0)
         var thumbnail = editor
         thumbnail.whiteBalance = CameraWhiteBalance(temperature: 6500, tint: 0)
