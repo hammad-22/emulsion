@@ -9,11 +9,11 @@ public final class PhotoStore {
     /// A problem no caller could be told about directly; set it to nil once shown.
     public var lastError: EmulsionError?
     package nonisolated let folder: URL
-    private let importer: OriginalImporter
+    let importer: OriginalImporter
     package let renderService: RenderService
     var indexURL: URL { folder.appending(path: StoredFileName.libraryIndex) }
     /// False while the index on disk couldn't be read or moved aside: never overwrite it.
-    private var canWriteIndex = true
+    private(set) var canWriteIndex = true
     /// So a full disk is reported once, not on every slider rest.
     private var hasReportedSaveFailure = false
     private var unsavedExposureAnchors: [UUID: StoredExposureAnchor] = [:]
@@ -238,12 +238,8 @@ public final class PhotoStore {
         lastError = .libraryUnreadable
         let saved = Dictionary(readable.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
         let recovered = originals.compactMap { file -> PhotoRecord? in
-            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { return nil }
             if let record = saved[file.lastPathComponent] { return record }
-            let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            let isRAW = (try? Data(contentsOf: file, options: .mappedIfSafe)).map(Developer.isRAW) ?? false
-            var record = PhotoRecord(
-                id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
+            guard var record = PhotoRecord(recovering: file) else { return nil }
             let map = StoredFileName.highlightMap(forOriginal: record.fileName)
             if FileManager.default.fileExists(atPath: folder.appending(path: map).path(percentEncoded: false)) {
                 record.highlightMapFileName = map
@@ -255,10 +251,20 @@ public final class PhotoStore {
     }
 }
 
-private struct RecoverablePhotoRecord: Decodable {
+struct RecoverablePhotoRecord: Decodable {
     let photo: PhotoRecord?
 
     init(from decoder: any Decoder) {
         photo = try? PhotoRecord(from: decoder)
+    }
+}
+
+extension PhotoRecord {
+    /// An original found without its record; nil for any file that isn't named as one.
+    init?(recovering file: URL) {
+        guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { return nil }
+        let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+        let isRAW = (try? Data(contentsOf: file, options: .mappedIfSafe)).map(Developer.isRAW) ?? false
+        self.init(id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
     }
 }
