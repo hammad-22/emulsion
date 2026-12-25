@@ -19,6 +19,8 @@ struct ViewfinderView<Accessory: View>: View {
 
     var body: some View {
         image
+            // The pause message covers the picture and its controls.
+            .accessibilityHidden(isPaused)
             .overlay { paused }
             .overlay(alignment: .topLeading) { timingOverlay }
             .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
@@ -34,12 +36,16 @@ struct ViewfinderView<Accessory: View>: View {
             .onTapGesture { activate(at: $0) }
             .accessibilityElement()
             .accessibilityLabel("Viewfinder")
-            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the centre" : "Double-tap to dismiss filters")
+            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the center" : "Double-tap to dismiss filters")
             .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
             .overlay { FocusReticle(point: model.focusPoint) }
             .overlay(alignment: .bottom) { accessory }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var isPaused: Bool {
+        if case .interrupted = model.status { true } else { false }
     }
 
     @ViewBuilder private var paused: some View {
@@ -136,10 +142,10 @@ private struct CameraPausedView: View {
         ContentUnavailableView {
             Label(title, systemImage: symbol)
         } description: {
-            Text(description)
+            Text(description).foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+        .background(.regularMaterial)
         .accessibilityIdentifier(AccessibilityID.cameraPaused)
     }
 

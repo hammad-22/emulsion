@@ -7,7 +7,9 @@ struct QuickLooksTray: View {
     let session: EditSession
     let isVertical: Bool
     @Environment(RecipeStore.self) private var store
-    @ScaledMetric private var preferredSwatchWidth = 92.0
+    @ScaledMetric private var preferredSwatchHeight = 92.0
+    /// Fits the longest word in a bundled look's name ("Tungsten") at every text size, so names wrap between words.
+    @ScaledMetric(relativeTo: .caption) private var longestNameWord = 54.0
     @State private var frames: [Int: CGRect] = [:]
     @GestureState private var finger: CGPoint?
     @GestureState private var browseTranslation: CGFloat?
@@ -22,7 +24,8 @@ struct QuickLooksTray: View {
     private static let edgeInterval = Duration.milliseconds(45)
 
     private var recipes: [Recipe] { CuratedLooks.recipes + store.recipes }
-    private var swatchWidth: CGFloat { min(preferredSwatchWidth, 128) }
+    private var swatchHeight: CGFloat { min(preferredSwatchHeight, 128) }
+    private var swatchWidth: CGFloat { max(swatchHeight, longestNameWord) }
     private var verticalTrayWidth: CGFloat { swatchWidth + FilmLabLayout.compact }
 
     var body: some View {
@@ -140,7 +143,7 @@ struct QuickLooksTray: View {
             } label: {
                 VStack(spacing: FilmLabLayout.hairline) {
                     LookSwatch(url: session.url, adjustments: recipe.applying(to: session.adjustments))
-                        .frame(width: swatchWidth, height: swatchWidth)
+                        .frame(width: swatchWidth, height: swatchHeight)
                         .clipShape(.rect(cornerRadius: FilmLabLayout.gap))
                         .overlay(alignment: .bottomTrailing) {
                             if isSelected {
