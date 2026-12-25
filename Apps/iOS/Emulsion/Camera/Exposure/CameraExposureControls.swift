@@ -43,7 +43,6 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
     private var rulerAxis: Axis { usesVerticalControls || usesCompactVerticalRuler ? .vertical : .horizontal }
     private var stopSpacing: CGFloat { usesCompactVerticalRuler ? ExposureScale.compactStopSpacing : ExposureScale.stopSpacing }
     private let maximumWidth: CGFloat = 360
-    private let minimumReadoutWidth: CGFloat = 68
     private var showsAutoISO: Bool { activeControl == .iso && model.capabilities?.exposure?.isManual == false && model.status == .running }
 
     var body: some View {
@@ -229,7 +228,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
             Button {
                 setActiveControl(activeControl == control ? nil : control)
             } label: {
-                readout(control, value: value)
+                ExposureReadout(control: control, value: value, hasFixedWidth: usesVerticalControls)
                     .foregroundStyle(activeControl == control ? Color.yellow : Color.primary)
             }
             .buttonStyle(.plain)
@@ -241,7 +240,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
             .highPriorityGesture(scrub(control, stops: stops, axis: rulerAxis))
         } else {
             let value = control.readout(in: exposure)
-            readout(control, value: value)
+            ExposureReadout(control: control, value: value, hasFixedWidth: usesVerticalControls)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(control.title)
                 .accessibilityValue(value)
@@ -311,18 +310,6 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         withAnimation(FilmLabLayout.cameraControlFade) { activeControl = control }
     }
 
-    private func readout(_ control: ExposureControl, value: Text) -> some View {
-        VStack(spacing: FilmLabLayout.hairline) {
-            value.font(.subheadline.weight(.semibold)).monospacedDigit()
-            Text(control.shortTitle)
-                .font(.caption2.weight(.medium))
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .frame(minWidth: minimumReadoutWidth, minHeight: FilmLabLayout.minimumControlHeight)
-        .contentShape(.rect)
-    }
-
     private struct ScrubStart {
         let id: UUID
         let control: ExposureControl
@@ -335,5 +322,32 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         let startIndex: Int
         let index: Int
         let tickOffset: CGFloat
+    }
+}
+
+private struct ExposureReadout: View {
+    let control: ExposureControl
+    let value: Text
+    /// Beside the viewfinder, a readout as wide as its value would resize the image and the recipes during a drag.
+    let hasFixedWidth: Bool
+
+    /// About the width of "1/8000".
+    @ScaledMetric(relativeTo: .subheadline) private var longestValueWidth = 52.0
+    private static let minimumWidth = 68.0
+
+    var body: some View {
+        let width = max(Self.minimumWidth, longestValueWidth)
+        VStack(spacing: FilmLabLayout.hairline) {
+            value.font(.subheadline.weight(.semibold)).monospacedDigit()
+            Text(control.shortTitle)
+                .font(.caption2.weight(.medium))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .frame(
+            minWidth: hasFixedWidth ? width : Self.minimumWidth, maxWidth: hasFixedWidth ? width : nil,
+            minHeight: FilmLabLayout.minimumControlHeight
+        )
+        .contentShape(.rect)
     }
 }

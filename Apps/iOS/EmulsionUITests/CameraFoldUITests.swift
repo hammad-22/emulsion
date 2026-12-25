@@ -6,7 +6,7 @@ final class CameraFoldUITests: XCTestCase {
     func testNoControlSitsUnderTheFoldOrTheCameraCutout() throws {
         continueAfterFailure = true
         let presentations = [
-            ("", []), (" xxxLarge text", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]),
+            ("", []), (" xxxLarge text", Self.xxxLargeText),
             (" largest text", XCUIApplication.Presentation.largestText),
             (" right to left", XCUIApplication.Presentation.rightToLeft),
         ]
@@ -33,7 +33,7 @@ final class CameraFoldUITests: XCTestCase {
         let (app, _) = try launchPartlyOpen()
         let shutter = app.buttons["Shutter Speed"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 5))
-        dragTwoStops(shutter)
+        drag(shutter, stops: 2)
         expect(shutter, toHaveValue: "1/125")
 
         let auto = app.buttons["Auto Exposure"]
@@ -45,15 +45,36 @@ final class CameraFoldUITests: XCTestCase {
         app.buttons["Switch Camera"].tap()
         XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 5))
         sleep(1)
-        dragTwoStops(shutter)
+        drag(shutter, stops: 2)
         expect(shutter, toHaveValue: "1/125")
     }
 
     @MainActor
-    private func dragTwoStops(_ readout: XCUIElement) {
+    func testRecipesStayStillWhenTheShutterValueGetsLonger() throws {
+        let (app, _) = try launchPartlyOpen(Self.xxxLargeText)
+        let recipe = app.buttons["Warm Light"]
+        XCTAssertTrue(recipe.waitForExistence(timeout: 5))
+        sleep(1)
+        let frame = recipe.frame
+        let shutter = app.buttons["Shutter Speed"]
+        // Two drags, so neither leaves the top of the screen.
+        for _ in 0..<2 {
+            drag(shutter, stops: 5)
+            sleep(1)
+        }
+        let isLong = NSPredicate { value, _ in ((value as? XCUIElement)?.value as? String ?? "").count >= 6 }
+        expectation(for: isLong, evaluatedWith: shutter)
+        waitForExpectations(timeout: 5)
+        XCTAssertEqual(recipe.frame, frame)
+    }
+
+    private static let xxxLargeText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+
+    @MainActor
+    private func drag(_ readout: XCUIElement, stops: Int) {
         let center = readout.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let twoStops: CGFloat = 2 * 28
-        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -twoStops)))
+        let distance = CGFloat(stops) * 28
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -distance)))
     }
 
     @MainActor
