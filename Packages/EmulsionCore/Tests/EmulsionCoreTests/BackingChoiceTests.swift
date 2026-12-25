@@ -36,31 +36,30 @@ struct BackingChoiceTests {
 
     /// 7.8 is Night Glow's before 16 Nov 2026, which saved edits may still have.
     @Test(arguments: [5, 7.8])
-    func anEditsOwnLampEnergyIsKept(stops: Double) {
+    func anEditsOwnLampEnergyGoesWithItsMissingBacking(stops: Double) {
         var edit = Adjustments()
         (edit.backing, edit.highlightEnergyStops) = (.unbacked, stops)
         let own = edit
-        edit.hasAntihalationBacking = true
-        #expect(edit.backing == .remJet && edit.highlightEnergyStops == stops)
         edit.hasAntihalationBacking = false
         #expect(edit == own)
+        edit.hasAntihalationBacking = true
+        #expect(edit == Adjustments())
     }
 
-    /// An unbacked edit saved without the lamp energy opens and stays as it was until the backing is chosen again.
-    @Test func anUnbackedEditWithoutLampEnergyOpensUnchanged() throws {
-        let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
-        #expect(!saved.hasAntihalationBacking && saved.highlightEnergyStops == 0)
-        var edit = saved
+    /// An unbacked edit saved without the lamp energy opens as it was; choosing No Backing gives it the glow.
+    @Test func anUnbackedEditWithoutLampEnergyChangesOnlyWhenChosen() throws {
+        var edit = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
+        #expect(!edit.hasAntihalationBacking && edit.highlightEnergyStops == 0)
         edit.hasAntihalationBacking = false
-        #expect(edit == saved)
+        #expect(edit.highlightEnergyStops == edit.stock.unbackedLampEnergyStops)
     }
 
-    @Test(arguments: AntihalationBacking.allCases)
-    func theCurrentChoiceChangesNothing(backing: AntihalationBacking) {
+    @Test(arguments: [AntihalationBacking.undercoat, .remJet])
+    func choosingTheBackingAgainChangesNothing(backing: AntihalationBacking) {
         var edit = Adjustments()
-        edit.backing = backing
+        (edit.backing, edit.highlightEnergyStops) = (backing, 5)
         let before = edit
-        edit.hasAntihalationBacking = before.hasAntihalationBacking
+        edit.hasAntihalationBacking = true
         #expect(edit == before)
     }
 
