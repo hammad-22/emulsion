@@ -69,7 +69,7 @@ public enum FitTool {
         case .upsample(let out):
             return (try upsample(out: out), true)
         case .sensor(let out, let showHelp):
-            return (try sensor(out: out, showHelp: showHelp), true)
+            return try sensor(out: out, showHelp: showHelp)
         }
     }
 
@@ -236,9 +236,9 @@ public enum FitTool {
             + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
     }
 
-    private static func sensor(out: URL?, showHelp: Bool) throws -> String {
+    private static func sensor(out: URL?, showHelp: Bool) throws -> (String, Bool) {
         if showHelp {
-            return """
+            let help = """
                 Usage:
                   emulsion-fit sensor [--out <dir>] [--help]
 
@@ -250,6 +250,7 @@ public enum FitTool {
                 When --out <dir> is provided, writes deterministic sensor-css-profile.json and sensor-css-summary.md.
 
                 """
+            return (help, true)
         }
         let grid = SpectralGrid.standard
         guard
@@ -258,7 +259,7 @@ public enum FitTool {
         else {
             throw FitError.solverFailed("Failed to build synthetic camera CSS basis.")
         }
-        let truth = SensorCSSEstimator.syntheticCamera(grid: grid, redCenter: 605, greenCenter: 535, blueCenter: 455)
+        let truth = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
         let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
         let eta = grid.normalizedCoordinates.map { u in 0.85 + 0.15 * cos(Double.pi * u) + 0.08 * sin(2 * Double.pi * u) }
         let observed = truth.map { ch in zip(zip(lamp, eta), ch).map { $0.0.0 * $0.0.1 * $0.1 } }
@@ -286,6 +287,10 @@ public enum FitTool {
         let matrixRE = SensorCSSEstimator.relativeSpectralError(
             estimated: [matrixEstimated.red, matrixEstimated.green, matrixEstimated.blue], truth: truth)
 
+        // Guessing the average camera is the score to beat; half of it is the pass mark.
+        let averageRE = SensorCSSEstimator.relativeSpectralError(estimated: basis.mean, truth: truth)
+        let passed = max(gratingRE, matrixRE) < averageRE / 2
+
         let profile = SensorCSSProfile(
             cameraModel: estimated.cameraModel,
             method: estimated.method,
@@ -302,15 +307,18 @@ public enum FitTool {
             format:
                 "# Sensor CSS Self-Check (MOV-207)\n\nSynthetic camera only: these errors say nothing about a real sensor.\n\n"
                 + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
-                + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n",
+                + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n"
+                + "- Average camera, unsolved: %.4f (%.2f%%)\n"
+                + "- Result: %@ (both solvers must be under half the average camera's error)\n",
             profile.method.rawValue, gratingRE, gratingRE * 100, profile.inputSHA256,
-            matrixEstimated.method.rawValue, matrixRE, matrixRE * 100
+            matrixEstimated.method.rawValue, matrixRE, matrixRE * 100,
+            averageRE, averageRE * 100, passed ? "pass" : "FAIL"
         )
-        guard let out else { return summary }
+        guard let out else { return (summary, passed) }
         try createDirectory(out)
         try write(profile.reportJSON(), to: out.appending(path: "sensor-css-profile.json"))
         try write(Data(summary.utf8), to: out.appending(path: "sensor-css-summary.md"))
-        return summary + "\nWrote sensor-css-profile.json and sensor-css-summary.md to \(out.path)\n"
+        return (summary + "\nWrote sensor-css-profile.json and sensor-css-summary.md to \(out.path)\n", passed)
     }
 
     private static func createDirectory(_ url: URL) throws(NegativeFitError) {

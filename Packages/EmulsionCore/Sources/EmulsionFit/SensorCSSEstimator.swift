@@ -16,11 +16,14 @@ enum SensorCSSEstimator {
     static let defaultMaxBasisComponents = 5
     /// Cosine terms in the grating's inverse efficiency 1/η(λ); Makabe et al. (2025) use 7 terms for η.
     static let defaultEfficiencyBasisCount = 7
-    /// Weight pulling a grating estimate toward the mean camera's shape. Chosen on synthetic cameras: at 1e-3 and below,
-    /// 1% noise alone moves the result by several percent.
+    // The three weights below come from a sweep over synthetic cameras near and far from the ensemble average, with
+    // flat, tilted and blazed gratings and 1% noise; they are not tuned on any real camera.
+    /// Weight pulling a grating estimate toward the mean camera's shape.
     static let defaultGratingRegularization = 1e-2
-    /// Ridge regularization for DNG ColorMatrix linear inversion.
-    static let defaultMatrixRegularization = 1e-3
+    /// Weight on the squared slope of 1/η (k² for the k-th cosine), so it can't absorb real camera differences.
+    static let efficiencySmoothness = 1e-3
+    /// Weight pulling a `ColorMatrix` estimate toward the mean camera's shape.
+    static let defaultMatrixRegularization = 1e-2
     /// Norm threshold below which a residual camera vector is treated as linearly dependent in Gram–Schmidt.
     static let orthogonalizationTolerance = 1e-8
 
@@ -87,6 +90,7 @@ enum SensorCSSEstimator {
         guard
             let fit = solveJointly(
                 basis: basis, response: { curve in zip(lampNorm, curve).map { $0 * $1 } }, sharedColumns: varyingColumns,
+                sharedPenalties: varyingColumns.indices.map { efficiencySmoothness * pow(Double($0 + 1), 2) },
                 rhs: obsNorm.flatMap { $0 }, regularization: regularization)
         else { return nil }
 
@@ -164,7 +168,7 @@ enum SensorCSSEstimator {
         guard
             let fit = solveJointly(
                 basis: basis, response: { curve in samples.map { curve.dot($0.weightedIlluminant) } },
-                sharedColumns: laterScaleColumns,
+                sharedColumns: laterScaleColumns, sharedPenalties: laterScaleColumns.map { _ in 0 },
                 rhs: (0..<3).flatMap { c in samples.map { $0.observation == 0 ? $0.cameraRGB[c] : 0 } },
                 regularization: regularization)
         else { return nil }
@@ -258,6 +262,13 @@ enum SensorCSSEstimator {
         ]
     }
 
+    /// A synthetic camera away from the training ensemble's average, with unequal channel gains like a raw sensor's.
+    static func syntheticUnevenCamera(grid: SpectralGrid = .standard) -> [[Double]] {
+        let camera = syntheticCamera(
+            grid: grid, redCenter: 612, greenCenter: 529, blueCenter: 464, redWidth: 34, greenWidth: 45, blueWidth: 31)
+        return zip(camera, [0.5, 1.0, 0.7]).map { channel, gain in channel.map { $0 * gain } }
+    }
+
     /// The `ColorMatrix` a profiler would fit for a synthetic camera: least squares from XYZ under the illuminant to camera RGB.
     static func simulateDNGColorMatrix(
         camera: [[Double]],
@@ -289,6 +300,11 @@ enum SensorCSSEstimator {
         guard n > 0, !cameras.isEmpty, maxComponents >= 0 else { return nil }
         guard cameras.allSatisfy({ cam in cam.count == 3 && cam.allSatisfy({ $0.count == n && $0.allSatisfy(\.isFinite) }) })
         else { return nil }
+
+        // Exposure is arbitrary, so every camera counts equally: one factor for its three channels.
+        let peaks = cameras.map { $0.flatMap { $0 }.max() ?? 0 }
+        guard peaks.allSatisfy({ $0 > 0 }) else { return nil }
+        let cameras = zip(cameras, peaks).map { camera, peak in camera.map { channel in channel.map { $0 / peak } } }
 
         let count = Double(cameras.count)
         var means: [[Double]] = []
@@ -330,11 +346,12 @@ enum SensorCSSEstimator {
     }
 
     /// Least squares over the stacked rows of all three channels: `S_c = s_c · mean_c + B_c · w_c`, clamped at zero, plus
-    /// unknowns every channel shares. Only `w_c` is penalized, so the scales stay free.
+    /// unknowns every channel shares. `s_c` is not penalized, so the scales stay free. Nil if a channel has no signal.
     private static func solveJointly(
         basis: Basis,
         response: ([Double]) -> [Double],
         sharedColumns: [[Double]],
+        sharedPenalties: [Double],
         rhs: [Double],
         regularization: Double
     ) -> (curves: [[Double]], sharedWeights: [Double])? {
@@ -351,14 +368,17 @@ enum SensorCSSEstimator {
             }
         }
         columns += sharedColumns
-        penalties += sharedColumns.map { _ in 0 }
+        penalties += sharedPenalties
         guard let solution = solveRidge(columns: columns, rhs: rhs, penalties: penalties) else { return nil }
 
         var remaining = solution[...]
-        let estimated = channelCurves.map { curves in
+        var estimated: [[Double]] = []
+        for curves in channelCurves {
             let weights = Array(remaining.prefix(curves.count))
             remaining = remaining.dropFirst(curves.count)
-            return combination(of: curves, weights: weights).map { max(0, $0) }
+            let curve = combination(of: curves, weights: weights).map { max(0, $0) }
+            guard weights[0] > 0, curve.contains(where: { $0 > 0 }) else { return nil }
+            estimated.append(curve)
         }
         return (estimated, Array(remaining))
     }

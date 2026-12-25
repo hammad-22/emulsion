@@ -81,13 +81,6 @@ struct SensorCSSTests {
         #expect(noisyRE < 0.04, "noisy grating RE should stay < 4%, got \(noisyRE * 100)%")
     }
 
-    /// A camera outside the training ensemble's peaks, with unequal channel gains like a raw sensor's.
-    private func unevenCamera(_ grid: SpectralGrid) -> [[Double]] {
-        let camera = SensorCSSEstimator.syntheticCamera(
-            grid: grid, redCenter: 612, greenCenter: 529, blueCenter: 464, redWidth: 34, greenWidth: 45, blueWidth: 31)
-        return zip(camera, [0.5, 1.0, 0.7]).map { channel, gain in channel.map { $0 * gain } }
-    }
-
     private func relativeError(_ profile: SensorCSSProfile, _ truth: [[Double]]) -> Double {
         SensorCSSEstimator.relativeSpectralError(estimated: [profile.red, profile.green, profile.blue], truth: truth)
     }
@@ -118,7 +111,7 @@ struct SensorCSSTests {
         let grid = SpectralGrid.standard
         let basis = try #require(
             SensorCSSEstimator.buildBasis(grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)))
-        let truth = unevenCamera(grid)
+        let truth = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
         let observations = try [
             (PlanckianIlluminant.tungstenCCT, 1.0), (PlanckianIlluminant.daylightCCT, secondMatrixScale),
         ].map { kelvin, scale in
@@ -137,7 +130,7 @@ struct SensorCSSTests {
         let grid = SpectralGrid.standard
         let basis = try #require(
             SensorCSSEstimator.buildBasis(grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)))
-        let truth = unevenCamera(grid)
+        let truth = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
         let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
         let eta = grid.normalizedCoordinates.map { u in
             [1.0, 0.6 + 0.35 * u, exp(-0.5 * pow((u + 0.3) / 0.7, 2))][efficiency]
@@ -152,6 +145,40 @@ struct SensorCSSTests {
                 SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, basis: basis))
             let error = relativeError(profile, truth)
             #expect(error < averageCameraError(basis, truth) / 2, "noise \(noise): got \(error)")
+        }
+    }
+
+    @Test("A training camera's exposure doesn't change the basis")
+    func basisIgnoresTrainingExposure() throws {
+        let grid = SpectralGrid.standard
+        let cameras = SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)
+        var brighter = cameras
+        brighter[2] = cameras[2].map { channel in channel.map { $0 * 100 } }
+        let basis = try #require(SensorCSSEstimator.buildBasis(grid: grid, cameras: cameras))
+        let other = try #require(SensorCSSEstimator.buildBasis(grid: grid, cameras: brighter))
+        #expect(SensorCSSEstimator.relativeSpectralError(estimated: other.mean, truth: basis.mean) < 1e-12)
+        for (a, b) in zip(basis.components.joined(), other.components.joined()) {
+            #expect(zip(a, b).allSatisfy { abs($0 - $1) < 1e-9 })
+        }
+    }
+
+    @Test("A channel with no signal is rejected, not returned as zeros", arguments: 0..<3)
+    func missingChannelIsRejected(channel: Int) throws {
+        let grid = SpectralGrid.standard
+        let basis = try #require(
+            SensorCSSEstimator.buildBasis(grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid)))
+        let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
+        let camera = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
+        for sign in [0.0, -1.0] {
+            var broken = camera
+            broken[channel] = camera[channel].map { $0 * sign }
+            let observed = broken.map { curve in zip(lamp, curve).map { $0 * $1 } }
+            #expect(SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, basis: basis) == nil)
+
+            let kelvin = PlanckianIlluminant.daylightCCT
+            let matrix = try specColorMatrix(camera: broken, grid: grid, kelvin: kelvin)
+            let observation = SensorCSSEstimator.MatrixObservation(illuminantKelvin: kelvin, colorMatrix: matrix)
+            #expect(SensorCSSEstimator.estimateFromColorMatrices(observations: [observation], basis: basis) == nil)
         }
     }
 
@@ -231,6 +258,6 @@ struct SensorCSSTests {
 
         let decoded = try JSONDecoder().decode(SensorCSSProfile.self, from: first)
         #expect(decoded.formatVersion == SensorCSSProfile.supportedFormatVersion)
-        #expect((decoded.relativeSpectralError ?? 1) < 0.03)
+        #expect((decoded.relativeSpectralError ?? 1) < 0.15)
     }
 }
