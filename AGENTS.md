@@ -49,7 +49,7 @@ swift format lint --recursive Packages Apps Tools            # style (config: .s
 python3 -I Tools/agent-evals/run.py                          # after changing agent instructions: commit first; uses Claude usage
 ```
 **Several sessions share this Mac:** run builds, test suites and `xcodebuild` through `Tools/build-slot.sh` (e.g. `(cd Packages/EmulsionKit && ../../Tools/build-slot.sh swift test)`), which waits for one of a few machine-wide slots. Run it in the background, since the wait counts toward a command's time limit, and do other work until your tool reports that it finished; never sit in a `sleep` or `until` loop watching a log.
-Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.
+Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing. Local spectra for `SpectralLibrary` (MOV-208: public-domain or CC0 reflectances such as USGS v7, owner-measured lamps; never committed) load from `EMULSION_SPECTRAL_LIBRARY`, else `spectral-library` beside the tracings, through its SHA-256 and licence manifest.
 
 ## The Apple way
 - **Apple's documentation is the reference.** Before using an API, check its current page on developer.apple.com (availability, deprecations, recommended replacement). Follow the Human Interface Guidelines for UI, and Apple's sample code and WWDC guidance for patterns.
