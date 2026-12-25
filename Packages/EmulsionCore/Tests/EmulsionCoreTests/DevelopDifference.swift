@@ -5,25 +5,31 @@ import simd
 /// warning makes Core Image round the RAW decode's intermediates differently for the rest of the process (MOV-166,
 /// docs/CONSTANTS.md "DevelopDifference"), so one can land on each side of it.
 struct DevelopDifference {
-    /// The worst pixel, in half-float steps of the frame's brightest value: intermediates round at that scale, so a
-    /// near-black channel next to bright light can move by many steps of its own.
-    let worstSteps: Double
+    /// The worst pixel's difference as a share of what rounding explains: `pixelSteps` half-float steps of that pixel's
+    /// brightest channel, plus `darkFloor`.
+    let worstPixel: Double
     /// The worst channel mean, relative to the brightest channel's.
     let worstMean: Double
 
-    static let stepsTolerance = 2.0
+    static let pixelSteps = 2.0
+    static let darkFloor = 5e-4
     static let meanTolerance = 5e-4
+    static let patchTolerance = 0.006
+    static let patchFloor = 0.01
     static let anchorToleranceStops = 2e-5
 
-    var isRounding: Bool { worstSteps <= Self.stepsTolerance && worstMean <= Self.meanTolerance }
+    var isRounding: Bool { worstPixel <= 1 && worstMean <= Self.meanTolerance }
 
     init(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) {
-        guard a.count == b.count, !b.isEmpty else {
-            (worstSteps, worstMean) = (.infinity, .infinity)
+        // SIMD's `max()` skips NaN, so a broken channel would pass unnoticed.
+        guard a.count == b.count, !b.isEmpty, (a + b).allSatisfy({ $0.sum().isFinite }) else {
+            (worstPixel, worstMean) = (.infinity, .infinity)
             return
         }
-        let worst = zip(a, b).map { abs($0 - $1).max() }.max() ?? .nan
-        worstSteps = worst / RAWDevelopSupport.maxValue(b) / RAWDevelopSupport.halfFloatStep
+        worstPixel =
+            zip(a, b).map { a, b in
+                abs(a - b).max() / (Self.pixelSteps * RAWDevelopSupport.halfFloatStep * max(b.max(), 0) + Self.darkFloor)
+            }.max() ?? .infinity
         let (meanA, meanB) = (a.reduce(.zero, +) / Double(a.count), b.reduce(.zero, +) / Double(b.count))
         worstMean = abs(meanA - meanB).max() / meanB.max()
     }
@@ -37,8 +43,49 @@ func expectSameDevelop(
     _ a: [SIMD3<Double>], _ b: [SIMD3<Double>], _ context: String = "", sourceLocation: SourceLocation = #_sourceLocation
 ) {
     let difference = DevelopDifference(a, b)
-    #expect(
-        difference.isRounding,
-        "\(context) worst pixel \(difference.worstSteps) half-float steps of the brightest, worst mean \(difference.worstMean)",
-        sourceLocation: sourceLocation)
+    #expect(difference.isRounding, "\(context) \(difference)", sourceLocation: sourceLocation)
+}
+
+/// Patch means average the rounding out, so they are held to a tighter limit, relative to each patch.
+func expectSamePatches(
+    _ a: [SIMD3<Double>], _ b: [SIMD3<Double>], _ context: String = "", sourceLocation: SourceLocation = #_sourceLocation
+) {
+    #expect((a + b).allSatisfy { $0.sum().isFinite }, "\(context) not finite", sourceLocation: sourceLocation)
+    let worst = RAWDevelopSupport.worstRelativeDifference(a, b, floor: DevelopDifference.patchFloor)
+    #expect(worst <= DevelopDifference.patchTolerance, "\(context) worst patch \(worst)", sourceLocation: sourceLocation)
+}
+
+/// `a` is `b` times `gain`.
+func expectSameDevelop(
+    _ a: RAWDevelopSupport.Developed, _ b: RAWDevelopSupport.Developed, gain: Double = 1, _ context: String = "",
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    expectSameDevelop(a.pixels, b.pixels.map { $0 * gain }, context, sourceLocation: sourceLocation)
+    expectSamePatches(a.means, b.means.map { $0 * gain }, context, sourceLocation: sourceLocation)
+}
+
+struct DevelopDifferenceTests {
+    static let frame = [SIMD3(4.0, 2, 1), SIMD3(0.011, 0.01, 0.009), SIMD3(0.2, 0.3, 0.1), SIMD3(repeating: 0.5)]
+
+    @Test func roundingPasses() {
+        var rounded = Self.frame
+        rounded[0].z += RAWDevelopSupport.halfFloatStep
+        #expect(DevelopDifference(rounded, Self.frame).isRounding)
+    }
+
+    @Test func anErrorInTheDarkestPixelIsNotRounding() {
+        var wrong = Self.frame
+        wrong[1].x += 0.001
+        #expect(!DevelopDifference(wrong, Self.frame).isRounding)
+    }
+
+    @Test(arguments: 0..<3)
+    func oneBrokenChannelIsNotRounding(channel: Int) {
+        for broken in [Double.nan, .infinity] {
+            var wrong = Self.frame
+            wrong[2][channel] = broken
+            #expect(!DevelopDifference(wrong, Self.frame).isRounding)
+            #expect(!DevelopDifference(Self.frame, wrong).isRounding)
+        }
+    }
 }

@@ -142,7 +142,7 @@ struct CameraWhiteBalanceTests {
             let data = Self.tungstenScene(mosaic, taggedLight: tag)
             let plain = try Self.develop(data)
             let explicit = try Self.develop(data, try #require(plain.negative.asShotWhiteBalance))
-            expectSameDevelop(explicit.pixels, plain.pixels)
+            expectSameDevelop(explicit, plain)
         }
     }
 
@@ -161,7 +161,7 @@ struct CameraWhiteBalanceTests {
         for value in [below, above] {
             let outOfRange = try Self.develop(data, value)
             let atTheEnd = try Self.develop(data, value.clamped())
-            expectSameDevelop(outOfRange.pixels, atTheEnd.pixels, "\(value) develops unlike \(value.clamped()):")
+            expectSameDevelop(outOfRange, atTheEnd, "\(value) develops unlike \(value.clamped()):")
         }
     }
 

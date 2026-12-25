@@ -49,7 +49,7 @@ struct ExposureAnchorDevelopTests {
         let fortyEightAnchor = fortyEight.negative.exposureAnchorStops
         #expect(abs(twelveAnchor) < Self.identityAnchorTolerance, "12 MP-like anchor \(twelveAnchor)")
         expectSameAnchor(fortyEightAnchor, twelveAnchor + Self.gainStops)
-        expectSameDevelop(fortyEight.means, twelve.means)
+        expectSamePatches(fortyEight.means, twelve.means)
         let worstScene = RAWDevelopSupport.worstRelativeDifference(fortyEight.means, Self.scene, floor: 1)
         #expect(worstScene < Self.sceneTolerance, "worst difference from the scene \(worstScene)")
     }
@@ -72,7 +72,7 @@ struct ExposureAnchorDevelopTests {
         let gain = pow(2, anchored.negative.exposureAnchorStops)
         #expect(anchored.pixels.contains { $0.max() > 1 }, "no value above 1")
         #expect(anchored.pixels.contains { $0.min() < -Self.scalarFloor }, "no negative value")
-        expectSameDevelop(anchored.pixels, plain.pixels.map { $0 * gain })
+        expectSameDevelop(anchored, plain, gain: gain)
     }
 
     @Test(arguments: SyntheticDNG.Mosaic.allCases)
@@ -120,7 +120,7 @@ struct ExposureAnchorDevelopTests {
             let anchored = try Self.develop(mosaic, baselineStops: 1, profile: nil, maxDimension: maxDimension)
             let plain = try Self.develop(mosaic, baselineStops: 1, profile: nil, maxDimension: maxDimension, anchor: .none)
             #expect(anchored.negative.exposureAnchorStops == 0)
-            expectSameDevelop(anchored.pixels, plain.pixels)
+            expectSameDevelop(anchored, plain)
         }
     }
 
@@ -141,7 +141,7 @@ struct ExposureAnchorDevelopTests {
                 chart: Self.chart, try Self.developer.develop(data, maxDimension: maxDimension, exposureAnchorStops: anchor))
             #expect(given.negative.exposureAnchorStops == anchor)
             if maxDimension == nil {
-                expectSameDevelop(given.pixels, measured.pixels)
+                expectSameDevelop(given, measured)
             } else {
                 let worst = zip(given.means, measured.means).map { abs($0 - $1).max() / max(1, abs($1).max()) }.max() ?? .nan
                 #expect(worst < RAWDevelopTests.previewTolerance, "worst difference \(worst)")
@@ -157,7 +157,7 @@ struct ExposureAnchorDevelopTests {
         let brighter = measured.negative.exposureAnchorStops + 1
         let given = RAWDevelopSupport.Developed(chart: Self.chart, try RAWDevelopSupport.decode(data, anchor: .known(stops: brighter)))
         #expect(given.negative.exposureAnchorStops == brighter)
-        expectSameDevelop(given.pixels, measured.pixels.map { $0 * 2 })
+        expectSameDevelop(given, measured, gain: 2)
     }
 
     @Test func displayReferredPhotosIgnoreAGivenAnchor() throws {

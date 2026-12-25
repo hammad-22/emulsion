@@ -152,6 +152,6 @@ func developIsTheDecodeInHalfFloat(_ mosaic: SyntheticDNG.Mosaic, whiteBalance: 
     let decoded = try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image
     let difference = DevelopDifference(
         RAWDevelopSupport.linearThroughRendererContext(developed), RAWDevelopSupport.linearThroughRendererContext(decoded))
-    #expect(difference.worstSteps <= DevelopDifference.stepsTolerance, "\(difference)")
+    #expect(difference.worstPixel <= 1, "\(difference)")
     #expect(difference.worstMean <= RAWDevelopSupport.halfFloatStep, "\(difference)")
 }

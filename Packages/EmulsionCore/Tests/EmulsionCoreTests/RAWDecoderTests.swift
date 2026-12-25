@@ -55,7 +55,6 @@ struct RAWDecoderTests {
         }
     }
 
-    /// The rounding that `DevelopDifference` allows hides no real error: 5 K or 0.003 stops is already too much.
     @Test(arguments: SyntheticDNG.Mosaic.allCases)
     func aSlightlyWrongDevelopIsNotRounding(mosaic: SyntheticDNG.Mosaic) throws {
         let data = Self.file(mosaic)

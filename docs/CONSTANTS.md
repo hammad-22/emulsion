@@ -594,13 +594,13 @@ Two developments of one RAW file at one setting (MOV-166). Core Image listens fo
 warnings: after a critical one it rounds the RAW decode's intermediates differently for the rest of the
 process, so two developments can land on each side of the warning. Reproduced by sending only this
 process's Core Image handler a critical warning. The measured worst cases are both synthetic mosaics, full
-size and 256 px, at white balances from 2000 K to 50000 K. Rounding is at the scale of the frame's bright
-values, so both limits are relative to the brightest value, not to each channel's own.
+size and 256 px, and the chart files, at white balances from 2000 K to 50000 K.
 
 | Constant | Value | Source |
 | --- | --- | --- |
-| `stepsTolerance` | 2 half-float steps (2^-10) of the frame's brightest value | Measured worst 1.16 across a critical warning. Relative to a channel's own value the same change is up to 61 steps (a near-black channel beside a bright one). |
+| `pixelSteps`, `darkFloor` | 2 half-float steps (2^-10) of the pixel's own brightest channel, plus 5e-4 | Measured worst across a critical warning: 2.2e-4 above two steps, near a hard edge on the Bayer file. A limit relative to each channel's own value is wrong: a near-black channel of a bright pixel moves by up to 61 of its own steps. |
 | `meanTolerance` | 5e-4 of the brightest channel's mean | Measured worst 2.5e-4 on any channel's frame mean. Real errors at 4200 K move it more: 5 K gives 9.7e-4, 0.003 stops gives 2.1e-3 (`aSlightlyWrongDevelopIsNotRounding`). |
+| `patchTolerance`, `patchFloor` | 0.006, relative to the larger of the value and 0.01 | Measured worst 2.9e-3 on any chart patch and channel, so an error in one dark patch shows. |
 | `anchorToleranceStops` | 2e-5 | Measured worst 6.9e-6 stops. |
 
 ### RAWDevelopRealFileTests
@@ -656,7 +656,7 @@ highlights and no gamut mapping, for Bayer and linear (ProRAW-container) files.
 - These tests measure Apple's decode as the develop configures it (`RAWDevelopSupport.develop` reads
   `RAWDecoder.decode`), at float precision. The develop itself is that decode in a half-float buffer
   (MOV-147); `developIsTheDecodeInHalfFloat` bounds the difference: `DevelopDifference`'s
-  steps, and one half-float step (2^-10) on the mean (measured worst 0.94 steps, mean 5.7e-4).
+  pixel limit, and one half-float step (2^-10) on the mean (measured worst 5.7e-4).
 - The pre-MOV-79 configuration (`applyPreMOV79Develop`) is frozen for before/after comparisons:
   Apple's look processing off, gamut mapping, shadow bias and highlight recovery at the file's
   defaults. Real files are decoded at a 1024 px long edge to keep 48 MP files fast.
