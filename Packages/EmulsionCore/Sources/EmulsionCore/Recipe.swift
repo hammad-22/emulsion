@@ -5,8 +5,9 @@ import Foundation
 public struct Recipe: Codable, Equatable, Identifiable, Sendable {
     /// The format written. Format 2 added the required `backing` (MOV-32); format 3 the required `stock`, `ratingStops`,
     /// `highlightEnergyStops` and `scanToning` (MOV-148); format 4 the required `lightLeak` and `lightLeakVariation`
-    /// (MOV-150), so a format-3 reader rejects a leak it would otherwise drop (docs/RECIPES.md).
-    public static let formatVersion = 4
+    /// (MOV-150), so a format-3 reader rejects a leak it would otherwise drop; format 5 the required `colorMixer` (MOV-67)
+    /// (docs/RECIPES.md).
+    public static let formatVersion = 5
     /// Formats read: older formats print with the defaults of the settings they lack.
     static let readableFormatVersions: ClosedRange<Int> = 1...formatVersion
     public static let maximumFileSize = 65_536
@@ -88,6 +89,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
             adjustments.lightLeak = try settings.decode(Double.self, forKey: .lightLeak)
             adjustments.lightLeakVariation = try settings.decode(Int.self, forKey: .lightLeakVariation)
         }
+        if version >= 5 { adjustments.colorMixer = try settings.decode(ColorMixer.self, forKey: .colorMixer) }
         try self.init(
             id: container.decode(UUID.self, forKey: .id), name: container.decode(String.self, forKey: .name),
             summary: container.decode(String.self, forKey: .summary), adjustments: adjustments)
@@ -105,12 +107,13 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         try settings.encode(adjustments.backing, forKey: .backing)
         try settings.encode(adjustments.stock, forKey: .stock)
         try settings.encode(adjustments.lightLeakVariation, forKey: .lightLeakVariation)
+        try settings.encode(adjustments.colorMixer, forKey: .colorMixer)
     }
 
-    /// The keys of the `adjustments` object: the numeric adjustments, the backing, the stock and the leak's variation.
+    /// The keys of the `adjustments` object: the numeric adjustments, the backing, the stock, the leak's variation and the color mixer.
     private enum Field: String, CodingKey {
         case exposure, warmth, tint, color, highlights, shadows, grain, halation, backing
-        case stock, ratingStops, highlightEnergyStops, scanToning, lightLeak, lightLeakVariation
+        case stock, ratingStops, highlightEnergyStops, scanToning, lightLeak, lightLeakVariation, colorMixer
     }
 
     /// The numeric adjustments and the format that added each; older formats read the default.

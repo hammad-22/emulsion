@@ -42,8 +42,10 @@ final class PerformanceProbe: XCTestCase {
         withoutEstimate.highlightEnergyStops = 0
         var leaked = tungsten800
         (leaked.lightLeak, leaked.lightLeakVariation) = (0.6, 4)
+        var mixed = Adjustments.neutral
+        mixed.colorMixer[.blue] = .init(hue: -0.3, saturation: 0.6, luminance: -0.8)
         for (label, adj) in [
-            ("look only", Adjustments.neutral), ("full", a), ("tungsten 800", tungsten800),
+            ("look only", Adjustments.neutral), ("look with the color mixer", mixed), ("full", a), ("tungsten 800", tungsten800),
             ("tungsten 800 without the clipped-highlight estimate", withoutEstimate), ("tungsten 800 with light leak 0.6", leaked),
         ] {
             let times = try Self.milliseconds(runs: 5) {

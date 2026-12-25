@@ -98,15 +98,20 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// The scene light the negative is exposed to: the developed light, or with a measured highlight energy map its true
-    /// light (MOV-158), plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
+    /// light (MOV-158), color-mixed, plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
     func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
         try exposedScene(negative, measured: measuredHighlights(of: negative, a), a)
     }
 
     private func exposedScene(_ negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> CIImage {
-        let light = try measured.map(kernels.trueLight) ?? negative.image
+        let light = try colorMixed(measured.map(kernels.trueLight) ?? negative.image, a)
         guard a.lightLeak > 0 else { return light }
         return try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation)
+    }
+
+    /// Scene light with the edit's color mixer; a neutral mixer adds no kernel, so the render is unchanged.
+    func colorMixed(_ light: CIImage, _ a: Adjustments) throws -> CIImage {
+        a.colorMixer.isNeutral ? light : try kernels.colorMixed(light, a.colorMixer)
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
