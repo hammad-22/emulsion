@@ -39,8 +39,9 @@ float3 fromLab(float3 lab) {
                   dot(lms,float3(-.0041960863,-.7034186147,1.7076147010)));
 }
 bool insideP3(float3 rgb) { float3 p=toP3(rgb); return all(p>=-1e-5) && all(p<=1.00001); }
+constant float maxChroma = .5; // the boundary search's upper end
 float boundaryChroma(float L, float2 axis) {
-    float lo=0, hi=.5;
+    float lo=0, hi=maxChroma;
     for(int i=0;i<16;i++) { float t=(lo+hi)*.5; if(insideP3(fromLab(float3(L,axis*t)))) lo=t; else hi=t; }
     return lo;
 }
@@ -52,14 +53,19 @@ float compressDistance(float d, float threshold, float limit, float power) {
     float n=(d-threshold)/s;
     return threshold+s*n/pow(1.0+pow(n,power),1.0/power);
 }
+constant float compressionStart = .85; // fraction of the boundary chroma the fit leaves alone
 float3 fitP3(float3 rgb) {
     float3 lab=toLab(rgb);
     lab.x=clamp(lab.x,0.0,1.0);
     float C=length(lab.yz);
     if (C<1e-6) return float3(lab.x*lab.x*lab.x);
+    // Skips the boundary search where compressDistance would change nothing: almost every pixel of a photo, and
+    // about half of the film kernel's GPU time (MOV-173, docs/ENGINE.md "Speed").
+    if (C<compressionStart*maxChroma && insideP3(fromLab(float3(lab.x,lab.yz/compressionStart))))
+        return fromP3(clamp(toP3(fromLab(lab)),0.0,1.0));
     float2 axis=lab.yz/C;
     float Cb=boundaryChroma(lab.x,axis);
-    float d=compressDistance(C/max(Cb,1e-6),.85,1.35,1.2);
+    float d=compressDistance(C/max(Cb,1e-6),compressionStart,1.35,1.2);
     float3 p=clamp(toP3(fromLab(float3(lab.x,axis*min(d,1.0)*Cb))),0.0,1.0);
     return fromP3(p);
 }
