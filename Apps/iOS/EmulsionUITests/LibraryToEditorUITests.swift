@@ -49,7 +49,7 @@ final class LibraryToEditorUITests: XCTestCase {
     @MainActor
     func testContactSheetNumbersFramesSelectsAcrossThemAndSurvivesRelaunch() throws {
         let app = try launchSampleLibrary()
-        let toggle = app.switches["Contact Sheet"]
+        let toggle = app.buttons["Contact Sheet"]
         defer {
             if toggle.value as? String == "1" { toggle.tap() }
             removeSamples(app)
