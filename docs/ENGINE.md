@@ -360,6 +360,16 @@ Display-referred photo (developed and materialized once, render only):
 
 Against the logistic negative the look is 3–4% slower and the full pipeline unchanged within noise; the display-referred look, which evaluates the film several times per pixel, is 4–11% slower (two softplus terms instead of one logistic).
 
+Output gamut fit (`fitP3`, MOV-173). Its 16-step search for the P3 boundary was the largest part of the film kernel's GPU time, so the kernel now skips it for colors inside 85% of the boundary, which the fit leaves unchanged. GPU time from Metal command-buffer timestamps (M4 Max, scene-referred synthetic photo, three alternated runs per kernel at CPU load 420–940; the lowest median of the three, ms):
+
+| Size | Look: always searching | Look: skipping | Look: no fit | Full: always searching | Full: skipping |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1600 px preview | 0.32 | 0.15 | 0.11 | 4.14 | 3.69 |
+| 12 MP | 1.97 | 0.88 | 0.65 | 11.6 | 10.4 |
+| 48 MP | 7.87 | 3.48 | 2.59 | 39.7 | 34.6 |
+
+The full-pipeline columns are noisier than the look's. Render plus readback (the tables above) gains the same milliseconds, a smaller share. The skip gives the always-searching result within 0.0005 of an 8-bit code over six 512³ grids of linear sRGB from −1 to 8. It costs most where colors sit on both sides of the limit pixel by pixel: random saturated noise took about 17% longer in the fit alone (0.25 against 0.21 ms at 1600 px). The frozen photos' film renders have under 0.05% of their pixels over the limit. Not measured on a device.
+
 Night looks (MOV-148; `PerformanceProbe`, `SliderDragProbe`, Mac only, 27 Nov 2026, the machine heavily loaded: load average 240–300, so the absolute numbers are several times the tables above and only the comparisons within a run mean anything; not measured on device). Medians of five, ms:
 
 | 1600 px | Look only | Full | Tungsten 800 | Tungsten 800 without the estimate |
