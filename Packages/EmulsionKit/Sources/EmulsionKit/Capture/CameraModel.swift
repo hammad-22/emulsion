@@ -37,6 +37,9 @@ public final class CameraModel {
     private var isSelectingLens = false
     private var isChangingExposure = false
     public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
+    /// Whether Camera Control and the volume buttons are the shutter. Unlike `acceptsInput` it holds through a capture, so a
+    /// quick second press doesn't change the volume.
+    public var handlesHardwareShutter: Bool { status == .running && error == nil }
     /// The photos the latest shutter press stored, in capture order; kept when a press stores none.
     public private(set) var lastCaptures: [CaptureResult] = []
     public var lastCapture: PhotoRecord? { lastCaptures.last?.photo }

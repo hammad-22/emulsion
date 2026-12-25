@@ -37,7 +37,7 @@ struct CameraControls: View {
     }
 
     private var shutter: some View {
-        ShutterButton(isEnabled: model.acceptsInput, captureCount: model.captureCount) {
+        ShutterButton(isEnabled: model.acceptsInput) {
             Task { await model.capture() }
         }
     }

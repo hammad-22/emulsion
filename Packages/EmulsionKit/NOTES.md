@@ -165,6 +165,12 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
 - `stop` also stops a camera that failed while running, so a later recovery can't restart it behind
   the app. It forgets an interruption: a camera that's still taken reports it again on the next
   start.
+- **Hardware shutter (MOV-61):** `handlesHardwareShutter` decides when the camera screen takes over Camera Control and
+  the volume buttons (`onCameraCaptureEvent`). While it is false the system gets the buttons back, as Apple asks of an app
+  that can't respond. It ignores the waits in `acceptsInput` (seconds, with dark frames on): `capture` drops a press made
+  then, as the on-screen shutter does. A press while an exposure ruler is being dragged uses the last applied exposure,
+  and lifting before that photo is done drops the new stop. AirPods stem presses are capture events too
+  (AVCaptureEvent.h). The system sends events only to an app using a real camera; no button is checked on a phone yet.
 - Lens switches are ignored while a photo is in flight, so the capture finishes on its lens.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);

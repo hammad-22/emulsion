@@ -55,6 +55,43 @@ struct CameraModelCaptureTests {
         #expect(model.focusPoint == nil)
     }
 
+    @Test func hardwareShutterIsHeldThroughACaptureAndIgnoresExtraPresses() async {
+        let library = TestLibrary()
+        let hold = ShutterHold()
+        let model = library.camera(MockCameraSource(captureGate: hold.gate))
+        #expect(!model.handlesHardwareShutter, "a stopped camera leaves the volume buttons to the system")
+        await model.start()
+        #expect(model.handlesHardwareShutter)
+
+        let capture = Task { await model.capture() }
+        await hold.waitUntilCaptureStarts()
+        #expect(!model.acceptsInput)
+        #expect(model.handlesHardwareShutter)
+        await model.capture()
+        #expect(model.captureCount == 1)
+
+        hold.release()
+        await capture.value
+        await model.stop()
+        #expect(!model.handlesHardwareShutter)
+    }
+
+    @Test func hardwareShutterIsReleasedWhilePausedOrShowingAnError() async {
+        let library = TestLibrary()
+        let model = library.camera()
+        await model.start()
+
+        model.handle(.interrupted(.inUseByAnotherApp))
+        #expect(!model.handlesHardwareShutter)
+        model.handle(.interruptionEnded)
+        #expect(model.handlesHardwareShutter)
+
+        model.error = .captureFailed
+        #expect(!model.handlesHardwareShutter)
+        model.error = nil
+        #expect(model.handlesHardwareShutter)
+    }
+
     @Test func captureAddsOneUneditedPhotoToTheLibrary() async throws {
         let library = TestLibrary()
         let existing = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")

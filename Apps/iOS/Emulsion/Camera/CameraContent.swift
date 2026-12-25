@@ -1,3 +1,4 @@
+import AVKit
 import EmulsionCore
 import EmulsionKit
 import EmulsionUI
@@ -8,6 +9,7 @@ struct CameraContent: View {
     @Binding var showsLibrary: Bool
     let transition: Namespace.ID
 
+    @Environment(PhotoStore.self) private var store
     @Environment(RecipeStore.self) private var savedLooks
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -50,6 +52,10 @@ struct CameraContent: View {
         .onChange(of: activeExposureControl) { _, control in
             if control != nil { showsRecipes = false }
         }
+        .onCameraCaptureEvent(isEnabled: usesHardwareShutter) { event in
+            if event.phase == .ended { Task { await model.capture() } }
+        }
+        .sensoryFeedback(.impact(flexibility: .rigid), trigger: model.captureCount)
         .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
     }
 
@@ -118,6 +124,9 @@ struct CameraContent: View {
     }
 
     private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
+
+    // The library's save errors show as an alert over the camera (`CameraScreen`).
+    private var usesHardwareShutter: Bool { model.handlesHardwareShutter && store.lastError == nil && !showsLibrary }
 
     // The cover display's side safe area belongs to the system status and camera area.
     private var usesFoldedControls: Bool { !isWide && hasSideSafeArea }
