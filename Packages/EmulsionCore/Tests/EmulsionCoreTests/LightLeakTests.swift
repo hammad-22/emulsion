@@ -640,8 +640,68 @@ struct LightLeakTests {
     @Test(arguments: [5.0, 7.5, 9.1, 12])
     func aLeakThatAddsNothingKeepsEveryHighlight(stops: Double) {
         let light = SIMD3(1, 0.3, 0.2) * 0.18 * pow(2, stops)
-        #expect(FilmLook.stock.photoShare(leaked: light, unleaked: light) == .one)
-        let nudged = FilmLook.stock.photoShare(leaked: light * 1.0001, unleaked: light)
+        let model = FilmLook.stock
+        func layers(_ light: SIMD3<Double>) -> (light: SIMD3<Double>, exposure: SIMD3<Double>) {
+            model.exposeLayers(light, saturation: 1, glow: .zero, layerReturn: .zero)
+        }
+        #expect(model.photoShare(leaked: layers(light), unleaked: layers(light)) == .one)
+        let nudged = model.photoShare(leaked: layers(light * 1.0001), unleaked: layers(light))
         #expect(nudged.min() > 0.999)
+    }
+
+    /// Codes of a photo colour under a back leak `stops` over mid-gray: the photo's print and the film's own.
+    private static func underLeak(
+        _ code: SIMD3<Double>, stops: Double, saturation: Double = 1, glow: SIMD3<Double> = .zero, layerReturn: SIMD3<Double> = .zero
+    ) -> (photo: SIMD3<Double>, film: SIMD3<Double>) {
+        let model = FilmLook.stock
+        let estimate = model.sceneEstimate(
+            fromDisplay: SIMD3((0..<3).map { ColorMath.decode(code[$0] / 255, curve: InputColorSpace.displayP3.curve) }))
+        let leak = model.inverseSensitivity * (0.18 * pow(2, stops) * LightLeak.shares[.back]!.faint)
+        let film = model.render(estimate + leak, saturation: saturation, glow: glow, layerReturn: layerReturn)
+        let photo = model.renderRelative(
+            estimate: estimate, edited: estimate + leak, lights: .zero, saturation: saturation, glow: glow,
+            layerReturn: layerReturn, unleaked: estimate)
+        func codes(_ c: SIMD3<Double>) -> SIMD3<Double> { SIMD3((0..<3).map { Fixtures.encode(min(1, max(0, c[$0]))) }) * 255 }
+        return (codes(photo), codes(film))
+    }
+
+    private static let photoColours: [SIMD3<Double>] = {
+        let levels = [0.0, 5, 26, 64, 128, 200, 230, 255]
+        return levels.flatMap { r in levels.flatMap { g in levels.map { b in SIMD3(r, g, b) } } }
+    }()
+
+    /// As a leak rises, no photo colour jumps: a layer that saturation or the sensitivity crosstalk leaves unexposed
+    /// used to lose its offset at once (57 codes, a contour across vivid areas). The print alone steps by up to 18.
+    @Test(arguments: [1, 1.15])
+    func aRisingLeakDrawsNoContour(saturation: Double) {
+        var worst = 0.0
+        for colour in Self.photoColours {
+            var last = Self.underLeak(colour, stops: -12, saturation: saturation)
+            for stops in stride(from: -11.95, to: 6, by: 0.05) {
+                let next = Self.underLeak(colour, stops: stops, saturation: saturation)
+                let step = simd_reduce_max(simd_abs(next.photo - last.photo)) - simd_reduce_max(simd_abs(next.film - last.film))
+                worst = max(worst, step)
+                last = next
+            }
+        }
+        #expect(worst < 20, "\(worst) codes")
+    }
+
+    /// A leak too faint to show on the film (6 stops under mid-gray) doesn't show on the photo (37 codes with the layers' bare
+    /// exposure ratio).
+    @Test func aFaintLeakStaysFaintOnVividColours() {
+        for colour in Self.photoColours {
+            let (before, after) = (Self.underLeak(colour, stops: -30), Self.underLeak(colour, stops: -6))
+            let change = simd_reduce_max(simd_abs(after.photo - before.photo)) - simd_reduce_max(simd_abs(after.film - before.film))
+            #expect(change < 5, "\(colour): \(change) codes")
+        }
+    }
+
+    /// A faint leak over a lamp's halo in the dark adds little to it: the halo is the photo's own light.
+    @Test func aFaintLeakLeavesAHaloAlone() {
+        let k = Halation.layerReturn(amount: 1, backing: .unbacked, greenShare: FilmLook.stock.halationGreenShare)
+        let glow = SIMD3(repeating: 0.18 * pow(2, 8.0))
+        func red(_ stops: Double) -> Double { Self.underLeak(SIMD3(5, 5, 5), stops: stops, glow: glow, layerReturn: k).photo.x }
+        #expect(red(-4) - red(-30) < 3, "\(red(-30)) to \(red(-4)) codes")
     }
 }

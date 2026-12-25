@@ -316,13 +316,18 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage:
 
 // Share of the photo's own offset from its print that stays under a light leak, per channel: the part of the layer's
 // exposure that is the photo's, less the white retention turns the print to under the leak (FilmModel.photoShare).
-// q and q0: the light the film sees (exposedLight) with the leak and without.
+// x and x0: what the layers receive with the leak and without, both with the halation. Both exposures are weighed over
+// photoShareFloor plus photoShareCrosstalk of the photo's brightest layer: a leak too faint to show in the print, or in
+// one layer under a bright one, must not take a dark channel's offset away at once.
+constant float photoShareFloor=0.18/32.0;
+constant float photoShareCrosstalk=0.25;
 float retentionWhiteShare(float3 q) {
     return smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,log2(max(max(q.x,q.y),max(q.z,layerExposureFloor))/0.18));
 }
-float3 photoShare(float3 q, float3 q0, FilmArgs f) {
-    float3 E=max(layerExposure(q,f),float3(layerExposureFloor)), E0=max(layerExposure(q0,f),float3(layerExposureFloor));
-    return min(E0/E,1.0)*(1.0-max(retentionWhiteShare(q)-retentionWhiteShare(q0),0.0));
+float3 photoShare(LayerExposure x, LayerExposure x0) {
+    float3 E=0.18*exp10(x.logE), E0=0.18*exp10(x0.logE);
+    float base=photoShareFloor+photoShareCrosstalk*max(max(E0.x,E0.y),E0.z);
+    return min((E0+base)/(E+base),1.0)*(1.0-max(retentionWhiteShare(x.q)-retentionWhiteShare(x0.q),0.0));
 }
 // filmSystemRelative for a photo with a light leak: where the leak's light takes over from the photo's, the print turns
 // from the photo's relative print to the film's own print of the light, as on scene light (photoShare). `unleaked` is the
@@ -338,8 +343,8 @@ extern "C" float4 filmSystemRelativeLeaked(coreimage::sample_t sample, coreimage
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
     float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
-    float3 share=photoShare(exposedLight(s0,f),exposedLight(toP3(unleaked.rgb/max(unleaked.a,1e-6)),f),f);
-    return float4(fitP3(fromP3(mix(e,relative,share)))*a,a);
+    LayerExposure x0=exposeLayers(toP3(unleaked.rgb/max(unleaked.a,1e-6)),glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
+    return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
 }
 
 // ---- Input transforms: camera log / display encodings → working-space light ----

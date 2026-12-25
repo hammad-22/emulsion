@@ -99,22 +99,31 @@ extension FilmModel {
         let photo = display(fromSceneEstimate: estimate)
         let relative = SIMD3((0..<3).map { c in Self.relative(print: print[c], base: base[c], photo: photo[c]) })
         guard let unleaked else { return relative }
-        let share = photoShare(leaked: Self.saturated(edited, saturation), unleaked: Self.saturated(unleaked, saturation))
+        let share = photoShare(
+            leaked: exposeLayers(edited, saturation: saturation, glow: glow, layerReturn: k),
+            unleaked: exposeLayers(unleaked, saturation: saturation, glow: glow, layerReturn: k))
         return print + (relative - print) * share
     }
 
+    /// The share compares layer exposures over this floor, 5 stops under mid-gray, plus `photoShareCrosstalk` of the
+    /// photo's brightest layer: a leak too faint to show in the print, or in one layer under a bright one, must not take a
+    /// dark channel's offset away at once. Artistic: the smallest values that add no visible step (docs/ENGINE.md).
+    static let photoShareFloor = 0.18 / 32
+    static let photoShareCrosstalk = 0.25
+
     /// How much of the photo's own offset from its print stays under a light leak, per channel (kernel `photoShare`):
-    /// the part of the layer's exposure that is the photo's, `unleaked` against `leaked`, the light the film sees with
-    /// exposure and saturation applied. The offset belongs to the photo, so where the leak exposes the film instead, the
-    /// film's own print is right. Where the leak makes retention turn that print to white, no channel keeps it.
-    func photoShare(leaked: SIMD3<Double>, unleaked: SIMD3<Double>) -> SIMD3<Double> {
-        func exposure(_ light: SIMD3<Double>) -> SIMD3<Double> {
-            simd_max(sensitivity * light, SIMD3(repeating: Self.layerExposureFloor))
-        }
+    /// the part of the layer's exposure that is the photo's, from what the layers receive (`exposeLayers`) with the leak
+    /// and without. The offset belongs to the photo, so where the leak exposes the film instead, the film's own print is
+    /// right. Where the leak makes retention turn that print to white, no channel keeps it.
+    func photoShare(
+        leaked: (light: SIMD3<Double>, exposure: SIMD3<Double>), unleaked: (light: SIMD3<Double>, exposure: SIMD3<Double>)
+    ) -> SIMD3<Double> {
         func white(_ light: SIMD3<Double>) -> Double {
             Self.retentionWhiteShare(stops: log2(max(light.max(), Self.layerExposureFloor) / 0.18))
         }
-        return simd_min(exposure(unleaked) / exposure(leaked), .one) * (1 - max(white(leaked) - white(unleaked), 0))
+        let base = SIMD3(repeating: Self.photoShareFloor + Self.photoShareCrosstalk * unleaked.exposure.max())
+        return simd_min((unleaked.exposure + base) / (leaked.exposure + base), .one)
+            * (1 - max(white(leaked.light) - white(unleaked.light), 0))
     }
 
     /// One channel of `renderRelative`: the edited print `print`, the zero-edit print `base` and the photo.
