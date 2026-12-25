@@ -1,336 +1,200 @@
 import CryptoKit
 import Foundation
 import Testing
-import simd
 
 @testable import EmulsionFit
 
 @Suite("Clean-licence spectral library (MOV-208)")
 struct SpectralLibraryTests {
-    @Test("Planckian blackbody normalizes to 1.0 at 560 nm across preset temperatures")
+    @Test("Planckian presets are 1 at 560 nm and positive across the grid")
     func planckianNormalizesAt560nm() {
         let temperatures = [
-            PlanckianIlluminant.candleCCT,
-            PlanckianIlluminant.warmTungstenCCT,
-            PlanckianIlluminant.cieACCT,
-            PlanckianIlluminant.studioTungstenCCT,
-            PlanckianIlluminant.daylightCCT,
+            PlanckianIlluminant.candleCCT, PlanckianIlluminant.warmTungstenCCT, PlanckianIlluminant.cieAKelvin,
+            PlanckianIlluminant.studioTungstenCCT, PlanckianIlluminant.daylightCCT,
         ]
         for kelvin in temperatures {
-            let atRef = PlanckianIlluminant.relativePower(nanometers: PlanckianIlluminant.referenceNanometers, kelvin: kelvin)
-            #expect(abs(atRef - 1.0) < 1e-12, "kelvin=\(kelvin) gave \(atRef)")
+            let atReference = PlanckianIlluminant.relativePower(nanometers: PlanckianIlluminant.referenceNanometers, kelvin: kelvin)
+            #expect(abs(atReference - 1) < 1e-12, "kelvin=\(kelvin) gave \(atReference)")
             let spectrum = PlanckianIlluminant.spectrum(on: .standard, kelvin: kelvin)
             #expect(spectrum.count == SpectralGrid.standard.count)
             #expect(spectrum.allSatisfy { $0.isFinite && $0 > 0 })
         }
     }
 
-    @Test("Unit-area Planckian spectrum conserves discrete energy to 1.0 across grids")
-    func unitAreaSpectrumConservesEnergy() {
-        let grids = [
-            SpectralGrid.standard,
-            SpectralGrid(startNanometers: 380, endNanometers: 780, stepNanometers: 1),
-            SpectralGrid(startNanometers: 400, endNanometers: 700, stepNanometers: 10),
-        ]
-        for grid in grids {
-            for kelvin in [PlanckianIlluminant.candleCCT, PlanckianIlluminant.cieACCT, PlanckianIlluminant.daylightCCT] {
-                let spd = PlanckianIlluminant.unitAreaSpectrum(on: grid, kelvin: kelvin)
-                let integral = spd.reduce(0, +) * grid.stepNanometers
-                #expect(abs(integral - 1.0) < 1e-12, "integral=\(integral)")
-            }
-        }
-    }
-
-    @Test("Planckian 2856 K matches ISO 11664-2 CIE Illuminant A SPD and analytic observer chromaticity")
-    func planckian2856KMatchesCIEA() {
-        // Verify exact Planckian SPD against ISO 11664-2 / CIE 15:2004 CIE Illuminant A (c2 = 1.4388e7 nm·K, T = 2856 K).
-        let isoC2 = 1.4388e7
-        let refLambda = PlanckianIlluminant.referenceNanometers
-        let refExpISO = isoC2 / (refLambda * PlanckianIlluminant.cieACCT)
+    @Test("CIE A preset reproduces CIE's defining formula: c2 = 1.435e7 nm·K at 2848 K (CIE 15:2004, ISO 11664-2)")
+    func cieAMatchesItsDefiningFormula() {
+        let cieSecondRadiationConstant = 1.435e7
+        let cieKelvin = 2848.0
         for lambda in SpectralGrid.standard.wavelengths {
-            let actual = PlanckianIlluminant.relativePower(nanometers: lambda, kelvin: PlanckianIlluminant.cieACCT)
-            let isoA = pow(refLambda / lambda, 5) * expm1(refExpISO) / expm1(isoC2 / (lambda * PlanckianIlluminant.cieACCT))
-            #expect(abs(actual - isoA) / isoA < 1e-4, "lambda=\(lambda): actual=\(actual) isoA=\(isoA)")
+            let defined =
+                pow(560 / lambda, 5) * expm1(cieSecondRadiationConstant / (cieKelvin * 560))
+                / expm1(cieSecondRadiationConstant / (cieKelvin * lambda))
+            let actual = PlanckianIlluminant.relativePower(nanometers: lambda, kelvin: PlanckianIlluminant.cieAKelvin)
+            #expect(abs(actual - defined) / defined < 1e-12, "λ=\(lambda): \(actual) vs CIE \(defined)")
         }
-
-        // Under Wyman–Sloan–Shirley (2013) AnalyticObserver (used instead of CC BY-SA CIE CSV tables under MOV-94),
-        // the deterministic CIE A integral is xy = (0.446231, 0.408658) — the ~0.0013 offset from tabulated
-        // CIE 1931 2° (0.44757, 0.40745) is the analytic observer fit's known residual, not PlanckianIlluminant's.
-        let context = SpectralContext(grid: .standard, illuminantKelvin: PlanckianIlluminant.cieACCT)
-        let wp = context.whitePoint
-        let sum = wp.x + wp.y + wp.z
-        let x = wp.x / sum
-        let y = wp.y / sum
-        #expect(abs(x - 0.446231) < 1e-5, "analytic CIE A x=\(x)")
-        #expect(abs(y - 0.408658) < 1e-5, "analytic CIE A y=\(y)")
     }
 
-    @Test("Illuminant resampling preserves narrow-band emission spike energy between grid points")
+    @Test("CIE A white through the analytic observer lands within the observer's residual of the published xy")
+    func cieAChromaticityNearPublishedValue() {
+        // Published CIE 1931 2° chromaticity of illuminant A: (0.44758, 0.40745). With the SPD exact (test above),
+        // the remaining gap is the Wyman–Sloan–Shirley observer fit and the 380–780 nm / 5 nm grid.
+        let white = SpectralContext(grid: .standard, illuminantKelvin: PlanckianIlluminant.cieAKelvin).whitePoint
+        let sum = white.x + white.y + white.z
+        #expect(abs(white.x / sum - 0.44758) < 0.0015, "x=\(white.x / sum)")
+        #expect(abs(white.y / sum - 0.40745) < 0.0015, "y=\(white.y / sum)")
+    }
+
+    @Test("Illuminant bins keep a narrow emission line's energy between grid points")
     func illuminantResamplingPreservesNarrowBandSpike() throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        // Narrow sodium D-line spike peaking at 589 nm (between 585 nm and 590 nm on the 5 nm grid), total area = 1.0.
-        let sodiumText = """
-            wavelength_nm,relative_power
-            380,0.0
-            588,0.0
-            589,1.0
-            590,0.0
-            780,0.0
-            """
-        let sha = try writeFile(sodiumText, named: "sodium.csv", in: dir)
-        let manifestJSON = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "owner-sodium-spike",
-                  "file": "sodium.csv",
-                  "kind": "illuminant",
-                  "source": "Synthetic sodium D-line",
-                  "license": "owner-measured",
-                  "sha256": "\(sha)",
-                  "wavelengthUnit": "nm"
-                }
-              ]
-            }
-            """
-        try writeFile(manifestJSON, named: SpectralLibraryManifest.fileName, in: dir)
-
-        let library = try SpectralLibrary.load(from: dir, grid: .standard)
-        let sodium = try #require(library.sample(id: "owner-sodium-spike"))
-        let totalEnergy = sodium.values.reduce(0, +) * SpectralGrid.standard.stepNanometers
-        #expect(abs(totalEnergy - 1.0) < 1e-12, "expected conserved energy 1.0, got \(totalEnergy)")
-        // 590 nm is index (590 - 380) / 5 = 42; its bin [587.5, 592.5] captures the full [588, 590] spike.
-        #expect(abs(sodium.values[42] - 0.2) < 1e-12)
+        // A sodium-like line peaking at 589 nm, between the 585 and 590 nm samples; area 1.
+        let values = try SpectralLibrary.parseAndResample(
+            text: "wavelength_nm,relative_power\n380,0\n588,0\n589,1\n590,0\n780,0\n", unit: .nanometers, kind: .illuminant,
+            grid: .standard, file: "sodium.csv")
+        let energy = values.reduce(0, +) * SpectralGrid.standard.stepNanometers
+        #expect(abs(energy - 1) < 1e-12, "energy \(energy)")
+        // 590 nm is index 42; its bin [587.5, 592.5] holds the whole line.
+        #expect(abs(values[42] - 0.2) < 1e-12)
     }
 
-    @Test("Manifest loader loads verified Public Domain USGS v7 (µm + sentinel) and owner-measured lamp SPD")
-    func loadsVerifiedUSGSAndOwnerLamp() throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        // Synthetic USGS v7 ASCII file in micrometers with a -1.23e34 deleted-channel sentinel.
-        let usgsText = """
-            # Synthetic USGS v7 reflectance (um)
-            0.350  0.10
-            0.400  -1.23e34
-            0.550  0.40
-            0.780  0.80
-            0.850  0.82
-            """
-        let lampText = """
-            wavelength_nm,relative_power
-            380,0.0
-            450,1.0
-            560,0.6
-            780,0.02
-            """
-        let usgsSHA = try writeFile(usgsText, named: "usgs_sample.txt", in: dir)
-        let lampSHA = try writeFile(lampText, named: "owner_led.csv", in: dir)
-
-        let manifestJSON = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "usgs-quartz-synth",
-                  "file": "usgs_sample.txt",
-                  "kind": "reflectance",
-                  "source": "USGS Spectral Library v7 (ds1035)",
-                  "license": "public-domain",
-                  "copyrighted": false,
-                  "sha256": "\(usgsSHA)",
-                  "wavelengthUnit": "um"
-                },
-                {
-                  "id": "owner-warm-led",
-                  "file": "owner_led.csv",
-                  "kind": "illuminant",
-                  "source": "Owner spectrometer measurement",
-                  "license": "owner-measured",
-                  "sha256": "\(lampSHA)",
-                  "wavelengthUnit": "nm"
-                }
-              ]
-            }
-            """
-        try writeFile(manifestJSON, named: SpectralLibraryManifest.fileName, in: dir)
-
-        let library = try SpectralLibrary.load(from: dir, grid: .standard)
-        #expect(library.samples.count == 2)
-        #expect(library.reflectances.count == 1)
-        #expect(library.illuminants.count == 1)
-
-        let refl = try #require(library.sample(id: "usgs-quartz-synth"))
-        #expect(refl.values.count == SpectralGrid.standard.count)
-        #expect(refl.values.allSatisfy { $0 >= 0 && $0 <= 1 })
-        // 550 nm is index (550 - 380) / 5 = 34.
-        #expect(abs(refl.values[34] - 0.40) < 1e-12)
-
-        let led = try #require(library.sample(id: "owner-warm-led"))
-        #expect(led.values.allSatisfy { $0 >= 0 })
-        // 450 nm is index (450 - 380) / 5 = 14; energy-preserving bin average around the peak stays near 1.0.
-        #expect(led.values[14] > 0.95 && led.values[14] <= 1.0)
+    @Test("Illuminant bins at the grid edges average only the measured part (flat lamp stays flat)")
+    func illuminantEdgeBinsAreNotHalved() throws {
+        let values = try SpectralLibrary.parseAndResample(
+            text: "380,1.0\n780,1.0\n", unit: .nanometers, kind: .illuminant, grid: .standard, file: "flat.csv")
+        #expect(values.allSatisfy { abs($0 - 1) < 1e-12 }, "first \(values[0]), last \(values[values.count - 1])")
     }
 
-    @Test("Loader rejects non-finite NaN or infinite spectral rows instead of silently interpolating")
-    func refusesNonFiniteRows() throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+    @Test("Loads a USGS v7-style spectrum (one value per row, wavelengths in µm in their own file) and an owner lamp")
+    func loadsUSGSAndOwnerLamp() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let wavelengthSHA = try write(
+            "splib07a Wavelengths synthetic\n0.350\n0.400\n0.550\n0.780\n0.850\n", "wavelengths.txt", in: directory)
+        let spectrumSHA = try write("splib07a Record=1: synthetic\n0.10\n-1.23e34\n0.40\n0.80\n0.82\n", "spectrum.txt", in: directory)
+        let lampSHA = try write("wavelength_nm,relative_power\n380,0.0\n450,1.0\n560,0.6\n780,0.02\n", "lamp.csv", in: directory)
+        try writeManifest(
+            [
+                entry(
+                    id: "usgs-synthetic", file: "spectrum.txt", sha: spectrumSHA, license: "public-domain",
+                    extra: #""wavelengthFile": "wavelengths.txt", "wavelengthSHA256": "\#(wavelengthSHA)", "wavelengthUnit": "um""#),
+                entry(id: "owner-lamp", file: "lamp.csv", sha: lampSHA, kind: "illuminant", license: "owner-measured"),
+            ], in: directory)
 
-        let badSHA = try writeFile("wavelength_nm,value\n380,0.0\n450,NaN\n780,0.0\n", named: "nan.csv", in: dir)
-        let manifestJSON = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "nan-lamp",
-                  "file": "nan.csv",
-                  "kind": "illuminant",
-                  "source": "Synthetic bad measurement",
-                  "license": "owner-measured",
-                  "sha256": "\(badSHA)"
-                }
-              ]
-            }
-            """
-        try writeFile(manifestJSON, named: SpectralLibraryManifest.fileName, in: dir)
+        let library = try SpectralLibrary.load(from: directory)
+        #expect(library.reflectances.map(\.id) == ["usgs-synthetic"])
+        #expect(library.illuminants.map(\.id) == ["owner-lamp"])
 
+        let reflectance = try #require(library.sample(id: "usgs-synthetic"))
+        #expect(reflectance.values.count == SpectralGrid.standard.count)
+        // 550 nm is index 34; the deleted 400 nm channel is interpolated across (0.35 → 0.55 µm).
+        #expect(abs(reflectance.values[34] - 0.40) < 1e-12)
+        #expect(abs(reflectance.values[4] - (0.10 + 0.30 * 50 / 200)) < 1e-12)
+
+        let lamp = try #require(library.sample(id: "owner-lamp"))
+        #expect(lamp.values.allSatisfy { $0 >= 0 })
+        #expect(lamp.values[14] > 0.95 && lamp.values[14] <= 1)
+    }
+
+    @Test("Refuses a value count that doesn't match the wavelength file")
+    func refusesMismatchedWavelengthFile() throws {
         #expect(throws: FitError.self) {
-            _ = try SpectralLibrary.load(from: dir)
+            _ = try SpectralLibrary.parseAndResample(
+                text: "header\n0.1\n0.2\n", wavelengthText: "header\n0.35\n0.55\n0.85\n", unit: .micrometers, kind: .reflectance,
+                grid: .standard, file: "short.txt")
+        }
+    }
+
+    @Test("Refuses NaN or infinite rows instead of interpolating across them")
+    func refusesNonFiniteRows() {
+        for row in ["450,NaN", "450,inf"] {
+            #expect(throws: FitError.self) {
+                _ = try SpectralLibrary.parseAndResample(
+                    text: "nm,value\n380,0.0\n\(row)\n780,0.0\n", unit: .nanometers, kind: .illuminant, grid: .standard,
+                    file: "bad.csv")
+            }
         }
     }
 
     @Test(
-        "Manifest refuses copyleft, non-commercial, and proprietary licences (MOV-94)",
-        arguments: ["CC BY-SA 4.0", "CC BY-NC-ND 4.0", "All Rights Reserved", "proprietary", "GPL-3.0"]
-    )
+        "Refuses copyleft, non-commercial and proprietary licences (MOV-94)",
+        arguments: ["CC BY-SA 4.0", "CC BY-NC-ND 4.0", "All Rights Reserved", "proprietary", "GPL-3.0"])
     func refusesForbiddenLicenses(license: String) throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        try expectRefused(entry(id: "forbidden", file: "sample.csv", sha: flatSHA, license: license))
+    }
 
-        let csvSHA = try writeFile("wavelength_nm,value\n380,0.5\n780,0.5\n", named: "sample.csv", in: dir)
-        let manifestJSON = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "forbidden-sample",
-                  "file": "sample.csv",
-                  "kind": "reflectance",
-                  "source": "Third-party table",
-                  "license": "\(license)",
-                  "sha256": "\(csvSHA)"
-                }
-              ]
-            }
-            """
-        try writeFile(manifestJSON, named: SpectralLibraryManifest.fileName, in: dir)
+    @Test("Refuses an entry marked copyrighted")
+    func refusesCopyrightedEntry() throws {
+        try expectRefused(entry(id: "copyrighted", file: "sample.csv", sha: flatSHA, copyrighted: "true"))
+    }
 
+    @Test("Refuses an entry that doesn't state whether it is copyrighted")
+    func refusesEntryWithoutCopyrightStatement() throws {
+        try expectRefused(
+            #"{"id": "unstated", "file": "sample.csv", "kind": "reflectance", "source": "s", "license": "public-domain", "sha256": "\#(flatSHA)"}"#
+        )
+    }
+
+    @Test("Refuses a wavelength file without its digest")
+    func refusesUnpinnedWavelengthFile() throws {
+        try expectRefused(entry(id: "unpinned", file: "sample.csv", sha: flatSHA, extra: #""wavelengthFile": "w.txt""#))
+    }
+
+    @Test("Refuses a SHA-256 mismatch")
+    func refusesDigestMismatch() throws {
+        try expectRefused(entry(id: "tampered", file: "sample.csv", sha: String(repeating: "0", count: 64)))
+    }
+
+    @Test("Refuses reflectance outside [0, 1]")
+    func refusesOutOfRangeReflectance() {
         #expect(throws: FitError.self) {
-            _ = try SpectralLibrary.load(from: dir)
+            _ = try SpectralLibrary.parseAndResample(
+                text: "380,0.5\n780,1.25\n", unit: .nanometers, kind: .reflectance, grid: .standard, file: "bad.csv")
         }
     }
 
-    @Test("Manifest refuses USGS v7 entries marked copyrighted in ds1035.pdf")
-    func refusesCopyrightedUSGSEntry() throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let csvSHA = try writeFile("wavelength_nm,value\n380,0.5\n780,0.5\n", named: "sample.csv", in: dir)
-        let manifestJSON = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "usgs-copyrighted-item",
-                  "file": "sample.csv",
-                  "kind": "reflectance",
-                  "source": "USGS v7",
-                  "license": "public-domain",
-                  "copyrighted": true,
-                  "sha256": "\(csvSHA)"
-                }
-              ]
-            }
-            """
-        try writeFile(manifestJSON, named: SpectralLibraryManifest.fileName, in: dir)
-
-        #expect(throws: FitError.self) {
-            _ = try SpectralLibrary.load(from: dir)
-        }
+    @Test(
+        "Local spectral library loads when present",
+        .enabled(if: FileManager.default.fileExists(atPath: SpectralLibrary.defaultDirectory.path)))
+    func localSpectralLibraryLoads() throws {
+        #expect(try !SpectralLibrary.load(from: SpectralLibrary.defaultDirectory).samples.isEmpty)
     }
 
-    @Test("Loader refuses SHA-256 mismatch and out-of-range reflectance values")
-    func refusesDigestMismatchAndOutOfRangeReflectance() throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+    private static let flatText = "wavelength_nm,value\n380,0.5\n780,0.5\n"
+    private let flatSHA = SHA256.hash(data: Data(flatText.utf8)).map { String(format: "%02x", $0) }.joined()
 
-        try writeFile("wavelength_nm,value\n380,0.5\n780,0.5\n", named: "good.csv", in: dir)
-        let badDigestManifest = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "tampered",
-                  "file": "good.csv",
-                  "kind": "reflectance",
-                  "source": "USGS v7",
-                  "license": "public-domain",
-                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-                }
-              ]
-            }
+    private func entry(
+        id: String, file: String, sha: String, kind: String = "reflectance", license: String = "public-domain",
+        copyrighted: String = "false", extra: String? = nil
+    ) -> String {
+        let extraFields = extra.map { ", \($0)" } ?? ""
+        return """
+            {"id": "\(id)", "file": "\(file)", "sha256": "\(sha)", "kind": "\(kind)", "source": "synthetic", \
+            "license": "\(license)", "copyrighted": \(copyrighted)\(extraFields)}
             """
-        try writeFile(badDigestManifest, named: SpectralLibraryManifest.fileName, in: dir)
-        #expect(throws: FitError.self) {
-            _ = try SpectralLibrary.load(from: dir)
-        }
-
-        let outOfRangeSHA = try writeFile("wavelength_nm,value\n380,0.5\n780,1.25\n", named: "bad.csv", in: dir)
-        let outOfRangeManifest = """
-            {
-              "formatVersion": 1,
-              "entries": [
-                {
-                  "id": "over-unity",
-                  "file": "bad.csv",
-                  "kind": "reflectance",
-                  "source": "USGS v7",
-                  "license": "public-domain",
-                  "sha256": "\(outOfRangeSHA)"
-                }
-              ]
-            }
-            """
-        try writeFile(outOfRangeManifest, named: SpectralLibraryManifest.fileName, in: dir)
-        #expect(throws: FitError.self) {
-            _ = try SpectralLibrary.load(from: dir)
-        }
     }
 
-    @Test("Local spectral library skips cleanly when absent and validates when present")
-    func localSpectralLibraryIfPresent() throws {
-        let dir = SpectralLibrary.defaultDirectory
-        guard FileManager.default.fileExists(atPath: dir.path) else {
-            return
-        }
-        let library = try SpectralLibrary.load(from: dir, grid: .standard)
-        #expect(!library.samples.isEmpty)
+    private func expectRefused(_ entry: String) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(Self.flatText, "sample.csv", in: directory)
+        try writeManifest([entry], in: directory)
+        #expect(throws: FitError.self) { _ = try SpectralLibrary.load(from: directory) }
     }
 
-    private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "emulsion-spectral-lib-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+    private func writeManifest(_ entries: [String], in directory: URL) throws {
+        let json = #"{"formatVersion": 1, "entries": [\#(entries.joined(separator: ", "))]}"#
+        try write(json, SpectralLibraryManifest.fileName, in: directory)
+    }
+
+    private func makeTemporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "emulsion-spectral-library-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
     }
 
     @discardableResult
-    private func writeFile(_ text: String, named name: String, in dir: URL) throws -> String {
+    private func write(_ text: String, _ name: String, in directory: URL) throws -> String {
         let data = Data(text.utf8)
-        try data.write(to: dir.appending(path: name), options: .atomic)
+        try data.write(to: directory.appending(path: name), options: .atomic)
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }

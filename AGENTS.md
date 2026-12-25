@@ -42,7 +42,7 @@ Tools/review-renders.sh [base-ref]                           # full-resolution b
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
 ```
-Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.
+Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing. Local spectra for `SpectralLibrary` (MOV-208: public-domain or CC0 reflectances such as USGS v7, owner-measured lamps; never committed) load from `EMULSION_SPECTRAL_LIBRARY`, else `spectral-library` beside the tracings, through its SHA-256 and licence manifest.
 
 ## The Apple way
 - **Apple's documentation is the reference.** Before using an API, check its current page on developer.apple.com (availability, deprecations, recommended replacement). Follow the Human Interface Guidelines for UI, and Apple's sample code and WWDC guidance for patterns.
