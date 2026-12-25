@@ -444,19 +444,33 @@ public actor RenderService {
         comment: String? = nil,
         includeLocation: Bool = false
     ) throws -> Data {
+        let negative = try fullSizeNegative(url, adjustments)
+        return try engine().export(
+            engine().render(negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
+            format: format, comment: comment,
+            metadata: ExportMetadata(contentsOf: url, includingLocation: includeLocation))
+    }
+
+    /// The full-resolution simulated negative as a Cineon log DPX (`Renderer.negativeDPX`, MOV-183).
+    public func negativeDPX(_ url: URL, _ adjustments: Adjustments) throws -> Data {
+        try engine().negativeDPX(fullSizeNegative(url, adjustments), adjustments)
+    }
+
+    /// The print that turns `negativeDPX` into the look, as a `.cube` file (`Renderer.printLUT`).
+    public func printLUT(_ adjustments: Adjustments) throws -> Data {
+        try engine().printLUT(adjustments)
+    }
+
+    /// The photo developed at full size, with its measured highlights when renders use them.
+    private func fullSizeNegative(_ url: URL, _ adjustments: Adjustments) throws -> Negative {
         try Task.checkCancellation()
-        let renderer = try engine()
         // The full-size decode isn't held beside the editor's own: the next preview develop
         // makes that decoder again.
         if openDecoder?.url == url { openDecoder = nil }
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
         let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
-        let carried = try attaching(map, to: full, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
-        return try renderer.export(
-            renderer.render(carried.negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
-            format: format, comment: comment,
-            metadata: ExportMetadata(contentsOf: url, includingLocation: includeLocation))
+        return try attaching(map, to: full, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false).negative
     }
 
     /// Reads and develops the file with its exposure anchor; the anchor is measured as shot, so
