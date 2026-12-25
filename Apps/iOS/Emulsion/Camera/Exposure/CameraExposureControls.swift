@@ -40,16 +40,23 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
             }
             if model.pressure >= .critical { CoolingNote() }
             if isWide {
-                HStack(spacing: FilmLabLayout.inset) {
-                    content
-                    ViewThatFits(in: .vertical) {
-                        cameraRail
-                        ScrollView { cameraRail }.scrollIndicators(.hidden)
+                GeometryReader { geometry in
+                    // Partly open and turned to portrait, an iPhone Duo stands like a laptop: picture above, controls below.
+                    let fold = usesVerticalControls ? geometry.activeFold(along: .horizontal) : nil
+                    let layout =
+                        fold.map { AnyLayout(VStackLayout(spacing: $0.height)) } ?? AnyLayout(HStackLayout(spacing: FilmLabLayout.inset))
+                    layout {
+                        content.frame(height: fold?.minY)
+                        ViewThatFits(in: .vertical) {
+                            cameraRail
+                            ScrollView { cameraRail }.scrollIndicators(.hidden)
+                        }
+                        .frame(minWidth: minimumRailWidth)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.vertical, FilmLabLayout.inset)
+                        .padding(.trailing, FilmLabLayout.inset)
                     }
-                    .frame(minWidth: minimumRailWidth)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.vertical, FilmLabLayout.inset)
-                    .padding(.trailing, FilmLabLayout.inset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 content

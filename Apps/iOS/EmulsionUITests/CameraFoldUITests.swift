@@ -1,6 +1,6 @@
 import XCTest
 
-/// Needs an iPhone Duo set partly open before the run; skipped in any other pose.
+/// Needs an iPhone Duo set partly open before the run, in either orientation; skipped in any other pose.
 final class CameraFoldUITests: XCTestCase {
     @MainActor
     func testNoControlSitsUnderTheFoldOrTheCameraCutout() throws {
@@ -31,17 +31,19 @@ final class CameraFoldUITests: XCTestCase {
     @MainActor
     private func expectControls(of app: XCUIApplication, clearOf regions: [CGRect]) throws {
         var checked = 0
-        func visit(_ element: any XCUIElementSnapshot) {
+        // Frames are whole even where a scroll view cuts the element off.
+        func visit(_ element: any XCUIElementSnapshot, visible: CGRect) {
+            let frame = element.frame.intersection(visible)
             let isControl = element.elementType == .button || element.elementType == .staticText
             if isControl || element.identifier == AccessibilityID.exposureScale {
                 checked += 1
                 for region in regions {
-                    XCTAssertTrue(element.frame.intersection(region).isEmpty, "\(element.label) \(element.frame) is under \(region)")
+                    XCTAssertTrue(frame.intersection(region).isEmpty, "\(element.label) \(frame) is under \(region)")
                 }
             }
-            element.children.forEach(visit)
+            for child in element.children { visit(child, visible: element.elementType == .scrollView ? frame : visible) }
         }
-        visit(try app.snapshot())
+        visit(try app.snapshot(), visible: .infinite)
         XCTAssertGreaterThan(checked, 10, "The camera's controls were found")
     }
 }

@@ -150,27 +150,38 @@ struct CameraContent: View {
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
 }
 
-/// Partly open, an iPhone Duo folds between the two: the viewfinder ends before the fold and the recipes start after it.
+/// Partly open, an iPhone Duo folds between the two, or after both where large text leaves the recipes too little room.
 private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
     let recipeWidth: CGFloat
     @ViewBuilder let viewfinder: Viewfinder
     @ViewBuilder let recipes: (_ width: CGFloat) -> Recipes
 
-    private static var minimumRecipeWidth: CGFloat { 96 }
+    /// Fits a recipe swatch at the default text size.
+    private static var minimumRecipeWidth: CGFloat { 104 }
+
+    private struct Widths {
+        var viewfinder: CGFloat?
+        var spacing = FilmLabLayout.compact
+        var recipes: CGFloat
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            let fold = geometry.verticalFold.flatMap { hasRoom(beside: $0, in: geometry.size) ? $0 : nil }
-            let width = min(recipeWidth, fold.map { geometry.size.width - $0.maxX } ?? recipeWidth)
-            HStack(spacing: fold?.width ?? FilmLabLayout.compact) {
-                viewfinder.frame(width: fold?.minX)
-                recipes(width).frame(width: width)
+            let widths = widths(in: geometry.size.width, fold: geometry.activeFold(along: .vertical))
+            HStack(spacing: widths.spacing) {
+                viewfinder.frame(width: widths.viewfinder)
+                recipes(widths.recipes).frame(width: widths.recipes)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func hasRoom(beside fold: CGRect, in size: CGSize) -> Bool {
-        fold.minX > 0 && size.width - fold.maxX >= Self.minimumRecipeWidth
+    private func widths(in width: CGFloat, fold: CGRect?) -> Widths {
+        guard let fold, fold.minX > recipeWidth + FilmLabLayout.compact, fold.minX < width else { return Widths(recipes: recipeWidth) }
+        let afterFold = width - fold.maxX
+        guard afterFold >= Self.minimumRecipeWidth else {
+            return Widths(viewfinder: fold.minX - FilmLabLayout.compact - recipeWidth, recipes: recipeWidth)
+        }
+        return Widths(viewfinder: fold.minX, spacing: fold.width, recipes: min(recipeWidth, afterFold))
     }
 }

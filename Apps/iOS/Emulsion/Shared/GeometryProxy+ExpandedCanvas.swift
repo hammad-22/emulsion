@@ -8,9 +8,9 @@ extension GeometryProxy {
             || (horizontalSizeClass == .regular && verticalSizeClass == .regular)
     }
 
-    /// The active fold when it runs from top to bottom, in this view's own coordinates and layout direction.
-    var verticalFold: CGRect? {
+    /// The fold of a partly open iPhone Duo when it runs along `axis`, in this view's own coordinates and layout direction.
+    func activeFold(along axis: Axis) -> CGRect? {
         guard #available(iOS 27.1, *) else { return nil }
-        return reservedRegions(kind: .division).map(\.frame).first { $0.height > $0.width }
+        return reservedRegions(kind: .division).map(\.frame).first { ($0.height > $0.width) == (axis == .vertical) }
     }
 }
