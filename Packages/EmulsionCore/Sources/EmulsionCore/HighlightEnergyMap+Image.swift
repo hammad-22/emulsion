@@ -32,9 +32,9 @@ extension HighlightEnergyMap {
         }
     }
 
-    /// Halation adds light where the darkest frame saturated too. Not for a gain map, whose headroom is
-    /// below the ceilings `Halation.saturatedLiftStops` was fitted over.
-    var liftsSaturatedLight: Bool { source == .darkFrame && hasLowerBounds }
+    /// Halation adds light where the darkest frame saturated too. Not for a gain map or a bracket cut
+    /// short of `Halation.saturatedLiftCeilingStops`, where the lift was not fitted.
+    var liftsSaturatedLight: Bool { source == .darkFrame && hasLowerBounds && ceilingStops >= Halation.saturatedLiftCeilingStops }
 
     /// The light the darkest frame missed, relative to the clip level (opaque), scaled over `extent` as `image(over:)`:
     /// each cell's light × its lower-bound share × (2^`Halation.saturatedLiftStops` − 1) (`Halation.saturatedLift`), so 0

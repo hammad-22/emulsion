@@ -21,6 +21,9 @@ extension Halation {
     /// panoramas: 0.32 stops rms off the true light's, against 0.54 without; it also helps at ceilings of 5 to 9 stops
     /// (docs/ENGINE.md, "Measured clipped highlights"). Not checked on real captures.
     static let saturatedLiftStops = 1.5
+    /// Lowest ceiling the lift applies at: the lowest it was fitted at, 5 stops, less half a stop for a frame whose
+    /// calibrated exposure falls short of its nominal one.
+    static let saturatedLiftCeilingStops = 4.5
 
     /// How strongly `light` counts as clipped, smoothstep(start, full, brightest channel): the weight inside
     /// `clippedLight`, for light the kernels weigh without scaling (`highlightMeasureWeights`).

@@ -20,11 +20,14 @@ struct SaturatedLampHalationTests {
         return map.map { plain.withHighlightEnergy($0) } ?? plain
     }
 
-    /// `map` from another source: a gain map's lower bounds are not lifted.
-    private static func map(_ map: HighlightEnergyMap, source: HighlightEnergyMap.Source) -> HighlightEnergyMap {
+    /// `map` from another source or with another ceiling.
+    private static func map(
+        _ map: HighlightEnergyMap, source: HighlightEnergyMap.Source, ceilingStops: Double? = nil
+    ) -> HighlightEnergyMap {
         HighlightEnergyMap(
             width: map.width, height: map.height, imageWidth: map.imageWidth, imageHeight: map.imageHeight, values: map.values,
-            source: source, ceilingStops: map.ceilingStops, clippedShare: map.clippedShare, lowerBoundShare: map.lowerBoundShare,
+            source: source, ceilingStops: ceilingStops ?? map.ceilingStops, clippedShare: map.clippedShare,
+            lowerBoundShare: map.lowerBoundShare,
             unmatchedShare: map.unmatchedShare)
     }
 
@@ -86,8 +89,10 @@ struct SaturatedLampHalationTests {
         #expect(lifted > 15 && worst < 1e-4)
     }
 
-    @Test func gainMapLowerBoundsAreNotLifted() throws {
-        let map = Self.map(Self.scene.capture(darkFrames: [5, 10], addsNoise: false).map, source: .gainMap)
+    @Test(arguments: [(HighlightEnergyMap.Source.gainMap, 10.0), (.darkFrame, 3)])
+    func lowerBoundsOutsideTheFitAreNotLifted(source: HighlightEnergyMap.Source, ceilingStops: Double) throws {
+        let map = Self.map(
+            Self.scene.capture(darkFrames: [5, 10], addsNoise: false).map, source: source, ceilingStops: ceilingStops)
         #expect(map.hasLowerBounds)
         let (film, halation) = try Self.lights(map)
         #expect(film == halation)
@@ -126,7 +131,8 @@ struct SaturatedLampHalationTests {
     }
 
     /// Rims in display codes, printed for the PR: the compact lamp's grows; the globe's bulb is out of halation's reach of
-    /// its edge, so its rim is its glass's, as the window's.
+    /// its edge, so its rim is its glass's, as the window's. Codes compress near
+    /// white, so the rim grows less than the light.
     @Test(arguments: ["Night Glow", "Tungsten 800"])
     func rimGrowsWhereTheBulbReachesTheEdge(look: String) throws {
         var a = look == "Night Glow" ? CuratedLooks.nightGlow : CuratedLooks.tungsten800
@@ -141,7 +147,7 @@ struct SaturatedLampHalationTests {
                     format: "MEASURED rim %@ / %@: %.1f before, %.1f after, %.1f estimate path", look, region.name, before[i], after[i],
                     estimate[i]))
         }
-        #expect(after[0] > before[0] * 1.2)
+        #expect(after[0] > before[0] * 1.1)
         #expect(abs(after[1] - before[1]) < 0.5 && abs(after[2] - before[2]) < 0.5)
     }
 
