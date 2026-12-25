@@ -24,11 +24,11 @@ package enum OutputGamut {
 
     /// OKLab of linear Display P3, as the kernels compute it (`toLab(fromP3(p))`).
     package static func oklab(fromLinearP3 rgb: SIMD3<Double>) -> SIMD3<Double> {
-        ColorMath.oklab(fromLinearSRGB: linearSRGBFromLinearP3 * rgb)
+        OKLab.lab(fromSRGB: linearSRGBFromLinearP3 * rgb)
     }
 
     package static func linearP3(fromOKLab lab: SIMD3<Double>) -> SIMD3<Double> {
-        linearP3FromLinearSRGB * ColorMath.linearSRGB(fromOKLab: lab)
+        linearP3FromLinearSRGB * OKLab.sRGB(fromLab: lab)
     }
 
     /// Linear Display P3 print output → the displayed linear Display P3, in [0, 1].

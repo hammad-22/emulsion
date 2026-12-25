@@ -96,16 +96,16 @@ public final class Renderer: @unchecked Sendable {
     }
 
     /// The scene light the negative is exposed to: the developed light, or with a measured highlight energy map its true
-    /// light (MOV-158), plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
+    /// light (MOV-158), color-mixed, plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
     func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
         try exposure(of: negative, measured: measuredHighlights(of: negative, a), a).light
     }
 
-    /// The scene light with the light leak, and as it was before it.
+    /// The scene light with the light leak, and as it was before it (color-mixed).
     typealias Exposure = (light: CIImage, unleaked: CIImage)
 
     private func exposure(of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> Exposure {
-        let light = try measured.map(kernels.trueLight) ?? negative.image
+        let light = try measured.map(kernels.trueLight) ?? kernels.colorMixed(negative.image, a.colorMixer)
         guard a.lightLeak > 0 else { return (light, light) }
         return (try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation), light)
     }

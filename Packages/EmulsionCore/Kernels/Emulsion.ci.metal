@@ -502,7 +502,7 @@ float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturat
     return max(layerExposure(saturated(p,saturation),m0.xyz,m1.xyz,m2.xyz),0.0);
 }
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
-    return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
+    return float4(min(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }
 // halationSource boosted by p + gain·max(c, 0) (Halation.highlightEnergySource), capped (Halation.cappedSourceExposure). energy = (lamp stops, start,
 // full, extended stops); lit = (0, the surround brightness range over which the boost goes). The soft-clip share k =
@@ -768,6 +768,60 @@ float3 scanToned(float3 c, float amount) {
 extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
     float a=s.a;
     return float4(fromP3(scanToned(toP3(s.rgb/max(a,1e-6)),amount))*a,a);
+}
+
+// ---- Color mixer (ColorMixer+Mixing.swift; names match); artistic, see docs/ENGINE.md, "Color mixer" ----
+constant int mixerBandCount=8;
+constant float mixerFirstCenter=25.0;  // ColorMixer.Band.red.centerDegrees
+constant float mixerBandGaps[mixerBandCount]={25.0,55.0,37.0,53.0,60.0,45.0,40.0,45.0};  // ColorMixer.bandGaps
+constant float mixerNeutralChroma=0.08;
+constant float mixerGrayChroma=1e-5;
+// How far a color with P3 offsets p/Y − 1 is from gray (ColorMixer.purity).
+float mixerPurity(float3 offset) {
+    float3 b=max(-offset,0.0); b*=b;
+    return sqrt(sqrt(dot(b,b)));
+}
+// Scene light (working space, premultiplied) → the same with hue, saturation and luminance changed per color band.
+// b0..b7, per band in hue order = (hue shift in degrees, hue curve slope, saturation, stops) (ColorMixer.effects).
+extern "C" float4 colorMixer(coreimage::sample_t s, float4 b0, float4 b1, float4 b2, float4 b3,
+                             float4 b4, float4 b5, float4 b6, float4 b7) {
+    float a=s.a;
+    float3 scene=toP3(s.rgb/max(a,1e-6));
+    float3 p=max(scene,0.0), outside=scene-p;
+    float Y=lumaP3(p);
+    float3 lab=toLab(fromP3(p));
+    float C=length(lab.yz);
+    if(!(Y>0.0 && lab.x>0.0 && C>mixerGrayChroma*lab.x)) return s;
+    // ColorMixer.effect(atHue:effects:): the band the hue is in, then a monotone cubic to the next band.
+    float4 bands[mixerBandCount]={b0,b1,b2,b3,b4,b5,b6,b7};
+    float along=atan2(lab.z,lab.y)*(180.0/M_PI_F)-mixerFirstCenter;
+    along-=360.0*floor(along/360.0);
+    int i=0;
+    while(i+1<mixerBandCount && along>=mixerBandGaps[i]) { along-=mixerBandGaps[i]; i++; }
+    float4 lower=bands[i], upper=bands[(i+1)%mixerBandCount];
+    float gap=mixerBandGaps[i], t=along/gap;
+    float4 effect=mix(lower,upper,smoothstep(0.0,1.0,t));
+    effect.x+=gap*t*(1.0-t)*((1.0-t)*(lower.y-1.0)-t*(upper.y-1.0));
+    if(all(effect.xzw==0.0)) return s;
+
+    float turn=effect.x*(M_PI_F/180.0), c=cos(turn), n=sin(turn);
+    float3 turned=toP3(fromLab(float3(lab.x,lab.y*c-lab.z*n,lab.y*n+lab.z*c)));
+    float turnedY=lumaP3(turned);
+    if(!(turnedY>0.0)) return s;
+    float3 offset=turned/turnedY-1.0;
+    float purity=mixerPurity(p/Y-1.0);
+    float kept=min(purity/max(mixerPurity(offset),1e-6),1.0/max(-min(offset.x,min(offset.y,offset.z)),1e-6));
+    float saturation=1.0+effect.z*(effect.z>0.0 ? 1.0-min(purity,1.0) : 1.0);
+    float gain=exp2(effect.w*smoothstep(0.0,mixerNeutralChroma,C/lab.x));
+    float3 mixed=gain*(Y*(1.0+offset*(kept*saturation))+outside*min(saturation,1.0));
+    return float4(fromP3(mixed)*a,a);
+}
+
+// Clipped light through colorMixer, and before it (highlightClippedLight; alpha k·Σmax(c, 0)) → the mixed light with its
+// soft-clip share k kept, so the mixer never changes how much of a lamp counts as clipped.
+extern "C" float4 clippedLightMixed(coreimage::sample_t mixed, coreimage::sample_t clippedLight) {
+    float3 m=max(mixed.rgb,0.0), c=max(clippedLight.rgb,0.0);
+    return float4(mixed.rgb,clippedLight.a*(m.x+m.y+m.z)/max(c.x+c.y+c.z,1e-6));
 }
 
 // ---- Light leak (LightLeak.swift; names match); see docs/ENGINE.md, "Light leak" ----

@@ -517,6 +517,23 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
 `--manifests` must also hold the negative's manifest (copy the bundled one). The JSON report contains traced samples: never commit it.
 
+**E-4070 (run 25 Dec 2026, r_s 0.001).** Not checked against real prints.
+
+- **Dye chart**: the sheet draws no neutral, so `neutralChecks` is empty. `reflectionIncludingBase` is ruled
+  out: yellow and magenta fall below 0.01 D, under the paper's own minimum density (0.08–0.10).
+  `reflectionAboveBase` and `singlePass` both remain, and the default is still an assumption.
+- **What the choice changes**: between those two, neutrals differ by at most 0.0013 D. Colors (each
+  layer's exposure moved by 0 or ±0.3 log10 around −1.25) differ by RMS 0.04 / 0.10 / 0.07 D and at most
+  0.08 / 0.22 / 0.15 D in Status A red / green / blue.
+- **Status A residuals** of the fitted curves (`reflectionAboveBase`): RMS 0.006 / 0.003 / 0.004, max
+  0.018 / 0.008 / 0.014 D. Per-channel engine form: neutrals within 0.023 / 0.016 / 0.003 D, colors
+  within 0.07 / 0.08 / 0.02 D.
+- **Falling shoulder**: the sheet draws red falling 0.02 D past its maximum. The fitted curves only rise, so
+  they can't follow it, and `emulsion-fit check` allows a fall this small on paper.
+- **r_s** can't exceed 0.00175 on this sheet: its highest density is 2.756.
+- **Check**: a separate SciPy version of the reflection model, with its own dye inversion, reads the
+  report's dye amounts back to the chart within 0.0014 D.
+
 ## NeutralScale
 
 The negative's neutral scale read through its dye set. At every characteristic-chart sample (log10
@@ -606,7 +623,8 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
   to three decimals, and the digitizer resamples onto grid points up to half a pixel beyond the traced
   ends), and characteristic curves that never fall by more than one chart pixel of density below their
   running maximum: a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
-  2383 chart).
+  2383 chart). Past its maximum, a reflection paper may fall 0.03 D (`paperShoulderFall`,
+  engineering choice): E-4070 draws red falling 0.020 D past its maximum.
 
 # Tests (EmulsionCoreTests, EmulsionFitTests)
 
@@ -927,3 +945,20 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
+
+# Color mixer (EmulsionCore)
+
+## ColorMixer
+
+- **Band centers** (`Band.centerDegrees`, OKLab hue): **artistic**. sRGB red, yellow, green, cyan, blue
+  and magenta compute to 29°, 110°, 143°, 195°, 264° and 328°; the centers stay near them, with orange
+  at 50° so it sits on the ColorChecker's published skin patches (44° dark, 46° light) and blue at 255°
+  for skies (the ColorChecker's blue sky is at 258°).
+- **Reach, strengths and fades** (`hueReach` 0.35, `luminanceStops` 1, `neutralChroma` 0.08): **artistic**.
+  Below 0.5 the hue curve alone keeps opposed neighbors in order, but restoring a color's purity after the
+  turn shifts its OKLab hue a little. Over all 256 settings with every hue at an end, the lowest slope of
+  output over input hue at chroma/lightness 0.2 is 0.05 at a reach of 0.35, −0.01 at 0.4 and −0.06 at 0.45
+  (**measured**, lightness 0.6). Published light skin is at chroma/lightness
+  0.085, just past the fade.
+- **`steepestSlope`** 2: below the 3 that keeps a cubic monotone (Fritsch and Carlson, 1980), so opposed
+  hues are squeezed but never merged.

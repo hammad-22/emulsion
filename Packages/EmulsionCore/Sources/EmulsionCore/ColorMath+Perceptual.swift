@@ -1,10 +1,8 @@
 import Foundation
 import simd
 
-/// Perceptual color spaces and differences shared by the offline tools and the tests (no render uses them).
+/// CIELAB and CIEDE2000, shared by the offline tools and the tests (no render uses them).
 extension ColorMath {
-    // MARK: CIELAB and CIEDE2000
-
     /// CIE 1976 L*a*b* of `xyz` relative to `white` (both with the same Y scale); sourced: CIE 15:2004, δ = 6/29.
     package static func cieLab(fromXYZ xyz: SIMD3<Double>, white: SIMD3<Double>) -> SIMD3<Double> {
         let f = SIMD3(labCompand(xyz.x / white.x), labCompand(xyz.y / white.y), labCompand(xyz.z / white.z))
@@ -72,32 +70,4 @@ extension ColorMath {
     }
 
     private static func radians(_ degrees: Double) -> Double { degrees * .pi / 180 }
-
-    // MARK: OKLab
-
-    /// Ottosson (2020) OKLab from linear sRGB: the Swift mirror of `toLab` in `Emulsion.ci.metal` (M1: linear sRGB →
-    /// LMS, M2: cube-root LMS → OKLab). No clamping: out-of-gamut light keeps its hue.
-    package static func oklab(fromLinearSRGB rgb: SIMD3<Double>) -> SIMD3<Double> {
-        let lms = oklabLMSFromLinearSRGB * rgb
-        return oklabFromLMSCubeRoot * SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))
-    }
-
-    /// Linear sRGB from OKLab, the inverse of `oklab(fromLinearSRGB:)` (the kernel's `fromLab`).
-    package static func linearSRGB(fromOKLab lab: SIMD3<Double>) -> SIMD3<Double> {
-        let lmsCubeRoot = lmsCubeRootFromOKLab * lab
-        return linearSRGBFromOKLabLMS * (lmsCubeRoot * lmsCubeRoot * lmsCubeRoot)
-    }
-
-    private static let oklabLMSFromLinearSRGB = simd_double3x3(rows: [
-        SIMD3(0.4122214708, 0.5363325363, 0.0514459929),
-        SIMD3(0.2119034982, 0.6806995451, 0.1073969566),
-        SIMD3(0.0883024619, 0.2817188376, 0.6299787005),
-    ])
-    private static let oklabFromLMSCubeRoot = simd_double3x3(rows: [
-        SIMD3(0.2104542553, 0.7936177850, -0.0040720468),
-        SIMD3(1.9779984951, -2.4285922050, 0.4505937099),
-        SIMD3(0.0259040371, 0.7827717662, -0.8086757660),
-    ])
-    private static let lmsCubeRootFromOKLab = oklabFromLMSCubeRoot.inverse
-    private static let linearSRGBFromOKLabLMS = oklabLMSFromLinearSRGB.inverse
 }

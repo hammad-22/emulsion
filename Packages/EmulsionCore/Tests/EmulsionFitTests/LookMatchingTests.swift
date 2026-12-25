@@ -147,7 +147,8 @@ struct LookMatchingTests {
         let lab = LookMatchingMetrics.oklab(fromXYZ: xyz)
         #expect(simd_reduce_max(simd_abs(lab - published)) <= 1e-3, "\(lab) vs \(published)")
         let roundTrip = OutputGamut.oklab(fromLinearP3: OutputGamut.linearP3(fromOKLab: lab))
-        #expect(simd_reduce_max(simd_abs(roundTrip - lab)) < 1e-12)
+        // The kernel's inverse matrices are published to 10 digits, so the round trip closes to about 4e-8.
+        #expect(simd_reduce_max(simd_abs(roundTrip - lab)) < 1e-7)
     }
 
     /// SplitMix64 from seed 1234567: the reference sequence of Vigna's splitmix64.c (public domain), which the

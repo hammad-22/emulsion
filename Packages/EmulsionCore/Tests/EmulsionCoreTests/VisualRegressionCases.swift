@@ -74,8 +74,16 @@ extension RegressionCase {
             RegressionCase(name: "gradient.default-look", scene: gradient, adjustments: defaultLook),
             RegressionCase(name: "gradient.grain", scene: gradient, adjustments: adjust { ($0.grain, $0.seed) = (1, 3) }),
             RegressionCase(name: "gradient.light-leak", scene: gradient, adjustments: tungsten800Bands),
+            RegressionCase(name: "chart24.color-mixer", scene: SceneFixtures.chart24, adjustments: mixed),
         ]
     }()
+
+    /// A color mixer edit (MOV-67) that moves every slider of a few bands.
+    private static let mixed = adjust {
+        $0.colorMixer[.red] = .init(hue: 0.5, saturation: 0.4, luminance: -0.3)
+        $0.colorMixer[.green] = .init(hue: 0.8, saturation: -0.5, luminance: -0.4)
+        $0.colorMixer[.blue] = .init(hue: -0.6, saturation: 0.7, luminance: -0.8)
+    }
 
     /// The curated "Tungsten 800" look (MOV-148) with a fixed seed.
     static let tungsten800 = adjust(CuratedLooks.tungsten800) { $0.seed = 7 }
