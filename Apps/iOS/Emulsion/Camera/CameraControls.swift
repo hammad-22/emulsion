@@ -10,8 +10,6 @@ struct CameraControls: View {
     let isShowingRecipes: Bool
     let toggleRecipes: (() -> Void)?
 
-    @Environment(PhotoStore.self) private var store
-
     var body: some View {
         controls
             .dynamicTypeSize(...FilmLabLayout.largestCameraTextSize)
@@ -47,6 +45,6 @@ struct CameraControls: View {
     }
 
     private var library: some View {
-        LibraryButton(photo: model.lastCapture ?? store.photos.first, transition: transition, action: openLibrary)
+        LibraryButton(photo: model.latestPhoto, transition: transition, action: openLibrary)
     }
 }

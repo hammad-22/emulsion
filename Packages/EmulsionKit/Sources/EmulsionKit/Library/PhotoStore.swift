@@ -13,9 +13,11 @@ public final class PhotoStore {
     package let renderService: RenderService
     var indexURL: URL { folder.appending(path: StoredFileName.libraryIndex) }
     /// False while the index on disk couldn't be read or moved aside: never overwrite it.
-    private(set) var canWriteIndex = true
+    private var canWriteIndex = true
     /// So a full disk is reported once, not on every slider rest.
     private var hasReportedSaveFailure = false
+    /// Lock Screen sessions being imported, so a second window doesn't import one again meanwhile.
+    @ObservationIgnored var lockedCaptureImports: Set<URL> = []
     private var unsavedExposureAnchors: [UUID: StoredExposureAnchor] = [:]
     private var exposureAnchorSave: Task<Void, Never>?
     /// Callers waiting for the next anchor save; for tests, so they never wait on the clock.
@@ -40,7 +42,7 @@ public final class PhotoStore {
         self.renderService = renderService
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         loadIndex()
-        restoreExposureAnchors()
+        restoreExposureAnchors(of: photos)
         restoreHighlightMaps()
         Task { [weak self, anchors = renderService.measuredExposureAnchors] in
             for await (file, anchor) in anchors { self?.keepExposureAnchor(anchor, for: file) }
@@ -64,8 +66,7 @@ public final class PhotoStore {
             photos = existingPhotos(try JSONDecoder().decode([PhotoRecord].self, from: saved))
         } catch {
             keepCorruptIndex()
-            let readable = (try? JSONDecoder().decode([RecoverablePhotoRecord].self, from: saved))?.compactMap(\.photo) ?? []
-            recoverOriginals(originalFiles(), preserving: existingPhotos(readable))
+            recoverOriginals(originalFiles(), preserving: existingPhotos(PhotoRecord.readable(in: saved)))
         }
     }
 
@@ -169,7 +170,7 @@ public final class PhotoStore {
         photos = updated
     }
 
-    private func restoreExposureAnchors() {
+    func restoreExposureAnchors(of photos: [PhotoRecord]) {
         for photo in photos {
             if let anchor = photo.exposureAnchor { renderService.restoreExposureAnchor(anchor, for: url(for: photo)) }
         }
@@ -236,22 +237,12 @@ public final class PhotoStore {
 
     private func recoverOriginals(_ originals: [URL], preserving readable: [PhotoRecord] = []) {
         lastError = .libraryUnreadable
-        let saved = Dictionary(readable.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
-        let recovered = originals.compactMap { file -> PhotoRecord? in
-            if let record = saved[file.lastPathComponent] { return record }
-            guard var record = PhotoRecord(recovering: file) else { return nil }
-            let map = StoredFileName.highlightMap(forOriginal: record.fileName)
-            if FileManager.default.fileExists(atPath: folder.appending(path: map).path(percentEncoded: false)) {
-                record.highlightMapFileName = map
-            }
-            return record
-        }
-        let newestFirst = recovered.sorted { $0.created > $1.created }
+        let newestFirst = PhotoRecord.records(for: originals, saved: readable).sorted { $0.created > $1.created }
         do { try commit { $0 = newestFirst } } catch { photos = newestFirst }
     }
 }
 
-struct RecoverablePhotoRecord: Decodable {
+private struct RecoverablePhotoRecord: Decodable {
     let photo: PhotoRecord?
 
     init(from decoder: any Decoder) {
@@ -260,11 +251,24 @@ struct RecoverablePhotoRecord: Decodable {
 }
 
 extension PhotoRecord {
-    /// An original found without its record; nil for any file that isn't named as one.
-    init?(recovering file: URL) {
+    /// The records of a library index, without the ones that can't be read.
+    static func readable(in index: Data) -> [PhotoRecord] {
+        (try? JSONDecoder().decode([RecoverablePhotoRecord].self, from: index))?.compactMap(\.photo) ?? []
+    }
+
+    /// Each original's saved record, or a new one if it has none. Files that aren't named as originals are skipped.
+    static func records(for originals: [URL], saved: [PhotoRecord]) -> [PhotoRecord] {
+        let saved = Dictionary(saved.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
+        return originals.compactMap { saved[$0.lastPathComponent] ?? PhotoRecord(recovering: $0) }
+    }
+
+    private init?(recovering file: URL) {
         guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { return nil }
         let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
         let isRAW = (try? Data(contentsOf: file, options: .mappedIfSafe)).map(Developer.isRAW) ?? false
         self.init(id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
+        let map = StoredFileName.highlightMap(forOriginal: fileName)
+        let mapFile = file.deletingLastPathComponent().appending(path: map)
+        if FileManager.default.fileExists(atPath: mapFile.path(percentEncoded: false)) { highlightMapFileName = map }
     }
 }

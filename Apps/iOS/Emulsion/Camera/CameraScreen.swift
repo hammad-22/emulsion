@@ -20,7 +20,7 @@ struct CameraScreen: View {
             if let model {
                 CameraContent(
                     model: model, transition: libraryTransition, openLibrary: { showLibrary() },
-                    openLatestPhoto: { showLibrary(editing: (model.lastCapture ?? store.photos.first)?.id) }
+                    openLatestPhoto: { showLibrary(editing: model.latestPhoto?.id) }
                 )
                 .allowsHitTesting(!showsLibrary)
                 .accessibilityHidden(showsLibrary)
@@ -37,7 +37,7 @@ struct CameraScreen: View {
         #endif
         .task {
             guard model == nil else { return }
-            let camera = CameraModel(source: Self.makeSource(), store: store, settings: settings)
+            let camera = CameraModel(store: store, settings: settings)
             #if DEBUG
                 camera.recordsViewfinderTiming = ViewfinderTimingOverlay.isEnabled
             #endif
@@ -63,15 +63,4 @@ struct CameraScreen: View {
     }
 
     private var isLive: Bool { model != nil && scenePhase == .active && !showsLibrary }
-
-    static func makeSource() -> any CameraSource {
-        #if targetEnvironment(simulator)
-            #if DEBUG
-                if let scenario = CameraScenario.launched { return scenario.makeSource() }
-            #endif
-            return MockCameraSource()
-        #else
-            AVCameraSource()
-        #endif
-    }
 }

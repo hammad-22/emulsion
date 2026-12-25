@@ -8,6 +8,7 @@ import SwiftUI
 struct LockedCameraScreen: View {
     let session: LockedCameraCaptureSession
 
+    /// Set once it has the app's settings: a photo taken earlier would be stored with the wrong recipe.
     @State private var camera: LockedCamera?
     @Namespace private var libraryTransition
 
@@ -20,18 +21,20 @@ struct LockedCameraScreen: View {
                     .environment(camera.store)
                     .environment(camera.settings)
                     .environment(camera.savedLooks)
-                    // iOS ends the extension unless its camera answers the hardware buttons.
-                    .onCameraCaptureEvent { event in
-                        if event.phase == .ended { Task { await camera.model.capture() } }
-                    }
             }
+        }
+        // iOS ends the extension unless its camera answers the hardware buttons.
+        .onCameraCaptureEvent { event in
+            if event.phase == .ended { Task { await camera?.model.capture() } }
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
         .task {
-            let camera = await LockedCamera(session: session)
+            let camera = LockedCamera(session: session)
+            async let started: Void = camera.model.start()
+            await camera.receiveSettings()
             self.camera = camera
-            await camera.model.start()
+            await started
         }
         .onDisappear {
             Task { [camera] in await camera?.model.stop() }
@@ -52,11 +55,14 @@ private struct LockedCamera {
     let savedLooks = RecipeStore()
     let model: CameraModel
 
-    init(session: LockedCameraCaptureSession) async {
-        if let context = try? await OpenCameraIntent.appContext, let handedOver = LockedCaptureSettings(encoded: context.captureSettings) {
-            settings.apply(handedOver)
-        }
+    init(session: LockedCameraCaptureSession) {
         store = PhotoStore(lockedCaptureSession: session.sessionContentURL)
-        model = CameraModel(source: CameraScreen.makeSource(), store: store, settings: settings)
+        model = CameraModel(store: store, settings: settings)
+    }
+
+    func receiveSettings() async {
+        guard let context = try? await OpenCameraIntent.appContext, let handedOver = LockedCaptureSettings(encoded: context.captureSettings)
+        else { return }
+        settings.apply(handedOver)
     }
 }

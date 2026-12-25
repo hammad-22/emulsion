@@ -15,15 +15,12 @@ public struct LockedCaptureSettings: Codable, Equatable, Sendable {
         guard let data = try? JSONEncoder().encode(self), data.count <= Self.maximumEncodedSize else { return nil }
         return data
     }
+}
 
+extension LockedCaptureSettings {
     public init?(encoded data: Data) {
         guard let settings = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
         self = settings
-    }
-
-    init(recipe: Recipe, resolution: AppSettings.Resolution) {
-        self.recipe = recipe
-        self.resolution = resolution
     }
 }
 

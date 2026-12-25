@@ -74,10 +74,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		E10000000000000000000511 /* Exceptions for "Emulsion" folder in "EmulsionCapture" target */ = {
+		E10000000000000000000511 /* Exceptions for "Camera" folder in "EmulsionCapture" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				EmulsionApp.swift,
+				CameraScreen.swift,
+				LockedCaptures.swift,
 			);
 			target = E10000000000000000000703 /* EmulsionCapture */;
 		};
@@ -98,11 +99,13 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		E10000000000000000000501 /* Emulsion */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000511 /* Exceptions for "Emulsion" folder in "EmulsionCapture" target */, ); path = Emulsion; sourceTree = "<group>"; };
+		E10000000000000000000501 /* Emulsion */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Emulsion; sourceTree = "<group>"; };
 		E10000000000000000000502 /* EmulsionUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = EmulsionUITests; sourceTree = "<group>"; };
 		E10000000000000000000503 /* CameraLaunch */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CameraLaunch; sourceTree = "<group>"; };
 		E10000000000000000000504 /* EmulsionCapture */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000512 /* Exceptions for "EmulsionCapture" folder in "EmulsionCapture" target */, ); path = EmulsionCapture; sourceTree = "<group>"; };
 		E10000000000000000000505 /* EmulsionControls */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000513 /* Exceptions for "EmulsionControls" folder in "EmulsionControls" target */, ); path = EmulsionControls; sourceTree = "<group>"; };
+		E10000000000000000000506 /* Camera */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E10000000000000000000511 /* Exceptions for "Camera" folder in "EmulsionCapture" target */, ); name = "Camera (Lock Screen)"; path = Emulsion/Camera; sourceTree = "<group>"; };
+		E10000000000000000000507 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "Shared (Lock Screen)"; path = Emulsion/Shared; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -149,6 +152,8 @@
 				E10000000000000000000501 /* Emulsion */,
 				E10000000000000000000503 /* CameraLaunch */,
 				E10000000000000000000504 /* EmulsionCapture */,
+				E10000000000000000000506 /* Camera */,
+				E10000000000000000000507 /* Shared */,
 				E10000000000000000000505 /* EmulsionControls */,
 				E10000000000000000000502 /* EmulsionUITests */,
 				E10000000000000000000602 /* Products */,
@@ -235,8 +240,9 @@
 			);
 			fileSystemSynchronizedGroups = (
 				E10000000000000000000503 /* CameraLaunch */,
-				E10000000000000000000501 /* Emulsion */,
 				E10000000000000000000504 /* EmulsionCapture */,
+				E10000000000000000000506 /* Camera */,
+				E10000000000000000000507 /* Shared */,
 			);
 			name = EmulsionCapture;
 			packageProductDependencies = (

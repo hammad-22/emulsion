@@ -40,6 +40,8 @@ public final class CameraModel {
     /// The photos the latest shutter press stored, in capture order; kept when a press stores none.
     public private(set) var lastCaptures: [CaptureResult] = []
     public var lastCapture: PhotoRecord? { lastCaptures.last?.photo }
+    /// What the library button shows and a swipe opens: the last capture until it's deleted, then the newest photo.
+    public var latestPhoto: PhotoRecord? { lastCapture.flatMap { store.photo($0.id) } ?? store.photos.first }
     /// 0…1 of the upright frame, until the reticle fades.
     public private(set) var focusPoint: CGPoint?
     public private(set) var captureCount = 0
