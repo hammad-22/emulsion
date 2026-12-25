@@ -2,7 +2,7 @@
     import AVFoundation
     import os
 
-    /// The back cameras capturing RAW, following Apple's AVCam sample. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
+    /// The device's own cameras capturing RAW, following Apple's AVCam sample. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
     public actor AVCameraSource: CameraSource {
         private let sessionQueue = DispatchSerialQueue(label: "com.hammad.emulsion.capture-session")
         let frameQueue = DispatchQueue(label: "com.hammad.emulsion.viewfinder-frames")
@@ -14,7 +14,10 @@
         nonisolated let frameDelivery = FrameDelivery()
         nonisolated let eventDelivery = SourceStream.events()
         var isConfigured = false
+        /// The active group of `deviceGroups`.
         var devices: [CameraLens: AVCaptureDevice] = [:]
+        /// Lenses that share one viewfinder, best first: the rear ones together, then each front camera.
+        var deviceGroups: [[CameraLens: AVCaptureDevice]] = []
         private var verifiedNativeZoom: [CameraLens: [CGFloat]] = [:]
         private var isCapturingPhoto = false
         var isChangingExposure = false
@@ -70,6 +73,21 @@
             else { throw .unavailable }
             try use(lens, zoomFactor: zoomFactor)
             // The output queue can still deliver samples captured before the new zoom was configured.
+            frameDelivery.discardFrames(before: session.synchronizationClock?.time)
+            return capabilities
+        }
+
+        public func use(_ camera: CameraIdentity) throws(CameraError) -> CameraCapabilities {
+            guard !isCapturingPhoto, !isChangingExposure,
+                let group = deviceGroups.first(where: { $0.values.contains { $0.identity == camera } })
+            else { throw .unavailable }
+            let previous = (devices, verifiedNativeZoom)
+            devices = group
+            verifiedNativeZoom = [:]
+            do { try use(Self.defaultLens(of: group)) } catch {
+                (devices, verifiedNativeZoom) = previous
+                throw error
+            }
             frameDelivery.discardFrames(before: session.synchronizationClock?.time)
             return capabilities
         }
@@ -212,7 +230,8 @@
                 supportsFullResolution: zoomFactor == 1 && PhotoDimensions.supportsFullResolution(photoDimensions),
                 exposure: input.flatMap { exposure(on: $0.device) },
                 flashModes: input.map { supportedFlashModes(on: $0.device) } ?? [.off],
-                darkFrames: darkFrameCapabilities())
+                darkFrames: darkFrameCapabilities(), camera: input?.device.identity,
+                cameras: deviceGroups.compactMap { $0[Self.defaultLens(of: $0)]?.identity })
         }
 
         private func supportedFlashModes(on device: AVCaptureDevice) -> [CameraFlashMode] {
