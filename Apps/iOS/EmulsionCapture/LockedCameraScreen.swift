@@ -19,9 +19,9 @@ struct LockedCameraScreen: View {
                 CameraContent(
                     model: camera.model, showsLibrary: false, transition: libraryTransition, openLibrary: openApp, openLatestPhoto: openApp
                 )
-                    .environment(camera.store)
-                    .environment(camera.settings)
-                    .environment(camera.savedLooks)
+                .environment(camera.store)
+                .environment(camera.settings)
+                .environment(camera.savedLooks)
             }
         }
         // iOS ends the extension unless something answers the hardware buttons, so this does while the camera can't.
