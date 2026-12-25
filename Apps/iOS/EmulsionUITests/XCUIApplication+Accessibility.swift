@@ -51,6 +51,14 @@ extension XCUIApplication {
         XCTAssertTrue(buttons["Looks"].waitForExistence(timeout: 5))
     }
 
+    /// Answers the add-only Photos prompt, which appears only on a fresh install. It belongs to SpringBoard, and on an
+    /// iPhone Duo its Allow button is in the tree twice.
+    @MainActor
+    func allowPhotoLibraryAdds() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+    }
+
     @MainActor
     func removeSamples() {
         if navigationBars["Looks"].exists { buttons["Done"].tap() }

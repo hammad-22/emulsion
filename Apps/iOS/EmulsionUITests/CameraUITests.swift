@@ -169,13 +169,22 @@ final class CameraUITests: XCTestCase {
         keepScreenshot(app, named: "Camera 2 Ultra Wide")
         app.buttons["Wide, 1×"].tap()
 
-        let recipe = app.buttons["Recipe"]
-        let frameBeforeRecipes = viewfinder.frame
-        recipe.tap()
+        // On the expanded canvas the strip is always shown, and Recipe only names the selection.
+        let recipe = app.descendants(matching: .any)["Recipe"].firstMatch
+        XCTAssertTrue(recipe.waitForExistence(timeout: 5))
+        let revealsStrip = app.buttons["Recipe"].exists
         let warm = app.buttons["Warm Light"]
-        XCTAssertTrue(warm.waitForExistence(timeout: 2))
-        XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
-        XCTAssertFalse(app.buttons["Wide, 1×"].exists, "Opening filters replaces the zoom buttons")
+        if revealsStrip {
+            let frameBeforeRecipes = viewfinder.frame
+            recipe.tap()
+            XCTAssertTrue(warm.waitForExistence(timeout: 2))
+            XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
+            XCTAssertFalse(app.buttons["Wide, 1×"].exists, "Opening filters replaces the zoom buttons")
+        } else {
+            XCTAssertTrue(warm.waitForExistence(timeout: 5), "The expanded canvas shows the recipes without a toggle")
+            XCTAssertTrue(app.buttons["Wide, 1×"].exists, "The zoom buttons stay beside the recipes")
+            XCTAssertTrue(viewfinder.frame.intersection(warm.frame).isEmpty, "The recipes sit beside the preview")
+        }
         if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)
@@ -186,10 +195,12 @@ final class CameraUITests: XCTestCase {
         sleep(1)
         keepScreenshot(app, named: "Camera 2b Warm Light")
         let focusPoint = viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
-        focusPoint.tap()
-        XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 2))
-        XCTAssertFalse(warm.exists)
-        XCTAssertFalse(app.descendants(matching: .any)[AccessibilityID.focusReticle].exists)
+        if revealsStrip {
+            focusPoint.tap()
+            XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 2))
+            XCTAssertFalse(warm.exists)
+            XCTAssertFalse(app.descendants(matching: .any)[AccessibilityID.focusReticle].exists)
+        }
         focusPoint.tap()
         XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.focusReticle].waitForExistence(timeout: 1))
         keepScreenshot(app, named: "Camera 3 Focus")
@@ -216,7 +227,12 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Take Photo"].isEnabled, "the camera runs again")
         XCTAssertEqual(recipe.value as? String, "Warm Light", "the recipe is kept")
 
-        if !app.buttons["Everyday"].exists { recipe.tap() }
+        if revealsStrip {
+            recipe.tap()
+        } else {
+            XCTAssertTrue(warm.waitForExistence(timeout: 5))
+            XCTAssertTrue(warm.isSelected, "the strip still marks the kept recipe")
+        }
         app.buttons["Everyday"].tap()
         XCTAssertEqual(recipe.value as? String, "Everyday")
     }
