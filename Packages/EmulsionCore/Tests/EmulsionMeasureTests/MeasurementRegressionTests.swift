@@ -260,4 +260,102 @@ struct MeasurementRegressionTests {
         }
         #expect(rows["Saturation, luma 102–154"]?.reference == 0)
     }
+
+    /// Independent grain per channel in clumps: white noise blurred by a Gaussian of `sigma` px, scaled to `rms` codes.
+    private static func clumpedGrain(width: Int, height: Int, rms: Double, sigma: Double, seed: UInt64) -> [SIMD3<Double>] {
+        var noise = Noise(state: seed)
+        var plane = (0..<width * height).map { _ in SIMD3(noise.next(), noise.next(), noise.next()) }
+        if sigma > 0 {
+            let reach = Int((4 * sigma).rounded(.up))
+            let weights = (-reach...reach).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }
+            for (step, length) in [(1, width), (width, height)] {
+                let source = plane
+                for i in plane.indices {
+                    let position = step == 1 ? i % width : i / width
+                    var sum = SIMD3<Double>.zero
+                    for (k, weight) in weights.enumerated() {
+                        let wrapped = (position + k - reach + length) % length
+                        sum += weight * source[i + (wrapped - position) * step]
+                    }
+                    plane[i] = sum
+                }
+            }
+        }
+        let power = plane.reduce(0) { $0 + simd_length_squared($1) } / Double(3 * plane.count)
+        return plane.map { $0 * (rms / power.squareRoot()) }
+    }
+
+    @Test("Clumped color grain around plain highlights is not a halo", arguments: [90.0, 20], [12.0, 16])
+    func clumpedGrainIsNotAHalo(ground: Double, rms: Double) {
+        // The pitch of a 3000 px scan; on the dark ground each speck sits in a neutral pool of light.
+        let (width, height) = (3000, 480)
+        let grain = Self.clumpedGrain(width: width, height: height, rms: rms, sigma: 1.5, seed: 61)
+        let codes = (0..<width * height).map { i in
+            let (x, y) = (i % width % 240 - 120, i / width % 240 - 120)
+            if abs(x) <= 1, abs(y) <= 1 { return SIMD3<Double>(repeating: 255) }
+            let pool = ground < 50 ? 70 * exp(-hypot(Double(x), Double(y)) / 25) : 0
+            return simd_clamp(grain[i] + SIMD3(repeating: ground + pool), .zero, SIMD3(repeating: 255))
+        }
+        let metrics = HalationMetrics.measure(MeasuredFrame(name: "specks", width: width, height: height, codes: codes))
+        #expect(metrics.measuredSourceCount == 24)
+        #expect(metrics.haloedSourceCount <= 1, "\(metrics.haloedSourceCount)")
+    }
+
+    @Test("Halos of 40 codes are still found under clumped grain")
+    func clumpedGrainDoesNotHideHalos() {
+        let lamps = (0..<6).map { (x: 120 + 240 * $0, y: 100, peak: 40.0) }
+        let clean = Self.night(lamps: lamps)
+        let grain = Self.clumpedGrain(width: clean.width, height: clean.height, rms: 8, sigma: 1.5, seed: 67)
+        let codes = zip(clean.codes, grain).map { $0.x >= 255 ? $0 : simd_max($0 + $1, .zero) }
+        let metrics = HalationMetrics.measure(MeasuredFrame(name: "night", width: clean.width, height: clean.height, codes: codes))
+        #expect(metrics.haloedSourceCount == 6)
+    }
+
+    @Test("Grain of one RMS reads the same whatever its clump size", arguments: [0.0, 1, 1.5, 2])
+    func grainReadingDoesNotDependOnClumpSize(sigma: Double) throws {
+        let size = 960
+        let codes = Self.clumpedGrain(width: size, height: size, rms: 8, sigma: sigma, seed: 71).map { SIMD3(repeating: 128 + $0.x) }
+        let rms = try #require(GrainMetrics.measure(Self.frame(size, codes)).overallLumaRMSCodes)
+        // Uncorrected, clumps of σ 2 px read 19% low. Some of their slowest variation is lost to the plane fit for good.
+        #expect(abs(rms / 8 - 1) < (sigma < 2 ? 0.04 : 0.07), "\(rms)")
+    }
+
+    @Test("Clumped color grain on a neutral shadow is not saturation, and a real color keeps its own")
+    func clumpedGrainIsNotSaturation() throws {
+        let (width, height) = (600, 400)
+        let grain = Self.clumpedGrain(width: width, height: height, rms: 7, sigma: 1.2, seed: 73)
+        func saturation(_ color: SIMD3<Double>) throws -> Double {
+            let codes = grain.map { simd_max($0 + color, .zero) }
+            let frame = MeasuredFrame(name: "s", width: width, height: height, codes: codes)
+            return try #require(ToneColorMetrics.measure(frame).meanSaturation)
+        }
+        #expect(try saturation(SIMD3(repeating: 40)) < 0.03)
+        #expect(try abs(saturation(SIMD3(60, 30, 30)) - 0.5) < 0.03)
+    }
+
+    @Test("Pale panels with grain are not lamps", arguments: [0.0, 1.2])
+    func palePanelsAreNotLamps(sigma: Double) {
+        let (width, height) = (1500, 1000)
+        let grain = Self.clumpedGrain(width: width, height: height, rms: 5, sigma: sigma, seed: 79)
+        let codes = (0..<width * height).map { i in
+            let (x, y) = (i % width, i / width)
+            let isPanel = (100..<220).contains(y) && x % 300 < 100
+            let isLamp = y > 500 && hypot(Double(x % 500 - 250), Double(y - 750)) <= 8
+            return isLamp ? SIMD3<Double>(repeating: 255) : SIMD3(repeating: (isPanel ? 232 : 40) + grain[i].x)
+        }
+        #expect(HalationMetrics.measure(MeasuredFrame(name: "p", width: width, height: height, codes: codes)).detectedSourceCount == 3)
+    }
+
+    @Test("A small image keeps the grain of its brighter half")
+    func smallImageKeepsEveryZone() throws {
+        let (width, height) = (192, 128)
+        var noise = Noise(state: 83)
+        let codes = (0..<width * height).map { i in
+            let isDark = i % width < width / 2
+            return SIMD3<Double>(repeating: (isDark ? 40 : 120) + noise.next() * (isDark ? 4 : 12) * 12.0.squareRoot())
+        }
+        let zones = GrainMetrics.measure(MeasuredFrame(name: "s", width: width, height: height, codes: codes)).zones
+        #expect(try abs(#require(zones[0].lumaRMSCodes) - 4) < 0.3)
+        #expect(try abs(#require(zones[1].lumaRMSCodes) - 12) < 0.9)
+    }
 }

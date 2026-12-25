@@ -20,8 +20,11 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
     public let red: ChannelSummary
     public let green: ChannelSummary
     public let blue: ChannelSummary
-    /// Hue and saturation are measured on means of blocks this wide, so color grain doesn't count as color.
+    /// Hue and saturation are measured on means of blocks this wide, to average color grain down.
     private static let blockSize = 8
+    /// Each block's color is multiplied by that of the block this many to its right. Their grain is unrelated and cancels
+    /// over many pairs, where one block's own saturation is never negative and would add up.
+    private static let pairDistance = 2
     /// Blocks darker than this (largest channel, codes) have no meaningful HSV saturation.
     private static let minimumBlockCode = 8.0
     /// Least saturation of the mean color for it to have a hue.
@@ -31,10 +34,10 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
     public let shadowHueDegrees: Double?
     /// The same for the highlights (`luma >= 192`).
     public let highlightHueDegrees: Double?
-    /// Mean HSV saturation `(max - min) / max` across 5 equal luma bands spanning `[0, 256)` (`51.2` codes each);
-    /// nil for a band no block falls in.
+    /// RMS saturation across 5 equal luma bands spanning `[0, 256)` (`51.2` codes each); nil for a band no block falls in.
+    /// A color's saturation is its distance from gray over its largest channel, 1 for a pure primary or secondary.
     public let saturationByBrightness: [Double?]
-    /// Overall mean HSV saturation.
+    /// The same over every band.
     public let meanSaturation: Double?
 
     public static func measure(_ frame: MeasuredFrame) -> ToneColorMetrics {
@@ -60,16 +63,21 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
 
         }
 
-        var saturations = [[Double]](repeating: [], count: brightnessBands)
+        var squares = [[Double]](repeating: [], count: brightnessBands)
         var shadows = SIMD3<Double>.zero
         var highlights = SIMD3<Double>.zero
-        for color in blockMeans(frame) where color.max() >= minimumBlockCode {
-            let luma = MeasuredFrame.luma(color)
-            let band = min(brightnessBands - 1, Int(luma / (256.0 / Double(brightnessBands))))
-            saturations[band].append(saturation(color))
-            if luma < 64 { shadows += color } else if luma >= 192 { highlights += color }
+        for row in blockMeans(frame) {
+            for (column, color) in row.enumerated() where color.max() >= minimumBlockCode {
+                let luma = MeasuredFrame.luma(color)
+                if luma < 64 { shadows += color } else if luma >= 192 { highlights += color }
+                guard column + pairDistance < row.count, row[column + pairDistance].max() >= minimumBlockCode else { continue }
+                let band = min(brightnessBands - 1, Int(luma / (256.0 / Double(brightnessBands))))
+                squares[band].append(simd_dot(chroma(color), chroma(row[column + pairDistance])))
+            }
         }
-        func mean(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
+        func rootMean(_ values: [Double]) -> Double? {
+            values.isEmpty ? nil : max(0, values.reduce(0, +) / Double(values.count)).squareRoot()
+        }
 
         return ToneColorMetrics(
             red: summarize(fineBins: rBins, sum: rSum, count: count),
@@ -77,9 +85,14 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
             blue: summarize(fineBins: bBins, sum: bSum, count: count),
             shadowHueDegrees: hue(ofMean: shadows),
             highlightHueDegrees: hue(ofMean: highlights),
-            saturationByBrightness: saturations.map(mean),
-            meanSaturation: mean(saturations.flatMap { $0 })
+            saturationByBrightness: squares.map(rootMean),
+            meanSaturation: rootMean(squares.flatMap { $0 })
         )
+    }
+
+    /// A color's offset from gray over its largest channel, scaled so a pure primary has length 1.
+    private static func chroma(_ c: SIMD3<Double>) -> SIMD3<Double> {
+        (c - SIMD3(repeating: c.sum() / 3)) * (1.5.squareRoot() / c.max())
     }
 
     private static func saturation(_ c: SIMD3<Double>) -> Double { c.max() > 0 ? (c.max() - c.min()) / c.max() : 0 }
@@ -89,8 +102,8 @@ public struct ToneColorMetrics: Codable, Sendable, Equatable {
         saturation(sum) >= minimumHueSaturation ? HueStatistics.degrees(sum) : nil
     }
 
-    private static func blockMeans(_ frame: MeasuredFrame) -> [SIMD3<Double>] {
-        stride(from: 0, through: frame.height - blockSize, by: blockSize).flatMap { top in
+    private static func blockMeans(_ frame: MeasuredFrame) -> [[SIMD3<Double>]] {
+        stride(from: 0, through: frame.height - blockSize, by: blockSize).map { top in
             stride(from: 0, through: frame.width - blockSize, by: blockSize).map { left in
                 var sum = SIMD3<Double>.zero
                 for y in top..<top + blockSize {

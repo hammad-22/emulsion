@@ -25,6 +25,8 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
     private static let backgroundInnerMillimetres = 0.85
     /// Minimum connected-component pixel count to avoid single-pixel noise spikes.
     private static let minimumSourcePixels = 4
+    /// Least share of a bright area that is clipped in a lamp; a pale wall with grain has a few clipped specks instead.
+    private static let minimumClippedShare = 0.05
     /// Maximum fraction of frame area a single source may occupy (excludes bright skies).
     private static let maximumSourceAreaFraction = 0.05
     /// Fewest pixels in the outer annulus for a background, and in a bin for a peak.
@@ -32,6 +34,9 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
     private static let minimumPeakPixels = 8
     /// A peak must stand this many standard errors of its bin's median over the background.
     private static let peakStandardErrors = 4.0
+    /// Directions around a source whose medians are compared for that error: grain clumps span several pixels, so the
+    /// pixel count alone makes it too small.
+    private static let sectorCount = 8
     /// Marks clipped areas too large to be a lamp: they keep the pixels nearest them, so a sky's glow is not a lamp's rim.
     private static let excludedOwner = Int32.max
 
@@ -71,6 +76,7 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
         var visited = [Bool](repeating: false, count: pixelCount)
         var sourceID = [Int32](repeating: -1, count: pixelCount)
         var sourceCount = 0
+        var centers: [SIMD2<Double>] = []
         var stack: [Int] = []
         let connecting = min(connectingThreshold, clipThreshold)
         for start in 0..<pixelCount where lumas[start] >= connecting && !visited[start] {
@@ -91,8 +97,10 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
                 continue
             }
             let clipped = area.filter { lumas[$0] >= clipThreshold }
-            guard clipped.count >= minimumSourcePixels else { continue }
+            guard Double(clipped.count) >= minimumClippedShare * Double(area.count), hasClippedCore(clipped, width: w) else { continue }
             for i in clipped { sourceID[i] = Int32(sourceCount) }
+            let sum = clipped.reduce(into: SIMD2<Double>.zero) { $0 += SIMD2(Double($1 % w), Double($1 / w)) }
+            centers.append(sum / Double(clipped.count))
             sourceCount += 1
         }
 
@@ -108,6 +116,7 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
         let searchSpan = min(binCount, max(1, Int(peakSearchMaxMillimetres / binMillimetres)))
 
         var perSourceBinExcess = Array(repeating: [[Double]](repeating: [], count: binCount), count: sourceCount)
+        var perSourceBinSectors = Array(repeating: [[Int]](repeating: [], count: binCount), count: sourceCount)
         var perSourceBinColors = Array(repeating: [SIMD3<Double>](repeating: .zero, count: binCount), count: sourceCount)
 
         for idx in 0..<pixelCount {
@@ -122,6 +131,9 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
             guard bin >= 0, bin < binCount else { continue }
             let c = frame.codes[idx]
             perSourceBinExcess[owner][bin].append(redExcess(c))
+            let offset = SIMD2(Double(idx % w), Double(idx / w)) - centers[owner]
+            let turn = atan2(offset.y, offset.x) / (2 * .pi) + 0.5
+            perSourceBinSectors[owner][bin].append(min(sectorCount - 1, Int(turn * Double(sectorCount))))
             perSourceBinColors[owner][bin] += c
         }
 
@@ -133,14 +145,16 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
             guard outer.count >= minimumBackgroundPixels else { continue }
             measuredSourceCount += 1
             let background = GrainMetrics.median(outer)
-            // Normal noise: σ ≈ 1.4826 × the median absolute deviation, and a median's standard error ≈ 1.2533 σ/√n.
-            let noise = 1.4826 * GrainMetrics.median(outer.map { abs($0 - background) })
+            let noise = robustDeviation(outer, around: background)
             let profile = bins.map { $0.isEmpty ? nil : GrainMetrics.median($0) - background }
 
             let candidates = (0..<searchSpan).compactMap { bin -> (bin: Int, value: Double)? in
                 let count = bins[bin].count
                 guard count >= minimumPeakPixels, let value = profile[bin] else { return nil }
-                let standardError = 1.2533 * noise / Double(count).squareRoot()
+                let own = robustDeviation(bins[bin], around: value + background)
+                let standardError = max(
+                    1.2533 * max(noise, own) / Double(count).squareRoot(),
+                    sectorStandardError(bins[bin], sectors: perSourceBinSectors[owner][bin]))
                 return value >= max(haloThreshold, peakStandardErrors * standardError) ? (bin, value) : nil
             }
             guard let peak = candidates.max(by: { $0.value < $1.value }) else { continue }
@@ -150,6 +164,42 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
                     hueDegrees: HueStatistics.degrees(perSourceBinColors[owner][peak.bin]), profile: profile))
         }
         return HalationMetrics(detectedSourceCount: sourceCount, measuredSourceCount: measuredSourceCount, rims: rims)
+    }
+
+    /// Normal noise: σ ≈ 1.4826 × the median absolute deviation (and a median's standard error ≈ 1.2533 σ/√n).
+    private static func robustDeviation(_ values: [Double], around center: Double) -> Double {
+        1.4826 * GrainMetrics.median(values.map { abs($0 - center) })
+    }
+
+    /// Standard error of a ring's level from how much its directions disagree; 0 when only one direction has pixels.
+    private static func sectorStandardError(_ values: [Double], sectors: [Int]) -> Double {
+        let medians = (0..<sectorCount).compactMap { sector -> Double? in
+            let own = zip(values, sectors).filter { $0.1 == sector }.map(\.0)
+            return own.isEmpty ? nil : GrainMetrics.median(own)
+        }
+        guard medians.count > 1 else { return 0 }
+        let count = Double(medians.count)
+        let mean = medians.reduce(0, +) / count
+        return (medians.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / (count - 1) / count).squareRoot()
+    }
+
+    /// Whether at least `minimumSourcePixels` of `clipped` touch, so scattered grain peaks don't make a lamp.
+    private static func hasClippedCore(_ clipped: [Int], width: Int) -> Bool {
+        var remaining = Set(clipped)
+        while let start = remaining.popFirst() {
+            var stack = [start]
+            var count = 0
+            while let i = stack.popLast() {
+                count += 1
+                if count >= minimumSourcePixels { return true }
+                let x = i % width
+                for (next, inRow) in [(i - 1, x > 0), (i + 1, x + 1 < width), (i - width, true), (i + width, true)]
+                where inRow && remaining.remove(next) != nil {
+                    stack.append(next)
+                }
+            }
+        }
+        return false
     }
 
     /// The median over `rims` of each profile as a share of its peak; nil in bins fewer than half of the rims reach.
