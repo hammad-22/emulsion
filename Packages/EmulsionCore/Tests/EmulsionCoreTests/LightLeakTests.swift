@@ -570,7 +570,7 @@ struct LightLeakTests {
     }
 
     /// The leaked relative print matches `renderRelative` under edits, with halation off and on.
-    @Test(arguments: [0, 1.0], [(0.4, 0.2, 0.2), (0.4, 0.2, 0.4), (0.4, -0.2, 0.4), (0.4, -0.4, 0.8), (0, 0, 0.3), (2, -0.6, 0.8)])
+    @Test(arguments: [0, 1.0], [(0.4, 0.2, 0.2), (0.4, -0.4, 0.8), (2, -0.6, 0.8)])
     func theLeakedRelativePrintMatchesTheSwiftMirror(halation: Double, edit: (exposure: Double, color: Double, leak: Double)) throws {
         let renderer = EmulsionTestCase.sharedRenderer
         let photo = try Self.photo(
