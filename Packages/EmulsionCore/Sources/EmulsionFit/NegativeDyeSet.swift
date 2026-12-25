@@ -1,6 +1,6 @@
 import Foundation
 
-/// A camera negative's dye set: D(λ) = Dmin(λ) + Σ c_k·ε_k(λ) (docs/CONSTANTS.md).
+/// A camera negative's or slide's dye set: D(λ) = Dmin(λ) + Σ c_k·ε_k(λ) (docs/CONSTANTS.md).
 struct NegativeDyeSet: Sendable, Equatable {
     enum Dye: String, CaseIterable, Codable, Sendable { case cyan, magenta, yellow }
 
@@ -31,6 +31,13 @@ struct NegativeDyeSet: Sendable, Equatable {
 
     func spectralDensity(_ amounts: [Double]) -> [Double] {
         minimumDensity.indices.map { i in minimumDensity[i] + zip(amounts, dyes).reduce(0) { $0 + $1.0 * $1.1[i] } }
+    }
+
+    func resampled(onto grid: [Double]) -> NegativeDyeSet {
+        func sampled(_ values: [Double]) -> [Double] {
+            DigitizedCurve(name: "", x: wavelengths, y: values).resampled(onto: grid, edge: .hold)
+        }
+        return NegativeDyeSet(wavelengths: grid, minimumDensity: sampled(minimumDensity), dyes: dyes.map(sampled))
     }
 
     func densitometer(_ responsivities: SpectralResponsivities) -> Densitometer {
@@ -69,7 +76,7 @@ struct NegativeDyeSet: Sendable, Equatable {
         }
 
         private func jacobian(spectralDensity: [Double]) -> [[Double]] {
-            let transmittance = spectralDensity.map { pow(10, -$0) }
+            let transmittance = SpectralResponsivities.transmittance(spectralDensity)
             return responsivities.channels.map { weights in
                 let weighted = zip(weights, transmittance).map { $0 * $1 }
                 let total = weighted.reduce(0, +)

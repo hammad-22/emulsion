@@ -2,7 +2,7 @@ import EmulsionCore
 import Foundation
 
 /// `emulsion-fit`: lists and checks the digitized datasheet data, reconstructs negative dye sets, fits the engine's
-/// negative to them and inverts photo-paper sheets to single-pass dye curves.
+/// negative to them, and turns photo-paper and slide-film sheets into dye curves.
 public enum FitTool {
     /// Written into fitted stock files and reports as `tool`.
     static let version = "0.1.0"
@@ -69,6 +69,9 @@ public enum FitTool {
         case .paper(let options):
             let local = try requiredStandards(options.shared.standards)
             return (try paper(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
+        case .slide(let options):
+            let local = try requiredStandards(options.shared.standards)
+            return (try slide(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .upsample(let out):
             return (try upsample(out: out), true)
         case .sensor(let out, let showHelp):
@@ -172,14 +175,14 @@ public enum FitTool {
             } else {
                 let reason =
                     filmType == .reflectionPaper
-                    ? "reflection paper, see emulsion-fit paper" : "no separate dye spectra to compare with the neutral"
+                    ? "reflection paper, see emulsion-fit paper" : "no neutral drawn beside separate dye spectra to compare"
                 dyeRows.append("\(id): \(reason)")
             }
         }
         lines += [
             "", "Dye sum vs neutral (residual = neutral − Σ a·dye; MOV-17 target max |residual| ≤ \(DyeSumCheck.targetMaxResidual) D)",
-            "Acceptance: negatives compare neutral − minimum_density (dyes are drawn D-min subtracted); the print film compares",
-            "its visual neutral over 400–700 nm. Diagnostic rows are reported, not judged.",
+            "Acceptance: negatives compare neutral − minimum_density (dyes are drawn D-min subtracted); print and slide films compare",
+            "their visual neutral over 400–700 nm. Diagnostic rows are reported, not judged.",
             "stock                    row                             nm        a_Y    a_M    a_C    RMS     mean r   max|r|  at nm  target",
         ]
         lines += dyeRows
@@ -252,6 +255,21 @@ public enum FitTool {
         try write(report.reportJSON(), to: out.appending(path: "\(paper.id).paper-print.json"))
         try write(Data(summary.utf8), to: out.appending(path: "\(paper.id).paper-print.md"))
         return summary + "\nWrote \(paper.id).paper-print.json, .paper-print.md to \(out.path)\n"
+            + "The JSON report contains traced samples: keep it out of the repository.\n"
+    }
+
+    private static func slide(_ options: FitCommand.SlideOptions, in directory: URL, referenceData: URL, standards: URL) throws
+        -> String
+    {
+        let statusA = try StandardsTables.loadStatusA(from: standards)
+        let film = try DigitizedStock.load(id: options.shared.stock, from: directory, referenceData: referenceData)
+        let report = try SlideFilmReport.making(film, statusA: statusA, midGrayLogExposure: options.midGrayLogExposure, tool: toolName)
+        let summary = SlideFilmSummary.text(report)
+        let out = options.shared.out
+        try createDirectory(out)
+        try write(report.reportJSON(), to: out.appending(path: "\(film.id).slide-film.json"))
+        try write(Data(summary.utf8), to: out.appending(path: "\(film.id).slide-film.md"))
+        return summary + "\nWrote \(film.id).slide-film.json, .slide-film.md to \(out.path)\n"
             + "The JSON report contains traced samples: keep it out of the repository.\n"
     }
 

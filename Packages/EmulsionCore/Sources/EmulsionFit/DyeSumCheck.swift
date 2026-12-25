@@ -37,7 +37,7 @@ struct DyeSumCheck: Sendable, Equatable {
         let comparison: Comparison
         switch filmType {
         case .cameraNegative: comparison = Comparison(subtractsMinimumDensity: true)
-        case .printFilm: comparison = Comparison(wavelengths: imageDyeWavelengths)
+        case .printFilm, .slideFilm: comparison = Comparison(wavelengths: imageDyeWavelengths)
         // Reflection densities don't add; `PaperPrintReport` checks them after inversion.
         case .reflectionPaper: return nil
         }
@@ -54,7 +54,7 @@ struct DyeSumCheck: Sendable, Equatable {
                     ("full overlap", Comparison()),
                     ("scales = 1, 400–700", Comparison(wavelengths: imageDyeWavelengths, fixedScales: [1, 1, 1])),
                 ]
-            case .reflectionPaper: []
+            case .reflectionPaper, .slideFilm: []
             }
         return comparisons.compactMap { label, comparison in compared(chart, comparison).map { (label, $0) } }
     }

@@ -130,7 +130,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var densityRange: Double
         /// Richards shape of the curve (1 = symmetric logistic).
         public var shape: Double
-        /// Unwanted absorptions of the print dyes as a 3×3 mix; each row sums to 1.
+        /// Hand-tuned stand-in for the print dyes' unwanted absorptions (`FilmModel.printDyes`); each row sums to 1.
         public var dyes: simd_double3x3
 
         public init(gamma: SIMD3<Double>, minimumDensity: Double, densityRange: Double, shape: Double, dyes: simd_double3x3) {

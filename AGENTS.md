@@ -44,6 +44,7 @@ Tools/review-renders.sh [base-ref]                           # full-resolution b
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`, `upsample`
 (cd Packages/EmulsionCore && swift run emulsion-fit sensor)  # self-check of the camera sensitivity solvers on one synthetic camera (MOV-207)
 (cd Packages/EmulsionCore && swift run emulsion-fit paper --stock <paper id> --out <dir>)  # photo paper: reflection inversion, single-pass dye curves (docs/CONSTANTS.md, "PaperPrintReport")
+(cd Packages/EmulsionCore && swift run emulsion-fit slide --stock <slide id> --out <dir>)  # slide film: Status A to dye amounts, falling dye curves (docs/CONSTANTS.md, "SlideFilmReport")
 (cd Packages/EmulsionCore && swift run -c release emulsion-measure --reference <dir> --render <dir> --out <dir>)  # grain, halation and color gap, scans vs renders (docs/MEASURING.md); keep scans and reports outside the repo
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
 python3 -I Tools/agent-evals/run.py                          # after changing agent instructions: commit first; uses Claude usage
