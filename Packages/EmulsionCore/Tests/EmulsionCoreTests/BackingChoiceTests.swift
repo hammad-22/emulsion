@@ -1,5 +1,6 @@
 import CoreImage
 import EmulsionFixtures
+import Foundation
 import Testing
 
 @testable import EmulsionCore
@@ -33,13 +34,25 @@ struct BackingChoiceTests {
         #expect(edit == look)
     }
 
-    @Test func aRecipesOwnLampEnergyIsKept() {
+    /// 7.8 is Night Glow's before 16 Nov 2026, which saved edits may still have.
+    @Test(arguments: [5, 7.8])
+    func anEditsOwnLampEnergyIsKept(stops: Double) {
         var edit = Adjustments()
-        edit.highlightEnergyStops = 5
-        edit.hasAntihalationBacking = false
-        #expect(edit.highlightEnergyStops == 5)
+        (edit.backing, edit.highlightEnergyStops) = (.unbacked, stops)
+        let own = edit
         edit.hasAntihalationBacking = true
-        #expect(edit.highlightEnergyStops == 5)
+        #expect(edit.backing == .remJet && edit.highlightEnergyStops == stops)
+        edit.hasAntihalationBacking = false
+        #expect(edit == own)
+    }
+
+    /// An unbacked edit saved without the lamp energy opens and stays as it was until the backing is chosen again.
+    @Test func anUnbackedEditWithoutLampEnergyOpensUnchanged() throws {
+        let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"halation": 0.5, "backing": "none"}"#.utf8))
+        #expect(!saved.hasAntihalationBacking && saved.highlightEnergyStops == 0)
+        var edit = saved
+        edit.hasAntihalationBacking = false
+        #expect(edit == saved)
     }
 
     @Test(arguments: AntihalationBacking.allCases)
