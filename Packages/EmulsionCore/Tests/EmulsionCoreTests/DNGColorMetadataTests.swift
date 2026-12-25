@@ -15,6 +15,20 @@ struct DNGColorMetadataTests {
         )
     }
 
+    /// sRGB's XYZ matrix Bradford-adapted to D50: a ForwardMatrix whose unit vector maps to D50, as DNG requires.
+    private static let d50SRGBForwardMatrix =
+        ColorMath.bradford(fromWhite: ColorMath.xyz(SyntheticDNG.d65Chromaticity), toWhite: DNGColorMetadata.d50WhitePoint)
+        * ColorMath.xyzFromLinearSRGB
+    /// A second ForwardMatrix, changed per row and rescaled so it too maps the unit vector to D50.
+    private static let perturbedForwardMatrix: simd_double3x3 = {
+        let m = simd_double3x3(diagonal: SIMD3(1.03, 1.0, 0.98)) * d50SRGBForwardMatrix * simd_double3x3(diagonal: SIMD3(0.97, 1.02, 1.0))
+        return simd_double3x3(diagonal: DNGColorMetadata.d50WhitePoint / (m * SIMD3(1, 1, 1))) * m
+    }()
+    private static let illuminantA = DNGColorMetadata.CalibrationIlluminant.standardLightA
+    private static let illuminantD65 = DNGColorMetadata.CalibrationIlluminant.d65
+    /// The temperature halfway between A and D65 in `1/T`.
+    private static let harmonicMidpoint = 2 * illuminantA.kelvin * illuminantD65.kelvin / (illuminantA.kelvin + illuminantD65.kelvin)
+
     @Test("Parses Bayer CFA and LinearRaw synthetic DNGs without decoding pixels", arguments: SyntheticDNG.Mosaic.allCases)
     func parsesSingleIlluminantDNG(mosaic: SyntheticDNG.Mosaic) throws {
         let neutral = SIMD3<Double>(0.48, 1.0, 0.62)
@@ -45,16 +59,8 @@ struct DNGColorMetadataTests {
     func parsesDualIlluminantTags() throws {
         let cm1 = SyntheticDNG.sRGBCameraFromXYZ
         let cm2 = simd_double3x3(diagonal: SIMD3(0.95, 1.0, 1.08)) * cm1
-        let fm1 = simd_double3x3(rows: [
-            SIMD3(0.43607, 0.38506, 0.14308),
-            SIMD3(0.22250, 0.71688, 0.06062),
-            SIMD3(0.01393, 0.09710, 0.71417),
-        ])
-        let fm2 = simd_double3x3(rows: [
-            SIMD3(0.44500, 0.37800, 0.14122),
-            SIMD3(0.23000, 0.71000, 0.06000),
-            SIMD3(0.01500, 0.09500, 0.71521),
-        ])
+        let fm1 = Self.d50SRGBForwardMatrix
+        let fm2 = Self.perturbedForwardMatrix
         let cc1 = simd_double3x3(diagonal: SIMD3(1.02, 1.0, 0.98))
         let cc2 = simd_double3x3(diagonal: SIMD3(0.99, 1.0, 1.03))
         let ab = SIMD3<Double>(1.05, 1.0, 0.96)
@@ -66,10 +72,9 @@ struct DNGColorMetadataTests {
             height: 8,
             asShotNeutral: neutral,
             cameraFromXYZ: cm1,
-            dualCalibration: .init(
-                illuminant1Code: DNGColorMetadata.CalibrationIlluminant.standardLightA.rawValue,
-                illuminant2Code: DNGColorMetadata.CalibrationIlluminant.d65.rawValue,
-                colorMatrix2: cm2,
+            calibration: .init(
+                illuminant1: Self.illuminantA.rawValue,
+                illuminant2: (Self.illuminantD65.rawValue, cm2),
                 forwardMatrix1: fm1,
                 forwardMatrix2: fm2,
                 cameraCalibration1: cc1,
@@ -99,31 +104,20 @@ struct DNGColorMetadataTests {
     @Test("Chapter 6 inverse-CCT (1/T) interpolation hits endpoints, clamps, and bisects at harmonic mean")
     func inverseCCTInterpolation() {
         let meta = DNGColorMetadata(calibrationIlluminant1: .standardLightA, calibrationIlluminant2: .d65)
-        let t1 = DNGColorMetadata.CalibrationIlluminant.standardLightA.kelvin
-        let t2 = DNGColorMetadata.CalibrationIlluminant.d65.kelvin
+        let t1 = Self.illuminantA.kelvin
+        let t2 = Self.illuminantD65.kelvin
 
         #expect(abs(meta.interpolationWeight(forKelvin: t1) - 0.0) < 1e-12)
         #expect(abs(meta.interpolationWeight(forKelvin: t2) - 1.0) < 1e-12)
         #expect(meta.interpolationWeight(forKelvin: 1800) == 0.0)
         #expect(meta.interpolationWeight(forKelvin: 12000) == 1.0)
-
-        let harmonicMid = 2 * t1 * t2 / (t1 + t2)
-        #expect(abs(meta.interpolationWeight(forKelvin: harmonicMid) - 0.5) < 1e-12)
+        #expect(abs(meta.interpolationWeight(forKelvin: Self.harmonicMidpoint) - 0.5) < 1e-12)
     }
 
     @Test("Chapter 6 ForwardMatrix path maps as-shot neutral to D50 and matches analytical formula")
     func forwardMatrixPathMapsNeutralToD50() throws {
-        // D50-adapted sRGB ForwardMatrix: columns sum to DNGColorMetadata.d50WhitePoint.
-        let fm1 = simd_double3x3(rows: [
-            SIMD3(0.4360747, 0.3850649, 0.1430804),
-            SIMD3(0.2225045, 0.7168786, 0.0606169),
-            SIMD3(0.0139322, 0.0971045, 0.7141733),
-        ])
-        let fm2 = simd_double3x3(rows: [
-            SIMD3(0.4500000, 0.3700000, 0.1442200),
-            SIMD3(0.2300000, 0.7100000, 0.0600000),
-            SIMD3(0.0150000, 0.0950000, 0.7152100),
-        ])
+        let fm1 = Self.d50SRGBForwardMatrix
+        let fm2 = Self.perturbedForwardMatrix
         let cc = simd_double3x3(diagonal: SIMD3(1.02, 1.0, 0.97))
         let ab = SIMD3<Double>(1.04, 1.0, 0.95)
         let neutral = SIMD3<Double>(0.50, 1.0, 0.65)
@@ -139,15 +133,14 @@ struct DNGColorMetadataTests {
             asShotNeutral: neutral
         )
 
-        let harmonicMid = 2 * 2856.0 * 6504.0 / (2856.0 + 6504.0)
-        let camToXYZD50 = try #require(meta.cameraToXYZD50(kelvin: harmonicMid))
+        let camToXYZD50 = try #require(meta.cameraToXYZD50(kelvin: Self.harmonicMidpoint))
         let mappedNeutral = camToXYZD50 * neutral
         #expect(simd_length(mappedNeutral - DNGColorMetadata.d50WhitePoint) < 1e-6)
 
         let fmMid = fm1 * 0.5 + fm2 * 0.5
         let abCC = simd_double3x3(diagonal: ab) * cc
         let refNeutral = abCC.inverse * neutral
-        let expected = fmMid * simd_double3x3(diagonal: SIMD3(1 / refNeutral.x, 1 / refNeutral.y, 1 / refNeutral.z)) * abCC.inverse
+        let expected = fmMid * simd_double3x3(diagonal: 1 / refNeutral) * abCC.inverse
         #expect(Self.maxMatrixDelta(camToXYZD50, expected) < 1e-12)
     }
 
@@ -159,7 +152,7 @@ struct DNGColorMetadataTests {
             calibrationIlluminant1: .d65,
             asShotNeutral: neutral
         )
-        let camToXYZD50 = try #require(meta.cameraToXYZD50(kelvin: 6504))
+        let camToXYZD50 = try #require(meta.cameraToXYZD50(kelvin: Self.illuminantD65.kelvin))
         // Unnormalized mapped neutral must hit D50 directly with Y = 1.
         #expect(simd_length(camToXYZD50 * neutral - DNGColorMetadata.d50WhitePoint) < 1e-6)
 
@@ -169,7 +162,7 @@ struct DNGColorMetadataTests {
             calibrationIlluminant1: .d65,
             asShotNeutral: neutral
         )
-        let scaledTransform = try #require(scaledMeta.cameraToXYZD50(kelvin: 6504))
+        let scaledTransform = try #require(scaledMeta.cameraToXYZD50(kelvin: Self.illuminantD65.kelvin))
         #expect(Self.maxMatrixDelta(camToXYZD50, scaledTransform) < 1e-12)
     }
 
@@ -181,7 +174,7 @@ struct DNGColorMetadataTests {
             calibrationIlluminant1: .d65,
             asShotWhiteXY: xy
         )
-        let camToXYZD50 = try #require(meta.cameraToXYZD50(kelvin: 6504))
+        let camToXYZD50 = try #require(meta.cameraToXYZD50(kelvin: Self.illuminantD65.kelvin))
         let expectedNeutral = SyntheticDNG.camera(chromaticity: xy, cameraFromXYZ: SyntheticDNG.sRGBCameraFromXYZ)
         #expect(simd_length(camToXYZD50 * expectedNeutral - DNGColorMetadata.d50WhitePoint) < 1e-6)
     }
@@ -190,11 +183,7 @@ struct DNGColorMetadataTests {
     func cameraCalibrationSignatureAndIdentityDefault() throws {
         let cc1 = simd_double3x3(diagonal: SIMD3(1.10, 1.0, 0.90))
         let neutral = SIMD3<Double>(0.5, 1.0, 0.6)
-        let fm = simd_double3x3(rows: [
-            SIMD3(0.4360747, 0.3850649, 0.1430804),
-            SIMD3(0.2225045, 0.7168786, 0.0606169),
-            SIMD3(0.0139322, 0.0971045, 0.7141733),
-        ])
+        let fm = Self.d50SRGBForwardMatrix
 
         // Only CameraCalibration1 present: at illuminant 2 (D65), calibration must default to identity, not cc1.
         let halfCal = DNGColorMetadata(
@@ -213,7 +202,9 @@ struct DNGColorMetadataTests {
             asShotNeutral: neutral
         )
         #expect(
-            Self.maxMatrixDelta(try #require(halfCal.cameraToXYZD50(kelvin: 6504)), try #require(noCal.cameraToXYZD50(kelvin: 6504)))
+            Self.maxMatrixDelta(
+                try #require(halfCal.cameraToXYZD50(kelvin: Self.illuminantD65.kelvin)),
+                try #require(noCal.cameraToXYZD50(kelvin: Self.illuminantD65.kelvin)))
                 < 1e-12)
 
         // Mismatched signatures must ignore CameraCalibration1 even at illuminant 1.
@@ -226,23 +217,22 @@ struct DNGColorMetadataTests {
             asShotNeutral: neutral
         )
         #expect(
-            Self.maxMatrixDelta(try #require(mismatched.cameraToXYZD50(kelvin: 2856)), try #require(noCal.cameraToXYZD50(kelvin: 2856)))
+            Self.maxMatrixDelta(
+                try #require(mismatched.cameraToXYZD50(kelvin: Self.illuminantA.kelvin)),
+                try #require(noCal.cameraToXYZD50(kelvin: Self.illuminantA.kelvin)))
                 < 1e-12)
     }
 
-    @Test("Fluorescent EXIF LightSource codes 12–16 parse with distinct nominal temperatures")
-    func fluorescentIlluminantCodesParse() {
-        let codes: [(UInt16, DNGColorMetadata.CalibrationIlluminant)] = [
-            (12, .daylightFluorescent),
-            (13, .dayWhiteFluorescent),
-            (14, .coolWhiteFluorescent),
-            (15, .whiteFluorescent),
-            (16, .warmWhiteFluorescent),
-        ]
-        for (raw, expected) in codes {
-            let parsed = DNGColorMetadata.CalibrationIlluminant(rawValue: raw)
-            #expect(parsed == expected)
-            #expect((parsed?.kelvin ?? 0) > 2500)
-        }
+    /// Ohno 2013 CCTs of the CIE 1931 2° chromaticities, from colour-science 0.4.7
+    /// (`uv_to_CCT_Ohno2013(xy_to_UCS_uv(CCS_ILLUMINANTS[...]))`); the fluorescent classes as CIE F1, F8, F2, F3, F4.
+    private static let referenceCCTs: [(DNGColorMetadata.CalibrationIlluminant, Double)] = [
+        (.standardLightA, 2855), (.standardLightB, 4874), (.standardLightC, 6774), (.d50, 5001), (.d55, 5502),
+        (.d65, 6504), (.d75, 7505), (.daylightFluorescent, 6426), (.dayWhiteFluorescent, 4997),
+        (.coolWhiteFluorescent, 4223), (.whiteFluorescent, 3446), (.warmWhiteFluorescent, 2938),
+    ]
+
+    @Test("Illuminant temperatures match colour-science's CCTs of the CIE illuminants within 10 K", arguments: referenceCCTs)
+    func illuminantTemperaturesMatchCIE(illuminant: DNGColorMetadata.CalibrationIlluminant, referenceKelvin: Double) {
+        #expect(abs(illuminant.kelvin - referenceKelvin) <= 10)
     }
 }

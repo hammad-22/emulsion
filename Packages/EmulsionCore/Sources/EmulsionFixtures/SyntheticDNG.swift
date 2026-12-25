@@ -24,13 +24,17 @@ public struct SyntheticDNG: Sendable {
     /// XYZ → camera, DNG ColorMatrix1 for D65.
     public let cameraFromXYZ: simd_double3x3
     public let profile: Profile?
-    public let dualCalibration: DualCalibration?
+    public let calibration: Calibration?
 
-    /// Optional second-illuminant and forward-matrix calibration tags (DNG 1.7.1.0 Chapter 6).
-    public struct DualCalibration: Sendable {
-        public let illuminant1Code: UInt16
-        public let illuminant2Code: UInt16
-        public let colorMatrix2: simd_double3x3
+    /// Calibration tags beyond ColorMatrix1 (DNG 1.6, chapter 6); `nil` fields are not written.
+    public struct Calibration: Sendable {
+        /// How the calibration signature tags are stored; DNG allows ASCII or BYTE.
+        public enum SignatureEncoding: Sendable { case ascii, byte }
+
+        /// CalibrationIlluminant1 as an EXIF LightSource code.
+        public let illuminant1: UInt16
+        /// CalibrationIlluminant2 and ColorMatrix2 (XYZ → camera).
+        public let illuminant2: (code: UInt16, colorMatrix: simd_double3x3)?
         public let forwardMatrix1: simd_double3x3?
         public let forwardMatrix2: simd_double3x3?
         public let cameraCalibration1: simd_double3x3?
@@ -38,22 +42,22 @@ public struct SyntheticDNG: Sendable {
         public let analogBalance: SIMD3<Double>?
         public let cameraCalibrationSignature: String?
         public let profileCalibrationSignature: String?
+        public let signatureEncoding: SignatureEncoding
 
         public init(
-            illuminant1Code: UInt16 = 17,
-            illuminant2Code: UInt16 = 21,
-            colorMatrix2: simd_double3x3,
+            illuminant1: UInt16 = SyntheticDNG.d65LightSource,
+            illuminant2: (code: UInt16, colorMatrix: simd_double3x3)? = nil,
             forwardMatrix1: simd_double3x3? = nil,
             forwardMatrix2: simd_double3x3? = nil,
             cameraCalibration1: simd_double3x3? = nil,
             cameraCalibration2: simd_double3x3? = nil,
             analogBalance: SIMD3<Double>? = nil,
             cameraCalibrationSignature: String? = nil,
-            profileCalibrationSignature: String? = nil
+            profileCalibrationSignature: String? = nil,
+            signatureEncoding: SignatureEncoding = .ascii
         ) {
-            self.illuminant1Code = illuminant1Code
-            self.illuminant2Code = illuminant2Code
-            self.colorMatrix2 = colorMatrix2
+            self.illuminant1 = illuminant1
+            self.illuminant2 = illuminant2
             self.forwardMatrix1 = forwardMatrix1
             self.forwardMatrix2 = forwardMatrix2
             self.cameraCalibration1 = cameraCalibration1
@@ -61,6 +65,29 @@ public struct SyntheticDNG: Sendable {
             self.analogBalance = analogBalance
             self.cameraCalibrationSignature = cameraCalibrationSignature
             self.profileCalibrationSignature = profileCalibrationSignature
+            self.signatureEncoding = signatureEncoding
+        }
+
+        var entries: [TIFFEntry] {
+            func signature(_ tag: TIFFTag, _ text: String?) -> TIFFEntry? {
+                text.map { signatureEncoding == .ascii ? .ascii(tag, $0) : .bytes(tag, Array($0.utf8) + [0]) }
+            }
+            func matrix(_ tag: TIFFTag, _ m: simd_double3x3?) -> TIFFEntry? {
+                m.map { .signedRational(tag, SyntheticDNG.rowMajor($0)) }
+            }
+            let optional: [TIFFEntry?] = [
+                .short(.calibrationIlluminant1, [illuminant1]),
+                illuminant2.map { .short(.calibrationIlluminant2, [$0.code]) },
+                matrix(.colorMatrix2, illuminant2?.colorMatrix),
+                matrix(.forwardMatrix1, forwardMatrix1),
+                matrix(.forwardMatrix2, forwardMatrix2),
+                matrix(.cameraCalibration1, cameraCalibration1),
+                matrix(.cameraCalibration2, cameraCalibration2),
+                analogBalance.map { .rational(.analogBalance, [$0.x, $0.y, $0.z]) },
+                signature(.cameraCalibrationSignature, cameraCalibrationSignature),
+                signature(.profileCalibrationSignature, profileCalibrationSignature),
+            ]
+            return optional.compactMap(\.self)
         }
     }
 
@@ -82,7 +109,7 @@ public struct SyntheticDNG: Sendable {
 
     public init(
         mosaic: Mosaic, width: Int, height: Int, baselineExposureStops: Double = 0, asShotNeutral: SIMD3<Double>,
-        cameraFromXYZ: simd_double3x3, profile: Profile? = nil, dualCalibration: DualCalibration? = nil
+        cameraFromXYZ: simd_double3x3, profile: Profile? = nil, calibration: Calibration? = nil
     ) {
         precondition(width > 0 && height > 0 && width.isMultiple(of: 2) && height.isMultiple(of: 2), "DNG size must be even")
         self.mosaic = mosaic
@@ -92,7 +119,7 @@ public struct SyntheticDNG: Sendable {
         self.asShotNeutral = asShotNeutral
         self.cameraFromXYZ = cameraFromXYZ
         self.profile = profile
-        self.dualCalibration = dualCalibration
+        self.calibration = calibration
     }
 
     /// The file; `camera(x, y)` is the camera-space value of a pixel, y = 0 the top row.
@@ -143,27 +170,11 @@ public struct SyntheticDNG: Sendable {
             .ascii(.uniqueCameraModel, "Emulsion Synthetic"),
             .long(.blackLevel, Array(repeating: UInt32(Self.blackLevel), count: samples)),
             .long(.whiteLevel, Array(repeating: UInt32(Self.whiteLevel), count: samples)),
-            .signedRational(.colorMatrix1, (0..<3).flatMap { row in (0..<3).map { cameraFromXYZ[$0, row] } }),
+            .signedRational(.colorMatrix1, Self.rowMajor(cameraFromXYZ)),
             .rational(.asShotNeutral, [asShotNeutral.x, asShotNeutral.y, asShotNeutral.z]),
             .signedRational(.baselineExposure, [baselineExposureStops]),
-            .short(.calibrationIlluminant1, [dualCalibration?.illuminant1Code ?? Self.d65LightSource]),
         ]
-        if let dual = dualCalibration {
-            func rowMajor(_ m: simd_double3x3) -> [Double] {
-                (0..<3).flatMap { row in (0..<3).map { m[$0, row] } }
-            }
-            entries += [
-                .signedRational(.colorMatrix2, rowMajor(dual.colorMatrix2)),
-                .short(.calibrationIlluminant2, [dual.illuminant2Code]),
-            ]
-            if let fm1 = dual.forwardMatrix1 { entries.append(.signedRational(.forwardMatrix1, rowMajor(fm1))) }
-            if let fm2 = dual.forwardMatrix2 { entries.append(.signedRational(.forwardMatrix2, rowMajor(fm2))) }
-            if let cc1 = dual.cameraCalibration1 { entries.append(.signedRational(.cameraCalibration1, rowMajor(cc1))) }
-            if let cc2 = dual.cameraCalibration2 { entries.append(.signedRational(.cameraCalibration2, rowMajor(cc2))) }
-            if let ab = dual.analogBalance { entries.append(.rational(.analogBalance, [ab.x, ab.y, ab.z])) }
-            if let sig = dual.cameraCalibrationSignature { entries.append(.ascii(.cameraCalibrationSignature, sig)) }
-            if let sig = dual.profileCalibrationSignature { entries.append(.ascii(.profileCalibrationSignature, sig)) }
-        }
+        entries += (calibration ?? Calibration()).entries
         if mosaic == .bayerRGGB {
             entries += [
                 .short(.cfaRepeatPatternDim, [2, 2]),
@@ -203,5 +214,11 @@ public struct SyntheticDNG: Sendable {
         return bytes
     }
 
-    private static let d65LightSource: UInt16 = 21
+    /// EXIF LightSource code for D65, the calibration illuminant of ColorMatrix1 unless a `Calibration` names another.
+    public static let d65LightSource: UInt16 = 21
+
+    /// A matrix as a DNG tag stores it, row by row.
+    static func rowMajor(_ m: simd_double3x3) -> [Double] {
+        (0..<3).flatMap { row in (0..<3).map { m[$0, row] } }
+    }
 }

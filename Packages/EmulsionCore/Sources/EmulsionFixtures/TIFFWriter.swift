@@ -27,7 +27,6 @@ enum TIFFTag: UInt16 {
     case cameraCalibration2 = 50724
     case analogBalance = 50727
     case asShotNeutral = 50728
-    case asShotWhiteXY = 50729
     case baselineExposure = 50730
     case calibrationIlluminant1 = 50778
     case calibrationIlluminant2 = 50779

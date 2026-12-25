@@ -38,7 +38,7 @@ package struct DNGColorMetadata: Sendable, Equatable {
 
         /// Kelvin for the inverse-CCT interpolation; the DNG spec leaves these to the reader. CIE illuminants and the
         /// fluorescents (as CIE F1, F8, F2, F3 and F4) use their CIE 15:2004 CCTs, which colour-science's Ohno 2013
-        /// reproduces within 5 K; the weather and flash presets use the conventional photographic values.
+        /// reproduces within 10 K; the weather and flash presets use the conventional photographic values.
         package var kelvin: Double {
             switch self {
             case .tungsten, .standardLightA: 2856
@@ -62,7 +62,7 @@ package struct DNGColorMetadata: Sendable, Equatable {
     }
 
     /// ICC / DNG PCS D50 reference white point (Y = 1).
-    package static let d50WhitePoint = SIMD3<Double>(0.96422, 1.0, 0.82521)
+    static let d50WhitePoint = SIMD3<Double>(0.96422, 1.0, 0.82521)
 
     package let photometric: Photometric?
     package let colorMatrix1: simd_double3x3?
@@ -80,7 +80,7 @@ package struct DNGColorMetadata: Sendable, Equatable {
     package let asShotWhiteXY: SIMD2<Double>?
     package let baselineExposure: Double?
 
-    package init(
+    init(
         photometric: Photometric? = nil,
         colorMatrix1: simd_double3x3? = nil,
         colorMatrix2: simd_double3x3? = nil,
@@ -114,20 +114,11 @@ package struct DNGColorMetadata: Sendable, Equatable {
         self.baselineExposure = baselineExposure
     }
 
-    package init?(url: URL) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        self.init(imageSource: source)
-    }
-
+    /// From the first image of a file; `nil` unless ImageIO reads it as a DNG.
     package init?(data: Data) {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        self.init(imageSource: source)
-    }
-
-    package init?(imageSource: CGImageSource, index: Int = 0) {
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, index, nil) as? [CFString: Any] else {
-            return nil
-        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return nil }
         self.init(properties: properties)
     }
 
@@ -144,8 +135,10 @@ package struct DNGColorMetadata: Sendable, Equatable {
             forwardMatrix1: Self.matrix3x3(dng[kCGImagePropertyDNGForwardMatrix1]),
             forwardMatrix2: Self.matrix3x3(dng[kCGImagePropertyDNGForwardMatrix2]),
             // Measured (macOS 27.2): ImageIO files tags 50723/50724 under "ColorCalibration1/2", not its own key names.
-            cameraCalibration1: Self.matrix3x3(dng[kCGImagePropertyDNGCameraCalibration1] ?? dng["ColorCalibration1" as CFString]),
-            cameraCalibration2: Self.matrix3x3(dng[kCGImagePropertyDNGCameraCalibration2] ?? dng["ColorCalibration2" as CFString]),
+            cameraCalibration1: Self.matrix3x3(dng[kCGImagePropertyDNGCameraCalibration1])
+                ?? Self.matrix3x3(dng["ColorCalibration1" as CFString]),
+            cameraCalibration2: Self.matrix3x3(dng[kCGImagePropertyDNGCameraCalibration2])
+                ?? Self.matrix3x3(dng["ColorCalibration2" as CFString]),
             cameraCalibrationSignature: Self.signature(dng[kCGImagePropertyDNGCameraCalibrationSignature]),
             profileCalibrationSignature: Self.signature(dng[kCGImagePropertyDNGProfileCalibrationSignature]),
             calibrationIlluminant1: Self.uint16(dng[kCGImagePropertyDNGCalibrationIlluminant1]).flatMap(CalibrationIlluminant.init),
@@ -159,7 +152,7 @@ package struct DNGColorMetadata: Sendable, Equatable {
 
     /// DNG Chapter 6 weight of the second calibration at correlated color temperature `kelvin`: linear in `1/T`
     /// between the two calibration illuminants, the nearest one outside them (0 selects illuminant 1, 1 illuminant 2).
-    package func interpolationWeight(forKelvin kelvin: Double) -> Double {
+    func interpolationWeight(forKelvin kelvin: Double) -> Double {
         guard kelvin > 0, kelvin.isFinite,
             let t1 = calibrationIlluminant1?.kelvin,
             let t2 = calibrationIlluminant2?.kelvin,
@@ -176,19 +169,21 @@ package struct DNGColorMetadata: Sendable, Equatable {
     /// adaptation from the white to D50. The spec leaves the second form's scale open; it is scaled here so the camera
     /// neutral maps to D50 at Y = 1, as the first form does by definition.
     package func cameraToXYZD50(kelvin: Double, whiteBalanceNeutral: SIMD3<Double>? = nil) -> simd_double3x3? {
-        let abCC = simd_double3x3(diagonal: analogBalance ?? SIMD3(1, 1, 1)) * resolvedCameraCalibration(forKelvin: kelvin)
+        let g = interpolationWeight(forKelvin: kelvin)
+        let abCC = simd_double3x3(diagonal: analogBalance ?? SIMD3(1, 1, 1)) * resolvedCameraCalibration(weight: g)
         guard abs(abCC.determinant) > Self.singularDeterminant else { return nil }
 
-        let cm = interpolate(colorMatrix1, colorMatrix2, kelvin: kelvin)
+        let cm = Self.interpolate(colorMatrix1, colorMatrix2, weight: g)
         guard let neutral = resolvedCameraNeutral(override: whiteBalanceNeutral, abCC: abCC, colorMatrix: cm) else {
             return nil
         }
 
         let transform: simd_double3x3
-        if let fm = interpolate(forwardMatrix1, forwardMatrix2, kelvin: kelvin) {
-            let referenceNeutral = abCC.inverse * neutral
+        if let fm = Self.interpolate(forwardMatrix1, forwardMatrix2, weight: g) {
+            let referenceFromCamera = abCC.inverse
+            let referenceNeutral = referenceFromCamera * neutral
             guard referenceNeutral.min() > 0 else { return nil }
-            transform = fm * simd_double3x3(diagonal: 1 / referenceNeutral) * abCC.inverse
+            transform = fm * simd_double3x3(diagonal: 1 / referenceNeutral) * referenceFromCamera
         } else {
             guard let cm else { return nil }
             let xyzToCamera = abCC * cm
@@ -204,21 +199,20 @@ package struct DNGColorMetadata: Sendable, Equatable {
     /// Below this a calibration matrix is treated as singular.
     private static let singularDeterminant = 1e-12
 
-    private func interpolate(_ m1: simd_double3x3?, _ m2: simd_double3x3?, kelvin: Double) -> simd_double3x3? {
+    private static func interpolate(_ m1: simd_double3x3?, _ m2: simd_double3x3?, weight g: Double) -> simd_double3x3? {
         guard let m1 else { return m2 }
         guard let m2 else { return m1 }
-        let g = interpolationWeight(forKelvin: kelvin)
         return m1 * (1 - g) + m2 * g
     }
 
     /// DNG Chapter 6: `CameraCalibration1/2` apply only when the camera and profile calibration signatures match
     /// (an absent signature reads as empty, so both absent match); each missing matrix is identity.
-    private func resolvedCameraCalibration(forKelvin kelvin: Double) -> simd_double3x3 {
+    private func resolvedCameraCalibration(weight g: Double) -> simd_double3x3 {
         guard (cameraCalibrationSignature ?? "") == (profileCalibrationSignature ?? "") else {
             return matrix_identity_double3x3
         }
-        let g = interpolationWeight(forKelvin: kelvin)
-        return (cameraCalibration1 ?? matrix_identity_double3x3) * (1 - g) + (cameraCalibration2 ?? matrix_identity_double3x3) * g
+        let identity = matrix_identity_double3x3
+        return (cameraCalibration1 ?? identity) * (1 - g) + (cameraCalibration2 ?? identity) * g
     }
 
     /// The white balance's camera neutral: the override, else `AsShotNeutral`, else `AsShotWhiteXY` through
@@ -236,7 +230,7 @@ package struct DNGColorMetadata: Sendable, Equatable {
         return derived.min() > 0 ? derived : nil
     }
 
-    private static func isFinite(_ m: simd_double3x3) -> Bool {
+    static func isFinite(_ m: simd_double3x3) -> Bool {
         [m.columns.0, m.columns.1, m.columns.2].allSatisfy { column in (0..<3).allSatisfy { column[$0].isFinite } }
     }
 

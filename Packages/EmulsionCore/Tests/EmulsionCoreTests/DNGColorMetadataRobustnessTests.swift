@@ -13,7 +13,10 @@ struct DNGColorMetadataRobustnessTests {
     private static let cameraCalibration1 = simd_double3x3(diagonal: SIMD3(1.10, 1.0, 0.90))
     private static let signature = "com.example.calibration"
 
-    private static func dualIlluminantDNG(cameraSignature: String? = nil, profileSignature: String? = nil) -> Data {
+    private static func dualIlluminantDNG(
+        cameraSignature: String? = nil, profileSignature: String? = nil,
+        signatureEncoding: SyntheticDNG.Calibration.SignatureEncoding = .ascii
+    ) -> Data {
         let colorMatrix1 = SyntheticDNG.sRGBCameraFromXYZ
         let dng = SyntheticDNG(
             mosaic: .bayerRGGB,
@@ -21,45 +24,30 @@ struct DNGColorMetadataRobustnessTests {
             height: 8,
             asShotNeutral: neutral,
             cameraFromXYZ: colorMatrix1,
-            dualCalibration: .init(
-                illuminant1Code: DNGColorMetadata.CalibrationIlluminant.standardLightA.rawValue,
-                illuminant2Code: DNGColorMetadata.CalibrationIlluminant.d65.rawValue,
-                colorMatrix2: simd_double3x3(diagonal: SIMD3(0.95, 1.0, 1.08)) * colorMatrix1,
+            calibration: .init(
+                illuminant1: DNGColorMetadata.CalibrationIlluminant.standardLightA.rawValue,
+                illuminant2: (
+                    DNGColorMetadata.CalibrationIlluminant.d65.rawValue,
+                    simd_double3x3(diagonal: SIMD3(0.95, 1.0, 1.08)) * colorMatrix1
+                ),
                 cameraCalibration1: cameraCalibration1,
                 cameraCalibrationSignature: cameraSignature,
-                profileCalibrationSignature: profileSignature
+                profileCalibrationSignature: profileSignature,
+                signatureEncoding: signatureEncoding
             )
         )
         return dng.data { _, _ in neutral * 0.5 }
     }
 
-    /// Rewrites the field type of one entry in the file's only IFD (little-endian TIFF, as `TIFFWriter` writes): how
-    /// another writer may store a tag.
-    private static func retyping(_ file: Data, tag: UInt16, to fieldType: UInt16) throws -> Data {
-        var bytes = [UInt8](file)
-        func uint16(at offset: Int) -> UInt16 { UInt16(bytes[offset]) | UInt16(bytes[offset + 1]) << 8 }
-        let ifdOffset = Int(uint16(at: 4)) | Int(uint16(at: 6)) << 16
-        let entryCount = Int(uint16(at: ifdOffset))
-        let entrySize = 12
-        let entry = try #require(
-            (0..<entryCount).map { ifdOffset + 2 + $0 * entrySize }.first { uint16(at: $0) == tag },
-            "tag \(tag) is not in the IFD")
-        bytes[entry + 2] = UInt8(fieldType & 0xFF)
-        bytes[entry + 3] = UInt8(fieldType >> 8)
-        return Data(bytes)
-    }
-
-    private static let byteFieldType: UInt16 = 1
-    private static let cameraCalibrationSignatureTag: UInt16 = 50931
-
-    private static func isFinite(_ m: simd_double3x3) -> Bool {
-        [m.columns.0, m.columns.1, m.columns.2].allSatisfy { column in (0..<3).allSatisfy { column[$0].isFinite } }
-    }
-
-    @Test("A BYTE-typed CameraCalibrationSignature (allowed by DNG 1.6, which ImageIO returns as numbers) still matches")
+    @Test("BYTE-typed calibration signatures (allowed by DNG 1.6, which ImageIO returns as numbers) still match")
     func byteTypedSignatureMatches() throws {
         let ascii = Self.dualIlluminantDNG(cameraSignature: Self.signature, profileSignature: Self.signature)
-        let byteTyped = try Self.retyping(ascii, tag: Self.cameraCalibrationSignatureTag, to: Self.byteFieldType)
+        let byteTyped = Self.dualIlluminantDNG(
+            cameraSignature: Self.signature, profileSignature: Self.signature, signatureEncoding: .byte)
+
+        let raw = try Self.properties(of: byteTyped) { _ in }[kCGImagePropertyDNGDictionary] as? [CFString: Any]
+        // The premise: ImageIO hands a BYTE signature over as numbers, not a string.
+        #expect(raw?[kCGImagePropertyDNGCameraCalibrationSignature] is [NSNumber])
 
         let reference = try #require(DNGColorMetadata(data: ascii))
         let meta = try #require(DNGColorMetadata(data: byteTyped))
@@ -70,10 +58,7 @@ struct DNGColorMetadataRobustnessTests {
 
     @Test("A BYTE-typed camera signature with no profile signature drops CameraCalibration, as the spec requires")
     func byteTypedSignatureWithoutProfileSignatureIgnoresCalibration() throws {
-        let file = try Self.retyping(
-            Self.dualIlluminantDNG(cameraSignature: Self.signature),
-            tag: Self.cameraCalibrationSignatureTag,
-            to: Self.byteFieldType)
+        let file = Self.dualIlluminantDNG(cameraSignature: Self.signature, signatureEncoding: .byte)
         let meta = try #require(DNGColorMetadata(data: file))
         let kelvin = DNGColorMetadata.CalibrationIlluminant.standardLightA.kelvin
         // The file still carries CameraCalibration1; only the signature rule may remove it.
@@ -127,8 +112,11 @@ struct DNGColorMetadataRobustnessTests {
         }
     }
 
-    private static var dngKeys: [CFString] {
-        [
+    @Test("Property dictionaries of the wrong types, counts and values parse without crashing and stay finite")
+    func hostilePropertyDictionariesStayFinite() throws {
+        let valid = try Self.properties(of: Self.dualIlluminantDNG()) { _ in }
+        let validDNG = try #require(valid[kCGImagePropertyDNGDictionary] as? [CFString: Any])
+        let keys: [CFString] = [
             kCGImagePropertyDNGColorMatrix1, kCGImagePropertyDNGColorMatrix2, kCGImagePropertyDNGForwardMatrix1,
             kCGImagePropertyDNGForwardMatrix2, kCGImagePropertyDNGCameraCalibration1, kCGImagePropertyDNGCameraCalibration2,
             "ColorCalibration1" as CFString, "ColorCalibration2" as CFString, kCGImagePropertyDNGCameraCalibrationSignature,
@@ -136,29 +124,23 @@ struct DNGColorMetadataRobustnessTests {
             kCGImagePropertyDNGCalibrationIlluminant2, kCGImagePropertyDNGAnalogBalance, kCGImagePropertyDNGAsShotNeutral,
             kCGImagePropertyDNGAsShotWhiteXY, kCGImagePropertyDNGBaselineExposure,
         ]
-    }
-
-    @Test("Property dictionaries of the wrong types, counts and values parse without crashing and stay finite")
-    func hostilePropertyDictionariesStayFinite() throws {
-        let valid = try Self.properties(of: Self.dualIlluminantDNG()) { _ in }
-        let validDNG = try #require(valid[kCGImagePropertyDNGDictionary] as? [CFString: Any])
         var random = SplitMix(state: 0x206)
         for trial in 0..<2000 {
             var dng = validDNG
-            for key in Self.dngKeys where Bool.random(using: &random) {
+            for key in keys where Bool.random(using: &random) {
                 dng[key] = Self.hostileValue(using: &random)
             }
             var properties = valid
             properties[kCGImagePropertyDNGDictionary] = dng
             guard let meta = DNGColorMetadata(properties: properties) else { continue }
             for matrix in [meta.colorMatrix1, meta.colorMatrix2, meta.forwardMatrix1, meta.forwardMatrix2].compactMap(\.self) {
-                #expect(Self.isFinite(matrix), "trial \(trial)")
+                #expect(DNGColorMetadata.isFinite(matrix), "trial \(trial)")
             }
             for kelvin in [-1, 0, 2856, 5000, 6504, 40000, .nan, .infinity] {
                 let weight = meta.interpolationWeight(forKelvin: kelvin)
                 #expect((0...1).contains(weight), "trial \(trial) at \(kelvin) K")
                 if let transform = meta.cameraToXYZD50(kelvin: kelvin) {
-                    #expect(Self.isFinite(transform), "trial \(trial) at \(kelvin) K: \(transform)")
+                    #expect(DNGColorMetadata.isFinite(transform), "trial \(trial) at \(kelvin) K: \(transform)")
                 }
             }
         }
@@ -198,7 +180,7 @@ struct DNGColorMetadataRobustnessTests {
     func hostileCalibrationsStayFinite(name: String, meta: DNGColorMetadata) {
         for kelvin in [2856.0, 5000, 6504] {
             if let transform = meta.cameraToXYZD50(kelvin: kelvin) {
-                #expect(Self.isFinite(transform), "\(name) at \(kelvin) K: \(transform)")
+                #expect(DNGColorMetadata.isFinite(transform), "\(name) at \(kelvin) K: \(transform)")
             }
         }
     }
@@ -212,7 +194,7 @@ struct DNGColorMetadataRobustnessTests {
         for trial in 0..<400 {
             var bytes = file
             if trial.isMultiple(of: 4) {
-                bytes.removeLast(Int.random(in: 1..<bytes.count, using: &random))
+                bytes.removeLast(bytes.count - Int.random(in: 0..<metadataBytes, using: &random))
             } else {
                 for _ in 0..<Int.random(in: 1...8, using: &random) {
                     bytes[Int.random(in: 0..<metadataBytes, using: &random)] = UInt8.random(in: 0...255, using: &random)
@@ -221,7 +203,7 @@ struct DNGColorMetadataRobustnessTests {
             guard let meta = DNGColorMetadata(data: Data(bytes)) else { continue }
             for kelvin in [2856.0, 6504] {
                 if let transform = meta.cameraToXYZD50(kelvin: kelvin) {
-                    #expect(Self.isFinite(transform), "trial \(trial): \(transform)")
+                    #expect(DNGColorMetadata.isFinite(transform), "trial \(trial): \(transform)")
                 }
             }
         }
