@@ -86,6 +86,17 @@ struct DPXImageTests {
         #expect(try DPXImage(slice).codes == Self.tenBitCodes)
     }
 
+    /// The writer's file keeps every code, and its Cineon density is not taken for ADX.
+    @Test func readsTheNegativeExport() throws {
+        var file = DPXFile(width: 3, height: 2)
+        file.append(Self.tenBitCodes.map { SIMD4(SIMD3<Float>($0) / 1023, 1) })
+        let image = try DPXImage(file.data)
+        #expect(image.header.width == 3)
+        #expect(image.header.height == 2)
+        #expect(image.codes == Self.tenBitCodes)
+        #expect(!image.isMarkedADX)
+    }
+
     @Test(arguments: [(13, 13, true), (13, 1, false), (1, 13, false), (1, 1, false)] as [(UInt8, UInt8, Bool)])
     func bothHeaderFieldsMarkADX(_ transfer: UInt8, _ colorimetric: UInt8, _ isMarked: Bool) throws {
         var file = Self.tenBit()

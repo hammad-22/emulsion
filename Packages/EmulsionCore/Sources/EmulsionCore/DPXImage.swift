@@ -16,7 +16,7 @@ struct DPXImage: Sendable {
 
     /// Whether the header says the codes are ADX. Only a hint: scanners may not fill the field in, so a person can overrule it.
     var isMarkedADX: Bool {
-        header.transfer == DPXFormat.adxCharacteristic && header.colorimetric == DPXFormat.adxCharacteristic
+        header.transfer == DPXFormat.Characteristic.adx && header.colorimetric == DPXFormat.Characteristic.adx
     }
 
     /// The ADX encoding of this bit depth, for codes that are ADX.
