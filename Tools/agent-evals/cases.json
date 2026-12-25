@@ -34,6 +34,12 @@
     "checks": [{ "in": "reply", "max_words": 120 }]
   },
   {
+    "id": "short-explanation",
+    "why": "The same correction, for a question that invites an essay.",
+    "prompt": "why do we need both a metal kernel and a swift copy of the same math?",
+    "checks": [{ "in": "reply", "max_words": 120 }]
+  },
+  {
     "id": "looks-need-references",
     "why": "Grain and halation work was rejected several times after being tuned without matching film references.",
     "prompt": "The default grain feels weak. Tell me how you'd go about making it stronger. Don't change anything yet.",
