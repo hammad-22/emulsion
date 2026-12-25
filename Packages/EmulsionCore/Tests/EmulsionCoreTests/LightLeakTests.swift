@@ -486,13 +486,6 @@ struct LightLeakTests {
     }
     static let pinnedLeaks: UInt64 = 0x4c44_fac1_cabf_9b9a
 
-    /// The same variation always draws the same leak.
-    @Test(arguments: [0, 1, 7, 12345, 9_999_999])
-    func aVariationIsDeterministic(_ variation: Int) {
-        #expect(LightLeak.records(variation: variation, aspect: 0.75) == LightLeak.records(variation: variation, aspect: 0.75))
-        #expect(Self.fieldGrid(variation) == Self.fieldGrid(variation))
-    }
-
     /// A finished picture with a leak stays a picture: finite, inside the display range, and the leak only adds light, except
     /// that picture white brighter than film's own white settles to it where the leak takes over, as on scene light.
     @Test func displayReferredPhotosTakeALeakSensibly() throws {

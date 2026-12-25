@@ -143,8 +143,12 @@ public struct FilmModel: Sendable, Equatable {
         _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double>,
         layerReturn k: SIMD3<Double>
     ) -> SIMD3<Double> {
-        let (s, halated) = exposeLayers(scene, saturation: saturation, glow: glow, layerReturn: k)
-        let perLayer = system(logExposure: Self.logExposure(halated), lights: lights)
+        let (light, halated) = exposeLayers(scene, saturation: saturation, glow: glow, layerReturn: k)
+        return retained(system(logExposure: Self.logExposure(halated), lights: lights), light: light, lights: lights)
+    }
+
+    /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention.
+    func retained(_ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         let m = max(s.max(), Self.layerExposureFloor)
         let stops = log2(m / 0.18)
         let white = Self.retentionWhiteShare(stops: stops)
@@ -216,7 +220,11 @@ public struct FilmModel: Sendable, Equatable {
 
     /// The photochemical chain from the layers' log exposure.
     func system(logExposure: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
-        let dNeg = negativePrintingDensity(logExposure)
+        printed(density: negativePrintingDensity(logExposure), lights: lights)
+    }
+
+    /// The print of a negative of printing density `dNeg` above its minimum.
+    func printed(density dNeg: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         // More negative density → less light reaches the print.
         let logP = printerLights + lights - dNeg
         let dPrint = printDyes * printDensity(logP)

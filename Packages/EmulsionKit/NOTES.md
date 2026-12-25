@@ -54,6 +54,13 @@ named after the type that points to it.
   artistic judgement to roughly halve the film render's cost again. From `shutdown` the system
   interrupts the session itself. The throttled rate is kept per device, since a lens keeps its rate
   while another one runs; `.invalid` frame durations restore the format's default rate.
+- **Beside another app (MOV-142):** multitasking camera access is turned on before every start, recovery
+  included (it reverts whenever support drops), where the session supports it; setting it elsewhere raises.
+  AVCaptureSession.h grants it to VoIP apps only, which Emulsion isn't and must not claim to be, so an
+  ordinary iPhone still pauses with `multipleForegroundApps`. An Apple engineer was told iPhone Duo supports
+  it for every app but hadn't tried it (developer.apple.com/forums/thread/855269). Apple advises against it
+  for ProRAW apps, for heat and dropped frames; the system pressure throttle above is the safeguard.
+  Unverified on a device: Duo support, RAW capture and pressure in Split View.
 - **Session notifications** are registered before the session starts, since `startRunning` itself
   may interrupt it (a camera another app holds). The session restarts itself after an interruption
   (AVCaptureSession.h). After a media services reset the session is restarted, as Apple's AVCam
@@ -90,8 +97,8 @@ Dark frames for measuring clipped highlights (MOV-158; docs/ENGINE.md, "Measured
 until the measured path is calibrated on a device). Nothing here has run on a phone: every capability is checked at
 runtime, every failure ends in "no map" with the reason in `HighlightCaptureReport`, and the main photo is kept.
 
-- **Main shot unchanged.** Its settings come from `PhotoRequest.main`, which never sees the bracket; dark frames are a
-  second request after the main photo is delivered, so they never delay or alter it.
+- **Main shot unchanged.** `AVCameraSource.capture` sets it up without reading the bracket; dark frames are a second
+  request after the main photo is delivered, so they never delay or alter it.
 - **Frames.** Bayer RAW (listed beside ProRAW once ProRAW is enabled, AVCapturePhotoOutput.h), `.speed` (required for
   Bayer), about 12 MP (the measurement develops at 2048 px), zoom 1 (required for Bayer). `DarkFramePlan` shortens the
   exposure first, then lowers ISO, within the active format's limits; it never changes the aperture, so dark frames see
@@ -139,9 +146,9 @@ runtime, every failure ends in "no map" with the reason in `HighlightCaptureRepo
 Events happen to a running camera on its own, not at the app's request. `interrupted` resumes by
 itself (`interruptionEnded`); `failed` is an error the camera couldn't recover from, and starting it
 again may work. Interruption reasons map `AVCaptureSession.InterruptionReason`:
-`multipleForegroundApps` is another app on screen beside this one (Stage Manager, iPhone Duo's split
-screen); `other` covers the rest (the app moved to the background, a call took the audio). Pressure
-levels map `AVCaptureDevice.SystemPressureState.Level`.
+`multipleForegroundApps` is another app on screen beside this one, where the session lacks multitasking
+camera access ("AVCameraSource", MOV-142); `other` covers the rest (the app moved to the background, a
+call took the audio). Pressure levels map `AVCaptureDevice.SystemPressureState.Level`.
 
 ## CameraFrame
 
@@ -365,7 +372,8 @@ have no format stability or migration.
   tuning, image), replaced by each new tuned render, matched exactly, cleared by `remove`. `latestRender(_:_:tuning:)`
   takes the edit, so its tuning is keyed by the same rule as the stored render (a digicam edit's is approved);
   `latestRender(_:)` is the main app's. Develops (`previews`) don't depend on the tuning and are shared.
-  `export(..., comment:)` writes the comment as the Exif user comment, the only metadata (`Renderer.export`).
+  `export(..., comment:)` writes the comment as the Exif user comment, beside the original's capture date and
+  camera data (`ExportMetadata`, MOV-91).
 - **What the screens bind to:** `LabSession`, one open photo. It wraps an `EditSession`, so ordinary edits still reach
   the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
