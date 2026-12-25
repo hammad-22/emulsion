@@ -463,6 +463,9 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
   lowest traced density; the chart is Status M, so only the Status M row compares like with like.
 - **Gammas**: straight-line gammas (`NegativeFit.straightLineGamma`, the middle third of each curve's
   span), red/cyan, green/magenta, blue/yellow.
+- **Composite reconstruction** (`CompositeDyeReconstruction.Summary`, only for sheets without separate
+  dye curves; absent otherwise): the prior stock, the fitted wavelength shift per dye, the shift limit
+  (15 nm by default, an engineering choice with no source) and the dyes that stopped at it.
 - **Edge diagnostic**: how much zero-filling the dye curves outside their traced spans, instead of
   holding the end values, changes the neutral scale: the largest absolute change of any channel at any
   sample, and of any entry of the engine's APD matrix.

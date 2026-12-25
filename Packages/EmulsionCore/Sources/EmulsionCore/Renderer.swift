@@ -219,40 +219,37 @@ public final class Renderer: @unchecked Sendable {
 
     public enum ExportFormat: String, CaseIterable, Codable, Sendable { case jpeg, heic }
 
-    /// Display P3 file with the look baked in; source metadata (GPS etc.) is not carried over. `comment`, the lab
-    /// build's settings (MOV-179), is written as the Exif user comment, the only metadata added.
-    public func export(_ image: CIImage, format: ExportFormat, quality: Double = 0.95, comment: String? = nil) throws -> Data {
+    /// Display P3 file with the look baked in. It carries only `metadata`, never the image's own properties
+    /// (MOV-126), and `comment`, the lab build's settings (MOV-179), as the Exif user comment.
+    public func export(
+        _ image: CIImage, format: ExportFormat, quality: Double = 0.95, comment: String? = nil, metadata: ExportMetadata = .empty
+    ) throws -> Data {
+        let properties = metadata.adding(comment: comment)
         switch format {
-        case .jpeg: return try jpegData(image, colorSpace: Self.outputSpace, quality: quality, comment: comment)
+        case .jpeg: return try jpegData(image, colorSpace: Self.outputSpace, quality: quality, properties: properties)
         case .heic:
             defer { context.clearCaches() }
             guard
                 let data = try? context.heif10Representation(
-                    of: image.settingProperties(Self.properties(comment: comment)), colorSpace: Self.outputSpace,
+                    of: image.settingProperties(properties), colorSpace: Self.outputSpace,
                     options: Self.options(quality: quality))
             else { throw EmulsionError.renderFailed }
             return data
         }
     }
 
-    /// A JPEG of `image` in `colorSpace`, with the image's properties replaced by `comment` alone: Core Image writes
+    /// A JPEG of `image` in `colorSpace`, with the image's properties replaced by `properties`: Core Image writes
     /// them into the file, and they survive the render, so the source's metadata (GPS included) would otherwise be
     /// carried over (MOV-126).
     /// Through the caching context, like every render that may hold a full-size RAW decode (MOV-147).
-    func jpegData(_ image: CIImage, colorSpace: CGColorSpace, quality: Double, comment: String? = nil) throws -> Data {
+    func jpegData(_ image: CIImage, colorSpace: CGColorSpace, quality: Double, properties: [String: Any] = [:]) throws -> Data {
         defer { context.clearCaches() }
         guard
             let data = context.jpegRepresentation(
-                of: image.settingProperties(Self.properties(comment: comment)), colorSpace: colorSpace,
+                of: image.settingProperties(properties), colorSpace: colorSpace,
                 options: Self.options(quality: quality))
         else { throw EmulsionError.renderFailed }
         return data
-    }
-
-    /// No properties, or only an Exif user comment.
-    private static func properties(comment: String?) -> [AnyHashable: Any] {
-        guard let comment else { return [:] }
-        return [kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifUserComment as String: comment]]
     }
 
     private static func options(quality: Double) -> [CIImageRepresentationOption: Any] {
