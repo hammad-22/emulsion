@@ -552,7 +552,6 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | `correctedNeutralTolerance` | 0.011 | Measured worst 0.0053 on the gray patches at 2856 K, tint 0. |
 | `correctedMatchTolerance` | 0.037 | Measured worst 0.0183 (relative, any channel; chromatic patches, gray 0.0053) between the develop at 2856 K, tint 0, and the correctly tagged file: Apple reads that file as 2862.8 K. |
 | `readBackMatchTolerance` | 0.012 | Measured worst 0.0056 (Bayer; linear 2.5e-5) at the temperature and tint read from the correctly tagged file. |
-| `asShotRepeatTolerance` | 2e-5 | Measured worst 7.4e-6 (absolute, any channel and pixel) setting the as-shot values back. |
 | `previewTolerance` | 0.002 | Measured worst 0.0009 (relative to max(1, value)), draft half size vs full. |
 | `tintPerDuv` | 3000.0 | Apple's tint is the light's distance from the Planckian locus (Duv, CIE 1960 uv) × 3000, positive above the locus (green light, magenta correction): the scale of the DNG SDK's `dng_temperature` (\|kTintScale\| = 3000). Measured here, not documented by Apple. |
 
@@ -561,11 +560,8 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | Constant | Value | Source |
 | --- | --- | --- |
 | `identityAnchorTolerance` | 6e-4 | Measured worst 3.0e-4 stops (12 MP-like, identity curve). |
-| `pairAnchorTolerance` | 2e-6 | Measured worst 8.1e-7 stops: 48 MP-like anchor − 12 MP-like anchor − 2. |
-| `pairValueTolerance` | 4e-4 | Measured worst 2.1e-4 (relative, any channel, any patch) between the two anchored develops. |
 | `sceneTolerance` | 0.003 | Measured worst 0.0014 (relative to the larger of 1 and the value, any channel) against the scene. |
 | `toneCurveShiftTolerance` | 5e-4 | Measured worst 2.2e-4 stops: tone-curve anchor shift against log2(0.7). |
-| `scalarTolerance` | 2e-6 | Measured worst 6.4e-7 (relative) per pixel and channel: anchored ÷ un-anchored against 2^anchor. |
 | `scalarFloor` | 1e-3 | Pixels this close to zero have no meaningful ratio. |
 
 ### RAWDevelopTests
@@ -592,12 +588,20 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | --- | --- | --- |
 | `asShotRepeatTolerance` | 4e-4 | Measured worst 1.6e-4 (any channel and pixel, relative to max(1, value), 1024 px; absolute 0.0024 on a file anchored +2.95 stops) setting the as-shot values back. |
 
-### RAWDecoderTests
+### DevelopDifference
+
+Two developments of one RAW file at one setting (MOV-166). Core Image listens for the system's memory
+warnings: after a critical one it rounds the RAW decode's intermediates differently for the rest of the
+process, so two developments can land on each side of the warning. Reproduced by sending only this
+process's Core Image handler a critical warning. The measured worst cases are both synthetic mosaics, full
+size and 256 px, and the chart files, at white balances from 2000 K to 50000 K.
 
 | Constant | Value | Source |
 | --- | --- | --- |
-| `backToAsShotTolerance` | 2e-6 | Back at as shot after another white balance, against the file's own untouched neutral: measured 6.0e-7 on the linear file and 9.5e-7 on the Bayer one (about 2× the worst). |
-| `sameDevelopTolerance` | 2 × 2^-10 (relative) | A kept decoder's develop against a fresh develop of the same file at the same white balance: two half-float steps. Usually bit-identical; under system load the two land one or two steps apart (measured 6.1e-5 and 1.2e-4 near 0.06–0.25, MOV-166). |
+| `pixelSteps`, `darkFloor` | 2 half-float steps (2^-10) of the pixel's own brightest channel, plus 5e-4 | Measured worst across a critical warning: 2.2e-4 above two steps, near a hard edge on the Bayer file. A limit relative to each channel's own value is wrong: a near-black channel of a bright pixel moves by up to 61 of its own steps. |
+| `meanTolerance` | 5e-4 of the brightest channel's mean | Measured worst 2.5e-4 on any channel's frame mean. Real errors at 4200 K move it more: 5 K gives 9.7e-4, 0.003 stops gives 2.1e-3 (`aSlightlyWrongDevelopIsNotRounding`). |
+| `patchTolerance`, `patchFloor` | 0.003, relative to the larger of the patch's brightest channel and 0.01 | Measured worst 1.5e-3 on any chart patch, so an error in one dark patch shows. |
+| `anchorToleranceStops` | 2e-5 | Measured worst 6.9e-6 stops. |
 
 ### RAWDevelopRealFileTests
 
@@ -651,17 +655,16 @@ highlights and no gamut mapping, for Bayer and linear (ProRAW-container) files.
 - A draft RAW decode may come back larger than asked, so preview tests only bound its size.
 - These tests measure Apple's decode as the develop configures it (`RAWDevelopSupport.develop` reads
   `RAWDecoder.decode`), at float precision. The develop itself is that decode in a half-float buffer
-  (MOV-147); `developIsTheDecodeInHalfFloat` bounds the difference (`halfFloatTolerance` 0.002
-  relative, floor 0.01: measured worst 9.5e-4, about one half-float step, 2^-10).
+  (MOV-147); `developIsTheDecodeInHalfFloat` bounds the difference: `DevelopDifference`'s
+  pixel limit, and one half-float step (2^-10) on the mean (measured worst 5.7e-4).
 - The pre-MOV-79 configuration (`applyPreMOV79Develop`) is frozen for before/after comparisons:
   Apple's look processing off, gamut mapping, shadow bias and highlight recovery at the file's
   defaults. Real files are decoded at a 1024 px long edge to keep 48 MP files fast.
 - `RAWDecoderTests` (MOV-137): a decoder kept alive for interactive white balance develops what a
-  develop from the file does, within two half-float steps (`sameDevelopTolerance`): usually
-  bit-identical, but under system load the two land a step or two apart (MOV-166).
+  develop from the file does, within rounding (`DevelopDifference`, MOV-166).
   `Developer.develop` is itself one negative of a decoder, so the reference for as shot is a
-  `CIRAWFilter` nothing has set a neutral on; back at as shot the decode is within the return
-  tolerance.
+  `CIRAWFilter` nothing has set a neutral on; back at as shot the decode is within
+  the same rounding.
 - `ExposureAnchorRealFileTests` (MOV-134): anchored develops land near Apple's default render (every
   `CIRAWFilter` default) in median luminance, whatever the file's megapixels.
 
