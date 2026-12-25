@@ -378,7 +378,7 @@ below zero near 445 nm).
 - **Acceptance** (`acceptance(_:filmType:)`), target max |residual| ≤ 0.05 D (MOV-17):
   - camera negatives: neutral − minimum density against the fitted dye sum. The sheets draw the dye
     curves "D-mins subtracted" while the neutral and minimum-density spectra are drawn as measured;
-  - print film: neutral against the fitted dye sum over 400–700 nm, where the three image dyes account
+  - print and slide film: neutral against the fitted dye sum over 400–700 nm, where the three image dyes account
     for the visual neutral; below 400 nm the neutral rises steeply above the dye sum.
 - Negatives draw a midscale neutral; the print film draws a visual neutral. `minimum_density` is the
   negatives' base + mask spectrum.
@@ -391,7 +391,7 @@ below zero near 445 nm).
 
 ## NegativeDyeSet
 
-A camera negative's dye set, from its datasheet's spectral dye density chart, on a wavelength grid.
+A camera negative's dye set (and a slide's, with the film base as `minimumDensity`), from its datasheet's spectral dye density chart, on a wavelength grid.
 
 The sheet's cyan, magenta and yellow curves are "D-mins subtracted" and peak-normalized: each is the
 net spectral density change per unit of dye formed, already including the coloured masking coupler
@@ -534,6 +534,53 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 - **Check**: a separate SciPy version of the reflection model, with its own dye inversion, reads the
   report's dye amounts back to the chart within 0.0014 D.
 
+## SlideViewing
+
+What a slide looks like on a light, for MOV-221's engine step: transmittance 10^(−D(λ)) at 16 wavelengths
+(400–700 nm, every 20 nm) times the light and the analytic observer, so changing the light only changes
+the 16 × 3 weights. White is the bare light. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
+Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's highest on the neutral scale.
+
+- **Lights**: light table 5000 K, tungsten projector 3200 K, xenon projector 5400 K. Assumed: blackbodies
+  stand in for all three.
+- **Weights** are the plain samples at the 16 wavelengths. In a NumPy comparison, halving the two end weights
+  raised the largest difference at 5000 K from 0.36 to 1.1, and spreading the 5 nm weights onto the bins raised it to 3.2.
+- Measured on the synthetic slide of `SlideFilmTests`: at most 0.36 (light table), 0.26 (tungsten) and 0.39 (xenon),
+  RMS 0.1–0.2. It depends on the dyes, so the report gives it for each film.
+
+## SlideFilmReport
+
+What `emulsion-fit slide` computes from a sheet whose manifest says `"filmType": "slideFilm"`. A slide has
+no print stage: exposure removes dye, and the film itself is viewed.
+
+- **Base**: a density at each channel's Status A centroid, linear between the three and held outside, solved
+  so the undyed film reads exactly the chart's three lowest densities. Assumed: no sheet publishes the base's
+  spectrum. On a synthetic slide with a yellowish base this put the yellow amounts up to 0.04 off.
+- **Dyes**: the sheet's cyan, magenta and yellow, taken as drawn above the base, each scaled to a peak of 1
+  and held outside its traced span.
+- **Neutral scale**: at every characteristic sample, the dye amounts whose Status A density above minimum
+  equals the chart's (`DyeAmountSolver`). The sheet's curves are densities through all three dyes, so using
+  them as dye amounts would count unwanted absorptions twice.
+- **Curves** (`SlideCurveFit`): the engine's own negative curve with the exposure sign reversed, x relative to
+  mid-gray:
+
+      offset + gamma·( w_h·softplus((x_h − x)/w_h) − w_s·softplus((x_s − x)/w_s) )
+
+  x_h is where the straight line reaches clear film, x_s where it reaches maximum density, gamma·(x_h − x_s)
+  above clear. The offset (within ±0.1) is there because the lightest traced density still holds a little dye.
+- **Mid-gray**: the chart's camera stop 0, else `--mid-gray-log-exposure`; it only shifts the exposures.
+- **Bins**: the base and dyes at the 16 viewing wavelengths. These are samples of the traced curves, so they
+  stay local like the rest of the JSON report.
+- **Neutral check** (`DyeSumCheck`): only when the sheet draws a neutral. One drawn with the base included
+  misses by about the base's density.
+
+Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a new `charts.json` entry with
+`"filmType": "slideFilm"`), keep the CSVs in the reference-data folder, then
+
+    (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
+
+Not yet run on a real sheet, and not checked against real slides.
+
 ## NeutralScale
 
 The negative's neutral scale read through its dye set. At every characteristic-chart sample (log10
@@ -621,8 +668,8 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
 - **StockDataAudit**: checks beyond loading: samples on the digitizer's grid (within 1e-6 grid steps:
   parsing `-3.70` gives −74.000000001 × 0.05), inside the traced extent (the manifest rounds `xRange`
   to three decimals, and the digitizer resamples onto grid points up to half a pixel beyond the traced
-  ends), and characteristic curves that never fall by more than one chart pixel of density below their
-  running maximum: a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
+  ends), and characteristic curves that never turn back by more than one chart pixel of density (a slide's fall
+  with exposure, every other film's rise): a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
   2383 chart). Past its maximum, a reflection paper may fall 0.03 D (`paperShoulderFall`,
   engineering choice): E-4070 draws red falling 0.020 D past its maximum.
 
@@ -943,5 +990,24 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   integral E₃ for the totally reflected part); 0.596 at n = 1.50 is Judd's.
 - `PaperPrintTests`: a paper drawn from known dye amounts, plotted under each `PaperDyeCurves` reading, must
   come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
+- `SlideFilmTests`: a slide drawn from MOV-221's curve parameters must come back; the expected dye amounts were
+  recomputed in NumPy.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
+
+# Color mixer (EmulsionCore)
+
+## ColorMixer
+
+- **Band centers** (`Band.centerDegrees`, OKLab hue): **artistic**. sRGB red, yellow, green, cyan, blue
+  and magenta compute to 29°, 110°, 143°, 195°, 264° and 328°; the centers stay near them, with orange
+  at 50° so it sits on the ColorChecker's published skin patches (44° dark, 46° light) and blue at 255°
+  for skies (the ColorChecker's blue sky is at 258°).
+- **Reach, strengths and fades** (`hueReach` 0.35, `luminanceStops` 1, `neutralChroma` 0.08): **artistic**.
+  Below 0.5 the hue curve alone keeps opposed neighbors in order, but restoring a color's purity after the
+  turn shifts its OKLab hue a little. Over all 256 settings with every hue at an end, the lowest slope of
+  output over input hue at chroma/lightness 0.2 is 0.05 at a reach of 0.35, −0.01 at 0.4 and −0.06 at 0.45
+  (**measured**, lightness 0.6). Published light skin is at chroma/lightness
+  0.085, just past the fade.
+- **`steepestSlope`** 2: below the 3 that keeps a cubic monotone (Fritsch and Carlson, 1980), so opposed
+  hues are squeezed but never merged.

@@ -11,7 +11,7 @@ struct StockManifest: Decodable, Sendable, Equatable {
     let charts: [String: Chart]
 
     enum FilmType: String, Decodable, Sendable {
-        case cameraNegative, printFilm, reflectionPaper
+        case cameraNegative, printFilm, reflectionPaper, slideFilm
     }
 
     struct Source: Codable, Sendable, Equatable {

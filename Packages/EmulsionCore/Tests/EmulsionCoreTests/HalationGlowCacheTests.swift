@@ -43,6 +43,7 @@ struct HalationGlowCacheTests {
     private static let editsThatChangeTheGlow: [(name: String, edit: Edit)] = [
         ("color", { $0.color = 0.6 }), ("stock", { $0.stock = $0.stock == .standard ? .tungsten : .standard }),
         ("clipped-highlight estimate", { $0.highlightEnergyStops = 4 }), ("light leak", { $0.lightLeak = 0.7 }),
+        ("color mixer", { $0.colorMixer[.orange].saturation = -1 }),
         (
             "light leak variation",
             {
@@ -56,7 +57,9 @@ struct HalationGlowCacheTests {
     func editsThatKeepTheGlowReuseItBitForBit(width: Int, contract: InputContract) throws {
         var leaked = CuratedLooks.tungsten800
         leaked.lightLeak = 0.7
-        for look in [CuratedLooks.tungsten800, leaked, Adjustments()] {
+        var mixed = CuratedLooks.tungsten800
+        mixed.colorMixer[.orange] = .init(hue: 0.5, saturation: 0.6, luminance: -0.4)
+        for look in [CuratedLooks.tungsten800, leaked, mixed, Adjustments()] {
             let preview = try Self.preview(width: width, contract: contract)
             let reference = preview.withoutGlowCache
             let cache = try #require(preview.glowCache)

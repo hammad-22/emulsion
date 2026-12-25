@@ -10,7 +10,7 @@ extension Renderer {
     private static let exportRows = 2048
 
     /// The simulated negative of `negative` under `adjustments` as a 10-bit DPX file: printing density above minimum
-    /// density in Cineon log, with exposure, rating, Color, halation and light leak in it. Throws
+    /// density in Cineon log, with exposure, rating, Color, the color mixer, halation and light leak in it. Throws
     /// `EmulsionError.noNegativeToExport` for a display-referred source or a non-film process.
     public func negativeDPX(_ negative: Negative, _ adjustments: Adjustments) throws -> Data {
         let image = try cineonNegative(negative, adjustments)
