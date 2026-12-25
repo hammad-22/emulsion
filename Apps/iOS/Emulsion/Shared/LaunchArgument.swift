@@ -6,6 +6,8 @@ enum LaunchArgument {
     static let library = "--library"
     static let sampleLibrary = "--sample-library"
     static let sampleGrid = "--sample-grid"
+    /// Reports an auto-save error 15 seconds after launch, time enough to open another screen.
+    static let autoSaveError = "--auto-save-error"
     static let viewfinderTiming = "--viewfinder-timing"
     /// Read as a `UserDefaults` key: launch with `-camera-scenario <name>`.
     static let cameraScenario = "camera-scenario"

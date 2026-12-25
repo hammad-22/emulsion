@@ -37,6 +37,11 @@ struct CameraScreen: View {
                 camera.recordsViewfinderTiming = ViewfinderTimingOverlay.isEnabled
             #endif
             model = camera
+            #if DEBUG
+                guard LaunchArgument.isPresent(LaunchArgument.autoSaveError) else { return }
+                try? await Task.sleep(for: .seconds(15))
+                camera.autoSaver.errorMessage = "Test auto-save error"
+            #endif
         }
         .onChange(of: canDevelop, initial: true) { _, canDevelop in
             if canDevelop { model?.autoSaver.resume() } else { model?.autoSaver.pause() }

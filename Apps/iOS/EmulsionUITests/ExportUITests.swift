@@ -74,13 +74,14 @@ final class ExportUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
-    /// Access is taken back after the setting was turned on, so the capture fails while Settings is open over the library.
+    /// Access is taken back after the setting was turned on.
     @MainActor
-    func testRefusedCaptureIsReportedOverAnOpenSheet() throws {
+    func testRefusedCaptureTurnsAutoSaveOffAndSaysSo() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
         emptyLibraryAfterwards(app)
         app.buttons["Settings"].tap()
-        turnOn(app.switches["Save Captures to Photos"].firstMatch)
+        let autoSave = app.switches["Save Captures to Photos"].firstMatch
+        turnOn(autoSave)
         app.buttons["Done"].tap()
         app.terminate()
         app.resetAuthorizationStatus(for: .photos)
@@ -91,18 +92,46 @@ final class ExportUITests: XCTestCase {
         let shutter = app.buttons["Take Photo"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         shutter.tap()
+        // Nothing in the app is tapped while Photos asks: XCTest would answer for us, with Allow.
         let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
             .matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
         XCTAssertTrue(refuse.waitForExistence(timeout: 60), "Photos asks again")
-        app.buttons["Library"].tap()
-        app.buttons["Settings"].tap()
-        if refuse.exists { refuse.tap() }
+        refuse.tap()
 
         let error = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Save Captures to Photos is now off'")).firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10))
         keepScreenshot(app, named: "Export 5 Refused")
         error.buttons["OK"].tap()
+
+        app.terminate()
+        app.launchArguments = LaunchArgument.libraryArguments
+        app.launch()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(autoSave.waitForExistence(timeout: 5))
+        XCTAssertEqual(autoSave.value as? String, "0")
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
+    func testAutoSaveErrorShowsOverAnOpenSheet() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.autoSaveErrorArguments
+        app.launch()
+        let library = app.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        app.buttons["Settings"].tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let error = app.alerts["Test auto-save error"]
+        XCTAssertFalse(error.exists, "Settings opens before the error")
+
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
+        keepScreenshot(app, named: "Export 6 Error over Settings")
+        error.buttons["OK"].tap()
         XCTAssertFalse(error.waitForExistence(timeout: 2), "Reported once")
+        XCTAssertTrue(done.isHittable, "Settings is still open")
+        done.tap()
     }
 
     @MainActor
