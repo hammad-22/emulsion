@@ -159,4 +159,6 @@ Keep it under 200 lines: specific, true, no duplicates. Delete rules that no lon
 - **Formatting** is whatever `swift format` produces. Don't hand-format against it.
 
 ## Owner preferences
-Short answers that lead with the result. Plain language: explain jargon. Ask before outward-facing actions.
+- **Keep chat replies to the owner under 100 words**, however much you read to get there: the answer first, then at most three short points. Leave out file paths, constants and history unless asked; offer the detail in one line instead. Reports, PR descriptions and docs may be longer.
+- Plain language: explain jargon.
+- Ask before outward-facing actions.
