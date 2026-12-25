@@ -37,4 +37,10 @@ struct StandardsManifest: Codable, Sendable, Equatable {
     }
 
     func entry(_ file: String) -> Entry? { files.first { $0.file == file } }
+
+    /// `file` read from `directory` after checking it against its digest here.
+    func verifiedText(_ file: String, in directory: URL) throws(FitError) -> (text: String, entry: Entry) {
+        guard let entry = entry(file) else { throw .invalidManifest(file: "standards-manifest.json", reason: "no entry for \(file).") }
+        return (try DigitizedStock.readVerifiedText(directory.appending(path: file), sha256: entry.sha256), entry)
+    }
 }

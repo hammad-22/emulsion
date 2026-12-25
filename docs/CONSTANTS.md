@@ -362,6 +362,38 @@ table it transcribes, where from, and the digest. The tables stay local (MOV-94)
   rows before its ` nm,Red,Green,Blue` header.
 - **APD**: SMPTE ST 2065-2:2020 element a, at 2 nm, linear between samples, zero outside.
 - **RP 180**: SMPTE RP 180-1999 Table 1, at 10 nm, linear between samples, zero outside.
+- **Annex C** (optional, MOV-217): see `AcademyAnnexC` below.
+
+## AcademyAnnexC
+
+Academy S-2008-002 Annex C publishes measured Status M → APD transforms (a 3×3 matrix plus an
+offset, on total densities) for the 250D and 500T camera negatives. `emulsion-fit dyes` compares the
+digitized dye set against them. The Academy's terms forbid publishing or distributing any part of the
+document, so the values live only in the owner's standards folder, never in the repository, a report
+that is committed, a PR or Linear. The repository holds the file's SHA-256 in
+`Resources/standards-manifest.json`; reports carry aggregate residuals only (the largest and RMS
+matrix-entry difference, and per-channel RMS and largest APD residual). Per-entry differences are
+left out because, next to the fitted matrices the report also writes, they would give the values
+away.
+
+The file is optional. When `s-2008-002-annex-c.json` is missing from the standards folder, the
+cross-check and its tests skip; when it is present it must match the manifest's digest. Format, UTF-8
+JSON:
+
+```json
+{
+  "formatVersion": 1,
+  "transforms": [
+    { "stock": "<stock id, as in StockData>", "matrix": [[R row], [G row], [B row]], "offset": [R, G, B] }
+  ]
+}
+```
+
+with APD_total = matrix · StatusM_total + offset; rows are APD red, green and blue, columns Status M
+red, green and blue. The dye set's densities are above minimum density, so the comparison adds each
+standard's minimum density (Status M and APD of the minimum-density spectrum) before applying the
+transform. After editing the file, put its new digest (`shasum -a 256 s-2008-002-annex-c.json`) in
+the manifest.
 
 ## NeutralScale
 

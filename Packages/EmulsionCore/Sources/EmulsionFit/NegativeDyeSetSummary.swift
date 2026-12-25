@@ -102,6 +102,9 @@ enum NegativeDyeSetSummary {
                 }
             }
         }
+        if let annexC = report.academyAnnexC {
+            lines += annexCSection(annexC)
+        }
         let edge = report.dyeEdgeDiagnostic
         lines += [
             "",
@@ -112,6 +115,31 @@ enum NegativeDyeSetSummary {
                 + "density by \(format(edge.rp180PrintingDensity)) D, and the engine's APD matrix by \(format(edge.academyDyeMatrix)).",
         ]
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func annexCSection(_ annexC: AcademyAnnexC.Transform.Comparison) -> [String] {
+        let header = [
+            "",
+            "## Academy S-2008-002 Annex C cross-check (MOV-217)",
+            "",
+            "Annex C's measured Status M → APD transform (total densities) against the digitized dye set. The fitted `\(annexC.fittedModel)` "
+                + "matrix differs from Annex C's by at most \(format(annexC.maxAbsMatrixDelta, 4)) per entry "
+                + "(RMS \(format(annexC.rmsMatrixDelta, 4)) over the nine entries). APD residuals, ours − Annex C's from the same Status M, in D:",
+            "",
+            "| APD from | residuals on | samples | RMS R | RMS G | RMS B | max \\|r\\| R | max \\|r\\| G | max \\|r\\| B |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        func row(_ source: String, _ scope: String, _ residuals: PrintingDensityConversion.Residuals) -> String {
+            let values = (residuals.rms + residuals.maxAbs).map { format($0, 4) }
+            return "| \(source) | \(scope) | \(residuals.sampleCount) | " + values.joined(separator: " | ") + " |"
+        }
+        let fitted = "fitted \(annexC.fittedModel)"
+        return header + [
+            row("dye set (spectral)", "neutral scale", annexC.spectral.neutralScale),
+            row("dye set (spectral)", "lattice", annexC.spectral.lattice),
+            row(fitted, "neutral scale", annexC.fitted.neutralScale),
+            row(fitted, "lattice", annexC.fitted.lattice),
+        ]
     }
 
     private static func label(_ fit: PrintingDensityConversion) -> String {

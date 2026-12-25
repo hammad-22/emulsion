@@ -24,6 +24,8 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     /// Through APD (SMPTE ST 2065-2); holds the engine's matrix.
     let academyConversions: ConversionSet
     let rp180Conversions: ConversionSet
+    /// Against Academy S-2008-002 Annex C's measured transform; nil without the local file or a transform for the stock.
+    let academyAnnexC: AcademyAnnexC.Transform.Comparison?
     let dyeEdgeDiagnostic: EdgeDiagnostic
     let neutralScale: [NeutralScale.Sample]
 
@@ -101,12 +103,13 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
 
         let maxAmounts = NegativeDyeSet.Dye.allCases.indices.map { k in scale.samples.map { $0.dyeAmounts[k] }.max() ?? 0 }
         let lattice = PrintingDensityConversion.lattice(maxAmounts: maxAmounts)
-        let academy = try conversionSet(
+        let (academy, academyInputs) = try conversionSet(
             standards.academyPrintingDensity, dyeSet: dyeSet, statusM: standards.statusM, scale: scale,
             printingDensity: \.academyPrintingDensity, lattice: lattice)
         let rp180 = try conversionSet(
             standards.rp180, dyeSet: dyeSet, statusM: standards.statusM, scale: scale, printingDensity: \.rp180PrintingDensity,
-            lattice: lattice)
+            lattice: lattice
+        ).set
         guard let engineConversion = academy.engine else {
             throw .singularFit(PrintingDensityConversion.Model.dyeAmountsWithOffset.formula)
         }
@@ -116,7 +119,8 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             logExposure: characteristic.x, densities: characteristic.columns, dyeSet: zeroFilled, standards: standards)
         let zeroAcademy = try conversionSet(
             standards.academyPrintingDensity, dyeSet: zeroFilled, statusM: standards.statusM, scale: zeroScale,
-            printingDensity: \.academyPrintingDensity, lattice: lattice)
+            printingDensity: \.academyPrintingDensity, lattice: lattice
+        ).set
         func largestChange(_ value: (NeutralScale.Sample) -> [Double]) -> Double {
             zip(scale.samples, zeroScale.samples).flatMap { zip(value($0), value($1)).map { $0 - $1 } }.maxAbs
         }
@@ -126,13 +130,22 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             rp180PrintingDensity: largestChange(\.rp180PrintingDensity),
             academyDyeMatrix: zip(matrix(academy), matrix(zeroAcademy)).map { $0 - $1 }.maxAbs)
 
+        let annexC: AcademyAnnexC.Transform.Comparison? =
+            if let transform = standards.academyAnnexC?.transform(forStock: stock.id), let fitted = academy.fit(.statusMWithOffset) {
+                transform.compare(
+                    fitted, statusMMinimum: academyInputs.statusMMinimum, printingDensityMinimum: academyInputs.printingDensityMinimum,
+                    neutralScale: academyInputs.neutralScale, lattice: academyInputs.lattice)
+            } else {
+                nil
+            }
+
         let gammas = Gammas(scale)
         let report = NegativeDyeSetReport(
             tool: tool, stock: stock.id, source: stock.manifest.source, spectralDyeDensitySHA256: chart.sha256,
             characteristicSHA256: stock.characteristic.sha256, standards: standards.provenance, wavelengthGrid: dyeSet.wavelengths,
             notes: notes, midscale: midscale, mask: mask, gammas: gammas.rows(), latticeMaxAmounts: maxAmounts,
             latticeSteps: PrintingDensityConversion.latticeSteps, academyConversions: academy, rp180Conversions: rp180,
-            dyeEdgeDiagnostic: edge, neutralScale: scale.samples)
+            academyAnnexC: annexC, dyeEdgeDiagnostic: edge, neutralScale: scale.samples)
         return (
             report,
             Reconstruction(
@@ -174,13 +187,24 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     private static func conversionSet(
         _ responsivities: SpectralResponsivities, dyeSet: NegativeDyeSet, statusM: SpectralResponsivities, scale: NeutralScale,
         printingDensity: KeyPath<NeutralScale.Sample, [Double]>, lattice: [[Double]]
-    ) throws(DyeSetError) -> ConversionSet {
+    ) throws(DyeSetError) -> (set: ConversionSet, inputs: ConversionInputs) {
         let neutral = scale.samples.map {
             PrintingDensityConversion.Point(dyeAmounts: $0.dyeAmounts, statusM: $0.statusM, printingDensity: $0[keyPath: printingDensity])
         }
         let (statusM, printing) = (dyeSet.densitometer(statusM), dyeSet.densitometer(responsivities))
         let box = lattice.map { PrintingDensityConversion.Point(dyeAmounts: $0, statusM: statusM, printingDensity: printing) }
-        return try ConversionSet.fitting(printingDensity: responsivities.name, neutralScale: neutral, lattice: box)
+        let inputs = ConversionInputs(
+            neutralScale: neutral, lattice: box, statusMMinimum: statusM.minimumDensities,
+            printingDensityMinimum: printing.minimumDensities)
+        return (try ConversionSet.fitting(printingDensity: responsivities.name, neutralScale: neutral, lattice: box), inputs)
+    }
+
+    /// What a conversion set was fitted on: densities above minimum, and the minimums.
+    private struct ConversionInputs {
+        let neutralScale: [PrintingDensityConversion.Point]
+        let lattice: [PrintingDensityConversion.Point]
+        let statusMMinimum: [Double]
+        let printingDensityMinimum: [Double]
     }
 
     /// CSV of the neutral scale, one row per sample.
