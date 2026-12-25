@@ -33,10 +33,12 @@ struct HalationMetrics: Codable, Sendable, Equatable {
     private static let minimumBackgroundPixels = 30
     private static let minimumPeakPixels = 8
     /// A peak must stand this many standard errors of its bin's median over the background.
-    private static let peakStandardErrors = 4.0
+    private static let peakStandardErrors = 5.0
     /// Directions around a source whose medians are compared for that error: grain clumps span several pixels, so the
     /// pixel count alone makes it too small.
     private static let sectorCount = 8
+    /// The bins either side whose directions are pooled with a bin's own, for a steady error.
+    private static let pooledBins = 3
     /// Marks clipped areas too large to be a lamp: they keep the pixels nearest them, so a sky's glow is not a lamp's rim.
     private static let excludedOwner = Int32.max
 
@@ -125,7 +127,7 @@ struct HalationMetrics: Codable, Sendable, Equatable {
             guard bin >= 0, bin < binCount else { continue }
             let c = frame.codes[idx]
             perSourceBinExcess[owner][bin].append(redExcess(c))
-            guard bin < searchSpan || bin >= bgStartBin else { continue }
+            guard bin < searchSpan else { continue }
             let offset = SIMD2(Double(idx % w), Double(idx / w)) - centers[owner]
             let turn = atan2(offset.y, offset.x) / (2 * .pi) + 0.5
             perSourceBinSectors[owner][bin].append(UInt8(min(sectorCount - 1, Int(turn * Double(sectorCount)))))
@@ -139,19 +141,19 @@ struct HalationMetrics: Codable, Sendable, Equatable {
             let outer = bins[bgStartBin...].flatMap { $0 }
             guard outer.count >= minimumBackgroundPixels, let background = outer.median else { continue }
             measuredSourceCount += 1
-            let noise = robustDeviation(outer, around: background)
-            let outerSectors = perSourceBinSectors[owner][bgStartBin...].flatMap { $0 }
-            let backgrounds = sectorMedians(outer, sectors: outerSectors, minimumPixels: minimumPeakPixels).map { $0 ?? background }
             let profile = bins.map { $0.median.map { $0 - background } }
+
+            let steps = (0..<searchSpan).map { directionSteps(bins[$0], sectors: perSourceBinSectors[owner][$0]) }
 
             let candidates = (0..<searchSpan).compactMap { bin -> (bin: Int, value: Double)? in
                 let count = bins[bin].count
                 guard count >= minimumPeakPixels, let value = profile[bin] else { return nil }
                 guard value >= haloThreshold else { return nil }
-                let own = robustDeviation(bins[bin], around: value + background)
-                let standardError = max(
-                    1.2533 * max(noise, own) / Double(count).squareRoot(),
-                    sectorStandardError(bins[bin], sectors: perSourceBinSectors[owner][bin], backgrounds: backgrounds))
+                let pooled = steps[max(0, bin - pooledBins)...min(searchSpan - 1, bin + pooledBins)].flatMap { $0 }
+                // Two directions differ by √2 of one's error, and the ring's is 1/√`sectorCount` of it. A normal deviation is
+                // 1.4826 × the median size.
+                let perPixel = 1.4826 * (pooled.median ?? 0) / Double(2 * sectorCount).squareRoot()
+                let standardError = perPixel / Double(count).squareRoot()
                 return value >= peakStandardErrors * standardError ? (bin, value) : nil
             }
             guard let peak = candidates.max(by: { $0.value < $1.value }) else { continue }
@@ -163,27 +165,16 @@ struct HalationMetrics: Codable, Sendable, Equatable {
         return HalationMetrics(detectedSourceCount: sourceCount, measuredSourceCount: measuredSourceCount, rims: rims)
     }
 
-    /// Normal noise: σ ≈ 1.4826 × the median absolute deviation (and a median's standard error ≈ 1.2533 σ/√n).
-    private static func robustDeviation(_ values: [Double], around center: Double) -> Double {
-        1.4826 * (values.map { abs($0 - center) }.median ?? 0)
-    }
-
-    private static func sectorMedians(_ values: [Double], sectors: [UInt8], minimumPixels: Int = 1) -> [Double?] {
-        (0..<sectorCount).map { sector in
-            let own = zip(values, sectors).filter { $0.1 == sector }.map(\.0)
-            return own.count >= minimumPixels ? own.median : nil
+    /// How far a ring's level moves from each direction to the next, times √ of its pixel count so rings of any size
+    /// compare. A color edge in the scene moves it in a few directions only, which leaves the median of these alone.
+    private static func directionSteps(_ values: [Double], sectors: [UInt8]) -> [Double] {
+        let medians = (0..<sectorCount).map { sector in
+            zip(values, sectors).filter { $0.1 == sector }.map(\.0).median
         }
-    }
-
-    /// Standard error of a ring's level from how much its directions disagree, each over its own background, since a lamp
-    /// can stand between a blue sky and a warm wall; 0 when only one direction has pixels.
-    private static func sectorStandardError(_ values: [Double], sectors: [UInt8], backgrounds: [Double]) -> Double {
-        let medians = zip(sectorMedians(values, sectors: sectors), backgrounds).compactMap { median, background in
-            median.map { $0 - background }
+        return (0..<sectorCount).compactMap { i in
+            guard let a = medians[i], let b = medians[(i + 1) % sectorCount] else { return nil }
+            return abs(a - b) * Double(values.count).squareRoot()
         }
-        guard medians.count > 1, let mean = medians.mean else { return 0 }
-        let count = Double(medians.count)
-        return (medians.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / (count - 1) / count).squareRoot()
     }
 
     /// Whether at least `minimumSourcePixels` of `clipped` touch, so scattered grain peaks don't make a lamp.

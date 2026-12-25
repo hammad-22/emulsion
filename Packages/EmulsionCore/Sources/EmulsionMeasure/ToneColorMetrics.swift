@@ -35,7 +35,7 @@ struct ToneColorMetrics: Codable, Sendable, Equatable {
     let shadowHueDegrees: Double?
     /// The same for the highlights (`luma >= 192`).
     let highlightHueDegrees: Double?
-    /// RMS saturation across 5 equal luma bands spanning `[0, 256)` (`51.2` codes each); nil for a band no block falls in.
+    /// RMS saturation across 5 equal luma bands spanning `[0, 256)` (`51.2` codes each); nil for a band without a pair of blocks.
     /// A color's saturation is its distance from gray over its largest channel, 1 for a pure primary or secondary.
     let saturationByBrightness: [Double?]
     /// The same over every band.

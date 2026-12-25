@@ -359,15 +359,17 @@ struct MeasurementRegressionTests {
         #expect(try abs(#require(zones[1].lumaRMSCodes) - 12) < 0.9)
     }
 
-    @Test("A lamp between a blue sky and a warm street keeps its halo", arguments: [20.0, 40])
-    func twoToneBackgroundKeepsTheHalo(peak: Double) {
+    @Test(
+        "A lamp near the edge between a blue sky and a warm street keeps its halo", arguments: [20.0, 40],
+        [-30.0, -15, 0, 15, 30])
+    func twoToneBackgroundKeepsTheHalo(peak: Double, edgeOffset: Double) {
         let (width, height) = (2880, 480)
         let grain = Self.clumpedGrain(width: width, height: height, rms: 4, sigma: 0, seed: 89)
         let codes = (0..<width * height).map { i in
             let (x, y) = (Double(i % width % 240 - 120), Double(i / width % 240 - 120))
             let edge = (hypot(x, y) - 8) * 0.012
             if edge <= 0 { return SIMD3<Double>(repeating: 255) }
-            let ground = y < 0 ? SIMD3<Double>(30, 40, 75) : SIMD3(75, 50, 28)
+            let ground = y < edgeOffset ? SIMD3<Double>(30, 40, 75) : SIMD3(75, 50, 28)
             return simd_max(grain[i] + ground + SIMD3(peak * max(0, 1 - edge / 0.5), 0, 0), .zero)
         }
         let metrics = HalationMetrics.measure(MeasuredFrame(name: "dusk", width: width, height: height, codes: codes))
