@@ -54,6 +54,12 @@ named after the type that points to it.
   artistic judgement to roughly halve the film render's cost again. From `shutdown` the system
   interrupts the session itself. The throttled rate is kept per device, since a lens keeps its rate
   while another one runs; `.invalid` frame durations restore the format's default rate.
+- **Beside another app (MOV-142):** multitasking camera access is turned on before each `startRunning`, where the
+  session supports it; setting it elsewhere raises. AVCaptureSession.h grants it to VoIP apps only, which Emulsion
+  isn't and must not claim to be, so an ordinary iPhone still pauses with `multipleForegroundApps`. An Apple engineer
+  was told iPhone Duo supports it for every app but hadn't tried it (developer.apple.com/forums/thread/855269).
+  Apple advises against it for ProRAW apps, for heat and dropped frames; the system pressure throttle above is the
+  safeguard. Unverified on a device: Duo support, RAW capture and pressure in Split View.
 - **Session notifications** are registered before the session starts, since `startRunning` itself
   may interrupt it (a camera another app holds). The session restarts itself after an interruption
   (AVCaptureSession.h). After a media services reset the session is restarted, as Apple's AVCam
@@ -139,9 +145,9 @@ runtime, every failure ends in "no map" with the reason in `HighlightCaptureRepo
 Events happen to a running camera on its own, not at the app's request. `interrupted` resumes by
 itself (`interruptionEnded`); `failed` is an error the camera couldn't recover from, and starting it
 again may work. Interruption reasons map `AVCaptureSession.InterruptionReason`:
-`multipleForegroundApps` is another app on screen beside this one (Stage Manager, iPhone Duo's split
-screen); `other` covers the rest (the app moved to the background, a call took the audio). Pressure
-levels map `AVCaptureDevice.SystemPressureState.Level`.
+`multipleForegroundApps` is another app on screen beside this one, where the session lacks multitasking
+camera access ("AVCameraSource", MOV-142); `other` covers the rest (the app moved to the background, a
+call took the audio). Pressure levels map `AVCaptureDevice.SystemPressureState.Level`.
 
 ## CameraFrame
 

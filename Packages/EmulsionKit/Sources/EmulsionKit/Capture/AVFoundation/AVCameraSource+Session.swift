@@ -116,4 +116,12 @@
             }
         }
     }
+
+    extension AVCaptureSession {
+        /// Call before `startRunning`. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
+        func keepRunningBesideOtherApps() {
+            guard isMultitaskingCameraAccessSupported else { return }
+            isMultitaskingCameraAccessEnabled = true
+        }
+    }
 #endif
