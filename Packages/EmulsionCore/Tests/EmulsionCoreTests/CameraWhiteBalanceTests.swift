@@ -48,7 +48,6 @@ struct CameraWhiteBalanceTests {
     static let correctedNeutralTolerance = 0.011
     static let correctedMatchTolerance = 0.037
     static let readBackMatchTolerance = 0.012
-    static let asShotRepeatTolerance = 2e-5
     static let previewTolerance = 0.002
 
     /// Measured: Apple's tint is Duv × 3000, the DNG SDK's `kTintScale` (docs/CONSTANTS.md).
@@ -143,8 +142,7 @@ struct CameraWhiteBalanceTests {
             let data = Self.tungstenScene(mosaic, taggedLight: tag)
             let plain = try Self.develop(data)
             let explicit = try Self.develop(data, try #require(plain.negative.asShotWhiteBalance))
-            let worst = zip(plain.pixels, explicit.pixels).map { abs($0 - $1).max() }.max() ?? .nan
-            #expect(worst < Self.asShotRepeatTolerance, "worst difference \(worst)")
+            expectSameDevelop(explicit.pixels, plain.pixels)
         }
     }
 
@@ -163,7 +161,7 @@ struct CameraWhiteBalanceTests {
         for value in [below, above] {
             let outOfRange = try Self.develop(data, value)
             let atTheEnd = try Self.develop(data, value.clamped())
-            #expect(outOfRange.pixels == atTheEnd.pixels, "\(value) develops unlike \(value.clamped())")
+            expectSameDevelop(outOfRange.pixels, atTheEnd.pixels, "\(value) develops unlike \(value.clamped()):")
         }
     }
 
@@ -193,7 +191,7 @@ struct CameraWhiteBalanceTests {
             CameraWhiteBalance(temperature: 10000, tint: -20),
         ] {
             let developed = try Self.develop(data, whiteBalance, chart: chart)
-            #expect(developed.negative.exposureAnchorStops == anchor, "\(whiteBalance): \(developed.negative.exposureAnchorStops)")
+            expectSameAnchor(developed.negative.exposureAnchorStops, anchor, "\(whiteBalance):")
             let top = developed.means[brightest]
             #expect(top.y > 1 && top.max() > 1.5, "\(whiteBalance): brightest neutral \(top) clipped at 1.0")
         }

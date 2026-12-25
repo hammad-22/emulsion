@@ -25,13 +25,6 @@ struct RAWDecoderTests {
         zip(Fixtures.linear(a), Fixtures.linear(b)).map { abs($0 - $1).max() }.max() ?? .nan
     }
 
-    // Measured tolerances, about 2× the worst on macOS 27.2: docs/CONSTANTS.md, "Test tolerances".
-    static let backToAsShotTolerance = 2e-6
-    /// Two developments of one file at one white balance, relative to the value: two half-float steps (2 × 2^-10).
-    /// They are usually bit-identical, but under system load Apple's decode lands one or two steps apart (measured
-    /// 6.1e-5 and 1.2e-4 near 0.06–0.25, MOV-166), so exact equality is not something the system guarantees.
-    static let sameDevelopTolerance = 2.0 / 1024
-
     @Test(arguments: SyntheticDNG.Mosaic.allCases)
     func asShotIsTheUntouchedFilesNeutral(mosaic: SyntheticDNG.Mosaic) throws {
         let data = Self.file(mosaic)
@@ -40,11 +33,11 @@ struct RAWDecoderTests {
         let reference = Developer.normalized(try #require(untouched.outputImage))
         let decoder = try #require(Self.developer.rawDecoder(data, maxDimension: nil, anchor: .none))
 
-        #expect(Self.worstDifference(try decoder.decode(whiteBalance: nil).image, reference) == 0)
+        expectSameDevelop(Fixtures.linear(try decoder.decode(whiteBalance: nil).image), Fixtures.linear(reference))
         let moved = try decoder.decode(whiteBalance: Self.tungsten)
         #expect(Self.worstDifference(moved.image, reference) > 0.1, "the white balance changes the develop")
-        let back = Self.worstDifference(try decoder.decode(whiteBalance: nil).image, reference)
-        #expect(back <= Self.backToAsShotTolerance, "back at as shot: \(back)")
+        expectSameDevelop(
+            Fixtures.linear(try decoder.decode(whiteBalance: nil).image), Fixtures.linear(reference), "back at as shot:")
     }
 
     @Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, 256] as [CGFloat?])
@@ -54,15 +47,26 @@ struct RAWDecoderTests {
         for whiteBalance in Self.whiteBalances {
             let kept = try decoder.negative(whiteBalance: whiteBalance)
             let fresh = try Self.developer.develop(data, maxDimension: maxDimension, whiteBalance: whiteBalance)
-            let difference = RAWDevelopSupport.worstRelativeDifference(
-                Fixtures.linear(kept.image), Fixtures.linear(fresh.image), floor: RAWDevelopSupport.halfFloatFloor)
-            #expect(
-                difference <= Self.sameDevelopTolerance,
-                "white balance \(String(describing: whiteBalance)): \(difference), \(difference * 1024) half-float steps")
-            #expect(kept.exposureAnchorStops == fresh.exposureAnchorStops)
+            expectSameDevelop(
+                Fixtures.linear(kept.image), Fixtures.linear(fresh.image), "white balance \(String(describing: whiteBalance)):")
+            expectSameAnchor(kept.exposureAnchorStops, fresh.exposureAnchorStops)
             #expect(kept.asShotWhiteBalance == fresh.asShotWhiteBalance)
             #expect(kept.contract == .sceneReferred)
         }
+    }
+
+    /// The rounding that `DevelopDifference` allows hides no real error: 5 K or 0.003 stops is already too much.
+    @Test(arguments: SyntheticDNG.Mosaic.allCases)
+    func aSlightlyWrongDevelopIsNotRounding(mosaic: SyntheticDNG.Mosaic) throws {
+        let data = Self.file(mosaic)
+        func pixels(kelvin: Double, stops: Double) throws -> [SIMD3<Double>] {
+            let whiteBalance = CameraWhiteBalance(temperature: kelvin, tint: 25)
+            return Fixtures.linear(try Self.developer.develop(data, whiteBalance: whiteBalance, exposureAnchorStops: stops).image)
+        }
+        let right = try pixels(kelvin: 4200, stops: 2)
+        #expect(DevelopDifference(try pixels(kelvin: 4200, stops: 2), right).isRounding)
+        #expect(!DevelopDifference(try pixels(kelvin: 4205, stops: 2), right).isRounding)
+        #expect(!DevelopDifference(try pixels(kelvin: 4200, stops: 2.003), right).isRounding)
     }
 
     @Test func theAnchorIsMeasuredOnceAndKeptAcrossWhiteBalances() throws {

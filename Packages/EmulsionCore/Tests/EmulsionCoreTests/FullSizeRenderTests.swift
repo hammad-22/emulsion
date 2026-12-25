@@ -150,8 +150,8 @@ func developIsTheDecodeInHalfFloat(_ mosaic: SyntheticDNG.Mosaic, whiteBalance: 
     let dng = RAWDevelopChart.dng(mosaic, chart: RAWDevelopTests.chart, baselineStops: 1)
     let developed = try EmulsionTestCase.sharedRenderer.developer.develop(dng, whiteBalance: whiteBalance).image
     let decoded = try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image
-    let worst = RAWDevelopSupport.worstRelativeDifference(
-        RAWDevelopSupport.linearThroughRendererContext(developed), RAWDevelopSupport.linearThroughRendererContext(decoded),
-        floor: RAWDevelopSupport.halfFloatFloor)
-    #expect(worst < RAWDevelopSupport.halfFloatTolerance, "worst relative difference \(worst)")
+    let difference = DevelopDifference(
+        RAWDevelopSupport.linearThroughRendererContext(developed), RAWDevelopSupport.linearThroughRendererContext(decoded))
+    #expect(difference.worstSteps <= DevelopDifference.stepsTolerance, "\(difference)")
+    #expect(difference.worstMean <= RAWDevelopSupport.halfFloatStep, "\(difference)")
 }
