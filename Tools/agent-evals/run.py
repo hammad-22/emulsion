@@ -39,6 +39,14 @@ def failures(case, texts):
 
 
 def attempt(case, model):
+    """One failed attempt must not lose the others' results."""
+    try:
+        return run_case(case, model)
+    except (subprocess.CalledProcessError, OSError) as error:
+        return {"case": case["id"], "error": type(error).__name__}
+
+
+def run_case(case, model):
     with tempfile.TemporaryDirectory(prefix="agent-eval-") as folder:
         subprocess.run(["git", "clone", "--quiet", "--shared", str(REPOSITORY), folder], check=True)
         git(folder, "remote", "remove", "origin")
@@ -51,7 +59,7 @@ def attempt(case, model):
             result = json.loads(run.stdout)
         except (subprocess.TimeoutExpired, json.JSONDecodeError) as error:
             return {"case": case["id"], "error": type(error).__name__}
-        if result.get("is_error"):
+        if result.get("is_error") or "result" not in result:
             return {"case": case["id"], "error": str(result.get("result"))[:200]}
 
         def texts(source):
