@@ -11,7 +11,8 @@ public final class CaptureAutoSaver {
 
     private let store: PhotoStore
     private let settings: AppSettings
-    private let addToPhotos: @Sendable (Data) async throws -> Void
+    /// Adds a file to Photos, dated when the capture was taken: it may be developed days later.
+    private let addToPhotos: @Sendable (Data, Date) async throws -> Void
     private var isPaused = false
     /// The capture being developed, which `pause()` puts back in line.
     private var developing: PhotoRecord.ID?
@@ -19,7 +20,7 @@ public final class CaptureAutoSaver {
 
     init(
         store: PhotoStore, settings: AppSettings,
-        addToPhotos: @escaping @Sendable (Data) async throws -> Void = { try await PhotoLibrarySaver.save($0) }
+        addToPhotos: @escaping @Sendable (Data, Date) async throws -> Void = { try await PhotoLibrarySaver.save($0, takenAt: $1) }
     ) {
         self.store = store
         self.settings = settings
@@ -42,7 +43,7 @@ public final class CaptureAutoSaver {
     public func pause() {
         isPaused = true
         guard let developing else { return }
-        settings.capturesToSave.insert(developing, at: 0)
+        if settings.autoSave { settings.capturesToSave.insert(developing, at: 0) }
         self.developing = nil
     }
 
@@ -66,10 +67,10 @@ public final class CaptureAutoSaver {
             // Paused meanwhile: the render may have failed or lost its GPU, and the photo is back in line.
             guard developing == id else { return }
             developing = nil
-            try await addToPhotos(result.get())
+            guard settings.autoSave, store.photo(id) != nil else { return }
+            try await addToPhotos(result.get(), photo.created)
         } catch PhotoLibrarySaver.Failure.denied {
-            settings.autoSave = false
-            settings.capturesToSave = []
+            settings.turnOffAutoSave()
             errorMessage = PhotoLibrarySaver.Failure.denied.localizedDescription
         } catch {
             errorMessage = String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)

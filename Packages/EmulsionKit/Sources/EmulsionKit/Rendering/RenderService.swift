@@ -437,9 +437,9 @@ public actor RenderService {
     ) throws -> Data {
         try Task.checkCancellation()
         let renderer = try engine()
-        // The full-size decode isn't held beside the editor's own: the next preview develop
-        // makes that decoder again.
-        if openDecoder?.url == url { openDecoder = nil }
+        // The full-size decode isn't held beside the editor's own, whichever photo that is (auto-saved captures develop
+        // while another is open): the next preview develop makes that decoder again.
+        openDecoder = nil
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
         let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil

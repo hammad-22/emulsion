@@ -151,6 +151,24 @@ struct EditSessionTests {
         #expect(session.asShotWhiteBalance != nil)
     }
 
+    /// An auto-saved capture develops while another photo is open: two full decodes at once is too much memory.
+    @Test func exportingAnyPhotoReleasesTheOpenPhotosDecoder() async throws {
+        let library = TestLibrary()
+        let open = try await library.store.add(TestRAW.tungstenTaggedAsDaylight, fileExtension: "dng")
+        let other = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let session = EditSession(photo: open, store: library.store)
+        defer { session.close() }
+        let service = library.renderService
+        _ = try await service.image(session.url, session.adjustments, maxDimension: 900)
+        #expect(await service.keptDecoderURL == session.url)
+
+        _ = try await service.export(library.store.url(for: other), other.adjustments, format: .jpeg)
+
+        #expect(await service.keptDecoderURL == nil)
+        _ = try await service.image(session.url, session.adjustments, maxDimension: 1200)
+        #expect(await service.keptDecoderURL == session.url, "made again for the next preview")
+    }
+
     @Test func theOpenPhotoKeepsItsDecoderUntilTheSessionCloses() async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestRAW.tungstenTaggedAsDaylight, fileExtension: "dng")

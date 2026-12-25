@@ -23,7 +23,7 @@ struct CameraScreen: View {
         .background {
             if !showsLibrary {
                 Color.clear.libraryErrorAlert(store)
-                if let model { AutoSaveErrorAlert(saver: model.autoSaver) }
+                autoSaveErrorAlert
             }
         }
         .environment(\.colorScheme, .dark)
@@ -48,6 +48,7 @@ struct CameraScreen: View {
         .fullScreenCover(isPresented: $showsLibrary) {
             LibraryScreen()
                 .libraryErrorAlert(store)
+                .background { autoSaveErrorAlert }
                 .navigationTransition(.zoom(sourceID: LibraryButton.transitionID, in: libraryTransition))
         }
     }
@@ -55,6 +56,13 @@ struct CameraScreen: View {
     /// iOS refuses GPU work in the background.
     private var canDevelop: Bool { model != nil && scenePhase != .background }
     private var isLive: Bool { model != nil && scenePhase == .active && !showsLibrary }
+
+    @ViewBuilder private var autoSaveErrorAlert: some View {
+        if let model {
+            @Bindable var saver = model.autoSaver
+            Color.clear.alert(saver.errorMessage ?? "", isPresented: Binding(isPresenting: $saver.errorMessage)) {}
+        }
+    }
 
     private static func makeSource() -> any CameraSource {
         #if targetEnvironment(simulator)
@@ -65,13 +73,5 @@ struct CameraScreen: View {
         #else
             AVCameraSource()
         #endif
-    }
-}
-
-private struct AutoSaveErrorAlert: View {
-    @Bindable var saver: CaptureAutoSaver
-
-    var body: some View {
-        Color.clear.alert(saver.errorMessage ?? "", isPresented: Binding(isPresenting: $saver.errorMessage)) {}
     }
 }

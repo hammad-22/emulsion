@@ -327,6 +327,8 @@ it can't fail.
   discarded; `resume()` develops it again, also after a relaunch (`AppSettings.capturesToSave`).
 - A photo leaves the stored line before it is developed: if a full-size develop ends the app (memory), the next launch
   skips it instead of failing the same way. That photo is then only in Emulsion's library.
+- Turning the setting off drops the captures still waiting. A photo deleted while it develops is not added.
+- Photos dates each one by when it was taken (`PhotoRecord.created`), however late it develops.
 - Refused access turns the setting off, so it reports once rather than at every shot.
 - **Unverified on a device:** the viewfinder's frame rate while a 48 MP capture develops, and memory with the camera running.
 

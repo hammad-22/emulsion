@@ -81,7 +81,11 @@ public final class AppSettings {
         }
     }
 
-    public func turnOffAutoSave() { autoSave = false }
+    /// Also drops the captures still waiting.
+    public func turnOffAutoSave() {
+        autoSave = false
+        capturesToSave = []
+    }
 
     static var defaultRecipe: Recipe {
         guard let first = CuratedLooks.recipes.first else {

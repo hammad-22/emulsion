@@ -17,6 +17,11 @@ final class ExportUITests: XCTestCase {
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 30), "The developed file reaches Files")
         keepScreenshot(app, named: "Export 2 Save to Files")
+        // Relaunching leaves the share sheet, wherever it was.
+        app.terminate()
+        app.launchArguments = LaunchArgument.libraryArguments
+        app.launch()
+        app.removeSamples()
     }
 
     @MainActor
@@ -55,5 +60,7 @@ final class ExportUITests: XCTestCase {
         XCTAssertEqual(autoSave.value as? String, "1", "The setting is kept")
         autoSave.switches.firstMatch.tap()
         XCTAssertEqual(autoSave.value as? String, "0")
+        app.buttons["Done"].tap()
+        app.removeSamples()
     }
 }

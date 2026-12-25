@@ -9,16 +9,18 @@ struct CaptureAutoSaverTests {
     /// Stands in for Photos: the test process must never add to the real library.
     private actor Album {
         private(set) var added: [Data] = []
+        private(set) var dates: [Date] = []
         private let failure: (any Error)?
         init(failure: (any Error)? = nil) { self.failure = failure }
-        func add(_ data: Data) throws {
+        func add(_ data: Data, _ date: Date) throws {
             if let failure { throw failure }
+            dates.append(date)
             added.append(data)
         }
     }
 
     private func saver(_ library: TestLibrary, _ album: Album) -> CaptureAutoSaver {
-        CaptureAutoSaver(store: library.store, settings: library.settings) { try await album.add($0) }
+        CaptureAutoSaver(store: library.store, settings: library.settings) { try await album.add($0, $1) }
     }
 
     private func camera(_ library: TestLibrary, _ saver: CaptureAutoSaver) async -> CameraModel {
@@ -44,6 +46,7 @@ struct CaptureAutoSaverTests {
         let photo = try #require(model.lastCapture)
         let expected = try await library.renderService.export(library.store.url(for: photo), photo.adjustments, format: .jpeg)
         #expect(await album.added == [expected])
+        #expect(await album.dates == [photo.created], "dated when it was taken, however late it develops")
         #expect(library.settings.capturesToSave.isEmpty)
         #expect(saver.errorMessage == nil)
     }
@@ -112,6 +115,42 @@ struct CaptureAutoSaverTests {
 
         #expect(await album.added.count == 1)
         #expect(saver.errorMessage == nil)
+    }
+
+    @Test func aCaptureDeletedWhileItDevelopsIsNotAdded() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        saver.add(photo.id)
+        while library.settings.capturesToSave.contains(photo.id) { await Task.yield() }
+        await library.store.delete(photo.id)
+        await saver.work?.value
+
+        #expect(await album.added.isEmpty)
+        #expect(saver.errorMessage == nil, "nothing failed")
+    }
+
+    @Test(arguments: [false, true])
+    func turningAutoSaveOffStopsTheCapturesStillWaiting(leavingTheApp: Bool) async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let photos = try await library.addPhotos(2)
+        for photo in photos { saver.add(photo.id) }
+        while library.settings.capturesToSave.contains(photos[0].id) { await Task.yield() }
+
+        library.settings.turnOffAutoSave()
+        if leavingTheApp { saver.pause() }
+        await saver.work?.value
+        saver.resume()
+        await saver.work?.value
+
+        #expect(await album.added.isEmpty)
+        #expect(library.reopenedSettings().capturesToSave.isEmpty)
     }
 
     @Test func refusedAccessTurnsAutoSaveOffAndSaysWhy() async throws {
