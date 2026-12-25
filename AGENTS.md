@@ -31,6 +31,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 sh Tools/build-kernels.sh                                    # after any .metal change (both sources, one metallib)
 (cd Packages/EmulsionCore && swift test)                     # must stay green
 (cd Packages/EmulsionKit && swift test)                      # app logic; also on iOS, see its AGENTS.md
+(cd Packages/EmulsionCore && swift test -Xswiftc -O --scratch-path .build/optimized)  # whole suite much faster, as on CI; same for EmulsionKit
 (cd Packages/EmulsionUI && swift test)                       # shared control interaction tests
 .venv/bin/python -I Tools/color-references/generate_input_references.py    # after changing input reference samples
 .venv/bin/python -I Tools/color-references/generate_delta_e_references.py  # after changing ΔE / chart references
@@ -41,12 +42,13 @@ sh Tools/build-kernels.sh                                    # after any .metal 
 Tools/review-renders.sh [base-ref]                           # full-resolution before/after of the local CC0 samples for look reviews
 (cd Packages/EmulsionCore && swift run emulsion-fit dyes --stock <id> --out <dir>)  # dye set + printing density (MOV-88; local standards tables, `--standards`)
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
+(cd Packages/EmulsionCore && swift run emulsion-fit paper --stock <paper id> --out <dir>)  # photo paper: reflection inversion, single-pass dye curves (docs/CONSTANTS.md, "PaperPrintReport")
 (cd Packages/EmulsionCore && swift run -c release emulsion-measure --reference <dir> --render <dir> --out <dir>)  # grain, halation and color gap, scans vs renders (docs/MEASURING.md); keep scans and reports outside the repo
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
 python3 -I Tools/agent-evals/run.py                          # after changing agent instructions: commit first; uses Claude usage
 ```
 **Several sessions share this Mac:** run builds, test suites and `xcodebuild` through `Tools/build-slot.sh` (e.g. `(cd Packages/EmulsionKit && ../../Tools/build-slot.sh swift test)`), which waits for one of a few machine-wide slots. Run it in the background, since the wait counts toward a command's time limit, and do other work until your tool reports that it finished; never sit in a `sleep` or `until` loop watching a log.
-Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.
+Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing. Local spectra for `SpectralLibrary` (MOV-208: public-domain or CC0 reflectances such as USGS v7, owner-measured lamps; never committed) load from `EMULSION_SPECTRAL_LIBRARY`, else `spectral-library` beside the tracings, through its SHA-256 and licence manifest.
 
 ## The Apple way
 - **Apple's documentation is the reference.** Before using an API, check its current page on developer.apple.com (availability, deprecations, recommended replacement). Follow the Human Interface Guidelines for UI, and Apple's sample code and WWDC guidance for patterns.
@@ -78,7 +80,7 @@ Stock-data checks and `emulsion-fit` read the local reference data (traced curve
   - For third-party-derived data, publish residual numbers, not plots of the source curves. Proof uses only media we may publish (synthetic or CC0-derived); never the owner's or third-party photos.
   - **Embed, don't link:** images appear inline in the description (`<img src="…" width="360">` in a Before | After table), never as a text link the reviewer has to click. Recordings appear inline too: a GIF embedded the same way, with a link to the full video beside it if there is one.
   - Proof images and recordings go on a `proof/<issue>` branch (e.g. `proof/mov-54`), linked from the PR by a commit-pinned `raw.githubusercontent.com/.../<sha>/...` URL. Never commit them to `main` or a feature branch (MOV-131).
-- **CI test crashes:** inspect the `test-diagnostics-<run>-<attempt>` artifact for the test log and macOS crash reports (MOV-127). Keep the failing exit status; don't mask crashes with retries.
+- **CI test crashes:** inspect the `test-diagnostics-<job>-<run>-<attempt>` artifact for the test log and macOS crash reports (MOV-127). Keep the failing exit status; don't mask crashes with retries.
 - **Run the app in the Simulator** for any app change; don't stop at "it compiles". Use the iPhone 17 Pro and iPhone Duo simulators.
 - **PR descriptions** cover what, why, proof, testing and the Linear issue. No attribution footers in PR descriptions and no `Co-Authored-By` lines in commit messages.
 - **Review before the PR, then open it as a draft:**
