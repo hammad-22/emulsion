@@ -31,7 +31,7 @@ public final class CaptureAutoSaver {
         self.settings = settings
         self.headStart = headStart
         self.addToPhotos = addToPhotos
-        store.photoWillOpen = { [weak self] in self?.putBackInLine() }
+        store.largePreviewWillRender = { [weak self] in self?.putBackInLine() }
     }
 
     func add(_ id: PhotoRecord.ID) {

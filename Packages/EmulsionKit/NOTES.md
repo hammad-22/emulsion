@@ -363,6 +363,7 @@ it can't fail.
   line until Photos has it, so an app ended in between adds it at the next launch; ended just after, Photos can get it twice.
 - An export holds up the editor's preview, so the line waits while a photo is open there (`PhotoStore.openPhoto`), and
   opening one cancels the export under way and puts its photo back in line. The export stops at its next step, not at once.
+  A new photo in the unfolded Duo's library preview does the same, but the line goes on once it has rendered.
 - Exports run at the thumbnails' priority after a short head start, so new photos appear in the library first.
 - Turning the setting off drops the captures still waiting. A photo deleted while it develops is not added.
 - Photos dates each one by when it was taken (`PhotoRecord.created`), however late it develops.

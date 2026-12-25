@@ -202,6 +202,25 @@ struct CaptureAutoSaverTests {
         #expect(library.settings.capturesToSave.isEmpty)
     }
 
+    @Test func aLibraryPreviewPutsTheCaptureBeingDevelopedBackInLineAndItIsSavedAfterwards() async throws {
+        let library = TestLibrary()
+        library.settings.autoSave = true
+        let album = Album()
+        let saver = saver(library, album)
+        let hold = Hold(saver)
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+
+        saver.add(photo.id)
+        await hold.waitUntilDeveloped()
+        library.store.prepareForLargePreview()
+        #expect(library.settings.capturesToSave == [photo.id])
+        hold.open()
+        await saver.work?.value
+
+        #expect(await album.added.count == 1)
+        #expect(library.settings.capturesToSave.isEmpty)
+    }
+
     @Test func aDeletedCaptureIsSkipped() async throws {
         let library = TestLibrary()
         library.settings.autoSave = true
