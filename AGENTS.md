@@ -17,6 +17,7 @@ iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolc
   - `Kernels/`: GPU kernels, `Emulsion.ci.metal` (film) and `Digicam.ci.metal` (digicam), linked into one metallib; must match the Swift mirrors. Compiled `.metallib`s are checked in under `Resources/Kernels/`.
   - `Sources/EmulsionFixtures/`: synthetic test images. `Tests/`: the test suite, with visual regression goldens in `Tests/EmulsionCoreTests/Goldens/` and frozen CC0 photos in `Scenes/`.
   - `Sources/EmulsionFit/` + `Sources/emulsion-fit/`: offline stock fitting (`emulsion-fit` CLI: manifest and reference-data loader and checks, bounded least squares, negative-curve fit). `Sources/EmulsionFit/Resources/StockData/<stock>/` holds the provenance manifests and the fitted stock files (`negative-fit.stock.json`; parameters and provenance only, not loaded by the engine until MOV-25). The traced curve CSVs are not in the repo (`docs/DECISIONS.md`, 12 Nov 2026): they are local reference data, pinned by SHA-256 in the manifests; never commit them. Not a library product, so no app can link it. The tracing tools are in `Tools/stock-digitizing/`.
+  - `Sources/EmulsionMeasure/` + `Sources/emulsion-measure/`: offline measurement of film scans against renders (`emulsion-measure` CLI, `docs/MEASURING.md`). Not a library product either.
 - `Packages/EmulsionKit/`: shared app logic for iOS and Mac (library, `RenderService`, camera capture, editor controls, settings, export, sample photos). No UI.
 - `Packages/EmulsionUI/`: shared SwiftUI components (rendered photo, sliders, photo import).
 - `Apps/iOS/`: the iOS app (`Emulsion.xcodeproj`, sources in `Emulsion/`, UI walkthrough in `EmulsionUITests/`). Opens on the camera; the library and editor are behind it. The `Emulsion Lab` scheme builds an experimental copy that installs beside it (`Apps/iOS/AGENTS.md`, "Lab build").
@@ -40,7 +41,7 @@ sh Tools/build-kernels.sh                                    # after any .metal 
 Tools/review-renders.sh [base-ref]                           # full-resolution before/after of the local CC0 samples for look reviews
 (cd Packages/EmulsionCore && swift run emulsion-fit dyes --stock <id> --out <dir>)  # dye set + printing density (MOV-88; local standards tables, `--standards`)
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`
-(cd Packages/EmulsionCore && swift run emulsion-measure --reference <dir> --render <dir> --out /tmp/measure)  # whole-frame scan vs render grain, halation & color gap report (MOV-175)
+(cd Packages/EmulsionCore && swift run -c release emulsion-measure --reference <dir> --render <dir> --out <dir>)  # grain, halation and color gap, scans vs renders (docs/MEASURING.md); keep scans and reports outside the repo
 swift format lint --recursive Packages Apps Tools            # style (config: .swift-format)
 ```
 Stock-data checks and `emulsion-fit` read the local reference data (traced curves, never committed) from `EMULSION_REFERENCE_DATA`, else `~/Documents/Emulsion Research/datasheet-tracings`; `swift test` skips those checks when the folder is missing.

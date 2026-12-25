@@ -29,9 +29,12 @@ public enum MeasureTool {
         case .help:
             return MeasureCommand.usage + "\n"
         case .compare(let referenceDir, let renderDir, let outDir, let frameWidth):
-            let settings = ScanGapReport.Settings(frameWidthMillimetres: frameWidth)
-            let refReports = try measureDirectory(referenceDir, settings: settings)
-            let renReports = try measureDirectory(renderDir, settings: settings)
+            let referenceURLs = try images(in: referenceDir)
+            let renderURLs = try images(in: renderDir)
+            let longEdges = try (referenceURLs + renderURLs).map(MeasuredFrame.longEdge(of:))
+            let settings = ScanGapReport.Settings(frameWidthMillimetres: frameWidth, longEdges: longEdges)
+            let refReports = try measure(referenceURLs, settings: settings)
+            let renReports = try measure(renderURLs, settings: settings)
             let report = ScanGapReport.compare(referenceReports: refReports, renderReports: renReports, settings: settings)
             let markdown = report.markdownSummary()
             guard let outDir else { return markdown }
@@ -42,8 +45,7 @@ public enum MeasureTool {
         }
     }
 
-    /// Streams images one at a time (decode → measure → release) so large batches of 24 MP scans never OOM.
-    private static func measureDirectory(_ directory: URL, settings: ScanGapReport.Settings) throws -> [ScanGapReport.ImageReport] {
+    private static func images(in directory: URL) throws -> [URL] {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDir), isDir.boolValue else {
             throw MeasureError.directoryNotFound(directory.path)
@@ -54,9 +56,16 @@ public enum MeasureTool {
         .filter { supportedExtensions.contains($0.pathExtension.lowercased()) }
         .sorted { $0.lastPathComponent < $1.lastPathComponent }
         guard !urls.isEmpty else { throw MeasureError.noImagesFound(directory.path) }
-        return try urls.map { url in
-            let frame = try MeasuredFrame(contentsOf: url, frameWidthMillimetres: settings.frameWidthMillimetres)
-            return ScanGapReport.ImageReport.measure(frame, settings: settings)
+        return urls
+    }
+
+    /// Decodes, measures and releases one image at a time: a 24 MP frame takes about 1 GB.
+    private static func measure(_ urls: [URL], settings: ScanGapReport.Settings) throws -> [ScanGapReport.ImageReport] {
+        try urls.map { url in
+            try autoreleasepool {
+                let frame = try MeasuredFrame(contentsOf: url, frameWidthMillimetres: settings.frameWidthMillimetres)
+                return ScanGapReport.ImageReport.measure(frame, settings: settings)
+            }
         }
     }
 }

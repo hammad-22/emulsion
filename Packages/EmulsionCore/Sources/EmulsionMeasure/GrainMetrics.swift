@@ -4,19 +4,23 @@ import simd
 
 /// Whole-frame grain measurements: RMS by brightness zone, flat-patch noise power spectrum, skew, and color share (MOV-175).
 public struct GrainMetrics: Codable, Sendable, Equatable {
-    /// Power-of-two FFT tile size for radial noise power spectrum.
-    public static let defaultTileSize = 64
+    /// Tile side in pixels, a power of two for the FFT. On CC0 photos with known added grain 32 px tiles read 6% high and
+    /// 64 px ones 36%: larger tiles take in more of the scene (docs/MEASURING.md).
+    public static let defaultTileSize = 32
     /// Floor luminance so pure black maps to density 6 rather than infinity.
     static let darkestLuminance = 1e-6
     /// Maximum fitted linear plane slope (codes/px) for a tile to qualify as a flat patch.
     static let defaultFlatSlopeLimit = 0.35
     /// Maximum ratio between loudest and quietest quadrant variance in a flat tile (rejects strong edges/textures).
     static let maxQuadrantVarianceRatio = 4.0
-    /// Lower/upper mean luma bounds excluding clipped black scanner borders and clipped pure-white highlights.
-    static let minimumUnclippedLuma = 2.0
-    static let maximumUnclippedLuma = 253.0
-    /// Maximum fraction of clipped (`<= 1` or `>= 254`) pixels allowed in a flat tile.
-    static let maxClippedPixelFraction = 0.25
+    /// Maximum share of clipped pixels in a tile: clipping cuts grain off, so such a tile reads too quiet.
+    static let maxClippedShare = 0.01
+    /// Even texture (foliage, fabric) passes the flatness checks and only adds to the RMS, so only the quietest share of
+    /// the flat tiles counts as grain, taken from each group of tiles next to each other in brightness.
+    static let quietestShare = 0.25
+    static let brightnessGroupSize = 16
+
+    static let zoneNames = ["shadows", "midtones", "highlights"]
 
     public struct ZoneRMS: Codable, Sendable, Equatable {
         /// Brightness zone label ("shadows", "midtones", "highlights").
@@ -30,17 +34,18 @@ public struct GrainMetrics: Codable, Sendable, Equatable {
     }
 
     public let tileSize: Int
+    /// Tiles measured: the quietest flat ones. The grain values are nil when there are none.
     public let flatTileCount: Int
-    /// Median plane-detrended luma RMS across all analyzed flat tiles, in display codes.
-    public let overallLumaRMSCodes: Double
-    /// Median plane-detrended print-density RMS across all analyzed flat tiles.
-    public let overallDensityRMS: Double
-    /// Standardized skewness (3rd central moment / σ³) of plane-detrended luma grain residuals in flat tiles.
-    public let amplitudeSkew: Double
+    /// Median plane-detrended luma RMS across the measured tiles, in display codes.
+    public let overallLumaRMSCodes: Double?
+    /// Median plane-detrended print-density RMS across the measured tiles.
+    public let overallDensityRMS: Double?
+    /// Standardized skewness (3rd central moment / σ³) of plane-detrended luma grain residuals in the measured tiles.
+    public let amplitudeSkew: Double?
     /// Ratio of detrended chroma RMS `sqrt((σ_{R-G}² + σ_{B-G}²)/2)` to luma RMS (0 = pure monochrome grain).
-    public let colorShare: Double
+    public let colorShare: Double?
     /// High-to-low radial NPS power ratio (~1 for white noise, < 1 for clumped multi-pixel grain).
-    public let highToLowPower: Double
+    public let highToLowPower: Double?
     /// Radially averaged 2D Hann-windowed noise power spectrum (print density² per bin, `0...(tileSize/2)`).
     public let noisePowerSpectrum: [Double]
     /// RMS grain broken down by brightness zone: shadows (0–64), midtones (64–192), highlights (192–255).
@@ -51,10 +56,7 @@ public struct GrainMetrics: Codable, Sendable, Equatable {
         let w = frame.width
         let h = frame.height
         guard w >= tile, h >= tile else {
-            return GrainMetrics(
-                tileSize: tile, flatTileCount: 0, overallLumaRMSCodes: 0, overallDensityRMS: 0,
-                amplitudeSkew: 0, colorShare: 0, highToLowPower: 0, noisePowerSpectrum: [],
-                zones: emptyZones())
+            return .none(tileSize: tile)
         }
 
         // Precompute centered coordinates (x, y) and Σ x² = Σ y² for closed-form linear plane detrending.
@@ -111,14 +113,14 @@ public struct GrainMetrics: Codable, Sendable, Equatable {
                 var densities = [Double](repeating: 0, count: n)
                 var rg = [Double](repeating: 0, count: n)
                 var bg = [Double](repeating: 0, count: n)
-                var clippedPixels = 0
+                var clippedShare = 0.0
                 var idx = 0
                 for row in 0..<tile {
                     let rowStart = (top + row) * w + left
                     for col in 0..<tile {
                         let c = frame.codes[rowStart + col]
                         let luma = MeasuredFrame.luma(c)
-                        if luma <= 1.0 || luma >= 254.0 { clippedPixels += 1 }
+                        clippedShare += Double(frame.clippedShare[rowStart + col]) / Double(n)
                         lumas[idx] = luma
                         densities[idx] = -log10(max(MeasuredFrame.linearLuminance(c), darkestLuminance))
                         rg[idx] = c.x - c.y
@@ -156,38 +158,30 @@ public struct GrainMetrics: Codable, Sendable, Equatable {
                 let chromaRMS = sqrt(0.5 * (rgRMS * rgRMS + bgRMS * bgRMS))
                 let colorShare = lumaRMS > 1e-9 ? chromaRMS / lumaRMS : 0.0
 
-                let isClipped =
-                    meanLuma <= minimumUnclippedLuma || meanLuma >= maximumUnclippedLuma
-                    || Double(clippedPixels) / Double(n) > maxClippedPixelFraction
-
                 candidates.append(
                     TileStats(
-                        meanLuma: meanLuma, slope: slope, varianceRatio: varianceRatio, isClipped: isClipped,
+                        meanLuma: meanLuma, slope: slope, varianceRatio: varianceRatio, isClipped: clippedShare > maxClippedShare,
                         lumaRMS: lumaRMS, densityRMS: densityRMS, skew: skew, colorShare: colorShare,
                         detrendedDensities: densityRes))
             }
         }
 
-        let unclipped = candidates.filter { !$0.isClipped }
-        let pool = unclipped.isEmpty ? candidates : unclipped
-        let flat = pool.filter { $0.slope <= defaultFlatSlopeLimit && $0.varianceRatio <= maxQuadrantVarianceRatio }
-        let selected: [TileStats]
-        if !flat.isEmpty {
-            selected = flat
-        } else {
-            let keepCount = max(1, pool.count / 4)
-            selected = Array(pool.sorted { $0.slope < $1.slope }.prefix(keepCount))
+        let flat = candidates.filter {
+            !$0.isClipped && $0.slope <= defaultFlatSlopeLimit && $0.varianceRatio <= maxQuadrantVarianceRatio
         }
+        .sorted { $0.meanLuma < $1.meanLuma }
+        let groupCount = max(1, flat.count / brightnessGroupSize)
+        let selected = (0..<groupCount).flatMap { group in
+            let tiles = flat[(group * flat.count / groupCount)..<((group + 1) * flat.count / groupCount)]
+            return tiles.sorted { $0.lumaRMS < $1.lumaRMS }.prefix(Int((Double(tiles.count) * quietestShare).rounded(.up)))
+        }
+        guard !selected.isEmpty else { return .none(tileSize: tile) }
 
         let nps = radialNoisePowerSpectrum(tiles: selected.map(\.detrendedDensities), tile: tile)
         let highToLow = highToLowPowerRatio(nps)
 
-        let zoneDefs: [(String, Range<Double>)] = [
-            ("shadows", 0.0..<64.0),
-            ("midtones", 64.0..<192.0),
-            ("highlights", 192.0..<256.0),
-        ]
-        let zones = zoneDefs.map { name, range -> ZoneRMS in
+        let zoneRanges = [0.0..<64.0, 64.0..<192.0, 192.0..<256.0]
+        let zones = zip(zoneNames, zoneRanges).map { name, range -> ZoneRMS in
             let inZone = selected.filter { range.contains($0.meanLuma) }
             guard !inZone.isEmpty else { return ZoneRMS(zone: name, tileCount: 0, lumaRMSCodes: nil, densityRMS: nil) }
             return ZoneRMS(
@@ -210,8 +204,11 @@ public struct GrainMetrics: Codable, Sendable, Equatable {
         )
     }
 
-    private static func emptyZones() -> [ZoneRMS] {
-        ["shadows", "midtones", "highlights"].map { ZoneRMS(zone: $0, tileCount: 0, lumaRMSCodes: nil, densityRMS: nil) }
+    private static func none(tileSize: Int) -> GrainMetrics {
+        GrainMetrics(
+            tileSize: tileSize, flatTileCount: 0, overallLumaRMSCodes: nil, overallDensityRMS: nil, amplitudeSkew: nil,
+            colorShare: nil, highToLowPower: nil, noisePowerSpectrum: [],
+            zones: zoneNames.map { ZoneRMS(zone: $0, tileCount: 0, lumaRMSCodes: nil, densityRMS: nil) })
     }
 
     /// 2D Hann-windowed radial noise power spectrum with Parseval normalization (`1 / Σ w²`).

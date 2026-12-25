@@ -3,13 +3,16 @@ import simd
 
 /// Whole-frame halation rim metrics around detected clipped sources (MOV-175).
 ///
-/// Mirrors the MOV-148 film-scan measurement definition (`docs/FILM-THEORY.md` §6.1):
+/// Distances are defined as for the film's rims (`docs/FILM-THEORY.md` §6.1, `HalationRim` in the engine tests):
 /// red excess `E = R − (G + B)/2` in Display P3 codes against distance from each clipped source's edge in mm.
 /// Uses a linear-time exact 2D Euclidean distance transform with Voronoi nearest-source ownership so nearby
 /// lamps never contaminate each other's outer or background annuli.
 public struct HalationMetrics: Codable, Sendable, Equatable {
     /// Display-code luma threshold identifying clipped bright sources.
     public static let defaultClipThreshold = 245.0
+    /// Bright pixels down to this luma join a source's clipped ones when its size is judged, so a grainy sky just under
+    /// the clip is one large area and not many small lamps.
+    static let connectingThreshold = 225.0
     /// Minimum peak red excess (display codes above local background) to classify a source as haloed.
     public static let defaultHaloThreshold = 10.0
     /// Radial bin width (mm on film), matching `HalationRim.binMillimetres`.
@@ -24,22 +27,33 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
     private static let minimumSourcePixels = 4
     /// Maximum fraction of frame area a single source may occupy (excludes bright skies).
     private static let maximumSourceAreaFraction = 0.05
-    /// Minimum circular-mean resultant length for a well-defined rim hue.
-    private static let minimumHueResultant = 1e-6
+    /// Fewest pixels in the outer annulus for a background, and in a bin for a peak.
+    private static let minimumBackgroundPixels = 30
+    private static let minimumPeakPixels = 8
+    /// A peak must stand this many standard errors of its bin's median over the background.
+    private static let peakStandardErrors = 4.0
+    /// Marks clipped areas too large to be a lamp: they keep the pixels nearest them, so a sky's glow is not a lamp's rim.
+    private static let excludedOwner = Int32.max
+
+    /// The rim of one haloed source.
+    public struct Rim: Codable, Sendable, Equatable {
+        /// Peak red excess, in display codes above the local background.
+        public let peakRedExcess: Double
+        /// Start of the peak's bin, in mm from the source's edge.
+        public let peakAtMillimetres: Double
+        /// HSV hue of the mean color at the peak (0° red, 30° orange).
+        public let hueDegrees: Double?
+        /// Red excess above the background per bin from the edge out; nil for a bin without pixels of this source's own.
+        public let profile: [Double?]
+    }
 
     public let detectedSourceCount: Int
-    public let haloedSourceCount: Int
-    public let unhaloedSourceCount: Int
-    /// Median peak red excess (display codes above local background) across haloed sources; nil if none haloed.
-    public let medianPeakRedExcess: Double?
-    /// Median distance (mm, bin center) from source edge where peak red excess occurs.
-    public let medianPeakAtMillimetres: Double?
-    /// Median half-width (mm, bin center) where red excess falls below 50% of peak.
-    public let medianHalfWidthMillimetres: Double?
-    /// Median extent (mm, bin center) where red excess falls below 5% of peak (halo gone).
-    public let medianGoneMillimetres: Double?
-    /// Mean rim hue angle (degrees, 0° = red, 30° = orange) at the peak bin across haloed sources.
-    public let meanRimHueDegrees: Double?
+    /// Sources with enough background of their own to be judged.
+    public let measuredSourceCount: Int
+    /// One rim per haloed source.
+    public let rims: [Rim]
+
+    public var haloedSourceCount: Int { rims.count }
 
     public static func measure(
         _ frame: MeasuredFrame,
@@ -52,70 +66,38 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
         let mm = frame.millimetresPerPixel
         let maxPixels = max(minimumSourcePixels, Int(Double(pixelCount) * maximumSourceAreaFraction))
 
-        var isClipped = [Bool](repeating: false, count: pixelCount)
-        for i in 0..<pixelCount where MeasuredFrame.luma(frame.codes[i]) >= clipThreshold {
-            isClipped[i] = true
-        }
-
-        // 4-connected components of clipped pixels; label valid sources 0..<sourceCount.
+        let lumas = frame.codes.map(MeasuredFrame.luma)
+        // 4-connected areas of bright pixels; those holding a lamp's worth of clipped ones are sources 0..<sourceCount.
         var visited = [Bool](repeating: false, count: pixelCount)
         var sourceID = [Int32](repeating: -1, count: pixelCount)
         var sourceCount = 0
         var stack: [Int] = []
-
-        for y in 0..<h {
-            for x in 0..<w {
-                let start = y * w + x
-                guard isClipped[start], !visited[start] else { continue }
-                visited[start] = true
-                stack.append(start)
-                var pixels: [Int] = []
-                while let idx = stack.popLast() {
-                    pixels.append(idx)
-                    let py = idx / w
-                    let px = idx - py * w
-                    if px > 0 {
-                        let n = idx - 1
-                        if isClipped[n], !visited[n] {
-                            visited[n] = true
-                            stack.append(n)
-                        }
-                    }
-                    if px + 1 < w {
-                        let n = idx + 1
-                        if isClipped[n], !visited[n] {
-                            visited[n] = true
-                            stack.append(n)
-                        }
-                    }
-                    if py > 0 {
-                        let n = idx - w
-                        if isClipped[n], !visited[n] {
-                            visited[n] = true
-                            stack.append(n)
-                        }
-                    }
-                    if py + 1 < h {
-                        let n = idx + w
-                        if isClipped[n], !visited[n] {
-                            visited[n] = true
-                            stack.append(n)
-                        }
-                    }
-                }
-                if pixels.count >= minimumSourcePixels, pixels.count <= maxPixels {
-                    let id = Int32(sourceCount)
-                    for idx in pixels { sourceID[idx] = id }
-                    sourceCount += 1
+        let connecting = min(connectingThreshold, clipThreshold)
+        for start in 0..<pixelCount where lumas[start] >= connecting && !visited[start] {
+            visited[start] = true
+            stack.append(start)
+            var area: [Int] = []
+            while let i = stack.popLast() {
+                area.append(i)
+                let x = i % w
+                for (next, inFrame) in [(i - 1, x > 0), (i + 1, x + 1 < w), (i - w, i >= w), (i + w, i + w < pixelCount)]
+                where inFrame && lumas[next] >= connecting && !visited[next] {
+                    visited[next] = true
+                    stack.append(next)
                 }
             }
+            if area.count > maxPixels {
+                for i in area { sourceID[i] = excludedOwner }
+                continue
+            }
+            let clipped = area.filter { lumas[$0] >= clipThreshold }
+            guard clipped.count >= minimumSourcePixels else { continue }
+            for i in clipped { sourceID[i] = Int32(sourceCount) }
+            sourceCount += 1
         }
 
         guard sourceCount > 0 else {
-            return HalationMetrics(
-                detectedSourceCount: 0, haloedSourceCount: 0, unhaloedSourceCount: 0,
-                medianPeakRedExcess: nil, medianPeakAtMillimetres: nil,
-                medianHalfWidthMillimetres: nil, medianGoneMillimetres: nil, meanRimHueDegrees: nil)
+            return HalationMetrics(detectedSourceCount: 0, measuredSourceCount: 0, rims: [])
         }
 
         // Exact O(w * h) 2D Euclidean distance transform + nearest-source Voronoi ID (Felzenszwalb & Huttenlocher 2012).
@@ -127,10 +109,9 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
 
         var perSourceBinExcess = Array(repeating: [[Double]](repeating: [], count: binCount), count: sourceCount)
         var perSourceBinColors = Array(repeating: [SIMD3<Double>](repeating: .zero, count: binCount), count: sourceCount)
-        var perSourceBinCounts = Array(repeating: [Int](repeating: 0, count: binCount), count: sourceCount)
 
         for idx in 0..<pixelCount {
-            if isClipped[idx] { continue }
+            if lumas[idx] >= clipThreshold { continue }
             let owner = Int(nearestOwner[idx])
             guard owner >= 0, owner < sourceCount else { continue }
             let d2 = distSq[idx]
@@ -142,78 +123,52 @@ public struct HalationMetrics: Codable, Sendable, Equatable {
             let c = frame.codes[idx]
             perSourceBinExcess[owner][bin].append(redExcess(c))
             perSourceBinColors[owner][bin] += c
-            perSourceBinCounts[owner][bin] += 1
         }
 
-        var peaks: [Double] = []
-        var peakAts: [Double] = []
-        var halfWidths: [Double] = []
-        var gones: [Double] = []
-        var hueSinSum = 0.0
-        var hueCosSum = 0.0
-        var hueCount = 0
-
+        var rims: [Rim] = []
+        var measuredSourceCount = 0
         for owner in 0..<sourceCount {
-            let binExcess = perSourceBinExcess[owner]
-            let rawMedians: [Double?] = binExcess.map { $0.isEmpty ? nil : GrainMetrics.median($0) }
-            let bgValues = (bgStartBin..<binCount).flatMap { binExcess[$0] }
-            let background = bgValues.isEmpty ? 0.0 : GrainMetrics.median(bgValues)
-            let profile: [Double?] = rawMedians.map { $0.map { $0 - background } }
+            let bins = perSourceBinExcess[owner]
+            let outer = bins[bgStartBin...].flatMap { $0 }
+            guard outer.count >= minimumBackgroundPixels else { continue }
+            measuredSourceCount += 1
+            let background = GrainMetrics.median(outer)
+            // Normal noise: σ ≈ 1.4826 × the median absolute deviation, and a median's standard error ≈ 1.2533 σ/√n.
+            let noise = 1.4826 * GrainMetrics.median(outer.map { abs($0 - background) })
+            let profile = bins.map { $0.isEmpty ? nil : GrainMetrics.median($0) - background }
 
-            let populatedSearch = (0..<searchSpan).compactMap { idx -> (Int, Double)? in
-                guard let value = profile[idx] else { return nil }
-                return (idx, value)
+            let candidates = (0..<searchSpan).compactMap { bin -> (bin: Int, value: Double)? in
+                let count = bins[bin].count
+                guard count >= minimumPeakPixels, let value = profile[bin] else { return nil }
+                let standardError = 1.2533 * noise / Double(count).squareRoot()
+                return value >= max(haloThreshold, peakStandardErrors * standardError) ? (bin, value) : nil
             }
-            guard let (peakIndex, peak) = populatedSearch.max(by: { $0.1 < $1.1 }) else { continue }
-            guard peak >= haloThreshold else { continue }
-
-            peaks.append(peak)
-            peakAts.append((Double(peakIndex) + 0.5) * binMillimetres)
-            if let halfIdx = (peakIndex..<binCount).first(where: { idx in
-                guard let v = profile[idx] else { return false }
-                return v < 0.5 * peak
-            }) {
-                halfWidths.append((Double(halfIdx) + 0.5) * binMillimetres)
-            }
-            if let goneIdx = (peakIndex..<binCount).first(where: { idx in
-                guard let v = profile[idx] else { return false }
-                return v < 0.05 * peak
-            }) {
-                gones.append((Double(goneIdx) + 0.5) * binMillimetres)
-            }
-            let count = perSourceBinCounts[owner][peakIndex]
-            if count > 0 {
-                let meanColor = perSourceBinColors[owner][peakIndex] / Double(count)
-                if let hue = ToneColorMetrics.hueDegrees(meanColor) {
-                    let rad = hue * .pi / 180.0
-                    hueSinSum += sin(rad)
-                    hueCosSum += cos(rad)
-                    hueCount += 1
-                }
-            }
+            guard let peak = candidates.max(by: { $0.value < $1.value }) else { continue }
+            rims.append(
+                Rim(
+                    peakRedExcess: peak.value, peakAtMillimetres: Double(peak.bin) * binMillimetres,
+                    hueDegrees: HueStatistics.degrees(perSourceBinColors[owner][peak.bin]), profile: profile))
         }
+        return HalationMetrics(detectedSourceCount: sourceCount, measuredSourceCount: measuredSourceCount, rims: rims)
+    }
 
-        let haloed = peaks.count
-        var normalizedHue: Double?
-        if hueCount > 0 {
-            let meanSin = hueSinSum / Double(hueCount)
-            let meanCos = hueCosSum / Double(hueCount)
-            if hypot(meanSin, meanCos) > minimumHueResultant {
-                let deg = atan2(meanSin, meanCos) * 180.0 / .pi
-                normalizedHue = deg < 0 ? deg + 360.0 : deg
-            }
+    /// The median over `rims` of each profile as a share of its peak; nil in bins fewer than half of the rims reach.
+    static func medianProfile(_ rims: [Rim]) -> [Double?] {
+        guard let binCount = rims.first?.profile.count else { return [] }
+        return (0..<binCount).map { bin in
+            let shares = rims.compactMap { rim in rim.profile[bin].map { $0 / rim.peakRedExcess } }
+            return 2 * shares.count >= rims.count ? GrainMetrics.median(shares) : nil
         }
+    }
 
-        return HalationMetrics(
-            detectedSourceCount: sourceCount,
-            haloedSourceCount: haloed,
-            unhaloedSourceCount: sourceCount - haloed,
-            medianPeakRedExcess: haloed > 0 ? GrainMetrics.median(peaks) : nil,
-            medianPeakAtMillimetres: haloed > 0 ? GrainMetrics.median(peakAts) : nil,
-            medianHalfWidthMillimetres: halfWidths.isEmpty ? nil : GrainMetrics.median(halfWidths),
-            medianGoneMillimetres: gones.isEmpty ? nil : GrainMetrics.median(gones),
-            meanRimHueDegrees: normalizedHue
-        )
+    /// Start (mm) of the first bin past the peak where `profile` falls under `share` of its peak and stays there for the
+    /// next bin; nil if it doesn't within reach.
+    static func fall(_ profile: [Double?], under share: Double) -> Double? {
+        let bins = profile.enumerated().compactMap { bin, value in value.map { (bin: bin, value: $0) } }
+        guard let peak = bins.indices.max(by: { bins[$0].value < bins[$1].value }) else { return nil }
+        let limit = share * bins[peak].value
+        return bins.indices.dropLast().first { $0 > peak && bins[$0].value < limit && bins[$0 + 1].value < limit }
+            .map { Double(bins[$0].bin) * binMillimetres }
     }
 
     static func redExcess(_ c: SIMD3<Double>) -> Double {

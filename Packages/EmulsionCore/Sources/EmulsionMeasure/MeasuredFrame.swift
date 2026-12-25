@@ -16,6 +16,11 @@ public struct MeasuredFrame: Sendable {
     public let frameWidthMillimetres: Double
     /// Row-major Display P3 display codes in `[0, 255]`.
     public let codes: [SIMD3<Double>]
+    /// Per pixel, the share of its light from pixels with any channel at the end of its range.
+    let clippedShare: [Float]
+
+    /// Codes at or beyond which a channel is clipped.
+    private static let clippedCodes = (low: 1.0, high: 254.0)
 
     /// Film-plane millimetres per pixel along the frame's long edge.
     public var millimetresPerPixel: Double {
@@ -29,6 +34,14 @@ public struct MeasuredFrame: Sendable {
         frameWidthMillimetres: Double = defaultFrameWidthMillimetres,
         codes: [SIMD3<Double>]
     ) {
+        self.init(
+            name: name, width: width, height: height, frameWidthMillimetres: frameWidthMillimetres, codes: codes,
+            clippedShare: codes.map { $0.min() <= Self.clippedCodes.low || $0.max() >= Self.clippedCodes.high ? 1 : 0 })
+    }
+
+    init(
+        name: String, width: Int, height: Int, frameWidthMillimetres: Double, codes: [SIMD3<Double>], clippedShare: [Float]
+    ) {
         precondition(width > 0 && height > 0, "MeasuredFrame requires positive dimensions")
         precondition(frameWidthMillimetres > 0 && frameWidthMillimetres.isFinite, "frameWidthMillimetres must be positive and finite")
         precondition(codes.count == width * height, "codes count must equal width * height")
@@ -41,107 +54,53 @@ public struct MeasuredFrame: Sendable {
         self.height = height
         self.frameWidthMillimetres = frameWidthMillimetres
         self.codes = codes
+        self.clippedShare = clippedShare
     }
 
-    /// Loads a full-resolution image into Display P3 display codes (0–255), applying EXIF orientation so the frame is upright.
+    /// Loads a full-resolution image into Display P3 display codes. EXIF orientation is ignored: no metric depends on it.
     public init(contentsOf url: URL, frameWidthMillimetres: Double = defaultFrameWidthMillimetres) throws {
         guard frameWidthMillimetres > 0 && frameWidthMillimetres.isFinite else {
             throw MeasureError.invalidFrameWidth(frameWidthMillimetres)
         }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let space = CGColorSpace(name: CGColorSpace.displayP3)
         else {
             throw MeasureError.unreadableImage(url.path)
         }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let rawOrientation = properties?[kCGImagePropertyOrientation] as? UInt32
-        let orientation = rawOrientation.flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up
-        try self.init(
-            name: url.lastPathComponent, cgImage: cgImage, orientation: orientation,
-            frameWidthMillimetres: frameWidthMillimetres)
-    }
-
-    public init(
-        name: String,
-        cgImage: CGImage,
-        orientation: CGImagePropertyOrientation = .up,
-        frameWidthMillimetres: Double = defaultFrameWidthMillimetres
-    ) throws {
-        guard frameWidthMillimetres > 0 && frameWidthMillimetres.isFinite else {
-            throw MeasureError.invalidFrameWidth(frameWidthMillimetres)
+        let (width, height) = (image.width, image.height)
+        // 16 bits, so a 16-bit scan's shadow grain isn't rounded to whole codes.
+        var rgba = [UInt16](repeating: 0, count: width * height * 4)
+        let drawn = rgba.withUnsafeMutableBytes { buffer in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 16, bytesPerRow: width * 8,
+                    space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
         }
-        let srcWidth = cgImage.width
-        let srcHeight = cgImage.height
-        guard srcWidth > 0, srcHeight > 0 else { throw MeasureError.unreadableImage(name) }
-        guard let space = CGColorSpace(name: CGColorSpace.displayP3) else {
-            throw MeasureError.unreadableImage(name)
-        }
-
-        let swapsAxes = Self.swapsDimensions(orientation)
-        let outWidth = swapsAxes ? srcHeight : srcWidth
-        let outHeight = swapsAxes ? srcWidth : srcHeight
-
-        var rgba = [UInt8](repeating: 0, count: outWidth * outHeight * 4)
-        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        guard
-            let context = CGContext(
-                data: &rgba,
-                width: outWidth,
-                height: outHeight,
-                bitsPerComponent: 8,
-                bytesPerRow: outWidth * 4,
-                space: space,
-                bitmapInfo: bitmapInfo
-            )
-        else {
-            throw MeasureError.unreadableImage(name)
-        }
-        context.concatenate(Self.orientationTransform(orientation, sourceWidth: srcWidth, sourceHeight: srcHeight))
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: srcWidth, height: srcHeight))
-
-        var codes: [SIMD3<Double>] = []
-        codes.reserveCapacity(outWidth * outHeight)
-        for i in stride(from: 0, to: rgba.count, by: 4) {
-            let alpha = rgba[i + 3]
-            if alpha == 255 || alpha == 0 {
-                codes.append(SIMD3(Double(rgba[i]), Double(rgba[i + 1]), Double(rgba[i + 2])))
-            } else {
-                let invAlpha = 255.0 / Double(alpha)
-                codes.append(
-                    SIMD3(
-                        min(255.0, Double(rgba[i]) * invAlpha),
-                        min(255.0, Double(rgba[i + 1]) * invAlpha),
-                        min(255.0, Double(rgba[i + 2]) * invAlpha)
-                    ))
-            }
+        // ImageIO fills the missing part of a cut-off file with gray and only says so here.
+        guard drawn, CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw MeasureError.unreadableImage(url.path) }
+        let codes = stride(from: 0, to: rgba.count, by: 4).map { i in
+            let premultiplied = SIMD3(Double(rgba[i]), Double(rgba[i + 1]), Double(rgba[i + 2]))
+            return simd_min(premultiplied * (255 / Double(max(rgba[i + 3], 1))), SIMD3(repeating: 255))
         }
         self.init(
-            name: name, width: outWidth, height: outHeight, frameWidthMillimetres: frameWidthMillimetres, codes: codes)
+            name: url.lastPathComponent, width: width, height: height, frameWidthMillimetres: frameWidthMillimetres, codes: codes)
     }
 
-    private static func swapsDimensions(_ orientation: CGImagePropertyOrientation) -> Bool {
-        switch orientation {
-        case .left, .leftMirrored, .right, .rightMirrored: true
-        default: false
+    /// The long edge in pixels of the image at `url`, without decoding it.
+    static func longEdge(of url: URL) throws -> Int {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else {
+            throw MeasureError.unreadableImage(url.path)
         }
-    }
-
-    /// Affine transform mapping source `(0..srcW, 0..srcH)` into upright `(0..outW, 0..outH)` CGContext coordinates.
-    private static func orientationTransform(
-        _ orientation: CGImagePropertyOrientation, sourceWidth: Int, sourceHeight: Int
-    ) -> CGAffineTransform {
-        let w = CGFloat(sourceWidth)
-        let h = CGFloat(sourceHeight)
-        switch orientation {
-        case .up: return .identity
-        case .upMirrored: return CGAffineTransform(translationX: w, y: 0).scaledBy(x: -1, y: 1)
-        case .down: return CGAffineTransform(translationX: w, y: h).rotated(by: .pi)
-        case .downMirrored: return CGAffineTransform(translationX: 0, y: h).scaledBy(x: 1, y: -1)
-        case .leftMirrored: return CGAffineTransform(translationX: h, y: w).rotated(by: .pi / 2).scaledBy(x: 1, y: -1)
-        case .right: return CGAffineTransform(translationX: 0, y: w).rotated(by: -.pi / 2)
-        case .rightMirrored: return CGAffineTransform(rotationAngle: .pi / 2).scaledBy(x: -1, y: 1)
-        case .left: return CGAffineTransform(translationX: h, y: 0).rotated(by: .pi / 2)
-        }
+        return max(width, height)
     }
 
     /// Display P3 luma (Display P3 Y luminance coefficients) in display codes (0–255).
@@ -161,5 +120,9 @@ public struct MeasuredFrame: Sendable {
         let g = decodeChannel(c.y)
         let b = decodeChannel(c.z)
         return 0.2289745640697488 * r + 0.6917385218365064 * g + 0.079286914093745 * b
+    }
+
+    static func encodeChannel(_ linear: Double) -> Double {
+        255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * pow(linear, 1 / 2.4) - 0.055)
     }
 }

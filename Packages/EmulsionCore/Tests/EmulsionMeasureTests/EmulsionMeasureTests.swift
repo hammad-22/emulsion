@@ -1,10 +1,11 @@
 import CoreGraphics
-import EmulsionMeasure
 import Foundation
 import ImageIO
 import Testing
 import UniformTypeIdentifiers
 import simd
+
+@testable import EmulsionMeasure
 
 @Suite("Shared scan-measurement tool (MOV-175)")
 struct EmulsionMeasureTests {
@@ -17,7 +18,7 @@ struct EmulsionMeasureTests {
     }
 
     @Test("Grain metrics measure RMS, color share, detrended gradients, clipped-tile exclusion, and white vs clumped NPS")
-    func grainMetricsWhiteVsClumpedAndDetrending() {
+    func grainMetricsWhiteVsClumpedAndDetrending() throws {
         let size = 128
         let next = Self.deterministicPRNG(42)
         // White monochrome noise around mid-gray (128 codes, ±12 uniform → RMS ≈ 6.93 codes).
@@ -28,10 +29,11 @@ struct EmulsionMeasureTests {
         let whiteFrame = MeasuredFrame(name: "white", width: size, height: size, codes: whiteCodes)
         let whiteGrain = GrainMetrics.measure(whiteFrame)
 
-        #expect(whiteGrain.flatTileCount == 4)
-        #expect(abs(whiteGrain.overallLumaRMSCodes - 6.93) < 0.8)
-        #expect(whiteGrain.colorShare < 0.01, "monochrome grain has near-zero color share")
-        #expect(whiteGrain.highToLowPower > 0.7 && whiteGrain.highToLowPower < 1.4, "white noise NPS is flat")
+        let whiteRatio = try #require(whiteGrain.highToLowPower)
+        #expect(whiteGrain.flatTileCount == 4, "the quietest quarter of 16 flat tiles")
+        #expect(try abs(#require(whiteGrain.overallLumaRMSCodes) - 6.93) < 0.3)
+        #expect(try #require(whiteGrain.colorShare) < 0.01, "monochrome grain has near-zero color share")
+        #expect(whiteRatio > 0.7 && whiteRatio < 1.4, "white noise NPS is flat")
         let midZone = whiteGrain.zones.first { $0.zone == "midtones" }
         #expect(midZone?.tileCount == 4)
 
@@ -45,7 +47,7 @@ struct EmulsionMeasureTests {
             }
         }
         let rampGrain = GrainMetrics.measure(MeasuredFrame(name: "ramp", width: size, height: size, codes: rampCodes))
-        #expect(rampGrain.overallLumaRMSCodes < 1e-6, "plane detrending removes smooth gradients")
+        #expect(try #require(rampGrain.overallLumaRMSCodes) < 1e-6, "plane detrending removes smooth gradients")
 
         // Clipped pure-black tiles must be excluded so they don't drag grain RMS toward 0.
         var mixedCodes = whiteCodes
@@ -53,8 +55,7 @@ struct EmulsionMeasureTests {
             for x in 0..<size { mixedCodes[y * size + x] = SIMD3(0, 0, 0) }
         }
         let mixedGrain = GrainMetrics.measure(MeasuredFrame(name: "mixed", width: size, height: size, codes: mixedCodes))
-        #expect(mixedGrain.flatTileCount == 2, "two clipped black tiles excluded")
-        #expect(abs(mixedGrain.overallLumaRMSCodes - 6.93) < 0.9)
+        #expect(try abs(#require(mixedGrain.overallLumaRMSCodes) - 6.93) < 0.3, "clipped black tiles excluded")
 
         // Box-blurred (3×3) clumped grain with chromatic noise: lower high-to-low power, higher color share.
         let nextColor = Self.deterministicPRNG(99)
@@ -73,20 +74,19 @@ struct EmulsionMeasureTests {
         }
         let clumpedFrame = MeasuredFrame(name: "clumped", width: size, height: size, codes: blurred)
         let clumpedGrain = GrainMetrics.measure(clumpedFrame)
-        #expect(clumpedGrain.highToLowPower < whiteGrain.highToLowPower * 0.4, "blurred grain drops high-frequency power")
-        #expect(clumpedGrain.colorShare > 0.5, "independent RGB channels yield high color share")
+        #expect(try #require(clumpedGrain.highToLowPower) < whiteRatio * 0.4, "blurred grain drops high-frequency power")
+        #expect(try #require(clumpedGrain.colorShare) > 0.5, "independent RGB channels yield high color share")
 
         // Smaller-than-tile frame returns flatTileCount == 0 and is excluded from aggregate grain medians.
         let tiny = MeasuredFrame(
-            name: "tiny", width: 32, height: 32, codes: [SIMD3<Double>](repeating: SIMD3(128, 128, 128), count: 32 * 32))
+            name: "tiny", width: 24, height: 24, codes: [SIMD3<Double>](repeating: SIMD3(128, 128, 128), count: 24 * 24))
         let tinyGrain = GrainMetrics.measure(tiny)
         #expect(tinyGrain.flatTileCount == 0)
-        let agg = ScanGapReport.Aggregate.summarize([ScanGapReport.ImageReport.measure(tiny)])
-        #expect(agg.medianLumaRMSCodes == nil)
+        #expect(ScanGapReport.compare(reference: [tiny], render: [tiny]).reference.medianLumaRMSCodes == nil)
     }
 
     @Test("Halation metrics detect haloed vs unhaloed lamps, isolate nearby sources, and exclude skies & noise spikes")
-    func halationMetricsKnownRimAndExclusions() {
+    func halationMetricsKnownRimAndExclusions() throws {
         // 360×240 frame on 36 mm long edge → 0.1 mm/pixel.
         let w = 360
         let h = 240
@@ -127,27 +127,23 @@ struct EmulsionMeasureTests {
         let frame = MeasuredFrame(name: "lamps", width: w, height: h, frameWidthMillimetres: frameWidthMm, codes: codes)
         let metrics = HalationMetrics.measure(frame)
 
-        #expect(metrics.detectedSourceCount == 2)
+        #expect(metrics.measuredSourceCount == 2)
         #expect(metrics.haloedSourceCount == 1)
-        #expect(metrics.unhaloedSourceCount == 1)
-        let peak = metrics.medianPeakRedExcess ?? 0
-        #expect(abs(peak - 70.0) < 20.0, "peak red excess = \(peak)")
-        let halfW = metrics.medianHalfWidthMillimetres ?? 0
-        #expect(abs(halfW - halfWidthTargetMm) < 0.12, "half-width = \(halfW) mm vs \(halfWidthTargetMm) mm")
-        let gone = metrics.medianGoneMillimetres ?? 0
-        #expect(gone > halfW && gone <= 1.2, "gone = \(gone) mm")
-        #expect(metrics.meanRimHueDegrees != nil)
-        #expect(metrics.medianPeakAtMillimetres != nil)
+        let rim = try #require(metrics.rims.first)
+        #expect(abs(rim.peakRedExcess - 70.0) < 20.0, "peak red excess = \(rim.peakRedExcess)")
+        let halfWidth = try #require(HalationMetrics.fall(rim.profile, under: 0.5))
+        #expect(abs(halfWidth - halfWidthTargetMm) < 0.12, "half-width = \(halfWidth) mm vs \(halfWidthTargetMm) mm")
+        #expect(try #require(HalationMetrics.fall(rim.profile, under: 0.02)) > halfWidth)
 
         // Zero-source frame returns nil rim stats.
         let dark = MeasuredFrame(name: "dark", width: 64, height: 64, codes: [SIMD3<Double>](repeating: ground, count: 64 * 64))
         let darkMetrics = HalationMetrics.measure(dark)
         #expect(darkMetrics.detectedSourceCount == 0)
-        #expect(darkMetrics.medianPeakRedExcess == nil)
+        #expect(darkMetrics.rims.isEmpty)
     }
 
     @Test("Tone and color metrics handle histograms, quantiles, circular wraparound, and opposing-hue cancellation")
-    func toneColorMetricsKnownDistributionAndEdgeCases() {
+    func toneColorMetricsKnownDistributionAndEdgeCases() throws {
         let w = 64
         let h = 64
         var codes: [SIMD3<Double>] = []
@@ -173,7 +169,7 @@ struct EmulsionMeasureTests {
         #expect(abs((tone.shadowHueDegrees ?? 0) - 240.0) < 1.0)
         #expect(abs((tone.highlightHueDegrees ?? 0) - 60.0) < 1.0)
         #expect(tone.saturationByBrightness.count == ToneColorMetrics.brightnessBands)
-        #expect(tone.meanSaturation > 0.4)
+        #expect(try #require(tone.meanSaturation) > 0.4)
 
         // Equal opposing hues (0° red and 180° cyan in shadows) cancel out → nil instead of bogus 0°.
         var opposing: [SIMD3<Double>] = []
@@ -184,20 +180,14 @@ struct EmulsionMeasureTests {
         #expect(oppTone.shadowHueDegrees == nil)
     }
 
-    @Test("MeasuredFrame preserves EXIF orientation and unpremultiplies non-opaque alpha")
-    func measuredFrameOrientationAndAlpha() throws {
-        // 40×20 landscape image tagged `.right` (90° CW) must load upright as 20×40.
+    @Test("Loading unpremultiplies non-opaque alpha")
+    func loadingUnpremultipliesAlpha() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "emulsion-orient-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appending(path: "rotated.jpg")
-        try Self.writeSyntheticImage(to: url, width: 40, height: 20, r: 200, g: 100, b: 50, alpha: 255, orientation: .right, type: .jpeg)
-        let loaded = try MeasuredFrame(contentsOf: url)
-        #expect(loaded.width == 20 && loaded.height == 40)
-
         // Semi-transparent PNG (straight RGB 200, 100, 50 at alpha ~50%) must unpremultiply back near 200, 100, 50.
         let alphaURL = dir.appending(path: "alpha.png")
-        try Self.writeSyntheticImage(to: alphaURL, width: 16, height: 16, r: 200, g: 100, b: 50, alpha: 128, orientation: .up, type: .png)
+        try Self.writeSyntheticImage(to: alphaURL, width: 16, height: 16, r: 200, g: 100, b: 50, alpha: 128)
         let alphaFrame = try MeasuredFrame(contentsOf: alphaURL)
         let sample = alphaFrame.codes[0]
         #expect(abs(sample.x - 200) < 4 && abs(sample.y - 100) < 4 && abs(sample.z - 50) < 4)
@@ -237,11 +227,9 @@ struct EmulsionMeasureTests {
         try FileManager.default.createDirectory(at: renDir, withIntermediateDirectories: true)
 
         try Self.writeSyntheticImage(
-            to: refDir.appending(path: "scan01.png"), width: 64, height: 64, r: 120, g: 120, b: 120, alpha: 255, orientation: .up,
-            type: .png)
+            to: refDir.appending(path: "scan01.png"), width: 64, height: 64, r: 120, g: 120, b: 120, alpha: 255)
         try Self.writeSyntheticImage(
-            to: renDir.appending(path: "render01.png"), width: 64, height: 64, r: 140, g: 125, b: 115, alpha: 255, orientation: .up,
-            type: .png)
+            to: renDir.appending(path: "render01.png"), width: 64, height: 64, r: 140, g: 125, b: 115, alpha: 255)
 
         let cmd = try MeasureCommand(arguments: [
             "--reference", refDir.path, "--render", renDir.path, "--out", outDir.path, "--frame-width-mm", "36",
@@ -257,12 +245,11 @@ struct EmulsionMeasureTests {
         #expect(decoded.formatVersion == ScanGapReport.supportedFormatVersion)
         #expect(decoded.reference.imageCount == 1)
         #expect(decoded.render.imageCount == 1)
-        #expect(decoded.gaps.count == 12)
+        #expect(try decoded.jsonData() == firstJSON)
     }
 
     private static func writeSyntheticImage(
-        to url: URL, width: Int, height: Int, r: UInt8, g: UInt8, b: UInt8, alpha: UInt8,
-        orientation: CGImagePropertyOrientation, type: UTType
+        to url: URL, width: Int, height: Int, r: UInt8, g: UInt8, b: UInt8, alpha: UInt8
     ) throws {
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         let premulR = UInt8((Int(r) * Int(alpha) + 127) / 255)
@@ -280,9 +267,8 @@ struct EmulsionMeasureTests {
                 data: &rgba, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
         let cg = try #require(ctx.makeImage())
-        let dest = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
-        let props: [CFString: Any] = [kCGImagePropertyOrientation: orientation.rawValue]
-        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        let dest = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cg, nil)
         #expect(CGImageDestinationFinalize(dest))
     }
 }
