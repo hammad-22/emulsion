@@ -8,7 +8,7 @@ struct RecipeStrip: View {
     let recipes: [Recipe]
     let selection: Recipe
     let axis: Axis
-    var maximumChipWidth = Self.preferredMaximumChipWidth
+    let maximumChipWidth: CGFloat
     let select: (Recipe) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

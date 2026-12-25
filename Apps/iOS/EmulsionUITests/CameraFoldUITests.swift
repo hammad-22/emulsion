@@ -5,7 +5,11 @@ final class CameraFoldUITests: XCTestCase {
     @MainActor
     func testNoControlSitsUnderTheFoldOrTheCameraCutout() throws {
         continueAfterFailure = true
-        for (name, presentation) in [("", []), (" largest text", XCUIApplication.Presentation.largestText)] {
+        let presentations = [
+            ("", []), (" largest text", XCUIApplication.Presentation.largestText),
+            (" right to left", XCUIApplication.Presentation.rightToLeft),
+        ]
+        for (name, presentation) in presentations {
             let app = XCUIApplication()
             app.launchArguments = [LaunchArgument.reservedRegions] + presentation
             app.launch()

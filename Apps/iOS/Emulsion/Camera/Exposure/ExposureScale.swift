@@ -5,7 +5,7 @@ struct ExposureScale: View {
     let control: ExposureControl
     let axis: Axis
     let isCompactVertical: Bool
-    var verticalRulerLength = Self.fullRulerLength
+    let verticalRulerLength: CGFloat
     let stops: [Double]
     let index: Int
     let tickOffset: CGFloat
