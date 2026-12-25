@@ -10,9 +10,9 @@ import simd
 /// every color, while the kernel skips the search where the fit changes nothing (MOV-173). A display-referred
 /// photo at zero edits is its own values through the fit, so it shows the fit alone.
 struct GamutFitTests {
-    /// Chromas on both sides of the compression start (85% of the boundary) at every hue and lightness.
+    /// Chromas on both sides of the compression start (85% of the boundary), inside P3: 36 hues, OKLab lightness 0.2 to 0.95.
     /// Measured at worst: 0.10 codes (half-float negative included).
-    @Test func fitMatchesABoundarySearchForEveryColor() throws {
+    @Test func fitMatchesABoundarySearchOnBothSidesOfItsLimit() throws {
         var inputs: [SIMD3<Double>] = []
         for hue in stride(from: 0.0, to: 360, by: 10) {
             for lightness in stride(from: 0.2, through: 0.95, by: 0.15) {
