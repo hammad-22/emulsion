@@ -2,8 +2,8 @@ import simd
 
 /// Swift mirror of the film kernels' output gamut fit, `fitP3` in `Emulsion.ci.metal`: OKLab chroma above 85% of
 /// the Display P3 boundary is compressed toward it at constant lightness and hue, then clamped into P3. Its constants
-/// and steps must match the kernel; `LookMatchingRenderTests` checks it against the GPU. `FilmModel.render` stops
-/// before this step.
+/// and results must match the kernel, which skips the boundary search where the fit changes nothing (MOV-173);
+/// `LookMatchingRenderTests` checks it against the GPU. `FilmModel.render` stops before this step.
 package enum OutputGamut {
     /// The kernel's compression curve: starts at 85% of the boundary chroma, maps 1.35× onto it, with power 1.2
     /// (after the ACES Reference Gamut Compression's power curve; artistic constants).

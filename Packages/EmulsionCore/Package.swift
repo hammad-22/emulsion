@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "EmulsionCore", targets: ["EmulsionCore"]),
         .library(name: "EmulsionFixtures", targets: ["EmulsionFixtures"]),
         .executable(name: "emulsion-fit", targets: ["emulsion-fit"]),
+        .executable(name: "emulsion-measure", targets: ["emulsion-measure"]),
     ],
     targets: [
         .target(name: "EmulsionCore", resources: [.process("Resources")]),
@@ -17,10 +18,14 @@ let package = Package(
             name: "EmulsionFit", dependencies: ["EmulsionCore"],
             resources: [.copy("Resources/StockData"), .copy("Resources/standards-manifest.json")]),
         .executableTarget(name: "emulsion-fit", dependencies: ["EmulsionFit"]),
+        // Offline scan-vs-render measurement tool (MOV-175); not a library product.
+        .target(name: "EmulsionMeasure"),
+        .executableTarget(name: "emulsion-measure", dependencies: ["EmulsionMeasure"]),
         .testTarget(
             name: "EmulsionCoreTests", dependencies: ["EmulsionCore", "EmulsionFixtures"],
             resources: [.copy("References"), .copy("Goldens"), .copy("Scenes")]),
         .testTarget(name: "EmulsionFitTests", dependencies: ["EmulsionFit", "EmulsionCore", "EmulsionFixtures"]),
+        .testTarget(name: "EmulsionMeasureTests", dependencies: ["EmulsionMeasure"]),
     ],
     swiftLanguageModes: [.v6]
 )

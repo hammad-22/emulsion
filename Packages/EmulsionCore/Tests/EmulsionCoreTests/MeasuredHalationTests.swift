@@ -215,7 +215,8 @@ struct MeasuredHalationTests {
         let trueLight = try Self.kernels.trueLight(measured)
         let combined = Fixtures.linear(
             try Self.kernels.measuredHalationSource(of: trueLight, measured, exposure: exposure, estimate: (energy, highlights)))
-        let m = Fixtures.linear(try Self.kernels.run(Self.kernels.halationSource, image.extent, [trueLight] + exposure))
+        let halationLight = try Self.kernels.halationLight(of: trueLight, measured)
+        let m = Fixtures.linear(try Self.kernels.run(Self.kernels.halationSource, image.extent, [halationLight] + exposure))
         let e = Fixtures.linear(try Self.kernels.estimatedHalationSource(of: image, (energy, highlights), exposure: exposure))
         let lamp = try #require(scene.regions.first { $0.name.hasPrefix("lamp r8") })
         var (worst, flagged, estimateWins) = (0.0, 0, 0)
@@ -244,5 +245,26 @@ struct MeasuredHalationTests {
         #expect(flagged > 100 && worst < 1e-5)
         #expect(abs(total - 1) < 1e-9)
         #expect(report.lowerBoundUsingMeasurement + report.lowerBoundUsingEstimate > 0)
+    }
+
+    /// The report judges the estimate by the surround the render reads, not one taken from its own reduced pixels
+    /// (MOV-190): a lit surround takes the boost, and so the estimate's win over a lower bound, away.
+    @Test func reportReadsTheAttachedSurround() throws {
+        let scene = HighlightTruthScenes.nightLamps()
+        let capture = scene.capture(darkFrameStops: 6, addsNoise: false)
+        let image = Self.image(capture.main, width: scene.width, height: scene.height, space: Fixtures.linearSRGB)
+        var look = CuratedLooks.nightGlow
+        look.highlightEnergyStops = 10
+        let light = try Self.kernels.clippedLight(of: image, clipLevel: Self.clip)
+        func estimateShare(litSurround: Double) throws -> Double {
+            let surround = CIImage(color: CIColor(red: 0, green: litSurround, blue: 0)).cropped(to: image.extent)
+            let negative = Negative(image: image, contract: .sceneReferred, clipLevel: Self.clip)
+                .with(image: image, clippedHighlights: ClippedHighlights(light: light, surround: surround))
+                .withHighlightEnergy(capture.map)
+            let report = try EmulsionTestCase.sharedRenderer.highlightEnergyReport(for: negative, adjustments: look)
+            return try #require(report).lowerBoundUsingEstimate
+        }
+        let (dark, lit) = (try estimateShare(litSurround: 0), try estimateShare(litSurround: 1))
+        #expect(dark > 0 && lit < dark, "estimate's share \(dark) on a dark surround, \(lit) on a lit one")
     }
 }

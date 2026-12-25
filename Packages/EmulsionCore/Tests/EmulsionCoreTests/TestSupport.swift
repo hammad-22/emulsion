@@ -11,7 +11,6 @@ import simd
 /// Shared renderer and measurement helpers for the engine tests.
 class EmulsionTestCase: XCTestCase {
     static let sharedRenderer = try! Renderer()
-    let p3 = Renderer.outputSpace
 
     var renderer: Renderer { Self.sharedRenderer }
     /// The renderer's kernels, for tests that run a stage on its own.

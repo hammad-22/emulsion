@@ -31,6 +31,14 @@ struct LabEditTests {
         for reset in [halation, grain, leak] { #expect(reset.adjustments.warmth == 0.4 && reset.adjustments.seed == 321) }
     }
 
+    /// The editor's backing menu changes the backing and the lamp energy together, so the reset returns both (MOV-143).
+    @Test func resettingHalationReturnsTheBacking() {
+        var edit = LabEdit()
+        edit.adjustments.hasAntihalationBacking = false
+        edit.resetToApproved(.halation, reference: Adjustments())
+        #expect(edit.adjustments == Adjustments())
+    }
+
     @Test func resettingHalationOnAnotherStockThanTheReferenceRestsTheGreenShareAtNil() {
         var edit = LabFixtures.tunedEdit
         edit.adjustments.stock = .tungsten

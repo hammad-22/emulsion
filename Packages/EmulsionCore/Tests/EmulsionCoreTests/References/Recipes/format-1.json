@@ -1,0 +1,17 @@
+{
+  "adjustments" : {
+    "color" : 0,
+    "exposure" : 1.2,
+    "grain" : 0.35,
+    "halation" : 0.35,
+    "highlights" : 0,
+    "shadows" : 0,
+    "tint" : -0.2,
+    "warmth" : 0.4
+  },
+  "engineModel" : "emulsion-default-v1",
+  "formatVersion" : 1,
+  "id" : "8E2B3C64-6A0B-4B8D-9C64-4F1E0D2A9B11",
+  "name" : "Evening",
+  "summary" : ""
+}

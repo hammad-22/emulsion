@@ -161,6 +161,85 @@ The digicam process's kernels (`Kernels/Digicam.ci.metal`) are linked into the s
 film kernels (`Tools/build-kernels.sh`). Each property is named like its Metal function, without the
 `digicam` prefix.
 
+# Film scans (EmulsionCore)
+
+## ADXEncoding
+
+Printing density above the film base (Academy Printing Density minus its minimum) as integer codes,
+all sourced from SMPTE ST 2065-3:2020
+(<https://pub.smpte.org/doc/st2065-3/20200909-pub/st2065-3-2020.pdf>):
+
+- **Base 95 / 1520, 500 / 8000 codes per unit density, k = (1.00, 0.92, 0.95)** for red, green, blue:
+  Eqs. 1–2. ADX10 therefore tops out at 1.856 / 2.017 / 1.954 density.
+- **Rounding**: the standard's ROUND is floor(x + 0.5), so halves round up, also below zero. Reducing
+  ADX16 to ADX10 instead sends halves to the even code (Eq. 4); widening multiplies by 16 (Eq. 3).
+- Codes below the base are valid. They decode to negative density, which is kept.
+- No matrix is applied: decoded values are channel-dependent density, what the print film sees.
+- Decode in `Double` or `Float`. Half floats are too coarse for 16-bit codes.
+
+## DPXFormat
+
+Header offsets and codes are sourced from SMPTE ST 268-1:2014
+(<https://pub.smpte.org/pub/st268/st0268-2014_stable2015.pdf>). `DPXImage` reads one R, G, B element
+(descriptor 50), 10-bit filled by method A or 16-bit, in either byte order; a second element is a matte
+and is ignored. Everything else is rejected with a reason.
+
+- **Padding bits**: in a 10-bit word the two padding bits are the lowest (Table 7) and red is on top.
+- **Byte order**: `SDPX` in the file's own order. A 10-bit word is swapped as 32 bits, a 16-bit sample
+  as 16 bits. The 16-bit case is our reading of "packed sequentially"; no real little-endian scan has
+  been checked.
+- **Rows** start on a 32-bit word. The header's end-of-line padding is added before rounding up to a
+  word, so it does not matter whether a file counts the alignment bytes there.
+- **ADX** is 13 in both the transfer and colorimetric fields (Table 7). It is a hint: we have no
+  sample showing that scanners fill it in.
+- **Untrusted input**: a file is read only when its real length holds every row its header promises.
+
+# Negative export (EmulsionCore)
+
+What the files are and what goes in which: `ENGINE.md`, "Negative and print apart (MOV-183)".
+
+## CineonLog
+
+- **Base code 95, 0.002 density per code, 10 bits**: sourced. Kennel & Snider, "Gray-Scale Transformations
+  of Digital Film Data for Display, Conversion, and Film Recording", *SMPTE Journal* 102(12), 1993
+  (<https://journal.smpte.org/periodicals/SMPTE%20Journal/102/12/6/07238748.pdf>): 1024 codes over a 2.048
+  density range, densities taken above the negative's minimum density, which sits at code 95; the
+  data are printing density, what the print film sees.
+- Code 1023 is therefore 1.856 above minimum density. What we do with brighter light is an engineering
+  choice (`ENGINE.md`).
+- The paper puts a normally exposed negative's 2% black, 18% gray and 90% white at codes 180, 470 and
+  685. We don't fit to these; where the standard stock lands is in `ENGINE.md`.
+- **Not the Cineon scanner's density.** Our printing density comes from the fitted printing-density
+  matrix (`STOCK-DATA.md`), not from the responsivities of a Cineon scanner, so the scale and base are
+  Cineon's and the channel mixing is ours.
+
+## DPXFile
+
+What the writer puts in the header; the offsets and codes are `DPXFormat`'s (above), from the same standard:
+
+- Transfer characteristic and colorimetric specification 1 (printing density), with that standard's
+  defaults for 10 bits: code 0 is density 0.00, code 1023 is 2.048. Its scale has no base offset; the
+  base at code 95 is the Cineon convention above.
+- Descriptor 50 (R, G, B), packing method A: three 10-bit values per 32-bit word, red in the top bits,
+  two padding bits at the bottom. Big-endian (magic number `SDPX`), left to right, top to bottom.
+- Image data starts at byte 8192, the block size the standard recommends. Numeric fields we don't know
+  are all ones (the seven unused image elements too), text fields empty: no date, name or location is written.
+
+## CubeLUT
+
+- `.cube` text, `LUT_3D_SIZE` then one `R G B` line per point with red changing fastest. The layout is
+  the one other implementations of Adobe's Cube LUT Specification 1.0 read; the specification itself
+  wasn't read.
+- **65 points per axis** (`Renderer.printLUTSize`): the larger of the two sizes on our roadmap, chosen
+  for accuracy (the measured error is in `ENGINE.md`).
+
+## Renderer
+
+- **`exportRows` 2048**: engineering choice. The negative is rendered and packed in strips, so a 48 MP frame
+  needs about 265 MB of float pixels at a time instead of 780 MB. Smaller strips repeat halation's wide
+  blurs over their overlaps: a 50 MP export with halation took 20 s at 512 rows and 6 s at 2048 (debug
+  build, one run each on a busy Mac).
+
 # Test fixtures (EmulsionFixtures)
 
 ## SyntheticDNG
@@ -416,6 +495,9 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
   lowest traced density; the chart is Status M, so only the Status M row compares like with like.
 - **Gammas**: straight-line gammas (`NegativeFit.straightLineGamma`, the middle third of each curve's
   span), red/cyan, green/magenta, blue/yellow.
+- **Composite reconstruction** (`CompositeDyeReconstruction.Summary`, only for sheets without separate
+  dye curves; absent otherwise): the prior stock, the fitted wavelength shift per dye, the shift limit
+  (15 nm by default, an engineering choice with no source) and the dyes that stopped at it.
 - **Edge diagnostic**: how much zero-filling the dye curves outside their traced spans, instead of
   holding the end values, changes the neutral scale: the largest absolute change of any channel at any
   sample, and of any entry of the engine's APD matrix.

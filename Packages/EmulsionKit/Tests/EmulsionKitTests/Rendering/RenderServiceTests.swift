@@ -424,6 +424,22 @@ extension RenderServiceTests {
         #expect(await service.asShotWhiteBalance(library.folder.appending(path: "missing.dng")) == nil)
     }
 
+    @Test func aRAWPhotoExportsItsFullSizeNegativeAndPrint() async throws {
+        let library = TestLibrary()
+        let raw = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let jpeg = library.store.url(for: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"))
+        let service = library.renderService
+
+        let dpx = try await service.negativeDPX(raw, .neutral)
+        let exported = try await service.export(raw, .neutral, format: .jpeg)
+        let source = try #require(CGImageSourceCreateWithData(exported as CFData, nil))
+        let photo = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(dpx.prefix(4) == Data("SDPX".utf8))
+        #expect(dpx.count == 8192 + 4 * photo.width * photo.height, "a header, then one 32-bit word per full-size pixel")
+        #expect(try await service.printLUT(.neutral).starts(with: Data("TITLE".utf8)))
+        await #expect(throws: EmulsionError.self) { try await service.negativeDPX(jpeg, .neutral) }
+    }
+
     /// A digicam export goes through the camera's JPEG (`RenderIntent.export`); a preview of the same
     /// size doesn't. A forgotten intent in the export path renders the export like a preview and fails.
     @Test func digicamExportCarriesTheCameraJPEG() async throws {

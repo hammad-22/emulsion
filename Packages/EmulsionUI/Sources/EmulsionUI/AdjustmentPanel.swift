@@ -33,7 +33,10 @@ public struct AdjustmentPanel: View {
         let controls = group.controls(whiteBalanceAsShot: whiteBalanceAsShot, process: adjustments.process)
         let selectedControl = controls.first { $0.id == selectedControls[group] } ?? controls[0]
         VStack(spacing: FilmLabLayout.compact) {
-            header(group, selectedControl)
+            ViewThatFits(in: .horizontal) {
+                header(group, selectedControl, backingStyle: .titleAndIcon)
+                header(group, selectedControl, backingStyle: .iconOnly)
+            }
             AdjustmentRuler(control: selectedControl, adjustments: $adjustments)
             controlPicker(group, controls, selectedControl)
         }
@@ -42,7 +45,7 @@ public struct AdjustmentPanel: View {
         .sensoryFeedback(.selection, trigger: selectedControl.id)
     }
 
-    private func header(_ group: AdjustmentGroup, _ selectedControl: AdjustmentControl) -> some View {
+    private func header(_ group: AdjustmentGroup, _ selectedControl: AdjustmentControl, backingStyle: some LabelStyle) -> some View {
         HStack {
             Menu {
                 Picker("Adjustments", selection: $selectedGroup) {
@@ -56,6 +59,9 @@ public struct AdjustmentPanel: View {
             .accessibilityLabel("Adjustment group")
             .accessibilityValue(group.title)
             Spacer()
+            if selectedControl.offersBacking {
+                BackingPicker(adjustments: $adjustments).labelStyle(backingStyle)
+            }
             if selectedControl.shuffleAccessibilityLabel != nil {
                 ShuffleButton(control: selectedControl, adjustments: $adjustments).labelStyle(.iconOnly)
             }
