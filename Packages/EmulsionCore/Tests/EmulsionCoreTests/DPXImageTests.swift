@@ -27,10 +27,13 @@ struct DPXImageTests {
         return file
     }
 
-    /// The words are written out by hand: 95 << 22 | 445 << 12 | 685 << 2, then 0, 1023, 512.
-    @Test(arguments: [
-        (true, [0x17, 0xDB, 0xDA, 0xB4, 0x00, 0x3F, 0xF8, 0x00]), (false, [0xB4, 0xDA, 0xDB, 0x17, 0x00, 0xF8, 0x3F, 0x00]),
-    ] as [(Bool, [UInt8])])
+    /// Written out by hand: 95 << 22 | 445 << 12 | 685 << 2, then 0, 1023, 512.
+    static let handWrittenWords: [(Bool, [UInt8])] = [
+        (true, [0x17, 0xDB, 0xDA, 0xB4, 0x00, 0x3F, 0xF8, 0x00]),
+        (false, [0xB4, 0xDA, 0xDB, 0x17, 0x00, 0xF8, 0x3F, 0x00]),
+    ]
+
+    @Test(arguments: handWrittenWords)
     func readsHandWrittenWords(_ isBigEndian: Bool, _ words: [UInt8]) throws {
         let file = SyntheticDPX(isBigEndian: isBigEndian, width: 2, height: 1, image: words)
         #expect(try DPXImage(file.data).codes == [SIMD3(95, 445, 685), SIMD3(0, 1023, 512)])
