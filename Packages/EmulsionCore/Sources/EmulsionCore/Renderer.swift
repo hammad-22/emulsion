@@ -155,14 +155,13 @@ public final class Renderer: @unchecked Sendable {
         return try clippedLight.map { try attaching($0, to: preview) } ?? preview
     }
 
-    /// A preview with `clippedLight` resized to it and its surround, without rendering the image again.
+    /// A preview with `clippedLight` and its surround resized to it, without rendering the image again.
     public func attaching(_ clippedLight: ClippedLight, to preview: Negative) throws -> Negative {
         guard let clipLevel = preview.clipLevel, clipLevel > 0 else { return preview }
         let highlights = try clippedLight.highlights(for: preview.image.extent) { extent in
-            var highlights = try kernels.clippedHighlights(
-                of: preview.image, clipLevel: clipLevel, light: try kernels.fitted(clippedLight.image, to: extent), keep: materialized)
-            highlights.fullSizeLight = clippedLight.image
-            return highlights
+            ClippedHighlights(
+                light: try materialized(try kernels.fitted(clippedLight.image, to: extent)),
+                surround: clippedLight.surround.stretched(to: extent), fullSizeLight: clippedLight.image)
         }
         return preview.with(image: preview.image, clippedHighlights: highlights)
     }
@@ -173,7 +172,9 @@ public final class Renderer: @unchecked Sendable {
         let light = try kernels.clippedLight(of: full.image, clipLevel: clipLevel)
         let scale = min(1, ClippedLight.longEdge / max(full.size.width, full.size.height))
         let kept = full.image.extent.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
-        return ClippedLight(image: try materialized(try kernels.fitted(light, to: kept)))
+        return ClippedLight(
+            image: try materialized(try kernels.fitted(light, to: kept)),
+            surround: try kernels.surround(of: light, scene: full.image, clipLevel: clipLevel, keep: materialized))
     }
 
     /// `negative` fitted within `longestEdge` (Lanczos), without clipped highlights at the new size.
