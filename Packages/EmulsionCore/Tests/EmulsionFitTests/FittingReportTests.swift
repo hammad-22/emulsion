@@ -177,6 +177,21 @@ struct FittingReportTests {
         #expect(problems.contains("its printing-density matrix isn't the reported fit."))
     }
 
+    /// The print gammas follow from the fit, so another build of the tool writes other last digits.
+    @Test func lastDigitsOfThePrintGammaDoNotMatter() throws {
+        var stock = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        stock.print.gamma.y += 1e-13
+        #expect(try StockLibraryGate.problems(stock, report: Self.committed(Self.daylight)).isEmpty)
+    }
+
+    @Test(arguments: ["characteristicSHA256": "characteristic", "spectralDyeDensitySHA256": "spectralDyeDensity"])
+    func aFitOnAnOlderTracingIsRefused(_ digest: String, _ chart: String) throws {
+        let manifest = try StockManifest.load(id: Self.daylight, from: #require(Self.directory))
+        #expect(try StockLibraryGate.outdatedSources(Self.committed(Self.daylight), manifest: manifest).isEmpty)
+        let older = try Self.edited { $0[digest] = String(repeating: "0", count: 64) }
+        #expect(StockLibraryGate.outdatedSources(older, manifest: manifest) == ["its fit is on an older tracing of the \(chart) chart."])
+    }
+
     /// Changing the print after the report was written tints the grays: the report no longer describes the stock.
     @Test func aStockChangedSinceItsReportIsRefused() throws {
         var stock = try FilmStock.bundled(named: FitTool.defaultBaseStock)

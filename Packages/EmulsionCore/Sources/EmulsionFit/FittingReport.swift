@@ -31,7 +31,7 @@ struct FittingReport: Codable, Sendable, Equatable {
     struct NotFitted: Codable, Sendable, Equatable {
         /// Rows: red-, green-, blue-sensitive layer.
         let sensitivity: [[Double]]
-        let print: FilmStock.Print
+        var print: FilmStock.Print
         let rendering: FilmStock.Rendering
 
         init(_ stock: FilmStock) {

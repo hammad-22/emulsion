@@ -21,7 +21,8 @@ enum StockLibraryGate {
             do {
                 let stock = try FilmStock.bundled(named: name)
                 let report = try report(for: stock, in: directory)
-                return Entry(name: name, report: report?.stock, problems: problems(stock, report: report))
+                let outdated = try report.map { try outdatedSources($0, manifest: .load(id: $0.stock, from: directory)) } ?? []
+                return Entry(name: name, report: report?.stock, problems: problems(stock, report: report) + outdated)
             } catch {
                 return Entry(name: name, report: nil, problems: [FitTool.describe(error)])
             }
@@ -35,6 +36,13 @@ enum StockLibraryGate {
             if let report = try FittingReport.committed(id, in: directory), report.characteristicSHA256 == digest { return report }
         }
         return nil
+    }
+
+    /// A chart traced again since the fit leaves its curves, dye amounts or printing density out of date.
+    static func outdatedSources(_ report: FittingReport, manifest: StockManifest) -> [String] {
+        [("characteristic", report.characteristicSHA256), ("spectralDyeDensity", report.spectralDyeDensitySHA256)]
+            .filter { chart, digest in manifest.charts[chart]?.sha256 != digest }
+            .map { chart, _ in "its fit is on an older tracing of the \(chart) chart." }
     }
 
     static func problems(_ stock: FilmStock, report: FittingReport?) -> [String] {
@@ -54,7 +62,10 @@ enum StockLibraryGate {
         if rows.count != 3 || !(0..<3).allSatisfy({ matches(shippedRows[$0], rows[$0]) }) {
             problems.append("its printing-density matrix isn't the reported fit.")
         }
-        if FittingReport.NotFitted(stock) != report.notFitted {
+        var notFitted = report.notFitted
+        let gamma = notFitted.print.gamma
+        if matches(stock.print.gamma, [gamma.x, gamma.y, gamma.z]) { notFitted.print.gamma = stock.print.gamma }
+        if FittingReport.NotFitted(stock) != notFitted {
             problems.append("its sensitivities, print or rendering aren't the reported ones.")
         }
         do {
