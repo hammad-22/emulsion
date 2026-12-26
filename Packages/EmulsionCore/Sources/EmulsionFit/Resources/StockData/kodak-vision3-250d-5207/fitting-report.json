@@ -1,0 +1,468 @@
+{
+  "characteristicSHA256" : "59e3ae0b1cf6b26e60d4269dbdb34e4d8d0f33c41792b29d80303e4708b8fe69",
+  "conditions" : "Exposure: 5500 K Daylight, 1/50 sec; Process: ECN-2; Densitometry: Status M",
+  "digitizingUncertainty" : {
+    "note" : "1-sigma per point = half the drawn line width (1.36 px) plus that axis's largest tick-fit residual (x 0.35 px, y 0.17 px), in data units; the residual term covers unevenly drawn ticks. Where the curve is steep the y error grows with slope: at the 95th-percentile slope of these curves (0.57 y-units per x-unit) a point's y uncertainty is 0.0121. Does not include any error in how the publisher drew the chart.",
+    "x" : 0.0152,
+    "y" : 0.0085
+  },
+  "fitDate" : "2026-11-12",
+  "formatVersion" : 1,
+  "grayScale" : {
+    "largestSpread" : 0.0030288124972612795,
+    "largestSpreadStops" : 2.5,
+    "midGrayError" : 1.1102230246251565e-16,
+    "smallestDyeAmountRise" : 0.00017865442938938937,
+    "smallestPrintRise" : 1.595188689113014e-06,
+    "smallestPrintingDensityRise" : 0.00020915340399440575
+  },
+  "lastTracedStops" : 7.970966463682227,
+  "layers" : [
+    {
+      "converged" : true,
+      "dyeAmount" : {
+        "maxAbsLogExposure" : -2.35,
+        "maxAbsResidual" : 0.006882019297552028,
+        "rms" : 0.0024170733918608463,
+        "sampleCount" : 97,
+        "thirds" : [
+          {
+            "fromLogExposure" : -3.7,
+            "meanResidual" : -0.0007089068508521834,
+            "name" : "toe",
+            "sampleCount" : 33,
+            "toLogExposure" : -2.0999999999999996
+          },
+          {
+            "fromLogExposure" : -2.0999999999999996,
+            "meanResidual" : 0.0005867223339929024,
+            "name" : "middle",
+            "sampleCount" : 32,
+            "toLogExposure" : -0.49999999999999933
+          },
+          {
+            "fromLogExposure" : -0.49999999999999956,
+            "meanResidual" : 0.0001443378561214112,
+            "name" : "shoulder",
+            "sampleCount" : 32,
+            "toLogExposure" : 1.1
+          }
+        ]
+      },
+      "interpolatedSampleCount" : 1,
+      "layer" : "red",
+      "parameters" : [
+        {
+          "name" : "offset",
+          "standardError" : 0.0011273506596284513,
+          "value" : -0.0008467306728341303
+        },
+        {
+          "name" : "gamma",
+          "standardError" : 0.0012368915668717552,
+          "value" : 0.515715434454273
+        },
+        {
+          "name" : "toeExposure",
+          "standardError" : 0.0031971400205497397,
+          "value" : -1.4708378583874335
+        },
+        {
+          "name" : "toeWidth",
+          "standardError" : 0.004317819489572644,
+          "value" : 0.2635532209359079
+        },
+        {
+          "name" : "shoulderExposure",
+          "standardError" : 0.008016231115682608,
+          "value" : 2.1034739434772467
+        },
+        {
+          "name" : "shoulderWidth",
+          "standardError" : 0.010463879367909499,
+          "value" : 0.40194820864609043
+        }
+      ],
+      "parametersOnBounds" : [
+
+      ],
+      "shoulderBeyondLastTracedStops" : -0.9833772739816491,
+      "statusM" : {
+        "maxAbsLogExposure" : -2.35,
+        "maxAbsResidual" : 0.006414092849738262,
+        "rms" : 0.002256236020695616,
+        "sampleCount" : 97,
+        "thirds" : [
+          {
+            "fromLogExposure" : -3.7,
+            "meanResidual" : -0.000645580731474069,
+            "name" : "toe",
+            "sampleCount" : 33,
+            "toLogExposure" : -2.0999999999999996
+          },
+          {
+            "fromLogExposure" : -2.0999999999999996,
+            "meanResidual" : 0.0005015373951872508,
+            "name" : "middle",
+            "sampleCount" : 32,
+            "toLogExposure" : -0.49999999999999933
+          },
+          {
+            "fromLogExposure" : -0.49999999999999956,
+            "meanResidual" : 0.00016412773509925233,
+            "name" : "shoulder",
+            "sampleCount" : 32,
+            "toLogExposure" : 1.1
+          }
+        ]
+      }
+    },
+    {
+      "converged" : true,
+      "dyeAmount" : {
+        "maxAbsLogExposure" : -2.4,
+        "maxAbsResidual" : 0.007323258394147658,
+        "rms" : 0.0024641245749032407,
+        "sampleCount" : 97,
+        "thirds" : [
+          {
+            "fromLogExposure" : -3.7,
+            "meanResidual" : -0.0004847817756891006,
+            "name" : "toe",
+            "sampleCount" : 33,
+            "toLogExposure" : -2.0999999999999996
+          },
+          {
+            "fromLogExposure" : -2.0999999999999996,
+            "meanResidual" : 2.5817453388877684e-05,
+            "name" : "middle",
+            "sampleCount" : 32,
+            "toLogExposure" : -0.49999999999999933
+          },
+          {
+            "fromLogExposure" : -0.49999999999999956,
+            "meanResidual" : 0.00047411375235351105,
+            "name" : "shoulder",
+            "sampleCount" : 32,
+            "toLogExposure" : 1.1
+          }
+        ]
+      },
+      "interpolatedSampleCount" : 1,
+      "layer" : "green",
+      "parameters" : [
+        {
+          "name" : "offset",
+          "standardError" : 0.0010910355025752962,
+          "value" : -0.0027887066991659003
+        },
+        {
+          "name" : "gamma",
+          "standardError" : 0.0009577646979123558,
+          "value" : 0.5593416077628636
+        },
+        {
+          "name" : "toeExposure",
+          "standardError" : 0.002690871069174439,
+          "value" : -1.4271129503141482
+        },
+        {
+          "name" : "toeWidth",
+          "standardError" : 0.0037787961297869508,
+          "value" : 0.2692683974200564
+        },
+        {
+          "name" : "shoulderExposure",
+          "standardError" : 0.011398563642245013,
+          "value" : 2.2625157469389072
+        },
+        {
+          "name" : "shoulderWidth",
+          "standardError" : 0.01054634936499723,
+          "value" : 0.3226830202061449
+        }
+      ],
+      "parametersOnBounds" : [
+
+      ],
+      "shoulderBeyondLastTracedStops" : -0.45505183880080485,
+      "statusM" : {
+        "maxAbsLogExposure" : -2.4,
+        "maxAbsResidual" : 0.007943189615607471,
+        "rms" : 0.002625705991284961,
+        "sampleCount" : 97,
+        "thirds" : [
+          {
+            "fromLogExposure" : -3.7,
+            "meanResidual" : -0.0005983128130035583,
+            "name" : "toe",
+            "sampleCount" : 33,
+            "toLogExposure" : -2.0999999999999996
+          },
+          {
+            "fromLogExposure" : -2.0999999999999996,
+            "meanResidual" : 0.00021061011968786028,
+            "name" : "middle",
+            "sampleCount" : 32,
+            "toLogExposure" : -0.49999999999999933
+          },
+          {
+            "fromLogExposure" : -0.49999999999999956,
+            "meanResidual" : 0.0004055828844612905,
+            "name" : "shoulder",
+            "sampleCount" : 32,
+            "toLogExposure" : 1.1
+          }
+        ]
+      }
+    },
+    {
+      "converged" : true,
+      "dyeAmount" : {
+        "maxAbsLogExposure" : -2.4,
+        "maxAbsResidual" : 0.011569744363029572,
+        "rms" : 0.0041496950727925854,
+        "sampleCount" : 97,
+        "thirds" : [
+          {
+            "fromLogExposure" : -3.7,
+            "meanResidual" : -0.0013642890608630577,
+            "name" : "toe",
+            "sampleCount" : 33,
+            "toLogExposure" : -2.0999999999999996
+          },
+          {
+            "fromLogExposure" : -2.0999999999999996,
+            "meanResidual" : 0.0013294940501303691,
+            "name" : "middle",
+            "sampleCount" : 32,
+            "toLogExposure" : -0.49999999999999933
+          },
+          {
+            "fromLogExposure" : -0.49999999999999956,
+            "meanResidual" : 7.742904390840161e-05,
+            "name" : "shoulder",
+            "sampleCount" : 32,
+            "toLogExposure" : 1.1
+          }
+        ]
+      },
+      "interpolatedSampleCount" : 1,
+      "layer" : "blue",
+      "parameters" : [
+        {
+          "name" : "offset",
+          "standardError" : 0.0015581136173342832,
+          "value" : 0.0018732389701989918
+        },
+        {
+          "name" : "gamma",
+          "standardError" : 0.0015790581623419224,
+          "value" : 0.548511689293821
+        },
+        {
+          "name" : "toeExposure",
+          "standardError" : 0.004287821989479313,
+          "value" : -1.4463650443196432
+        },
+        {
+          "name" : "toeWidth",
+          "standardError" : 0.006020869725154921,
+          "value" : 0.2096562354820459
+        },
+        {
+          "name" : "shoulderExposure",
+          "standardError" : 0.013058003387603887,
+          "value" : 2.1247982086723014
+        },
+        {
+          "name" : "shoulderWidth",
+          "standardError" : 0.014882151156166796,
+          "value" : 0.35380299993427367
+        }
+      ],
+      "parametersOnBounds" : [
+
+      ],
+      "shoulderBeyondLastTracedStops" : -0.9125395983273682,
+      "statusM" : {
+        "maxAbsLogExposure" : -2.4,
+        "maxAbsResidual" : 0.011165222201102276,
+        "rms" : 0.003975384458269524,
+        "sampleCount" : 97,
+        "thirds" : [
+          {
+            "fromLogExposure" : -3.7,
+            "meanResidual" : -0.00129319271531777,
+            "name" : "toe",
+            "sampleCount" : 33,
+            "toLogExposure" : -2.0999999999999996
+          },
+          {
+            "fromLogExposure" : -2.0999999999999996,
+            "meanResidual" : 0.0012302611964977311,
+            "name" : "middle",
+            "sampleCount" : 32,
+            "toLogExposure" : -0.49999999999999933
+          },
+          {
+            "fromLogExposure" : -0.49999999999999956,
+            "meanResidual" : 0.00010298722005402938,
+            "name" : "shoulder",
+            "sampleCount" : 32,
+            "toLogExposure" : 1.1
+          }
+        ]
+      }
+    }
+  ],
+  "midGrayLogExposure" : -1.2995,
+  "notFitted" : {
+    "print" : {
+      "densityRange" : 3.3,
+      "dyes" : [
+        [
+          0.94,
+          0.05,
+          0.01
+        ],
+        [
+          0.04,
+          0.9,
+          0.06
+        ],
+        [
+          0.01,
+          0.07,
+          0.92
+        ]
+      ],
+      "gamma" : [
+        2.5724834935000165,
+        2.2719702004317437,
+        2.488751645941025
+      ],
+      "minimumDensity" : 0.06,
+      "shape" : 0.5
+    },
+    "rendering" : {
+      "highlightChromaRetention" : 0.6,
+      "middleGrayOut" : 0.17
+    },
+    "sensitivity" : [
+      [
+        1.07,
+        -0.05,
+        -0.02
+      ],
+      [
+        -0.04,
+        1.08,
+        -0.04
+      ],
+      [
+        -0.01,
+        -0.07,
+        1.08
+      ]
+    ]
+  },
+  "printingDensity" : {
+    "fittedOn" : "neutralScaleAndLattice",
+    "lattice" : {
+      "maxAbs" : [
+        0.024469638683221717,
+        0.1251961487227431,
+        0.04676082087641742
+      ],
+      "rms" : [
+        0.006209644542399052,
+        0.02387799991564937,
+        0.012257275499183625
+      ],
+      "sampleCount" : 729
+    },
+    "matrix" : [
+      [
+        0.919196994292927,
+        0.0788653187074474,
+        -0.002090404486266947
+      ],
+      [
+        0.11159323048697525,
+        0.8510690063634652,
+        0.09444893394371391
+      ],
+      [
+        0.052854779421249345,
+        0.07341489171972246,
+        0.8497219808888771
+      ]
+    ],
+    "model" : "dyeAmountsWithOffset",
+    "neutralScale" : {
+      "maxAbs" : [
+        0.004140171671868531,
+        0.006289553572770945,
+        0.0024012051267140455
+      ],
+      "rms" : [
+        0.0023540967797944907,
+        0.0036849761900903054,
+        0.0014618536762826058
+      ],
+      "sampleCount" : 97
+    },
+    "neutralScaleWeight" : 10,
+    "offset" : [
+      0.0026836659168982383,
+      0.003267877568509978,
+      0.001004988492826511
+    ]
+  },
+  "source" : {
+    "document" : "H-1-5207",
+    "pdfSHA256" : "70adb298a7aabb285d986b720e07c87c27eb2361f0925aea2b15903c08282e16",
+    "publisher" : "Eastman Kodak Company",
+    "revision" : "March 2026 (as printed in the PDF: 'MARCH 2026', footer 'Revised 3-26')",
+    "title" : "KODAK VISION3 250D Color Negative Film 5207 / 7207",
+    "url" : "https://www.kodak.com/content/products-brochures/motion-picture/KODAK-VISION3-250D-5207-7207-technical-information.pdf"
+  },
+  "spectralDyeDensitySHA256" : "95255edd0edcb11e8b4acf707c1a773743d2ae3fbe08465acc59cd703c129fb9",
+  "standards" : [
+    {
+      "edition" : "1995",
+      "file" : "iso5-3-1995-status-m.csv",
+      "sha256" : "f12c93a9867bbf57561abc97d4c0a908657a78b33cc335f28e14aa1b7c126f2f",
+      "source" : "https://law.resource.org/pub/us/cfr/ibr/001/aimm.it2.18.1996.pdf",
+      "standard" : "ISO 5-3",
+      "table" : "Table 4, Status M log10 spectral products (normalized to 5.000 at the peak), transcribed from ANSI/ISO 5-3-1995, ANSI/NAPM IT2.18-1996 p. 8"
+    },
+    {
+      "edition" : "1995",
+      "file" : "iso5-3-1995-status-m.slopes.json",
+      "sha256" : "0342d9ec39f23b41354c167b4821560710e29ade998cb9cbb443a8c8557f5aca",
+      "source" : "https://law.resource.org/pub/us/cfr/ibr/001/aimm.it2.18.1996.pdf",
+      "standard" : "ISO 5-3",
+      "table" : "Table 4, log10 slopes per nm below and above each channel's tabulated span"
+    },
+    {
+      "edition" : "2020",
+      "file" : "st2065-2a-2020.csv",
+      "sha256" : "17a1f139aa2205d0eedffa378a3a65b6d8b7b2e6056d9c8c11dc6ac92bfbb347",
+      "source" : "https://pub.smpte.org/latest/st2065-2/",
+      "standard" : "SMPTE ST 2065-2",
+      "table" : "Element a, APD spectral responsivities at 2 nm"
+    },
+    {
+      "edition" : "1999 (archived 2006)",
+      "file" : "rp180-1999-table1.csv",
+      "sha256" : "6da5a3c3abfa0a88ee98d5c60c541bafd8f557131ade992c3085fdd127a82897",
+      "source" : "https://pub.smpte.org/pub/rp180/rp0180-1999_stable2006.pdf",
+      "standard" : "SMPTE RP 180",
+      "table" : "Table 1, printing density responsivities at 10 nm, peak-normalized"
+    }
+  ],
+  "stock" : "kodak-vision3-250d-5207",
+  "tool" : "emulsion-fit 0.1.0"
+}

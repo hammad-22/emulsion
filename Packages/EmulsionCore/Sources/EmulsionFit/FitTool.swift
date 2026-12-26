@@ -60,6 +60,7 @@ public enum FitTool {
         case .help: return (FitCommand.usage + "\n", true)
         case .list: return list(try manifests(), referenceData: referenceData, tried: resolved)
         case .check: return check(try manifests(), referenceData: try requiredReferenceData())
+        case .library: return library(try manifests())
         case .negative(let options):
             let local = try requiredStandards(options.shared.standards)
             return (try negative(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
@@ -208,18 +209,47 @@ public enum FitTool {
             stock, standards: standards, midGrayLogExposure: options.midGrayLogExposure, tool: toolName)
         let fitted = try FittedStock.make(base: baseStock(options.base), report: report, fitDate: options.fitDate, name: options.name)
 
+        let fittingReport = try FittingReport(report, fitted: fitted)
+
         let out = options.shared.out
         try createDirectory(out)
         try write(fitted.encoded(), to: out.appending(path: "\(stock.id).stock.json"))
+        try write(fittingReport.reportJSON(), to: out.appending(path: "\(stock.id).\(FittingReport.committedFileName)"))
+        try write(
+            Data(FittingReportSummary.text(fittingReport).utf8),
+            to: out.appending(path: "\(stock.id).\(FittingReport.committedSummaryFileName)"))
         try write(report.reportJSON(), to: out.appending(path: "\(stock.id).negative-fit.json"))
         try write(Data(report.plotTable().utf8), to: out.appending(path: "\(stock.id).negative-fit.csv"))
-        var wrote = "\nWrote \(stock.id).stock.json, .negative-fit.json, .negative-fit.csv to \(out.path)\n"
+        let failures = try libraryFailures(fittingReport, manifest: stock.manifest)
+        var wrote =
+            "\nLibrary gate: \(failures.isEmpty ? "passed" : "FAILED")\n"
+            + failures.map { "  \($0)\n" }.joined()
+            + "Wrote \(stock.id).stock.json, .fitting-report.json, .fitting-report.md, .negative-fit.json, .negative-fit.csv to "
+            + "\(out.path)\n"
         if let bundledDefault = options.bundledDefault {
+            guard failures.isEmpty else { throw NegativeFitError.failsLibraryChecks(stock.id, failures) }
             try write(FittedStock.bundledDefault(from: fitted).encoded(), to: bundledDefault)
             wrote += "Wrote the bundled default to \(bundledDefault.path)\n"
         }
         return NegativeFitSummary.text(report) + wrote
-            + "The report and plot table contain traced samples: keep them out of the repository.\n"
+            + "negative-fit.json and negative-fit.csv contain traced samples: keep them out of the repository. The stock and "
+            + "fitting-report files have fitted numbers only.\n"
+    }
+
+    /// Why `StockLibraryGate` would refuse a stock made from this fit; the bundled default isn't written from one it refuses.
+    static func libraryFailures(_ report: FittingReport, manifest: StockManifest) throws(FitError) -> [String] {
+        try report.checks.filter { !$0.passed }.map(\.name)
+            + StockLibraryGate.outdatedInputs(report, manifest: manifest, standards: .bundled())
+    }
+
+    /// Needs no local data: the committed reports hold every number the gate uses.
+    private static func library(_ directory: URL) -> (text: String, succeeded: Bool) {
+        let entries = StockLibraryGate.shippedStocks(reportsIn: directory)
+        let lines = entries.flatMap { entry in
+            ["\(entry.name): \(entry.problems.isEmpty ? "passing fitting report (\(entry.report ?? ""))" : "FAILED")"]
+                + entry.problems.map { "  \($0)" }
+        }
+        return (lines.joined(separator: "\n") + "\n", !entries.isEmpty && entries.allSatisfy(\.problems.isEmpty))
     }
 
     private static func dyes(_ options: FitCommand.DyesOptions, in directory: URL, referenceData: URL, standards: URL) throws -> String {

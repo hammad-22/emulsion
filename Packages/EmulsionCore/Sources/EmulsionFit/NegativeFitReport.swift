@@ -7,7 +7,8 @@ import Foundation
 struct NegativeFitReport: Codable, Sendable, Equatable {
     /// MOV-25 acceptance: toe-and-shoulder Status M RMS residual at most this, in density, per layer, on `targetStock`.
     static let targetRMS = 0.03
-    /// The one stock MOV-25 sets `targetRMS` for; other stocks are compared with it, not judged by it.
+    /// The one stock MOV-25 sets `targetRMS` for; this report compares other stocks with it. The library
+    /// gate (`FittingReport.checks`) holds every stock to the same limit.
     static let targetStock = "kodak-vision3-250d-5207"
     /// The straight-line gammas reported.
     static let gammaQuantities: [NegativeDyeSetReport.Gammas.Quantity] = [.statusM, .dyeAmounts, .academyPrintingDensity]
