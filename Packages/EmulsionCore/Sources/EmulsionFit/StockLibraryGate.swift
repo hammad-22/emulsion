@@ -21,7 +21,10 @@ enum StockLibraryGate {
             do {
                 let stock = try FilmStock.bundled(named: name)
                 let report = try report(for: stock, in: directory)
-                let outdated = try report.map { try outdatedSources($0, manifest: .load(id: $0.stock, from: directory)) } ?? []
+                let outdated =
+                    try report.map {
+                        try outdatedInputs($0, manifest: .load(id: $0.stock, from: directory), standards: .bundled())
+                    } ?? []
                 return Entry(name: name, report: report?.stock, problems: problems(stock, report: report) + outdated)
             } catch {
                 return Entry(name: name, report: nil, problems: [FitTool.describe(error)])
@@ -38,11 +41,17 @@ enum StockLibraryGate {
         return nil
     }
 
-    /// A chart traced again since the fit leaves its curves, dye amounts or printing density out of date.
-    static func outdatedSources(_ report: FittingReport, manifest: StockManifest) -> [String] {
-        [("characteristic", report.characteristicSHA256), ("spectralDyeDensity", report.spectralDyeDensitySHA256)]
+    /// A chart, exposure anchor or standards table corrected since the fit leaves its numbers out of date.
+    static func outdatedInputs(_ report: FittingReport, manifest: StockManifest, standards: StandardsManifest) -> [String] {
+        var problems = [("characteristic", report.characteristicSHA256), ("spectralDyeDensity", report.spectralDyeDensitySHA256)]
             .filter { chart, digest in manifest.charts[chart]?.sha256 != digest }
-            .map { chart, _ in "its fit is on an older tracing of the \(chart) chart." }
+            .map { chart, _ in "its fit is on another tracing of the \(chart) chart." }
+        if manifest.charts["characteristic"]?.cameraStops?.stopZeroLogExposure != report.midGrayLogExposure {
+            problems.append("its fit puts mid-gray at another exposure than the manifest.")
+        }
+        problems += report.standards.filter { standards.entry($0.file)?.sha256 != $0.sha256 }
+            .map { "its fit used another version of \($0.file)." }
+        return problems
     }
 
     static func problems(_ stock: FilmStock, report: FittingReport?) -> [String] {

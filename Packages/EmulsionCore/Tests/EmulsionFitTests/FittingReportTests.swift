@@ -55,7 +55,7 @@ struct FittingReportTests {
         #expect(try String(contentsOf: page, encoding: .utf8) == FittingReportSummary.text(Self.committed(id)))
     }
 
-    /// Traced curves are never published: beyond three layers or channels, a list of numbers would be one.
+    /// Traced curves are never published. The longest list a report needs is a layer's six parameters; a longer one could be samples.
     @Test(arguments: NegativeFitTests.negatives)
     func committedReportHoldsNoTracedSamples(_ id: String) throws {
         let file = try #require(Self.directory).appending(path: "\(id)/\(FittingReport.committedFileName)")
@@ -184,12 +184,28 @@ struct FittingReportTests {
         #expect(try StockLibraryGate.problems(stock, report: Self.committed(Self.daylight)).isEmpty)
     }
 
+    /// What the gate says about the inputs of `report` against the committed manifests.
+    private static func outdatedInputs(_ report: FittingReport) throws -> [String] {
+        let manifest = try StockManifest.load(id: daylight, from: #require(directory))
+        return try StockLibraryGate.outdatedInputs(report, manifest: manifest, standards: .bundled())
+    }
+
     @Test(arguments: ["characteristicSHA256": "characteristic", "spectralDyeDensitySHA256": "spectralDyeDensity"])
-    func aFitOnAnOlderTracingIsRefused(_ digest: String, _ chart: String) throws {
-        let manifest = try StockManifest.load(id: Self.daylight, from: #require(Self.directory))
-        #expect(try StockLibraryGate.outdatedSources(Self.committed(Self.daylight), manifest: manifest).isEmpty)
+    func aFitOnAnotherTracingIsRefused(_ digest: String, _ chart: String) throws {
         let older = try Self.edited { $0[digest] = String(repeating: "0", count: 64) }
-        #expect(StockLibraryGate.outdatedSources(older, manifest: manifest) == ["its fit is on an older tracing of the \(chart) chart."])
+        #expect(try Self.outdatedInputs(older) == ["its fit is on another tracing of the \(chart) chart."])
+    }
+
+    @Test func aFitWithAnotherAnchorOrStandardsTableIsRefused() throws {
+        #expect(try Self.outdatedInputs(Self.committed(Self.daylight)).isEmpty)
+        let anchor = try Self.edited { $0["midGrayLogExposure"] = -1.31 }
+        #expect(try Self.outdatedInputs(anchor) == ["its fit puts mid-gray at another exposure than the manifest."])
+        let table = try Self.edited { json in
+            var standards = try #require(json["standards"] as? [[String: Any]])
+            standards[0]["sha256"] = String(repeating: "0", count: 64)
+            json["standards"] = standards
+        }
+        #expect(try Self.outdatedInputs(table) == ["its fit used another version of \(table.standards[0].file)."])
     }
 
     /// Changing the print after the report was written tints the grays: the report no longer describes the stock.
