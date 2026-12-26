@@ -69,11 +69,9 @@ struct ColorVolumeTests {
             Edit(testDescription: "tungsten", adjustments: RegressionCase.adjust { $0.stock = .tungsten }),
             Edit(testDescription: "color +1", adjustments: RegressionCase.adjust { $0.color = 1 }),
         ]
-    static let tungsten800: Edit = {
-        var look = CuratedLooks.tungsten800
-        (look.grain, look.halation) = (0, 0)
-        return Edit(testDescription: "Tungsten 800", adjustments: look)
-    }()
+    static let tungsten800 = Edit(
+        testDescription: "Tungsten 800",
+        adjustments: RegressionCase.adjust(CuratedLooks.tungsten800) { ($0.grain, $0.halation) = (0, 0) })
 
     // MARK: Exposure
 
@@ -93,41 +91,38 @@ struct ColorVolumeTests {
 
     // MARK: Saturation and hue
 
-    /// A layer that gets less than this share of the brightest layer's exposure counts as unexposed.
-    static let exposedShare = 0.01
-
-    /// Steps along `ramps` that stand out from their neighbours, split by whether every layer is exposed around them.
-    /// Lightness may fall along these axes, so unlike `Banding.bands` a fold is not a defect.
-    static func bands(along ramps: Ramps, _ adjustments: Adjustments) throws -> (exposed: [String], clamped: [String]) {
+    /// The steps that stand out along `ramps`, split by whether a layer is clamped at zero exposure around them.
+    static func steps(along ramps: Ramps, _ adjustments: Adjustments) throws -> (exposed: [Banding.Band], clamped: [Banding.Band]) {
         let sensitivity = adjustments.model.sensitivity
-        var found: (exposed: [String], clamped: [String]) = ([], [])
+        var found: (exposed: [Banding.Band], clamped: [Banding.Band]) = ([], [])
         for (scene, print) in zip(ramps, try printed(ramps, adjustments)) {
-            let profile = Banding.Profile(print)
-            for (i, (step, ratio)) in zip(profile.steps, profile.ratios).enumerated()
-            where step > Banding.minimumVisibleStep && ratio > Banding.neighbourRatio {
-                let window = scene[max(0, i - Banding.neighbourhood)...min(scene.count - 1, i + Banding.neighbourhood + 1)]
-                let isExposed = window.allSatisfy { light in
+            for step in Banding.Profile(print).standoutSteps {
+                let first = max(0, step.index - Banding.neighbourhood)
+                let last = min(scene.count - 1, step.index + 1 + Banding.neighbourhood)
+                let isClamped = scene[first...last].contains { light in
                     let layers = sensitivity * FilmModel.saturated(light, adjustments.printSaturation)
-                    return layers.min() > exposedShare * layers.max()
+                    return layers.min() <= FilmModel.layerExposureFloor
                 }
-                let band = String(format: "ΔE00 %.1f, %.1f× neighbours, at \(scene[i])", step, ratio)
-                if isExposed { found.exposed.append(band) } else { found.clamped.append(band) }
+                if isClamped { found.clamped.append(step) } else { found.exposed.append(step) }
             }
         }
         return found
     }
 
-    /// Small changes of saturation or hue make small changes in the print wherever all three layers are exposed. Near the
-    /// edge of P3 the sensitivity matrix's negative terms drive a layer below zero, where it is clamped to
-    /// `layerExposureFloor`: every visible step found sits there, mostly from +5 to +8.5 stops, up to ΔE00 19 (MOV-99).
+    /// The largest step at the clamp today, with a margin: measured ΔE00 15.0, and 19.5 on Tungsten 800.
+    static let largestClampedStep = 21.0
+
+    /// Small changes of saturation or hue make small changes in the print, except where a nearly pure color drives a layer's
+    /// exposure below zero (docs/ENGINE.md, "Retention fade", open defects).
     @Test(arguments: edits + [tungsten800])
     func saturationAndHueChangeThePrintSmoothly(_ edit: Edit) throws {
         for (axis, ramps) in [("saturation", Self.saturationRamps), ("hue", Self.hueRamps)] {
-            let bands = try Self.bands(along: ramps, edit.adjustments)
-            #expect(bands.exposed.isEmpty, "\(axis): \(bands.exposed)")
+            let steps = try Self.steps(along: ramps, edit.adjustments)
+            #expect(steps.exposed.isEmpty, "\(axis)")
+            let largest = steps.clamped.map(\.deltaE).max() ?? 0
+            #expect(largest < Self.largestClampedStep, "\(axis)")
             withKnownIssue("MOV-99: a layer clamped at zero exposure leaves a step") {
-                let count = bands.clamped.count
-                #expect(count == 0, "\(axis): first \(bands.clamped.first ?? "")")
+                #expect(largest == 0, "\(axis): \(steps.clamped.count) steps")
             }
         }
     }
@@ -159,9 +154,10 @@ struct ColorVolumeTests {
 
     // MARK: Print timing
 
-    /// Printer lights should color a bright neutral as the film's own print does. Highlight chroma retention keeps only the
-    /// green channel of the timed neutral, so above +1.5 stops part of the timing is lost: at worst ΔE00 1.5 to 1.8, near
-    /// +3.3 stops (MOV-99).
+    /// The most timing lost today, with a margin: measured ΔE00 1.5 to 1.85.
+    static let largestTimingLost = 2.0
+
+    /// Printer lights color a bright neutral as the film's own print does (docs/ENGINE.md, "Retention fade", open defects).
     @Test(arguments: timings, [FilmStockChoice.standard, .tungsten])
     func brightNeutralsKeepTheirPrintTiming(_ edit: Edit, _ stock: FilmStockChoice) {
         var adjustments = edit.adjustments
@@ -175,9 +171,10 @@ struct ColorVolumeTests {
         let ramp = Self.samples(Self.stops, count: 321)
         let onset = FilmModel.retentionOnsetStops.lowerBound
         #expect(ramp.filter { $0 <= onset }.allSatisfy { timingLost(at: $0) == 0 })
+        let worst = ramp.map(timingLost).max() ?? 0
+        #expect(worst < Self.largestTimingLost)
         withKnownIssue("MOV-99: retention undoes print timing on bright neutrals") {
-            let worst = ramp.map(timingLost).max() ?? 0
-            #expect(worst < 0.05, "ΔE00 \(worst) of the timing is lost")
+            #expect(worst < 0.05)
         }
     }
 }
