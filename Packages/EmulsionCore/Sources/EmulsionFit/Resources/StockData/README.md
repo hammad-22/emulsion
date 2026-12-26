@@ -26,7 +26,9 @@ missing only the manifest checks run.
 The camera negatives' folders also hold `negative-fit.stock.json`: the engine's negative
 characteristic curves and printing-density matrix fitted to the traced curves by
 `emulsion-fit negative --fit-date 2026-11-12` (stock format 2), with provenance and residual statistics
-measured against the traced curves (no samples). The bundled default stock is the 250D fit under a
+measured against the traced curves (no samples). `fitting-report.json` and `fitting-report.md`, written by the
+same command, are the stock's fitting report: parameters, residual statistics, checks and sources, no samples. Every
+stock the engine ships needs a passing one (`emulsion-fit library`; `docs/ENGINE.md`, "Fitting stocks"). The bundled default stock is the 250D fit under a
 neutral name (MOV-25); the apps don't load these files.
 
 ## Sources
