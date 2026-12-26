@@ -191,6 +191,7 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
 - `start` prepares the renderer and the viewfinder's tables while the camera starts, so the first
   frame doesn't wait. A renderer that can't be prepared fails on the first frame instead; the
   camera still starts. Denied or restricted access is shown by the screen, without an alert.
+  A session that fails before `start` finishes ends it as unavailable, so Try Again shows (MOV-226).
 - `stop` also stops a camera that failed while running, so a later recovery can't restart it behind
   the app. It forgets an interruption: a camera that's still taken reports it again on the next
   start.
