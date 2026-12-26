@@ -582,7 +582,8 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
     (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
 
-Run on one real sheet (results on MOV-221): three bands per dye, at most 0.47 Delta E76. Not checked against real slides.
+Run on one real sheet (results on MOV-221): three bands per dye, at most 0.40 Delta E76 at
+5 nm and 0.47 through 16 wavelengths. Not checked against real slides.
 
 ### SlideDyeFit
 
