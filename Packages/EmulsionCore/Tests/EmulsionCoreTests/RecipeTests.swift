@@ -97,7 +97,7 @@ struct RecipeTests {
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["formatVersion"] as? Int == Recipe.formatVersion)
         let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 16 && settings["backing"] as? String == "none")
+        #expect(settings.count == 17 && settings["backing"] as? String == "none")
         #expect(try Recipe.decode(data).adjustments.backing == .unbacked)
         let json = String(decoding: data, as: UTF8.self)
         let withoutBacking = json.replacingOccurrences(of: "\"backing\" : \"none\",", with: "")
@@ -114,7 +114,7 @@ struct RecipeTests {
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["formatVersion"] as? Int == Recipe.formatVersion)
         let settings = try #require(object["adjustments"] as? [String: Any])
-        #expect(settings.count == 16 && settings["stock"] as? String == "tungsten")
+        #expect(settings.count == 17 && settings["stock"] as? String == "tungsten")
         #expect(settings["lightLeak"] as? Double == 0.6 && settings["lightLeakVariation"] as? Int == 4_242)
         #expect(try Recipe.decode(data).adjustments == Self.night)
         let json = String(decoding: data, as: UTF8.self)
@@ -196,6 +196,24 @@ struct RecipeTests {
         var settings = try #require(object["adjustments"] as? [String: Any])
         for invalid: Any? in [nil, ["blue": ["hue": 2, "saturation": 0, "luminance": 0]], ["blue": ["hue": 0]], "blue"] {
             settings["colorMixer"] = invalid
+            object["adjustments"] = settings
+            #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(JSONSerialization.data(withJSONObject: object)) }
+        }
+    }
+
+    /// Format 6 (MOV-213) requires the print material; a format-5 file has none, and its key there is unknown and ignored.
+    @Test func formatSixCarriesThePrintMaterial() throws {
+        var edit = Adjustments()
+        edit.printMaterial = .paper
+        let data = try Recipe(name: "Paper", adjustments: edit).encoded()
+        #expect(try Recipe.decode(data).adjustments == edit)
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["formatVersion"] = 5
+        #expect(try Recipe.decode(JSONSerialization.data(withJSONObject: object)).adjustments.printMaterial == .film)
+        object["formatVersion"] = 6
+        var settings = try #require(object["adjustments"] as? [String: Any])
+        for invalid: Any? in [nil, "canvas", true] {
+            settings["printMaterial"] = invalid
             object["adjustments"] = settings
             #expect(throws: EmulsionError.invalidRecipe) { try Recipe.decode(JSONSerialization.data(withJSONObject: object)) }
         }

@@ -38,6 +38,9 @@ public struct AdjustmentInspector: View {
                                     .font(.subheadline.weight(.medium))
                             }
                         }
+                        if section.offersPaperPrint(process: adjustments.process) {
+                            PaperPrintToggle(adjustments: $adjustments)
+                        }
                     }
                 }
             }

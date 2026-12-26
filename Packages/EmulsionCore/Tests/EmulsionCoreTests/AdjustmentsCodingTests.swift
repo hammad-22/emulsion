@@ -37,6 +37,7 @@ struct AdjustmentsCodingTests {
         #expect(saved.stock == .standard && saved.ratingStops == 0 && saved.highlightEnergyStops == 0 && saved.scanToning == 0)
         #expect(saved.lightLeak == 0 && saved.lightLeakVariation == 0)
         #expect(saved.colorMixer.isNeutral)
+        #expect(saved.printMaterial == .film)
     }
 
     /// An edit saved by a later version with a stock this one doesn't know prints with the standard stock and keeps
@@ -54,9 +55,15 @@ struct AdjustmentsCodingTests {
         #expect(saved.backing == .remJet && saved.exposure == 0.5 && saved.stock == .tungsten)
     }
 
+    /// Likewise an unknown print material prints on film, the default (MOV-213).
+    @Test func anUnknownPrintMaterialPrintsOnFilm() throws {
+        let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"printMaterial": "canvas", "exposure": 0.5}"#.utf8))
+        #expect(saved.printMaterial == .film && saved.exposure == 0.5)
+    }
+
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 19, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 20, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -83,6 +90,7 @@ extension Adjustments {
         a.lightLeak = 0.4
         a.lightLeakVariation = 77
         a.colorMixer[.green] = .init(hue: 0.1, saturation: -0.2, luminance: 0.3)
+        a.printMaterial = .paper
         a.process = .digicam
         return a
     }

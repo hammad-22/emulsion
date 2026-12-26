@@ -30,6 +30,8 @@ struct GradeInspector: View {
                         Divider()
                         DisclosureGroup(isExpanded: $filmLab) {
                             VStack(spacing: 10) {
+                                PaperPrintToggle(adjustments: $session.adjustments).toggleStyle(.checkbox)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 Picker("Backing", selection: $session.adjustments.backing) {
                                     Text("Remjet").tag(AntihalationBacking.remJet)
                                     Text("Undercoat").tag(AntihalationBacking.undercoat)

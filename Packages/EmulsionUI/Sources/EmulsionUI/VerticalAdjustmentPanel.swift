@@ -45,6 +45,9 @@ public struct VerticalAdjustmentPanel: View {
             }
             .accessibilityValue(group.title)
             AdjustmentRuler(control: control, adjustments: $adjustments, axis: .vertical)
+            if group.offersPaperPrint(process: adjustments.process) {
+                PaperPrintToggle(adjustments: $adjustments).labelStyle(.iconOnly).toggleStyle(.button)
+            }
             if control.offersBacking {
                 BackingPicker(adjustments: $adjustments).labelStyle(.iconOnly)
             }

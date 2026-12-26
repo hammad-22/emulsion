@@ -31,6 +31,8 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public var whiteBalance: CameraWhiteBalance?
     /// The negative the photo is printed with.
     public var stock: FilmStockChoice = .standard
+    /// What that negative is printed on; the digicam process ignores it.
+    public var printMaterial: PrintMaterial = .film
     /// Exposure index relative to the stock's box speed, in stops (−2…2); see docs/ENGINE.md, "Night film".
     public var ratingStops: Double = 0
     /// Clipped-highlight estimate for the halation glow, in stops (0…10; 0 off); artistic.
@@ -141,13 +143,14 @@ extension Adjustments {
         try decode(.lightLeak, into: &lightLeak)
         try decode(.lightLeakVariation, into: &lightLeakVariation)
         try decode(.colorMixer, into: &colorMixer)
-        // A backing, stock or process a later version added is unknown here: keep the default (rem-jet, the standard
-        // stock, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
+        // A backing, stock, print material or process a later version added is unknown here: keep the default (rem-jet, the
+        // standard stock, print film, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
         func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
             value = (try? saved.decodeIfPresent(Value.self, forKey: key)) ?? value
         }
         decodeIfKnown(.backing, into: &backing)
         decodeIfKnown(.stock, into: &stock)
+        decodeIfKnown(.printMaterial, into: &printMaterial)
         decodeIfKnown(.process, into: &process)
     }
 }
@@ -161,7 +164,7 @@ extension Adjustments {
     var printSaturation: Double { 1 + color * (color >= 0 ? FilmLook.colorBoost : FilmLook.colorCut) }
 
     /// The film system this edit prints with.
-    var model: FilmModel { stock.model }
+    var model: FilmModel { stock.model(on: printMaterial) }
 
     /// The white balance a RAW photo is developed at: the user's, else the stock's colour balance (a tungsten stock
     /// develops at 3200 K, so tungsten light renders near neutral and daylight blue), else nil (as shot). Approximated:

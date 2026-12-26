@@ -67,6 +67,7 @@ extension Adjustments {
         a.seed = defaults.seed
         a.ratingStops = defaults.ratingStops
         a.scanToning = defaults.scanToning
+        a.printMaterial = defaults.printMaterial
         return a
     }
 }

@@ -38,7 +38,7 @@ struct HalationGlowCacheTests {
         ("highlights", { $0.highlights = 0.4 }), ("shadows", { $0.shadows = 0.3 }), ("grain", { $0.grain = 0.8 }),
         ("seed", { $0.seed = 77 }), ("halation", { $0.halation = 1 }),
         ("backing", { $0.backing = $0.backing == .unbacked ? .remJet : .unbacked }),
-        ("rating", { $0.ratingStops = 1 }), ("scan toning", { $0.scanToning = 0.4 }),
+        ("rating", { $0.ratingStops = 1 }), ("scan toning", { $0.scanToning = 0.4 }), ("paper", { $0.printMaterial = .paper }),
     ]
     private static let editsThatChangeTheGlow: [(name: String, edit: Edit)] = [
         ("color", { $0.color = 0.6 }), ("stock", { $0.stock = $0.stock == .standard ? .tungsten : .standard }),
