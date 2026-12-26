@@ -5,6 +5,8 @@ import Foundation
     /// A camera state the Simulator can't produce, shown with `-camera-scenario <name>`.
     enum CameraScenario: String {
         case denied, restricted, failed
+        /// `failed`, on a camera that takes longer to start than `eventDelay`, as on a busy Mac.
+        case slowFailed = "slow-failed"
         case inUse = "in-use"
         case multitasking, overheated, critical
         /// An open iPhone Duo: turned around with the app on its outer display, or showing the outer-display preview.
@@ -18,17 +20,33 @@ import Foundation
         }
 
         private static let eventDelay = Duration.seconds(2)
+        private static let slowStart = Duration.seconds(3)
+
+        func delayStart() async {
+            if self == .slowFailed { try? await Task.sleep(for: Self.slowStart) }
+        }
 
         func makeSource() -> MockCameraSource {
             if let startError { return MockCameraSource(failingStartWith: startError) }
-            let source = self == .nativeZoom ? MockCameraSource.withNativeZoom() : MockCameraSource()
-            if let event {
-                Task {
-                    try? await Task.sleep(for: Self.eventDelay)
-                    await source.emit(event)
-                }
+            return self == .nativeZoom ? MockCameraSource.withNativeZoom() : MockCameraSource()
+        }
+
+        /// Counts `eventDelay` from the camera running, not from launch: the model ignores a failure before that (MOV-225).
+        @MainActor
+        func sendEvent(from source: any CameraSource, to model: CameraModel) {
+            guard let event, let source = source as? MockCameraSource else { return }
+            Task {
+                await Self.waitUntilRunning(model)
+                try? await Task.sleep(for: Self.eventDelay)
+                // Leaving the camera or the app meanwhile stops it.
+                await Self.waitUntilRunning(model)
+                await source.emit(event)
             }
-            return source
+        }
+
+        @MainActor
+        private static func waitUntilRunning(_ model: CameraModel) async {
+            for await isRunning in Observations({ model.status == .running }) where isRunning { break }
         }
 
         var directions: CameraDirections? { self == .turnedAround ? MockCameraSource.turnedAround : nil }
@@ -43,7 +61,7 @@ import Foundation
 
         private var event: CameraEvent? {
             switch self {
-            case .failed: .failed
+            case .failed, .slowFailed: .failed
             case .inUse: .interrupted(.inUseByAnotherApp)
             case .multitasking: .interrupted(.multipleForegroundApps)
             case .overheated: .interrupted(.systemPressure)
