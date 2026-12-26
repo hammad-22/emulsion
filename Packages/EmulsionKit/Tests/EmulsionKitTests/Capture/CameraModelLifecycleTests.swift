@@ -108,6 +108,51 @@ struct CameraModelLifecycleTests {
         #expect(model.status == .running, "the failure cleared the interruption")
     }
 
+    @Test func sessionFailureWhileStartingIsUnavailableUntilRetried() async {
+        let library = TestLibrary()
+        let source = MockCameraSource()
+        let hold = PreparationHold(renderer: library.renderService)
+        let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: hold)
+        let start = Task { await model.start() }
+        await failWhileStarting(model, source, hold)
+
+        hold.release()
+        await start.value
+
+        #expect(model.status == .unavailable, "a dead camera must offer Try Again")
+        await model.start()
+        #expect(model.status == .running)
+    }
+
+    @Test func stoppingForgetsAFailureWhileStarting() async {
+        let library = TestLibrary()
+        let source = MockCameraSource()
+        let hold = PreparationHold(renderer: library.renderService)
+        let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: hold)
+        let start = Task { await model.start() }
+        await failWhileStarting(model, source, hold)
+
+        await model.stop()
+        hold.release()
+        await start.value
+
+        #expect(model.status == .idle)
+        #expect(await !source.isRunning)
+        await model.start()
+        #expect(model.status == .running)
+    }
+
+    /// Returns once the model has seen the failure: events arrive in order, so the pressure comes after it.
+    private func failWhileStarting(_ model: CameraModel, _ source: MockCameraSource, _ hold: PreparationHold) async {
+        await hold.waitUntilPreparing()
+        while await !source.isRunning { await Task.yield() }
+        await source.emit(.failed)
+        await source.emit(.pressure(.critical))
+        await CameraTestSupport.settle { model.pressure == .critical }
+        #expect(model.pressure == .critical)
+        #expect(model.status == .starting)
+    }
+
     @Test func pressureIsReported() async {
         let library = TestLibrary()
         let source = MockCameraSource()
