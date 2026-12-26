@@ -39,15 +39,43 @@ struct RAWDevelopTests {
     static let chromaticTolerance = 0.0035
     static let previewTolerance = 0.0025
 
-    /// The opposite case needs real files: `RAWDevelopRealFileTests`.
-    @Test func plainTIFFIsNotRAW() throws {
-        let image = try Self.renderer.cgImage(SceneFixtures.flat(0.18, width: 64, height: 64))
+    /// ImageIO calls a 256 px TIFF RAW when asked with a DNG hint, but not a 64 px one.
+    @Test(arguments: [64, 256]) func plainTIFFIsNotRAW(side: Int) throws {
+        let image = try Self.renderer.cgImage(SceneFixtures.flat(0.18, width: side, height: side))
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         #expect(CGImageDestinationFinalize(destination))
         #expect(!Developer.isRAW(data as Data))
         #expect(try Self.developer.develop(data as Data).contract == .displayReferred)
+    }
+
+    /// ImageIO types a DNG whose directory is at the end of the file as TIFF until it is given the hint, as it does many ProRAW files.
+    private static func typedAsTIFF(_ dng: Data) throws -> Data {
+        let directory = 8
+        let length = 2 + 12 * Int(dng[directory]) + 4  // Entry count, entries, next directory (TIFF 6.0).
+        var file = dng + dng[directory..<(directory + length)]
+        file.replaceSubrange(4..<8, with: withUnsafeBytes(of: UInt32(dng.count).littleEndian) { Data($0) })
+        let source = try #require(CGImageSourceCreateWithData(file as CFData, nil))
+        try #require(CGImageSourceGetType(source) as String? == UTType.tiff.identifier)
+        return file
+    }
+
+    @Test func aDNGTypedAsTIFFDevelopsAsRAW() throws {
+        let dng = try Self.typedAsTIFF(RAWDevelopChart.dng(.bayerRGGB, chart: Self.chart))
+        #expect(Developer.isRAW(dng))
+        #expect(try Self.developer.develop(dng).contract == .sceneReferred)
+    }
+
+    /// It fails as RAW: opened as an ordinary photo, it could silently be its camera-made preview.
+    @Test func aDNGTheDecoderCannotReadStaysRAW() throws {
+        var dng = RAWDevelopChart.dng(.bayerRGGB, chart: Self.chart)
+        let uncompressed = Data([0x03, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00])  // Tag 259, one SHORT.
+        let value = try #require(dng.range(of: uncompressed)).upperBound
+        dng.replaceSubrange(value..<(value + 2), with: [0x60, 0xEA])  // 60000: no such compression.
+        dng = try Self.typedAsTIFF(dng)
+        #expect(Developer.isRAW(dng))
+        #expect(throws: EmulsionError.unsupportedPhoto) { try Self.developer.develop(dng) }
     }
 
     /// Puts the brightest unclipped neutral (camera 0.72) at 5.76, above 4.0.
