@@ -10,7 +10,7 @@ enum FitCommand: Equatable {
     case paper(PaperOptions)
     case slide(SlideOptions)
     case upsample(out: URL?)
-    case sensor(out: URL?, showHelp: Bool)
+    case sensor(out: URL?, cameras: URL?, showHelp: Bool)
 
     /// What `negative`, `dyes`, `paper` and `slide` share: the stock, where to write, and where its data and the standards tables are.
     struct StockOptions: Equatable {
@@ -97,7 +97,7 @@ enum FitCommand: Equatable {
           emulsion-fit slide --stock <id> --out <dir> [--mid-gray-log-exposure <log10 lux-s>] [--standards <dir>] [--data <dir>]
                              [--manifests <dir>]
           emulsion-fit upsample [--out <dir>]
-          emulsion-fit sensor [--out <dir>] [--help]
+          emulsion-fit sensor [--out <dir>] [--cameras <dir>] [--help]
 
         --data       reference data: the traced curve CSVs, <dir>/<stock>/<chart>.csv. They are not published:
                      re-trace them with Tools/stock-digitizing/digitize.py. Default: $\(DigitizedStock.referenceDataEnvironmentVariable),
@@ -127,13 +127,13 @@ enum FitCommand: Equatable {
             case "paper": StockOptions.names.union(["--negative", "--surface-reflectance", "--dye-curves"])
             case "slide": StockOptions.names.union(["--mid-gray-log-exposure"])
             case "upsample": ["--out"]
-            case "sensor": ["--out"]
+            case "sensor": ["--out", "--cameras"]
             default: throw .unknownCommand(command)
             }
         if command == "sensor",
             arguments.dropFirst().elementsEqual(["--help"]) || arguments.dropFirst().elementsEqual(["-h"])
         {
-            self = .sensor(out: nil, showHelp: true)
+            self = .sensor(out: nil, cameras: nil, showHelp: true)
             return
         }
         let options = try Self.options(Array(arguments.dropFirst()), allowed: allowed, command: command)
@@ -143,7 +143,9 @@ enum FitCommand: Equatable {
         case "list": self = .list(manifests: manifests, data: data)
         case "check": self = .check(manifests: manifests, data: data)
         case "upsample": self = .upsample(out: options["--out"].map(Self.directory))
-        case "sensor": self = .sensor(out: options["--out"].map(Self.directory), showHelp: false)
+        case "sensor":
+            self = .sensor(
+                out: options["--out"].map(Self.directory), cameras: options["--cameras"].map(Self.directory), showHelp: false)
         case "dyes":
             self = .dyes(
                 DyesOptions(
