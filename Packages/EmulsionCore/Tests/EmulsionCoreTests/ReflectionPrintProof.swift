@@ -5,14 +5,16 @@ import Testing
 
 @testable import EmulsionCore
 
-/// Print film beside the made-up paper of `SyntheticPaper` (MOV-213), look only: no real paper is shown.
+/// Print film beside the made-up paper of `SyntheticPaper` (MOV-213) and slide of `SyntheticSlide` (MOV-221), look only:
+/// no real paper or slide is shown.
 /// Opt-in: EMULSION_PROOF_DIR=<output directory>, and EMULSION_RAW_SAMPLES for the photos.
 @Suite(.enabled(if: TestEnvironment.proofDirectory.isSet))
 struct ReflectionPrintProof {
     private static func prints() throws -> [(name: String, model: FilmModel)] {
         [
             ("film", FilmLook.stock), ("glossy", try SyntheticPaper.model(surface: SyntheticPaper.glossySurface)),
-            ("matte", try SyntheticPaper.model(surface: SyntheticPaper.matteSurface)),
+            ("matte", try SyntheticPaper.model(surface: SyntheticPaper.matteSurface)), ("slide", try SyntheticSlide.model()),
+            ("slide-tungsten", try SyntheticSlide.model(light: .tungstenProjector)),
         ]
     }
 

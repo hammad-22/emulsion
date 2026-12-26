@@ -10,6 +10,10 @@ extension FilmModel {
     /// `relativeArguments` (the relative kernels only) and `Halation.kernelArguments(for: self, …)`.
     func kernelArguments(lights: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1) -> [CIVector] {
         let total = printerLights + lights
+        if let slide {
+            return CIVector.rows(of: sensitivity)
+                + slide.kernelArguments(lights: total, exposure: exposure, saturation: saturation, retention: highlightChromaRetention)
+        }
         let toeRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeToeWidth)
         let shoulderRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeShoulderWidth)
         let toeRate = 1 / negativeToeWidth
@@ -50,6 +54,28 @@ extension FilmModel.Paper {
             CIVector(x: inverseShape.y, y: inverseShape.z, z: saturation, w: retention),
             CIVector(lights, w: surfaceReflectance),
         ] + CIVector.rows(of: density, w: baseReflectance)
+    }
+}
+
+extension FilmModel.Slide {
+    /// The arguments of the `<kernel>Slide` kernels from `toe` on, then the wavelengths, four at a time.
+    fileprivate func kernelArguments(lights: SIMD3<Double>, exposure: Double, saturation: Double, retention: Double) -> [CIVector] {
+        let unused = CIVector(SIMD3<Double>.zero, w: 0)
+        let film = [
+            CIVector(highlightExposure, w: exposure), CIVector(1 / highlightWidth, w: 0),
+            CIVector(shadowExposure, w: 0), CIVector(1 / shadowWidth, w: 0),
+            CIVector(gamma * highlightWidth, w: 0), unused, unused,
+            CIVector(gamma * shadowWidth, w: 0), unused, unused,
+            unused, CIVector(x: 0, y: 0, z: saturation, w: retention),
+            CIVector(lights, w: 0), unused, unused, unused,
+        ]
+        let exponents = dyeDensity.map { -M_LN10 * $0 }
+        let bands = stride(from: 0, to: light.count, by: 4).flatMap { first in
+            [exponents, light].flatMap { values in
+                (0..<3).map { c in CIVector(SIMD4((0..<4).map { values[first + $0][c] })) }
+            }
+        }
+        return film + bands
     }
 }
 

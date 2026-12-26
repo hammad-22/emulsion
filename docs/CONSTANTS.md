@@ -537,7 +537,7 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
 ## SlideViewing
 
-What a slide looks like on a light, for MOV-221's engine step: transmittance 10^(−D(λ)) at 16 wavelengths
+What a slide looks like on a light, in the engine (`FilmModel.Slide`) and the fit tool: transmittance 10^(−D(λ)) at 16 wavelengths
 (400–700 nm, every 20 nm) times the light and the analytic observer, so changing the light only changes
 the 16 × 3 weights. White is the bare light. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
 Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's highest on the neutral scale.
@@ -580,7 +580,8 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
     (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
 
-Not yet run on a real sheet, and not checked against real slides.
+Run on one real sheet, whose parameters stay local. Its characteristic chart stops before clear film, so the
+offset ends on its bound and the brightest highlights are uncertain. Not checked against real slides.
 
 ## NeutralScale
 
@@ -993,6 +994,8 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
 - `SlideFilmTests`: a slide drawn from MOV-221's curve parameters must come back; the expected dye amounts were
   recomputed in NumPy.
+- `SlideFilmStageTests`: a made-up slide (Gaussian dyes, MOV-221's curve parameters); the expected dye amounts were
+  recomputed in NumPy, and the 16 wavelengths are compared with 10 nm sums over the same 400–700 nm.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
 

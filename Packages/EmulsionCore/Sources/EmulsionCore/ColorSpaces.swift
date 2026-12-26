@@ -221,10 +221,13 @@ package enum ColorMath {
         return SIMD2(x, y)
     }
 
-    static let xyzFromLinearSRGB: simd_double3x3 = {
-        let p = InputColorSpace.rec709.primaries
+    static let xyzFromLinearSRGB = rgbToXYZ(InputColorSpace.rec709)
+    package static let xyzFromLinearP3 = rgbToXYZ(InputColorSpace.displayP3)
+
+    private static func rgbToXYZ(_ space: InputColorSpace) -> simd_double3x3 {
+        let p = space.primaries
         return rgbToXYZ(p.r, p.g, p.b, white: p.white)
-    }()
+    }
 
     static let xyzToLinearSRGB = xyzFromLinearSRGB.inverse
 

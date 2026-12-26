@@ -21,9 +21,13 @@ public struct FilmStock: Codable, Sendable, Equatable {
     /// The light the negative is balanced for, in kelvin (a tungsten stock: 3200), or nil for a stock developed at the
     /// photo's own white balance. Optional in the file: absent means as shot.
     public var colorBalanceKelvin: Double?
+    /// A slide looked at directly, instead of the negative and its print, whose values must still be valid; only
+    /// `negative.sensitivity` is used. nil, or absent in the file, means a negative.
+    public var slide: Slide?
 
     public init(
-        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil
+        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil,
+        slide: Slide? = nil
     ) {
         self.formatVersion = Self.supportedFormatVersion
         self.name = name
@@ -32,6 +36,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         self.print = print
         self.rendering = rendering
         self.colorBalanceKelvin = colorBalanceKelvin
+        self.slide = slide
     }
 
     /// Where the parameters came from: hand-tuned or fitted, from what, by which tool.
@@ -191,7 +196,9 @@ public struct FilmStock: Codable, Sendable, Equatable {
 
     // MARK: Files
 
-    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin }
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, slide
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -207,6 +214,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         print = try c.decode(Print.self, forKey: .print)
         rendering = try c.decode(Rendering.self, forKey: .rendering)
         colorBalanceKelvin = try c.decodeIfPresent(Double.self, forKey: .colorBalanceKelvin)
+        slide = try c.decodeIfPresent(Slide.self, forKey: .slide)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.

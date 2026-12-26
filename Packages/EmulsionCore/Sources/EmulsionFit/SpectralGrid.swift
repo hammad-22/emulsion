@@ -1,3 +1,5 @@
+import EmulsionCore
+
 /// Uniform wavelength grid for spectral upsampling.
 struct SpectralGrid: Sendable {
     /// 380–780 nm at 5 nm: 81 samples.
@@ -24,5 +26,11 @@ struct SpectralGrid: Sendable {
     var normalizedCoordinates: [Double] {
         let span = endNanometers - startNanometers
         return wavelengths.map { 2 * ($0 - startNanometers) / span - 1 }
+    }
+}
+
+extension PlanckianIlluminant {
+    static func spectrum(on grid: SpectralGrid, kelvin: Double) -> [Double] {
+        grid.wavelengths.map { relativePower(nanometers: $0, kelvin: kelvin) }
     }
 }

@@ -6,12 +6,7 @@ import simd
 /// the primary sources: OKLab (Ottosson 2020), its sliced Wasserstein distance (Heitz et al. 2021), luminance-quantile
 /// L1, CIEDE2000 (Sharma, Wu & Dalal 2005) and ΔE_ITP (ITU-R BT.2124).
 enum LookMatchingMetrics {
-    /// Display P3 linear RGB → CIE XYZ (D65, Y = 1) using `InputColorSpace.displayP3` primaries.
-    private static let xyzFromLinearP3: simd_double3x3 = {
-        let p = InputColorSpace.displayP3.primaries
-        return ColorMath.rgbToXYZ(p.r, p.g, p.b, white: p.white)
-    }()
-    private static let linearP3FromXYZ = xyzFromLinearP3.inverse
+    private static let linearP3FromXYZ = ColorMath.xyzFromLinearP3.inverse
     private static let d65WhitePoint = ColorMath.xyz(InputColorSpace.displayP3.primaries.white)
 
     /// ITU-R BT.2124 Annex 1 step 1 (BT.2100 Table 7): display-referred linear BT.2100 RGB → LMS.
@@ -50,7 +45,7 @@ enum LookMatchingMetrics {
     }
 
     static func cieLab(fromLinearP3 rgb: SIMD3<Double>) -> SIMD3<Double> {
-        ColorMath.cieLab(fromXYZ: simd_max(xyzFromLinearP3 * rgb, .zero), white: d65WhitePoint)
+        ColorMath.cieLab(fromXYZ: simd_max(ColorMath.xyzFromLinearP3 * rgb, .zero), white: d65WhitePoint)
     }
 
     /// ITU-R BT.2124 Annex 1 ITP (steps 1–4) from absolute CIE XYZ in cd/m².
@@ -70,12 +65,12 @@ enum LookMatchingMetrics {
 
     /// ITU-R BT.2124 ITP from linear Display P3, with linear 1.0 at the SDR reference white.
     static func itp(fromLinearP3 rgb: SIMD3<Double>) -> SIMD3<Double> {
-        itp(fromXYZ: xyzFromLinearP3 * rgb * sdrWhiteLuminance)
+        itp(fromXYZ: ColorMath.xyzFromLinearP3 * rgb * sdrWhiteLuminance)
     }
 
     /// Relative luminance Y (CIE XYZ D65) from linear Display P3.
     static func relativeLuminance(fromLinearP3 rgb: SIMD3<Double>) -> Double {
-        (xyzFromLinearP3 * simd_max(rgb, .zero)).y
+        (ColorMath.xyzFromLinearP3 * simd_max(rgb, .zero)).y
     }
 
     // MARK: - Paired perceptual differences
