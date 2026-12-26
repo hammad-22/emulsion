@@ -55,12 +55,19 @@ struct SensorCSSTests {
         #expect(relativeError(scaled, [reference.red, reference.green, reference.blue]) < 1e-9)
     }
 
-    @Test("ColorMatrix tags from another camera are rejected, not fitted")
-    func gratingRejectsForeignMatrices() throws {
+    /// Both cases pass every other guard, so this is the only test of `maximumMatrixMisfit`.
+    @Test("Clearly wrong ColorMatrix entries are rejected, slightly wrong ones are not", arguments: [(0.001, true), (0.03, false)])
+    func gratingChecksMatrixMisfit(entryError: Double, isAccepted: Bool) throws {
         let truth = SensorCSSEstimator.syntheticUnevenCamera()
         let observed = capture(truth, efficiency: SensorCSSValidation.gratingEfficiencies(grid: .standard)[0])
-        let foreign = try matrices(of: SensorCSSEstimator.syntheticCamera(redCenter: 640, greenCenter: 560, blueCenter: 430))
-        #expect(SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, matrices: foreign) == nil)
+        let disturbed = try matrices(of: truth).enumerated().map { k, tag in
+            let largest = tag.matrixEntries.map(abs).max() ?? 0
+            var matrix = tag.colorMatrix
+            for i in 0..<9 { matrix[i % 3, i / 3] += (i + k).isMultiple(of: 2) ? entryError * largest : -entryError * largest }
+            return SensorCSSEstimator.MatrixObservation(illuminantKelvin: tag.illuminantKelvin, colorMatrix: matrix)
+        }
+        let profile = SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, matrices: disturbed)
+        #expect((profile != nil) == isAccepted)
         #expect(SensorCSSEstimator.estimateFromGrating(lampSPD: lamp, observed: observed, matrices: []) == nil)
     }
 
@@ -94,9 +101,12 @@ struct SensorCSSTests {
             MeasuredCamera(maker: "Maker \(i % 2)", curves: curves)
         }
         let validation = try SensorCSSValidation(cameras: cameras)
-        #expect(validation.gratingClean.errors.count + validation.gratingClean.rejected == cameras.count * 4)
-        #expect(validation.matrixOnly.errors.count + validation.matrixOnly.rejected == cameras.count)
-        #expect(validation.gratingClean.median < 0.03)
+        #expect(validation.matrixOnly.attempts == cameras.count)
+        #expect(validation.foreignTags.attempts == cameras.count * cameras.count / 2)
+        let medians = Dictionary(uniqueKeysWithValues: validation.grating.map { ($0.setup.name, $0.score.median) })
+        let ideal = try #require(medians["ideal"])
+        #expect(ideal < 0.03)
+        for fault in ["wavelengths off by 2 nm", "10 nm slit blur"] { #expect(try #require(medians[fault]) > ideal) }
         #expect(validation.markdown().contains("6 measured cameras"))
         #expect(throws: FitError.self) { try SensorCSSValidation(cameras: Array(cameras.prefix(1))) }
     }

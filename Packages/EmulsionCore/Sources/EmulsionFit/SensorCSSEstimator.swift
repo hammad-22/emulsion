@@ -20,8 +20,9 @@ enum SensorCSSEstimator {
     static let efficiencySmoothness = 1e-3
     /// Weight on the squared second difference of a measured curve: calms noise where the lamp is dim.
     static let spectrumSmoothness = 1e-3
-    /// Largest share of the `ColorMatrix` signal a grating estimate may leave unexplained. In simulation good matrices stay
-    /// under 2.4% (one matrix alone: 3.1%), while entries off by 2% of the largest one give 4% and curves that are 12% wrong.
+    /// Largest share of the `ColorMatrix` signal a grating estimate may leave unexplained: a coarse check, chosen in
+    /// simulation. It catches tags that are clearly wrong, but about a quarter of tags from another maker's camera pass, and
+    /// a wrong wavelength scale or a blurred slit doesn't show in it (`emulsion-fit sensor --cameras`).
     static let maximumMatrixMisfit = 0.025
     /// Weight pulling a `ColorMatrix` estimate toward the mean camera's shape.
     static let defaultMatrixRegularization = 1e-2
@@ -50,6 +51,7 @@ enum SensorCSSEstimator {
     struct MatrixObservation: Sendable {
         let illuminantKelvin: Double
         /// DNG `ColorMatrix`: CIE XYZ under this illuminant (not adapted to D50) → camera native RGB, at any overall scale.
+        /// From a real file, apply `CameraCalibration` and `AnalogBalance` first: they change the channel gains.
         let colorMatrix: simd_double3x3
 
         /// Row by row.
@@ -67,8 +69,9 @@ enum SensorCSSEstimator {
     /// unequal channel gains, so 1/η is solved from what the camera's `ColorMatrix` tags say about the same curves:
     /// linear in the weights of 1/η (constant term fixed at 1) and in each matrix's unknown scale.
     ///
-    /// Nil when the matrices and the capture disagree by more than `maximumMatrixMisfit`. Subtract the black level from
-    /// `observed` first.
+    /// Nil when the matrices and the capture disagree by more than `maximumMatrixMisfit`; passing is no proof that they
+    /// belong together. Subtract the black level from `observed` first. In simulation, a wavelength scale 1 nm off or a slit
+    /// blurring 10 nm costs more accuracy than 1% noise.
     static func estimateFromGrating(
         lampSPD: [Double],
         observed: [[Double]],
