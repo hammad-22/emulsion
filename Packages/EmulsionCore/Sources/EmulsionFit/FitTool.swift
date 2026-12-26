@@ -74,6 +74,8 @@ public enum FitTool {
             return (try slide(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .upsample(let out):
             return (try upsample(out: out), true)
+        case .sensor(let out, let showHelp):
+            return try sensor(out: out, showHelp: showHelp)
         }
     }
 
@@ -281,6 +283,90 @@ public enum FitTool {
         try write(Data(summary.utf8), to: out.appending(path: "upsampling-comparison.md"))
         return summary + timingMarkdown
             + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
+    }
+
+    private static func sensor(out: URL?, showHelp: Bool) throws -> (String, Bool) {
+        if showHelp {
+            let help = """
+                Usage:
+                  emulsion-fit sensor [--out <dir>] [--help]
+
+                Checks the camera spectral sensitivity (CSS) solvers on a synthetic camera (MOV-207). It does not read
+                real captures or DNG files yet.
+                  1. Diffraction grating: camera curves and grating efficiency, solved together.
+                  2. DNG ColorMatrix1/2 fallback, over the same synthetic camera basis.
+
+                When --out <dir> is provided, writes deterministic sensor-css-profile.json and sensor-css-summary.md.
+
+                """
+            return (help, true)
+        }
+        let grid = SpectralGrid.standard
+        guard
+            let basis = SensorCSSEstimator.buildBasis(
+                grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid))
+        else {
+            throw FitError.solverFailed("Failed to build synthetic camera CSS basis.")
+        }
+        let truth = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
+        let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
+        let eta = grid.normalizedCoordinates.map { u in 0.85 + 0.15 * cos(Double.pi * u) + 0.08 * sin(2 * Double.pi * u) }
+        let observed = truth.map { ch in zip(zip(lamp, eta), ch).map { $0.0.0 * $0.0.1 * $0.1 } }
+        guard
+            let estimated = SensorCSSEstimator.estimateFromGrating(
+                lampSPD: lamp, observed: observed, basis: basis, cameraModel: "synthetic-bayer-camera"
+            )
+        else {
+            throw FitError.solverFailed("Grating CSS solver failed to converge.")
+        }
+        let gratingRE = SensorCSSEstimator.relativeSpectralError(
+            estimated: [estimated.red, estimated.green, estimated.blue], truth: truth)
+
+        let matrixObs = [PlanckianIlluminant.cieAKelvin, PlanckianIlluminant.daylightCCT].compactMap { kelvin in
+            SensorCSSEstimator.simulateDNGColorMatrix(camera: truth, grid: grid, illuminantKelvin: kelvin)
+                .map { SensorCSSEstimator.MatrixObservation(illuminantKelvin: kelvin, colorMatrix: $0) }
+        }
+        guard
+            let matrixEstimated = SensorCSSEstimator.estimateFromColorMatrices(
+                observations: matrixObs, basis: basis, cameraModel: "synthetic-bayer-camera"
+            )
+        else {
+            throw FitError.solverFailed("DNG ColorMatrix fallback CSS solver failed to converge.")
+        }
+        let matrixRE = SensorCSSEstimator.relativeSpectralError(
+            estimated: [matrixEstimated.red, matrixEstimated.green, matrixEstimated.blue], truth: truth)
+
+        let averageRE = SensorCSSEstimator.averageShapeError(basis: basis, truth: truth)
+        let passed = max(gratingRE, matrixRE) < averageRE
+
+        let profile = SensorCSSProfile(
+            cameraModel: estimated.cameraModel,
+            method: estimated.method,
+            wavelengthsNanometers: estimated.wavelengthsNanometers,
+            red: estimated.red,
+            green: estimated.green,
+            blue: estimated.blue,
+            relativeSpectralError: gratingRE,
+            channelRMSResiduals: estimated.channelRMSResiduals,
+            inputSHA256: estimated.inputSHA256,
+            provenance: estimated.provenance
+        )
+        let summary = String(
+            format:
+                "# Sensor CSS Self-Check (MOV-207)\n\nOne fixed synthetic camera: these errors say nothing about other cameras or a real sensor.\n\n"
+                + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
+                + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n"
+                + "- Average camera's shapes with ideal channel gains: %.4f (%.2f%%)\n"
+                + "- Result: %@ (both solvers must beat the average camera's shapes)\n",
+            profile.method.rawValue, gratingRE, gratingRE * 100, profile.inputSHA256,
+            matrixEstimated.method.rawValue, matrixRE, matrixRE * 100,
+            averageRE, averageRE * 100, passed ? "pass" : "FAIL"
+        )
+        guard let out else { return (summary, passed) }
+        try createDirectory(out)
+        try write(profile.reportJSON(), to: out.appending(path: "sensor-css-profile.json"))
+        try write(Data(summary.utf8), to: out.appending(path: "sensor-css-summary.md"))
+        return (summary + "\nWrote sensor-css-profile.json and sensor-css-summary.md to \(out.path)\n", passed)
     }
 
     private static func createDirectory(_ url: URL) throws(NegativeFitError) {

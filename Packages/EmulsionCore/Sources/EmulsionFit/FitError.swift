@@ -13,6 +13,7 @@ enum FitError: LocalizedError, Equatable {
     case emptyCurve(file: String, column: String)
     case checksumMismatch(file: String, expected: String, found: String)
     case invalidTable(file: String, reason: String)
+    case solverFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -45,6 +46,8 @@ enum FitError: LocalizedError, Equatable {
             return "\(file): this is not the file its manifest describes: SHA-256 \(found), manifest pins \(expected)."
         case .invalidTable(let file, let reason):
             return "\(file): \(reason)"
+        case .solverFailed(let reason):
+            return reason
         }
     }
 }
