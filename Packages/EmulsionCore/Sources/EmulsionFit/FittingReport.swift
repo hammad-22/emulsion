@@ -1,5 +1,6 @@
 import EmulsionCore
 import Foundation
+import simd
 
 /// The publishable report on one fitted stock (MOV-110), committed beside its stock file: parameters, residual statistics,
 /// gray-scale checks and source documents. It never holds a traced sample; `NegativeFitReport` does and stays local.
@@ -23,6 +24,23 @@ struct FittingReport: Codable, Sendable, Equatable {
     let layers: [Layer]
     let printingDensity: PrintingDensityConversion
     let grayScale: GrayScale
+    let notFitted: NotFitted
+
+    /// The rest of what decides the stock's colors: set by hand, except the print gammas, which follow from the fit. Recorded
+    /// so the gate notices a change the gray scale can't show.
+    struct NotFitted: Codable, Sendable, Equatable {
+        /// Rows: red-, green-, blue-sensitive layer.
+        let sensitivity: [[Double]]
+        let print: FilmStock.Print
+        let rendering: FilmStock.Rendering
+
+        init(_ stock: FilmStock) {
+            let rows = stock.negative.sensitivity.transpose
+            sensitivity = (0..<3).map { [rows[$0].x, rows[$0].y, rows[$0].z] }
+            print = stock.print
+            rendering = stock.rendering
+        }
+    }
 
     /// One layer of the engine's toe-and-shoulder curve.
     struct Layer: Codable, Sendable, Equatable {
@@ -64,6 +82,7 @@ struct FittingReport: Codable, Sendable, Equatable {
         }
         printingDensity = report.printingDensity
         grayScale = try GrayScale(FilmModel(stock: fitted))
+        notFitted = NotFitted(fitted)
     }
 
     /// The report committed for `stock` under `directory`; nil when there is none.

@@ -20,7 +20,7 @@ enum FittingReportSummary {
         lines += report.checks.map { "| \($0.name) | \($0.result) | \($0.requirement) | \($0.passed ? "pass" : "**FAIL**") |" }
         lines += [
             "",
-            "Three numbers are red / green / blue layers, except the last check: dye amount / printing density / print.",
+            "Three numbers are red / green / blue, except the last check: dye amount / printing density / print.",
             "",
             "## Fitted curves",
             "",
@@ -87,7 +87,9 @@ enum FittingReportSummary {
         lines += report.standards.map { "- \($0.standard) (\($0.edition)), \($0.table)" }
         lines += [
             "",
-            "Not fitted, so not covered here: layer sensitivities, the print's dyes and curve shape, and the overall contrast.",
+            "Not fitted, so not judged here: layer sensitivities, the print's dyes and curve shape, the overall contrast and the "
+                + "rendering choices. The JSON report records them, so changing one calls for a new report. The light the film is "
+                + "balanced for is set in the shipped stock and is not recorded.",
         ]
         return lines.joined(separator: "\n") + "\n"
     }

@@ -133,6 +133,31 @@ struct FittingReportTests {
         #expect(FittingReportSummary.text(report).contains("**FAILS**"))
     }
 
+    /// These change colors and leave the gray scale alone.
+    @Test func aColorChangeSinceTheReportIsRefused() throws {
+        let shipped = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        var stocks = [shipped, shipped, shipped]
+        stocks[0].negative.sensitivity = simd_double3x3(rows: [SIMD3(1.5, -0.3, -0.2), SIMD3(0, 1, 0), SIMD3(0, 0, 1)])
+        stocks[1].rendering.halationGreenShare = 0.03
+        stocks[2].print.minimumDensity = 0.1
+        for stock in stocks {
+            let problems = try StockLibraryGate.problems(stock, report: Self.committed(Self.daylight))
+            #expect(problems == ["its sensitivities, print or rendering aren't the reported ones."])
+        }
+    }
+
+    @Test(arguments: [("neutralScale", "maxAbs"), ("lattice", "rms")])
+    func aPoorPrintingDensityFitIsRefused(_ set: String, _ statistic: String) throws {
+        let report = try Self.edited { json in
+            var conversion = try #require(json["printingDensity"] as? [String: Any])
+            var residuals = try #require(conversion[set] as? [String: Any])
+            residuals[statistic] = [0.001, 0.031, 0.001]
+            conversion[set] = residuals
+            json["printingDensity"] = conversion
+        }
+        #expect(report.checks.filter { !$0.passed }.map { $0.name.prefix(16) } == ["Printing-density"])
+    }
+
     @Test func anUnsettledOrBoundedOrEmptyFitIsRefused() throws {
         #expect(try !Self.editedGreen { $0["converged"] = false }.passes)
         #expect(try !Self.editedGreen { $0["parametersOnBounds"] = ["toeWidth"] }.passes)
@@ -157,7 +182,7 @@ struct FittingReportTests {
         var stock = try FilmStock.bundled(named: FitTool.defaultBaseStock)
         stock.print.gamma.x *= 1.05
         let problems = try StockLibraryGate.problems(stock, report: Self.committed(Self.daylight))
-        #expect(problems == ["its gray scale isn't the reported one: the print or rendering changed since the report."])
+        #expect(problems == ["its sensitivities, print or rendering aren't the reported ones.", "its gray scale isn't the reported one."])
         #expect(try GrayScale(FilmModel(stock: stock)).largestSpread >= FittingReport.maximumGraySpread)
     }
 }

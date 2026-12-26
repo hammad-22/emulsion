@@ -12,11 +12,12 @@ Written by emulsion-fit 0.1.0, fit dated 2026-11-12. Do not edit by hand.
 | Fit settled | all layers | all layers | pass |
 | Parameters on a search limit | none | none | pass |
 | Fit error, Status M RMS (D) | 0.0021 / 0.0029 / 0.0045 | at most 0.03 per layer | pass |
+| Printing-density error (D), grays largest; colors RMS | 0.0042 / 0.0057 / 0.0022; 0.0057 / 0.0221 / 0.0119 | at most 0.03 per channel | pass |
 | Mid-gray prints neutral at its target | off by 1e-16 | within 1e-06 | pass |
 | Grays stay gray, largest R/G/B spread | 0.0015 at +2.0 stops | under 0.004, -6 to +5 stops | pass |
 | More light: more dye, more printing density, brighter print | smallest rises 2.9e-04 / 2.9e-04 / 1.9e-06 | all above 0 every 0.1 stop, -8 to +8 stops | pass |
 
-Three numbers are red / green / blue layers, except the last check: dye amount / printing density / print.
+Three numbers are red / green / blue, except the last check: dye amount / printing density / print.
 
 ## Fitted curves
 
@@ -65,4 +66,4 @@ PD = P·c + b: dye amounts to the density the print stock sees.
 - SMPTE ST 2065-2 (2020), Element a, APD spectral responsivities at 2 nm
 - SMPTE RP 180 (1999 (archived 2006)), Table 1, printing density responsivities at 10 nm, peak-normalized
 
-Not fitted, so not covered here: layer sensitivities, the print's dyes and curve shape, and the overall contrast.
+Not fitted, so not judged here: layer sensitivities, the print's dyes and curve shape, the overall contrast and the rendering choices. The JSON report records them, so changing one calls for a new report. The light the film is balanced for is set in the shipped stock and is not recorded.
