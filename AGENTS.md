@@ -42,7 +42,7 @@ sh Tools/build-kernels.sh                                    # after any .metal 
 Tools/review-renders.sh [base-ref]                           # full-resolution before/after of the local CC0 samples for look reviews
 (cd Packages/EmulsionCore && swift run emulsion-fit dyes --stock <id> --out <dir>)  # dye set + printing density (MOV-88; local standards tables, `--standards`)
 (cd Packages/EmulsionCore && swift run emulsion-fit negative --stock kodak-vision3-250d-5207 --out /tmp/fit)  # fit a stock (needs the standards tables, as `dyes`); also `list`, `check`, `upsample`
-(cd Packages/EmulsionCore && swift run emulsion-fit sensor)  # self-check of the camera sensitivity solvers on one synthetic camera (MOV-207)
+(cd Packages/EmulsionCore && swift run emulsion-fit sensor)  # self-check of the camera sensitivity solvers (MOV-207); `--cameras <dir>` scores them on local measured cameras, never commit those
 (cd Packages/EmulsionCore && swift run emulsion-fit paper --stock <paper id> --out <dir>)  # photo paper: reflection inversion, single-pass dye curves (docs/CONSTANTS.md, "PaperPrintReport")
 (cd Packages/EmulsionCore && swift run emulsion-fit slide --stock <slide id> --out <dir>)  # slide film: Status A to dye amounts, falling dye curves (docs/CONSTANTS.md, "SlideFilmReport")
 (cd Packages/EmulsionCore && swift run -c release emulsion-measure --reference <dir> --render <dir> --out <dir>)  # grain, halation and color gap, scans vs renders (docs/MEASURING.md); keep scans and reports outside the repo

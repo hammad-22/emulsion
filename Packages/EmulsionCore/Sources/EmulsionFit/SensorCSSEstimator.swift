@@ -4,24 +4,26 @@ import simd
 
 /// Camera spectral sensitivity (CSS) estimator (MOV-207), written from the papers' descriptions with no third-party code or data.
 ///
-/// 1. Diffraction grating: the setup of Makabe et al. (2025, arXiv:2508.00330), solved here as one
-///    regularized linear system.
+/// 1. Diffraction grating: the setup of Makabe et al. (2025, arXiv:2508.00330), with the grating's efficiency solved from
+///    the camera's DNG `ColorMatrix` tags instead of a camera subspace.
 /// 2. DNG `ColorMatrix` fallback: the idea of Solomatov & Akkaynak (2023, arXiv:2304.11549), solved by ridge regression
 ///    in a camera subspace rather than their autoencoder.
 ///
-/// Both have only been checked on synthetic cameras. Absolute exposure is unobservable, so each solver fits the scale of
-/// the mean camera freely and only penalizes departures from its shape.
+/// Both have only been checked on simulated captures. Absolute exposure is unobservable, so curves are relative.
 enum SensorCSSEstimator {
     /// Default number of centered camera subspace components retained by modified Gram–Schmidt.
     static let defaultMaxBasisComponents = 5
     /// Cosine terms in the grating's inverse efficiency 1/η(λ); Makabe et al. (2025) use 7 terms for η.
-    static let defaultEfficiencyBasisCount = 7
-    // The three weights below come from a sweep over synthetic cameras near and far from the ensemble average, with
-    // flat, tilted and blazed gratings and 1% noise; they are not tuned on any real camera.
-    /// Weight pulling a grating estimate toward the mean camera's shape.
-    static let defaultGratingRegularization = 1e-2
-    /// Weight on the squared slope of 1/η (k² for the k-th cosine), so it can't absorb real camera differences.
+    static let efficiencyTermCount = 7
+    /// Weight on the squared slope of 1/η (k² for the k-th cosine). This and `spectrumSmoothness` come from a sweep over
+    /// simulated captures with flat, tilted, blazed and random gratings and up to 3% noise.
     static let efficiencySmoothness = 1e-3
+    /// Weight on the squared second difference of a measured curve: calms noise where the lamp is dim.
+    static let spectrumSmoothness = 1e-3
+    /// Largest share of the `ColorMatrix` signal a grating estimate may leave unexplained: a coarse check, chosen in
+    /// simulation. It catches tags that are clearly wrong, but about a quarter of tags from another maker's camera pass, and
+    /// a wrong wavelength scale or a blurred slit doesn't show in it (`emulsion-fit sensor --cameras`).
+    static let maximumMatrixMisfit = 0.025
     /// Weight pulling a `ColorMatrix` estimate toward the mean camera's shape.
     static let defaultMatrixRegularization = 1e-2
     /// A channel whose curve peaks below this share of the strongest one is treated as dead: noise, not a sensor response.
@@ -49,75 +51,148 @@ enum SensorCSSEstimator {
     struct MatrixObservation: Sendable {
         let illuminantKelvin: Double
         /// DNG `ColorMatrix`: CIE XYZ under this illuminant (not adapted to D50) → camera native RGB, at any overall scale.
+        /// From a real file, apply `CameraCalibration` and `AnalogBalance` first: they change the channel gains.
         let colorMatrix: simd_double3x3
+
+        /// Row by row.
+        var matrixEntries: [Double] { (0..<3).flatMap { r in (0..<3).map { c in colorMatrix[c, r] } } }
+        var values: [Double] { [illuminantKelvin] + matrixEntries }
+        var isValid: Bool { illuminantKelvin > 0 && values.allSatisfy(\.isFinite) }
     }
 
     // MARK: - Diffraction grating
 
-    /// Estimates camera CSS and the grating's unknown smooth efficiency η(λ) from dispersed Bayer RAW spectra,
-    /// `observed[c][λ] ≈ lampSPD[λ] · η[λ] · S_c[λ]`.
+    /// Estimates camera CSS from dispersed Bayer RAW spectra, `observed[c][λ] ≈ lampSPD[λ] · η[λ] · S_c[λ]`, where the
+    /// grating's smooth efficiency η is unknown.
     ///
-    /// Dividing by η makes this linear in the curves and in 1/η together: `lampSPD · S_c - observed[c] · (1/η) ≈ 0`, with
-    /// the constant term of 1/η fixed at 1. Channels barely overlap, so a smooth η is hard to tell from unequal channel
-    /// gains; small residuals alone do not prove the curves are right. The curve shapes improve on the average camera's, but the
-    /// relative gains are often off: with ideal gains, the average shapes score better on more than half of random
-    /// synthetic cameras. Subtract the black level from `observed` first.
+    /// Dividing by the lamp gives every curve's shape up to 1/η, which all channels share. A capture alone can't tell η from
+    /// unequal channel gains, so 1/η is solved from what the camera's `ColorMatrix` tags say about the same curves:
+    /// linear in the weights of 1/η (constant term fixed at 1) and in each matrix's unknown scale.
+    ///
+    /// Nil when the matrices and the capture disagree by more than `maximumMatrixMisfit`; passing is no proof that they
+    /// belong together. Subtract the black level from `observed` first. In simulation, a wavelength scale 1 nm off or a slit
+    /// blurring 10 nm costs more accuracy than 1% noise.
     static func estimateFromGrating(
         lampSPD: [Double],
         observed: [[Double]],
-        basis: Basis,
-        efficiencyBasisCount: Int = defaultEfficiencyBasisCount,
-        regularization: Double = defaultGratingRegularization,
+        matrices: [MatrixObservation],
+        grid: SpectralGrid = .standard,
         cameraModel: String = "unknown",
-        provenance: String = "Diffraction-grating joint linear solver"
+        provenance: String = "Diffraction grating, efficiency from DNG ColorMatrix"
     ) -> SensorCSSProfile? {
-        let grid = basis.grid
-        let n = grid.count
-        guard basis.isValid,
-            efficiencyBasisCount >= 1,
-            regularization >= 0, regularization.isFinite,
-            lampSPD.count == n, lampSPD.allSatisfy(\.isFinite),
-            observed.count == 3,
-            observed.allSatisfy({ $0.count == n && $0.allSatisfy(\.isFinite) })
+        guard lampSPD.count == grid.count, lampSPD.allSatisfy({ $0 >= 0 && $0.isFinite }),
+            let lampPeak = lampSPD.max(), lampPeak > 0,
+            observed.count == 3, observed.allSatisfy({ $0.count == grid.count && $0.allSatisfy(\.isFinite) }),
+            let observedPeak = observed.joined().max(), observedPeak > 0,
+            !matrices.isEmpty, matrices.allSatisfy(\.isValid)
         else { return nil }
 
-        guard let lampPeak = lampSPD.max(), lampPeak > 0,
-            let obsPeak = observed.flatMap({ $0 }).max(), obsPeak > 0
-        else { return nil }
-
-        let lampNorm = lampSPD.map { $0 / lampPeak }
-        let obsNorm = observed.map { ch in ch.map { $0 / obsPeak } }
-        let inverseEfficiency = cosineBasis(grid: grid, count: efficiencyBasisCount)
-        let varyingColumns = inverseEfficiency.dropFirst().map { term in
-            obsNorm.flatMap { channel in zip(channel, term).map { -$0 * $1 } }
+        let lamp = lampSPD.map { $0 / lampPeak }
+        var dispersed: [[Double]] = []
+        for channel in observed {
+            guard let curve = smoothQuotient(channel.map { $0 / observedPeak }, by: lamp) else { return nil }
+            dispersed.append(curve.map { max(0, $0) })
         }
+        guard let dispersedPeak = dispersed.joined().max(), dispersedPeak > 0 else { return nil }
+        dispersed = dispersed.map { channel in channel.map { $0 / dispersedPeak } }
+
+        let inverseEfficiency = cosineBasis(grid: grid, count: efficiencyTermCount)
+        // One row per matrix, channel and XYZ axis: Σ weight_k · responses[k] = scale_m · targets[m].
+        var responses = [[Double]](repeating: [], count: efficiencyTermCount)
+        var targets = [[Double]](repeating: [], count: matrices.count)
+        for (m, observation) in matrices.enumerated() {
+            guard let samples = MatrixSamples(observation: observation, grid: grid) else { return nil }
+            for (c, curve) in dispersed.enumerated() {
+                for (k, term) in inverseEfficiency.enumerated() {
+                    responses[k] += samples.explainable(by: zip(curve, term).map { $0 * $1 })
+                }
+                for other in matrices.indices {
+                    targets[other] += other == m ? samples.target(channel: c) : [0, 0, 0]
+                }
+            }
+        }
+        let varying = responses.dropFirst()
         guard
-            let fit = solveJointly(
-                basis: basis, response: { curve in zip(lampNorm, curve).map { $0 * $1 } }, sharedColumns: varyingColumns,
-                sharedPenalties: varyingColumns.indices.map { efficiencySmoothness * pow(Double($0 + 1), 2) },
-                rhs: obsNorm.flatMap { $0 }, regularization: regularization)
+            let solution = solveRidge(
+                columns: Array(varying) + targets.map { $0.map(-) }, rhs: responses[0].map(-),
+                penalties: varying.indices.map { efficiencySmoothness * pow(Double($0), 2) } + targets.map { _ in 0 })
         else { return nil }
+        let weights = [1] + solution.prefix(varying.count)
+        let scales = Array(solution.suffix(matrices.count))
+        let correction = combination(of: inverseEfficiency, weights: weights)
+        guard correction.allSatisfy({ $0 > 0 }), scales.allSatisfy({ $0 > 0 }) else { return nil }
 
-        let correction = combination(of: inverseEfficiency, weights: [1] + fit.sharedWeights)
-        guard correction.allSatisfy({ $0 > 0 }) else { return nil }
-        guard let peak = fit.curves.flatMap({ $0 }).max(), peak > 0, peak.isFinite else { return nil }
-        let normalizedCSS = fit.curves.map { ch in ch.map { $0 / peak } }
-        let residuals = (0..<3).map { c in
-            (0..<n).map { i in obsNorm[c][i] - lampNorm[i] * fit.curves[c][i] / correction[i] }.rms
+        let expected = combination(of: targets, weights: scales)
+        let misfit = zip(combination(of: responses, weights: weights), expected).map { $0 - $1 }
+        guard misfit.rms <= maximumMatrixMisfit * expected.rms else { return nil }
+        let channelMisfits = (0..<3).map { c in
+            misfit.indices.filter { ($0 / 3) % 3 == c }.map { misfit[$0] }.rms / expected.rms
         }
-        guard residuals.allSatisfy(\.isFinite) else { return nil }
 
+        let curves = dispersed.map { channel in zip(channel, correction).map { $0 * $1 } }
+        guard hasThreeLiveChannels(curves), let peak = curves.joined().max(), peak.isFinite else { return nil }
+        let normalized = curves.map { channel in channel.map { $0 / peak } }
         return SensorCSSProfile(
             cameraModel: cameraModel,
             method: .diffractionGrating,
             wavelengthsNanometers: grid.wavelengths,
-            red: normalizedCSS[0],
-            green: normalizedCSS[1],
-            blue: normalizedCSS[2],
-            channelRMSResiduals: residuals,
-            inputSHA256: digest(lampSPD + observed.flatMap { $0 }),
+            red: normalized[0],
+            green: normalized[1],
+            blue: normalized[2],
+            channelRMSResiduals: channelMisfits,
+            inputSHA256: digest(lampSPD + observed.flatMap { $0 } + matrices.flatMap(\.values)),
             provenance: provenance
         )
+    }
+
+    /// What one `ColorMatrix` says about a camera, in the coordinates its own least-squares fit can see: three numbers per
+    /// channel. A camera's response outside them is lost in the matrix, so comparing it there would bias the fit.
+    private struct MatrixSamples {
+        private let lightByPatch: [[Double]]
+        /// Orthonormal columns spanning the patches' XYZ, and XYZ in those coordinates: `XYZ = axes · axisXYZ`.
+        private let axes: [[Double]]
+        private let axisXYZ: [SIMD3<Double>]
+        private let rows: [SIMD3<Double>]
+
+        init?(observation: MatrixObservation, grid: SpectralGrid) {
+            let light = unitLuminanceIlluminant(grid: grid, kelvin: observation.illuminantKelvin)
+            let lightByPatch = UpsamplingComparison.syntheticReflectances(on: grid).map { patch in zip(light, patch).map { $0 * $1 } }
+            let observer = grid.wavelengths.map { AnalyticObserver.xyz(nanometers: $0) }
+            let xyz = (0..<3).map { axis in lightByPatch.map { $0.dot(observer.map { $0[axis] }) } }
+            let axes = orthonormalized(xyz, limit: 3)
+            guard axes.count == 3 else { return nil }
+            self.lightByPatch = lightByPatch
+            self.axes = axes
+            axisXYZ = axes.map { axis in SIMD3(axis.dot(xyz[0]), axis.dot(xyz[1]), axis.dot(xyz[2])) }
+            let m = observation.colorMatrix
+            let largest = observation.matrixEntries.map(abs).max() ?? 0
+            guard largest > 0 else { return nil }
+            rows = (0..<3).map { r in SIMD3(m[0, r], m[1, r], m[2, r]) / largest }
+        }
+
+        func explainable(by curve: [Double]) -> [Double] {
+            let responses = lightByPatch.map { $0.dot(curve) }
+            return axes.map { $0.dot(responses) }
+        }
+
+        func target(channel: Int) -> [Double] { axisXYZ.map { ($0 * rows[channel]).sum() } }
+    }
+
+    /// `values / divisor` as the smoothest curve that still reproduces `values`; nil when the divisor is zero almost everywhere.
+    private static func smoothQuotient(_ values: [Double], by divisor: [Double]) -> [Double]? {
+        let n = values.count
+        guard n >= 3 else { return nil }
+        var normal = [Double](repeating: 0, count: n * n)
+        for i in 0..<n { normal[i * n + i] = divisor[i] * divisor[i] }
+        let secondDifference = [1.0, -2.0, 1.0]
+        for start in 0..<(n - 2) {
+            for i in 0..<3 {
+                for j in 0..<3 {
+                    normal[(start + i) * n + start + j] += spectrumSmoothness * secondDifference[i] * secondDifference[j]
+                }
+            }
+        }
+        return NormalEquations.solve(normal, zip(values, divisor).map { $0 * $1 })
     }
 
     // MARK: - DNG ColorMatrix fallback
@@ -136,11 +211,9 @@ enum SensorCSSEstimator {
     ) -> SensorCSSProfile? {
         guard basis.isValid,
             !observations.isEmpty,
+            observations.allSatisfy(\.isValid),
             regularization >= 0, regularization.isFinite
         else { return nil }
-        for obs in observations {
-            guard obs.illuminantKelvin > 0, obs.illuminantKelvin.isFinite, isFinite(obs.colorMatrix) else { return nil }
-        }
 
         let grid = basis.grid
         let reflectances = UpsamplingComparison.syntheticReflectances(on: grid)
@@ -172,7 +245,7 @@ enum SensorCSSEstimator {
         guard
             let fit = solveJointly(
                 basis: basis, response: { curve in samples.map { curve.dot($0.weightedIlluminant) } },
-                sharedColumns: laterScaleColumns, sharedPenalties: laterScaleColumns.map { _ in 0 },
+                sharedColumns: laterScaleColumns,
                 rhs: (0..<3).flatMap { c in samples.map { $0.observation == 0 ? $0.cameraRGB[c] : 0 } },
                 regularization: regularization)
         else { return nil }
@@ -187,10 +260,6 @@ enum SensorCSSEstimator {
             residuals.allSatisfy(\.isFinite)
         else { return nil }
         let normalized = estimated.map { ch in ch.map { $0 / peak } }
-        let matrixValues = observations.flatMap { obs -> [Double] in
-            let m = obs.colorMatrix
-            return [obs.illuminantKelvin] + (0..<3).flatMap { r in (0..<3).map { c in m[c, r] } }
-        }
 
         return SensorCSSProfile(
             cameraModel: cameraModel,
@@ -200,7 +269,7 @@ enum SensorCSSEstimator {
             green: normalized[1],
             blue: normalized[2],
             channelRMSResiduals: residuals,
-            inputSHA256: digest(matrixValues),
+            inputSHA256: digest(observations.flatMap(\.values)),
             provenance: provenance
         )
     }
@@ -287,9 +356,10 @@ enum SensorCSSEstimator {
     static func simulateDNGColorMatrix(
         camera: [[Double]],
         grid: SpectralGrid = .standard,
-        illuminantKelvin: Double
+        illuminantKelvin: Double,
+        reflectances: [[Double]]? = nil
     ) -> simd_double3x3? {
-        let reflectances = UpsamplingComparison.syntheticReflectances(on: grid)
+        let reflectances = reflectances ?? UpsamplingComparison.syntheticReflectances(on: grid)
         let context = SpectralContext(grid: grid, illuminantKelvin: illuminantKelvin)
         let illuminant = unitLuminanceIlluminant(grid: grid, kelvin: illuminantKelvin)
         let xyz = reflectances.map { context.integrate(reflectance: $0) }
@@ -327,25 +397,24 @@ enum SensorCSSEstimator {
         for c in 0..<3 {
             let mean = (0..<n).map { i in cameras.reduce(0.0) { $0 + $1[c][i] } / count }
             means.append(mean)
-            var ortho: [[Double]] = []
-            if maxComponents > 0 {
-                let centered = cameras.map { cam in (0..<n).map { i in cam[c][i] - mean[i] } }
-                for v in centered {
-                    if ortho.count >= maxComponents { break }
-                    var residual = v
-                    for u in ortho {
-                        let proj = residual.dot(u)
-                        residual = zip(residual, u).map { $0 - proj * $1 }
-                    }
-                    let norm = sqrt(residual.dot(residual))
-                    if norm > orthogonalizationTolerance {
-                        ortho.append(residual.map { $0 / norm })
-                    }
-                }
-            }
-            comps.append(ortho)
+            comps.append(orthonormalized(cameras.map { cam in (0..<n).map { cam[c][$0] - mean[$0] } }, limit: maxComponents))
         }
         return Basis(grid: grid, mean: means, components: comps)
+    }
+
+    /// The first `limit` independent directions of `vectors`, by modified Gram–Schmidt.
+    private static func orthonormalized(_ vectors: [[Double]], limit: Int) -> [[Double]] {
+        var directions: [[Double]] = []
+        for vector in vectors where directions.count < limit {
+            var residual = vector
+            for direction in directions {
+                let projection = residual.dot(direction)
+                residual = zip(residual, direction).map { $0 - projection * $1 }
+            }
+            let norm = residual.norm
+            if norm > orthogonalizationTolerance { directions.append(residual.map { $0 / norm }) }
+        }
+        return directions
     }
 
     /// Planckian power × Δλ, scaled so a perfect white has Y = 1 (the scale `SpectralContext` integrates with).
@@ -365,7 +434,6 @@ enum SensorCSSEstimator {
         basis: Basis,
         response: ([Double]) -> [Double],
         sharedColumns: [[Double]],
-        sharedPenalties: [Double],
         rhs: [Double],
         regularization: Double
     ) -> (curves: [[Double]], sharedWeights: [Double])? {
@@ -382,7 +450,7 @@ enum SensorCSSEstimator {
             }
         }
         columns += sharedColumns
-        penalties += sharedPenalties
+        penalties += sharedColumns.map { _ in 0 }
         guard let solution = solveRidge(columns: columns, rhs: rhs, penalties: penalties) else { return nil }
 
         var remaining = solution[...]
@@ -394,10 +462,14 @@ enum SensorCSSEstimator {
             guard weights[0] > 0 else { return nil }
             estimated.append(curve)
         }
-        let peaks = estimated.map { $0.max() ?? 0 }
-        guard let strongest = peaks.max(), strongest > 0, peaks.allSatisfy({ $0 >= minimumChannelPeak * strongest })
-        else { return nil }
+        guard hasThreeLiveChannels(estimated) else { return nil }
         return (estimated, Array(remaining))
+    }
+
+    private static func hasThreeLiveChannels(_ curves: [[Double]]) -> Bool {
+        let peaks = curves.map { $0.max() ?? 0 }
+        guard let strongest = peaks.max(), strongest > 0 else { return false }
+        return peaks.allSatisfy { $0 >= minimumChannelPeak * strongest }
     }
 
     /// Ridge-regularized normal equations `(AᵀA + diag(penalties)) x = Aᵀb`.
@@ -419,13 +491,6 @@ enum SensorCSSEstimator {
     /// `cos(kπx)` for x from 0 to 1 across the grid. Unlike a full Fourier series, it doesn't force both ends to match.
     private static func cosineBasis(grid: SpectralGrid, count: Int) -> [[Double]] {
         (0..<count).map { k in grid.normalizedCoordinates.map { cos(Double(k) * .pi * ($0 + 1) / 2) } }
-    }
-
-    private static func isFinite(_ matrix: simd_double3x3) -> Bool {
-        for c in 0..<3 {
-            for r in 0..<3 where !matrix[c, r].isFinite { return false }
-        }
-        return true
     }
 
     private static func digest(_ values: [Double]) -> String {

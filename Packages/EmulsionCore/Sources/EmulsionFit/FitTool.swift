@@ -74,8 +74,8 @@ public enum FitTool {
             return (try slide(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .upsample(let out):
             return (try upsample(out: out), true)
-        case .sensor(let out, let showHelp):
-            return try sensor(out: out, showHelp: showHelp)
+        case .sensor(let out, let cameras, let showHelp):
+            return try sensor(out: out, cameras: cameras, showHelp: showHelp)
         }
     }
 
@@ -285,16 +285,23 @@ public enum FitTool {
             + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
     }
 
-    private static func sensor(out: URL?, showHelp: Bool) throws -> (String, Bool) {
+    /// The goal set for the grating on simulated captures (MOV-207).
+    private static let maximumGratingSelfCheckError = 0.03
+
+    private static func sensor(out: URL?, cameras: URL?, showHelp: Bool) throws -> (String, Bool) {
         if showHelp {
             let help = """
                 Usage:
-                  emulsion-fit sensor [--out <dir>] [--help]
+                  emulsion-fit sensor [--out <dir>] [--cameras <dir>] [--help]
 
                 Checks the camera spectral sensitivity (CSS) solvers on a synthetic camera (MOV-207). It does not read
                 real captures or DNG files yet.
-                  1. Diffraction grating: camera curves and grating efficiency, solved together.
-                  2. DNG ColorMatrix1/2 fallback, over the same synthetic camera basis.
+                  1. Diffraction grating plus DNG ColorMatrix1/2, which fix the grating's unknown efficiency.
+                  2. DNG ColorMatrix1/2 alone, over a synthetic camera basis.
+
+                --cameras <dir> also scores both on simulated captures of measured cameras: a local folder of JSON files in
+                the layout of AcademySoftwareFoundation/rawtoaces-data, each declaring Apache-2.0. Only error figures are
+                printed. Keep the files and their values out of the repository.
 
                 When --out <dir> is provided, writes deterministic sensor-css-profile.json and sensor-css-summary.md.
 
@@ -312,20 +319,20 @@ public enum FitTool {
         let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
         let eta = grid.normalizedCoordinates.map { u in 0.85 + 0.15 * cos(Double.pi * u) + 0.08 * sin(2 * Double.pi * u) }
         let observed = truth.map { ch in zip(zip(lamp, eta), ch).map { $0.0.0 * $0.0.1 * $0.1 } }
-        guard
-            let estimated = SensorCSSEstimator.estimateFromGrating(
-                lampSPD: lamp, observed: observed, basis: basis, cameraModel: "synthetic-bayer-camera"
-            )
-        else {
-            throw FitError.solverFailed("Grating CSS solver failed to converge.")
-        }
-        let gratingRE = SensorCSSEstimator.relativeSpectralError(
-            estimated: [estimated.red, estimated.green, estimated.blue], truth: truth)
-
         let matrixObs = [PlanckianIlluminant.cieAKelvin, PlanckianIlluminant.daylightCCT].compactMap { kelvin in
             SensorCSSEstimator.simulateDNGColorMatrix(camera: truth, grid: grid, illuminantKelvin: kelvin)
                 .map { SensorCSSEstimator.MatrixObservation(illuminantKelvin: kelvin, colorMatrix: $0) }
         }
+        guard
+            let estimated = SensorCSSEstimator.estimateFromGrating(
+                lampSPD: lamp, observed: observed, matrices: matrixObs, grid: grid, cameraModel: "synthetic-bayer-camera"
+            )
+        else {
+            throw FitError.solverFailed("Grating CSS solver found no solution that agrees with the ColorMatrix tags.")
+        }
+        let gratingRE = SensorCSSEstimator.relativeSpectralError(
+            estimated: [estimated.red, estimated.green, estimated.blue], truth: truth)
+
         guard
             let matrixEstimated = SensorCSSEstimator.estimateFromColorMatrices(
                 observations: matrixObs, basis: basis, cameraModel: "synthetic-bayer-camera"
@@ -337,7 +344,7 @@ public enum FitTool {
             estimated: [matrixEstimated.red, matrixEstimated.green, matrixEstimated.blue], truth: truth)
 
         let averageRE = SensorCSSEstimator.averageShapeError(basis: basis, truth: truth)
-        let passed = max(gratingRE, matrixRE) < averageRE
+        let passed = gratingRE < maximumGratingSelfCheckError && matrixRE < averageRE
 
         let profile = SensorCSSProfile(
             cameraModel: estimated.cameraModel,
@@ -351,17 +358,20 @@ public enum FitTool {
             inputSHA256: estimated.inputSHA256,
             provenance: estimated.provenance
         )
-        let summary = String(
+        var summary = String(
             format:
                 "# Sensor CSS Self-Check (MOV-207)\n\nOne fixed synthetic camera: these errors say nothing about other cameras or a real sensor.\n\n"
                 + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
                 + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n"
                 + "- Average camera's shapes with ideal channel gains: %.4f (%.2f%%)\n"
-                + "- Result: %@ (both solvers must beat the average camera's shapes)\n",
+                + "- Result: %@ (grating under %.0f%%, fallback better than the average camera's shapes)\n",
             profile.method.rawValue, gratingRE, gratingRE * 100, profile.inputSHA256,
             matrixEstimated.method.rawValue, matrixRE, matrixRE * 100,
-            averageRE, averageRE * 100, passed ? "pass" : "FAIL"
+            averageRE, averageRE * 100, passed ? "pass" : "FAIL", maximumGratingSelfCheckError * 100
         )
+        if let cameras {
+            summary += "\n" + (try SensorCSSValidation(cameras: MeasuredCamera.load(from: cameras))).markdown()
+        }
         guard let out else { return (summary, passed) }
         try createDirectory(out)
         try write(profile.reportJSON(), to: out.appending(path: "sensor-css-profile.json"))
