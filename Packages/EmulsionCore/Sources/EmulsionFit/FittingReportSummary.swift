@@ -7,8 +7,8 @@ enum FittingReportSummary {
         var lines = [
             "# Fitting report: \(report.stock)",
             "",
-            "**\(report.passes ? "Passes" : "FAILS")** the library checks. A pass means the curves follow the published datasheet and "
-                + "the stock prints clean grays. It is not a comparison with real film.",
+            "**\(report.passes ? "Passes" : "FAILS")** the fit checks below. A pass means the curves follow the published datasheet and "
+                + "the stock prints clean grays. It is not a comparison with real film. `emulsion-fit library` also checks that the shipped stock and the fit's inputs still match.",
             "",
             "Written by \(report.tool)\(report.fitDate.map { ", fit dated \($0)" } ?? ""). Do not edit by hand.",
             "",

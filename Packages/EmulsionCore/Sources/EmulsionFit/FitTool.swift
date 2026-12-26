@@ -222,7 +222,7 @@ public enum FitTool {
         try write(Data(report.plotTable().utf8), to: out.appending(path: "\(stock.id).negative-fit.csv"))
         let failures = try libraryFailures(fittingReport, manifest: stock.manifest)
         var wrote =
-            "\nLibrary checks: \(failures.isEmpty ? "passed" : "FAILED"), see \(stock.id).\(FittingReport.committedSummaryFileName)\n"
+            "\nLibrary gate: \(failures.isEmpty ? "passed" : "FAILED")\n"
             + failures.map { "  \($0)\n" }.joined()
             + "Wrote \(stock.id).stock.json, .fitting-report.json, .fitting-report.md, .negative-fit.json, .negative-fit.csv to "
             + "\(out.path)\n"

@@ -1,6 +1,6 @@
 # Fitting report: kodak-vision3-250d-5207
 
-**Passes** the library checks. A pass means the curves follow the published datasheet and the stock prints clean grays. It is not a comparison with real film.
+**Passes** the fit checks below. A pass means the curves follow the published datasheet and the stock prints clean grays. It is not a comparison with real film. `emulsion-fit library` also checks that the shipped stock and the fit's inputs still match.
 
 Written by emulsion-fit 0.1.0, fit dated 2026-11-12. Do not edit by hand.
 
