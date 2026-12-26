@@ -35,8 +35,8 @@ struct SlideCurveFit: Codable, Sendable, Equatable {
 
     private static func amount(_ p: [Double], at x: Double) -> Double {
         p[0]
-            + FilmModel.negativeDyeAmount(
-                logExposure: -x, gamma: p[1], toeExposure: -p[2], toeWidth: p[3], shoulderExposure: -p[4], shoulderWidth: p[5])
+            + FilmModel.slideDyeAmount(
+                logExposure: x, gamma: p[1], highlightExposure: p[2], highlightWidth: p[3], shadowExposure: p[4], shadowWidth: p[5])
     }
 
     /// nil when the samples in the middle third are too few to start from, or don't fall with exposure.

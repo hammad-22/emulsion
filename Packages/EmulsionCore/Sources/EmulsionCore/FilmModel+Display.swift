@@ -94,15 +94,25 @@ extension FilmModel {
         estimate: SIMD3<Double>, edited: SIMD3<Double>, lights: SIMD3<Double>, saturation: Double, glow: SIMD3<Double> = .zero,
         layerReturn k: SIMD3<Double> = .zero, unleaked: SIMD3<Double>? = nil
     ) -> SIMD3<Double> {
-        let base = render(estimate)
+        let base = comparable(render(estimate))
         let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k)
+        let compared = comparable(print)
         let photo = display(fromSceneEstimate: estimate)
-        let relative = SIMD3((0..<3).map { c in Self.relative(print: print[c], base: base[c], photo: photo[c]) })
+        let relative = SIMD3((0..<3).map { c in Self.relative(print: compared[c], base: base[c], photo: photo[c]) })
         guard let unleaked else { return relative }
         let share = photoShare(
             leaked: exposeLayers(edited, saturation: saturation, glow: glow, layerReturn: k),
             unleaked: exposeLayers(unleaked, saturation: saturation, glow: glow, layerReturn: k))
         return print + (relative - print) * share
+    }
+
+    /// The least a slide's channel counts as in `renderRelative`, as a share of its brightest. A saturated slide color can
+    /// be outside P3, with a channel at or below 0 that no photo can be compared with. Artistic.
+    static let slideComparisonShare = 0.05
+
+    /// A picture as `renderRelative` compares it (kernel `comparable`).
+    private func comparable(_ picture: SIMD3<Double>) -> SIMD3<Double> {
+        slide == nil ? picture : simd_max(picture, SIMD3(repeating: Self.slideComparisonShare * picture.max()))
     }
 
     /// The share compares layer exposures over this floor, 5 stops under mid-gray, plus `photoShareCrosstalk` of the

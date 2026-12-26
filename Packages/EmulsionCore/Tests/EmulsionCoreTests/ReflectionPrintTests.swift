@@ -75,41 +75,14 @@ struct ReflectionPrintTests {
 
     // MARK: Kernels
 
-    private let kernels = EmulsionTestCase.kernels
-
-    /// Display-linear P3, over the prints the kernels' gamut fit leaves alone.
     @Test(arguments: SyntheticPaper.surfaces)
     func gpuMatchesSwift(_ surface: Double) throws {
-        let model = try SyntheticPaper.model(surface: surface)
-        let scenes = stride(from: -12.0, through: 10, by: 0.25).flatMap { stops in
-            SyntheticPaper.tints.map { $0 * Float(0.18 * pow(2, stops)) }
-        }
-        let printed = try SyntheticPaper.linearP3(scenes) { image in
-            try kernels.run(kernels.printing(on: model).filmSystemPlain, image.extent, [image] + model.kernelArguments())
-        }
-        var worst = 0.0
-        var compared = 0
-        for (scene, gpu) in zip(scenes, printed) {
-            let swift = model.render(SIMD3<Double>(scene))
-            guard simd_abs(ReferenceFit.fit(swift) - swift).max() < 1e-6 else { continue }
-            worst = max(worst, simd_abs(gpu - swift).max())
-            compared += 1
-        }
-        #expect(compared > scenes.count * 3 / 4, "only \(compared) of \(scenes.count) compared")
-        #expect(worst < 1e-5, "largest difference \(worst) over \(compared)")
+        try PrintStageChecks.expectGPUMatchesSwift(SyntheticPaper.model(surface: surface), minimumShare: 0.75)
     }
 
     /// Finding a photo's scene inverts the print, so the paper must be in that kernel too.
     @Test func displayInversionPrintsBackOnPaper() throws {
-        let model = try SyntheticPaper.model(surface: SyntheticPaper.glossySurface)
-        let display: [SIMD3<Float>] = [[0.18, 0.18, 0.18], [0.45, 0.3, 0.22], [0.15, 0.25, 0.4], [0.7, 0.7, 0.7]]
-        let scenes = try SyntheticPaper.linearP3(display) { image in
-            try kernels.run(kernels.printing(on: model).displayToScene, image.extent, [image] + model.displayToSceneArguments())
-        }
-        for (value, scene) in zip(display, scenes) {
-            let expected = model.sceneEstimate(fromDisplay: SIMD3<Double>(value))
-            for c in 0..<3 { #expect(abs(scene[c] / expected[c] - 1) < 1e-3, "\(value): \(scene) vs \(expected)") }
-        }
+        try PrintStageChecks.expectDisplayInversionMatchesSwift(SyntheticPaper.model(surface: SyntheticPaper.glossySurface))
     }
 
     // MARK: Stock files
