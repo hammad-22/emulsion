@@ -539,7 +539,8 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
 What a slide looks like on a light, in the engine (`FilmModel.Slide`) and the fit tool: transmittance 10^(−D(λ)) at 16 wavelengths
 (400–700 nm, every 20 nm) times the light and the analytic observer, so changing the light only changes
-the 16 × 3 weights. White is the bare light. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
+the 16 × 3 weights. White is the bare light in the fit tool's
+comparison and the lightest film in the engine. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
 Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's highest on the neutral scale.
 
 - **Lights**: light table 5000 K, tungsten projector 3200 K, xenon projector 5400 K. Assumed: blackbodies
