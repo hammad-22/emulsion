@@ -25,9 +25,9 @@ struct SlideDyeFit: Codable, Sendable, Equatable {
     static let heightBounds = 1e-4...1.5
     static let widthBounds = 5.0...150.0
     static let startingWidth = 30.0
-    /// Residual per nm away from `startingWidth`. It decides a width only where no sample does: on the far side of a band
-    /// centered at or past the end of the trace.
-    static let widthPull = 1e-6
+    /// Residual per unit a solver parameter moves from its start (a unit is `startingWidth`, or a peak's height). It
+    /// decides only what no sample does, such as the shape of a spare band past the end of the trace.
+    static let startPull = 3e-5
 
     let dye: NegativeDyeSet.Dye
     let bands: [Band]
@@ -56,11 +56,12 @@ struct SlideDyeFit: Codable, Sendable, Equatable {
                         longWidth: widthBounds[keyPath: bound]))
             }
             let limits = corners.map { corner in (0...fits.count).flatMap { _ in corner } }
+            let origin = start
             let result = LeastSquares(
                 lower: limits[0], upper: limits[1],
                 residuals: { p in
                     let bands = Self.bands(p)
-                    return misses(bands, curve) + bands.flatMap { [$0.shortWidth, $0.longWidth].map { widthPull * ($0 - startingWidth) } }
+                    return misses(bands, curve) + zip(p, origin).map { startPull * ($0 - $1) }
                 }
             ).minimize(from: start)
             residuals = misses(bands(result.parameters), curve)

@@ -582,7 +582,7 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
     (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
 
-Run on one real sheet (results on MOV-221), before the fitted dyes were added. Not checked against real slides.
+Run on one real sheet (results on MOV-221): three bands per dye, at most 0.47 Delta E76. Not checked against real slides.
 
 ### SlideDyeFit
 
@@ -593,8 +593,8 @@ center. The bands describe the curve's shape; they are not claimed to be chemist
   bands run on, while the traced dye is held; neither is measured.
 - Each further band starts where the last fit falls short most, 30 nm wide. Adding stops at 4 bands, or once the
   largest miss is under 0.001 of the peak, finer than tracing resolves.
-- Bounds: centers up to 60 nm outside the span, widths 5–150 nm, heights 0.0001–1.5. A band centered at or past the
-  end of the trace has a side no sample sees; a pull of 0.000001 per nm keeps that width at 30 nm.
+- Bounds: centers up to 60 nm outside the span, widths 5–150 nm, heights 0.0001–1.5. A pull of 0.00003 per 30 nm (or
+  per unit of height) toward each start settles what no sample does, such as a spare band past the end of the trace.
 - **Chosen**: the fewest bands whose largest color shift is at most 1 Delta E76, else the closest; a count whose dyes can't
   rebuild the film is reported and skipped. The limit is a
   working number, about where a side-by-side difference starts to show.

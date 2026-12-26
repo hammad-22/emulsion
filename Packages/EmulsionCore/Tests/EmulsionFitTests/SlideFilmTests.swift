@@ -144,6 +144,18 @@ struct SlideFilmTests {
         #expect(try #require(fits.last).maxAbs < 2e-3, "\(fits)")
     }
 
+    /// Four bands are more than this dye needs; the spare one drifts off the trace, where no sample fixes its shape.
+    @Test func aSpareBandStillConverges() {
+        let x = Array(stride(from: 405.0, through: 680, by: 5))
+        let drawn = x.map { nm in
+            let bell = exp(-0.5 * pow((1e7 / nm - 1e7 / 435) / 1400, 2))
+            return ((bell + 0.04 + 0.01 * exp((nm - 680) / 30)) * 500).rounded() / 500
+        }
+        let peak = drawn.max() ?? 1
+        let fits = SlideDyeFit.fittings(.yellow, DigitizedCurve(name: "y", x: x, y: drawn.map { $0 / peak }))
+        #expect(fits.count == SlideDyeFit.bandLimit && fits.allSatisfy { $0.termination.converged }, "\(fits)")
+    }
+
     @Test func aFailedBandCountLeavesTheOthers() throws {
         let error = DyeSetError.missingCurve(stock: "s", curve: "c")
         let result = try SlideFilmReport.succeeding(1...3) { if $0 == 1 { throw error } else { $0 } }
