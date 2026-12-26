@@ -267,14 +267,21 @@ public struct FilmModel: Sendable, Equatable {
         return negativePrintingDensity(SIMD3(repeating: stops * log10(2))) - negativePrintingDensity(.zero)
     }
 
+    /// Dyes 1.8 times as broad as the test slide's took 24.
+    private static let slideSweepLimit = 100
+
+    private var midGrayError: Double { simd_abs(render(SIMD3(repeating: 0.18)) - middleGrayOut).max() }
+
     /// Bisection range for each printer light, in log10 print exposure: far wider than any printable timing.
     private static let printerLightBracket = 4.0
 
     /// Time the print: solve printer lights so 18% gray prints neutral at `middleGrayOut`.
-    /// Dye cross-absorption couples channels, so iterate the per-channel solves.
+    /// Dye cross-absorption couples channels, so iterate the per-channel solves. A slide's couple more than a print's, so
+    /// it goes on until mid-gray is right.
     private mutating func calibrate() {
         printerLights = .zero
-        for _ in 0..<8 {
+        for _ in 0..<(hasNegative ? 8 : Self.slideSweepLimit) {
+            if !hasNegative, midGrayError < Self.calibrationTolerance / 1000 { break }
             for c in 0..<3 {
                 var lo = -Self.printerLightBracket
                 var hi = Self.printerLightBracket

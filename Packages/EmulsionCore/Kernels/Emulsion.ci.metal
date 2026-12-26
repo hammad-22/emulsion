@@ -428,6 +428,13 @@ extern "C" float4 PRINT_KERNEL(displayToScene)(coreimage::sample_t sample, float
     return float4(fromP3(s)*a,a);
 }
 
+#ifdef SLIDE_FILM
+constant float slideComparisonShare=0.05;
+// A slide as printedRelative compares it (FilmModel.comparable).
+float3 comparable(float3 picture) {
+    return max(picture,slideComparisonShare*max(picture.x,max(picture.y,picture.z)));
+}
+#endif
 // The edited print e (display-linear P3) of scene estimate s0 applied to the photo: the edited
 // print's change from the zero-edit print (calibrated printer lights baseLights) carried onto the
 // original display value (see FilmModel.relative). The ratio g carries the photo's offset from its
@@ -439,7 +446,12 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     // exposed and saturated, so f's exposure and saturation don't enter).
     FilmArgs base=f; base.lights=baseLights;
     float3 E=max(layerExposure(s0,f),float3(layerExposureFloor));
+#ifdef SLIDE_FILM
+    e=comparable(e);
+    float3 bb=max(comparable(filmPrint(s0,logExposure(E),base)),float3(1e-6));
+#else
     float3 bb=max(filmPrint(s0,logExposure(E),base),float3(1e-6));
+#endif
     // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1 (the outer
     // clamp only removes rounding at the ends).
     float lo=compressEnds(0.0,ends), hi=compressEnds(1.0,ends);

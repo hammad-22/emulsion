@@ -79,6 +79,22 @@ struct NegativeFitTests {
         }
     }
 
+    /// A slide never uses the negative the fit sets.
+    @Test func aSlideBaseIsRejected() throws {
+        var base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let report = Self.syntheticReport(base: base.negative) { $1 }
+        let unit = [SIMD3<Double>](repeating: .one, count: FilmStock.Slide.wavelengths.count)
+        base.slide = FilmStock.Slide(
+            offset: .zero, gamma: .one, highlightExposure: .one, highlightWidth: .one, shadowExposure: .zero, shadowWidth: .one,
+            dyeDensity: unit, baseDensity: unit.map(\.x))
+        #expect {
+            try FittedStock.make(base: base, report: report, fitDate: nil)
+        } throws: { error in
+            guard case .fittedStockRejected(let reason) = error as? NegativeFitError else { return false }
+            return reason.contains("base stock is slide film")
+        }
+    }
+
     /// The bundled default's provenance sentence describes one datasheet; another stock's fit can't become it.
     @Test func bundledDefaultIsMadeFromItsSourceStockOnly() throws {
         let base = try FilmStock.bundled(named: FitTool.defaultBaseStock)

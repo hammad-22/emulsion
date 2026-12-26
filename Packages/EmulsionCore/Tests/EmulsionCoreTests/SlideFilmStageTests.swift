@@ -51,7 +51,7 @@ struct SlideFilmStageTests {
                 * PlanckianIlluminant.relativePower(nanometers: nanometers, kelvin: light.kelvin)
         }
         let base = grid.map(SyntheticSlide.base)
-        let dyes = grid.map(SyntheticSlide.dyes)
+        let dyes = grid.map { SyntheticSlide.dyes($0) }
         func seen(_ amount: SIMD3<Double>) -> SIMD3<Double> {
             grid.indices.reduce(.zero) { $0 + bare[$1] * pow(10, -(base[$1] + dot(dyes[$1], amount))) }
         }
@@ -118,6 +118,44 @@ struct SlideFilmStageTests {
                 [scene, scene] + model.kernelArguments() + model.relativeArguments)
         }
         for (value, photo) in zip(display, shown) { #expect(simd_abs(photo - SIMD3<Double>(value)).max() < 1e-3) }
+    }
+
+    /// A saturated photo color is outside P3 on the slide, one channel at or below 0. Edits scale the photo by the change
+    /// in its slide, so that channel must not blow up.
+    @Test func editsKeepSaturatedPhotosInRange() throws {
+        let model = try SyntheticSlide.model()
+        let levels: [Float] = [0.01, 0.1, 0.3, 0.6, 0.95]
+        let display = levels.flatMap { r in levels.flatMap { g in levels.map { SIMD3(r, g, $0) } } }
+        let photos = display.map { SIMD3<Double>($0) }
+        let estimates = photos.map(model.sceneEstimate)
+        #expect(estimates.contains { model.render($0).min() < 0 }, "no color tests the case")
+        for (exposure, saturation) in [(0.0, 1.0), (0.5, 1), (-2, 1), (0, 0), (0, 1.5)] {
+            let kernels = EmulsionTestCase.kernels
+            let shown = try SyntheticPaper.linearP3(display) { image in
+                let scene = try kernels.run(
+                    kernels.printing(on: model).displayToScene, image.extent, [image] + model.displayToSceneArguments())
+                return try kernels.run(
+                    kernels.printing(on: model).filmSystemRelativePlain, image.extent,
+                    [scene, scene] + model.kernelArguments(exposure: exposure, saturation: saturation) + model.relativeArguments)
+            }
+            var worst = 0.0
+            for (i, photo) in photos.enumerated() {
+                let swift = model.renderRelative(
+                    estimate: estimates[i], edited: estimates[i] * pow(2, exposure), lights: .zero, saturation: saturation)
+                #expect(swift.max() < 1.6 && swift.min() > 0, "\(photo) at \(exposure) EV, saturation \(saturation): \(swift)")
+                if exposure == 0, saturation == 1 { #expect(simd_abs(swift - photo).max() < 1e-6) }
+                worst = max(worst, simd_abs(shown[i] - ReferenceFit.fit(swift)).max())
+            }
+            #expect(worst < 2e-3, "GPU differs by \(worst) at \(exposure) EV, saturation \(saturation)")
+        }
+    }
+
+    /// Broad dyes couple the channels, so timing takes more sweeps than a print needs.
+    @Test func broadDyesAreTimed() throws {
+        var stock = try SyntheticSlide.stock()
+        stock.slide?.offset = SIMD3(repeating: -0.1)
+        stock.slide?.dyeDensity = FilmStock.Slide.wavelengths.map { SyntheticSlide.dyes($0, widened: 1.6) }
+        #expect(throws: Never.self) { try FilmModel(stock: stock) }
     }
 
     /// The kernels with halation and a light leak take the same wavelengths; at zero both are the plain slide.
@@ -219,8 +257,8 @@ enum SyntheticSlide {
     static func base(_ nanometers: Double) -> Double { 0.10 + 0.04 * exp(-(nanometers - 400) / 100) }
 
     /// Densities per unit of cyan, magenta and yellow dye; one unit of each is about a neutral 1.0 at 5000 K.
-    static func dyes(_ nanometers: Double) -> SIMD3<Double> {
-        func band(_ peak: Double, _ width: Double) -> Double { exp(-0.5 * pow((nanometers - peak) / width, 2)) }
+    static func dyes(_ nanometers: Double, widened: Double = 1) -> SIMD3<Double> {
+        func band(_ peak: Double, _ width: Double) -> Double { exp(-0.5 * pow((nanometers - peak) / (width * widened), 2)) }
         let cyan = band(655, 52) + 0.14 * band(535, 48) + 0.11 * band(415, 38)
         let magenta = band(548, 38) + 0.18 * band(430, 36) + 0.03 * band(635, 35)
         let yellow = band(445, 36) + 0.05 * band(515, 28)
@@ -232,7 +270,8 @@ enum SyntheticSlide {
         return FilmStock.Slide(
             offset: .zero, gamma: SIMD3(1.72, 1.78, 1.82), highlightExposure: SIMD3(0.62, 0.60, 0.59),
             highlightWidth: SIMD3(0.24, 0.23, 0.22), shadowExposure: SIMD3(-1.20, -1.38, -1.45),
-            shadowWidth: SIMD3(0.22, 0.24, 0.25), dyeDensity: wavelengths.map(dyes), baseDensity: wavelengths.map(base), light: light)
+            shadowWidth: SIMD3(0.22, 0.24, 0.25), dyeDensity: wavelengths.map { dyes($0) }, baseDensity: wavelengths.map(base), light: light
+        )
     }
 
     static func stock(light: FilmStock.Slide.Light = .lightTable) throws -> FilmStock {
