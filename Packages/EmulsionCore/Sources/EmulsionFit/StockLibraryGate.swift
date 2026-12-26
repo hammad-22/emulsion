@@ -54,11 +54,7 @@ enum StockLibraryGate {
         if rows.count != 3 || !(0..<3).allSatisfy({ matches(shippedRows[$0], rows[$0]) }) {
             problems.append("its printing-density matrix isn't the reported fit.")
         }
-        let shippedChoices = numbers(FittingReport.NotFitted(stock))
-        let reportedChoices = numbers(report.notFitted)
-        if shippedChoices.count != reportedChoices.count
-            || !zip(shippedChoices, reportedChoices).allSatisfy({ abs($0 - $1) <= tolerance })
-        {
+        if FittingReport.NotFitted(stock) != report.notFitted {
             problems.append("its sensitivities, print or rendering aren't the reported ones.")
         }
         do {
@@ -70,17 +66,6 @@ enum StockLibraryGate {
             problems.append(FitTool.describe(error))
         }
         return problems
-    }
-
-    /// A missing green share counts as −1, so adding or dropping one is a change.
-    private static func numbers(_ choices: FittingReport.NotFitted) -> [Double] {
-        let (print, rendering) = (choices.print, choices.rendering)
-        let vectors = [print.gamma, print.dyes[0], print.dyes[1], print.dyes[2]]
-        return choices.sensitivity.flatMap { $0 } + vectors.flatMap { [$0.x, $0.y, $0.z] }
-            + [
-                print.minimumDensity, print.densityRange, print.shape, rendering.highlightChromaRetention, rendering.middleGrayOut,
-                rendering.halationGreenShare ?? -1,
-            ]
     }
 
     private static func matches(_ shipped: SIMD3<Double>, _ reported: [Double?]) -> Bool {

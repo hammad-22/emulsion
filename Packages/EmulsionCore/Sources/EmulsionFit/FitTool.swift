@@ -210,7 +210,6 @@ public enum FitTool {
         let fitted = try FittedStock.make(base: baseStock(options.base), report: report, fitDate: options.fitDate, name: options.name)
 
         let fittingReport = try FittingReport(report, fitted: fitted)
-        if options.bundledDefault != nil { try requirePassing(fittingReport) }
 
         let out = options.shared.out
         try createDirectory(out)
@@ -226,6 +225,7 @@ public enum FitTool {
             + "Wrote \(stock.id).stock.json, .fitting-report.json, .fitting-report.md, .negative-fit.json, .negative-fit.csv to "
             + "\(out.path)\n"
         if let bundledDefault = options.bundledDefault {
+            try requirePassing(fittingReport)
             try write(FittedStock.bundledDefault(from: fitted).encoded(), to: bundledDefault)
             wrote += "Wrote the bundled default to \(bundledDefault.path)\n"
         }
