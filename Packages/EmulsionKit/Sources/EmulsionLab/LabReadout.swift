@@ -42,6 +42,7 @@ public enum LabReadout {
             [
                 "look: \(look ?? "none")", line("process", a.process.rawValue, base.process.rawValue),
                 line("stock", a.stock.rawValue, base.stock.rawValue), line("backing", a.backing.rawValue, base.backing.rawValue),
+                line("print", a.printMaterial.rawValue, base.printMaterial.rawValue),
                 line("rating", stops(a.ratingStops), stops(base.ratingStops)),
                 "seed: \(LabControl.number(a.seed, fractionDigits: 0, signed: false))",
             ])

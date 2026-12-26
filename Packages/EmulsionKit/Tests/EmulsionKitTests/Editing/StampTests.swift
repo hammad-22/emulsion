@@ -16,6 +16,7 @@ import Testing
         source.warmth = 0.5
         source.colorMixer[.blue].hue = 0.4
         source.stock = .tungsten
+        source.printMaterial = .paper
         source.grain = 0.6
         source.lightLeak = 0.5
         source.lightLeakVariation = 1

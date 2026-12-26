@@ -16,6 +16,7 @@ import simd
         "graded": RegressionCase.adjust {
             ($0.exposure, $0.warmth, $0.tint, $0.color, $0.halation) = (0.7, 0.3, -0.2, 0.4, 0.6)
         },
+        "paper": RegressionCase.adjust { ($0.printMaterial, $0.warmth, $0.scanToning) = (.paper, 0.3, 0.4) },
         "tungsten800": RegressionCase.adjust(CuratedLooks.tungsten800) { ($0.grain, $0.highlights, $0.shadows) = (0, 0, 0) },
     ]
 

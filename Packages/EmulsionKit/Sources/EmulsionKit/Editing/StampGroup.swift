@@ -34,6 +34,7 @@ extension EditSession {
         }
         if groups.contains(.film) {
             edit.stock = source.stock
+            edit.printMaterial = source.printMaterial
             edit.backing = source.backing
             edit.ratingStops = source.ratingStops
             edit.highlightEnergyStops = source.highlightEnergyStops

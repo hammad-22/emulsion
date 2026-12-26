@@ -75,6 +75,7 @@ extension RegressionCase {
             RegressionCase(name: "gradient.grain", scene: gradient, adjustments: adjust { ($0.grain, $0.seed) = (1, 3) }),
             RegressionCase(name: "gradient.light-leak", scene: gradient, adjustments: tungsten800Bands),
             RegressionCase(name: "chart24.color-mixer", scene: SceneFixtures.chart24, adjustments: mixed),
+            RegressionCase(name: "chart24.paper", scene: SceneFixtures.chart24, adjustments: adjust { $0.printMaterial = .paper }),
         ]
     }()
 
@@ -127,7 +128,14 @@ extension RegressionCase {
             RegressionCase(
                 name: "\(scene.rawValue).localtone", scene: { try scene.image() },
                 adjustments: adjust { ($0.highlights, $0.shadows) = (0.5, 0.4) }, thresholds: VisualRegression.photoLocalToneThresholds),
-        ] + (scene == .iphone12ProRAW ? [tungsten800Photo(scene), tungsten800Photo(scene, leak: true)] : [])
+        ] + (scene == .iphone12ProRAW ? [tungsten800Photo(scene), tungsten800Photo(scene, leak: true), paperPhoto(scene)] : [])
+    }
+
+    /// The default look printed on photo paper (MOV-213).
+    private static func paperPhoto(_ scene: RealScene) -> RegressionCase {
+        RegressionCase(
+            name: "\(scene.rawValue).paper", scene: { try scene.image() }, adjustments: adjust(defaultLook) { $0.printMaterial = .paper },
+            thresholds: VisualRegression.photoThresholds)
     }
 
     /// The frozen iPhone photo is scene light developed as shot, so the stock's film balance (a RAW develop setting)

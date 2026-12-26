@@ -27,7 +27,7 @@ struct RecipeFormatFixtureTests {
         #expect(written == NSDictionary(dictionary: try Self.object(saved)))
     }
 
-    @Test(arguments: [4, 5])
+    @Test(arguments: [4, 5, 6])
     func aDigicamRecipeReadsExactly(_ version: Int) throws {
         let recipe = try Recipe.decode(Self.fixture("format-\(version)-digicam"))
         var expected = Self.adjustments(
@@ -57,7 +57,7 @@ struct RecipeFormatFixtureTests {
     /// `adjustments` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
     @Test func everySettingHasAFrozenValue() {
         #expect(
-            Mirror(reflecting: Adjustments()).children.count == 19,
+            Mirror(reflecting: Adjustments()).children.count == 20,
             "a new setting needs a line in `adjustments`, at the value that prints as before it existed")
     }
 
@@ -84,7 +84,9 @@ struct RecipeFormatFixtureTests {
         five.colorMixer[.blue] = .init(hue: -0.4, saturation: 0.55, luminance: -0.7)
         five.colorMixer[.purple] = .init(hue: 0.65, saturation: -0.1, luminance: 0.05)
         five.colorMixer[.magenta] = .init(hue: -1, saturation: 1, luminance: -0.35)
-        return [1: one, 2: two, 3: three, 4: four, 5: five]
+        var six = five
+        six.printMaterial = .paper
+        return [1: one, 2: two, 3: three, 4: four, 5: five, 6: six]
     }
 
     /// A film edit with format 1's settings; every later setting is at the value that prints as format 1 did.
@@ -97,7 +99,7 @@ struct RecipeFormatFixtureTests {
         (a.highlights, a.shadows, a.grain, a.halation) = (highlights, shadows, grain, halation)
         (a.process, a.backing, a.stock, a.seed, a.whiteBalance) = (.film, .remJet, .standard, 0, nil)
         (a.ratingStops, a.highlightEnergyStops, a.scanToning) = (0, 0, 0)
-        (a.lightLeak, a.lightLeakVariation, a.colorMixer) = (0, 0, ColorMixer())
+        (a.lightLeak, a.lightLeakVariation, a.colorMixer, a.printMaterial) = (0, 0, ColorMixer(), .film)
         return a
     }
 

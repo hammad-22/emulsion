@@ -133,6 +133,7 @@ struct LabReadoutTests {
         process: film
         stock: standard
         backing: remJet
+        print: film
         rating: 0.00 stops
         seed: 321
 
