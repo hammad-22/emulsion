@@ -36,9 +36,10 @@ struct ColorVolumeTests {
     static let saturationRamps: Ramps = samples(stops, count: 41).flatMap { stops in
         hues.map { hue in samples(0...1, count: 65).map { light(hue: hue, saturation: $0, stops: stops) } }
     }
+    /// Once around the circle and on past red, so the step across red has neighbours on both sides.
     static let hueRamps: Ramps = samples(stops, count: 41).flatMap { stops in
         saturations.dropFirst().map { saturation in
-            (0..<384).map { light(hue: Double($0) / 64, saturation: saturation, stops: stops) }
+            (0...(384 + Banding.neighbourhood)).map { light(hue: Double($0 % 384) / 64, saturation: saturation, stops: stops) }
         }
     }
 
@@ -47,6 +48,7 @@ struct ColorVolumeTests {
         let width = ramps[0].count
         let scene = Fixtures.image(width: width, height: ramps.count, space: SceneFixtures.linearP3) { x, y in SIMD3<Float>(ramps[y][x]) }
         let pixels = Fixtures.encodedFloats(try EmulsionTestCase.render(scene, adjustments), space: Renderer.outputSpace)
+        try #require(pixels.allSatisfy { ($0.x + $0.y + $0.z).isFinite }, "the print has values that aren't numbers")
         return ramps.indices.map { Array(pixels[($0 * width)..<(($0 + 1) * width)]) }
     }
 
@@ -91,19 +93,18 @@ struct ColorVolumeTests {
 
     // MARK: Saturation and hue
 
-    /// The steps that stand out along `ramps`, split by whether a layer is clamped at zero exposure around them.
-    static func steps(along ramps: Ramps, _ adjustments: Adjustments) throws -> (exposed: [Banding.Band], clamped: [Banding.Band]) {
+    /// The steps that stand out along `ramps`, split by whether the set of layers clamped at zero exposure changes there.
+    static func steps(along ramps: Ramps, _ adjustments: Adjustments) throws -> (smooth: [Banding.Band], atClamp: [Banding.Band]) {
         let sensitivity = adjustments.model.sensitivity
-        var found: (exposed: [Banding.Band], clamped: [Banding.Band]) = ([], [])
+        var found: (smooth: [Banding.Band], atClamp: [Banding.Band]) = ([], [])
         for (scene, print) in zip(ramps, try printed(ramps, adjustments)) {
             for step in Banding.Profile(print).standoutSteps {
                 let first = max(0, step.index - Banding.neighbourhood)
                 let last = min(scene.count - 1, step.index + 1 + Banding.neighbourhood)
-                let isClamped = scene[first...last].contains { light in
-                    let layers = sensitivity * FilmModel.saturated(light, adjustments.printSaturation)
-                    return layers.min() <= FilmModel.layerExposureFloor
+                let clampedLayers = scene[first...last].map { light in
+                    sensitivity * FilmModel.saturated(light, adjustments.printSaturation) .<= FilmModel.layerExposureFloor
                 }
-                if isClamped { found.clamped.append(step) } else { found.exposed.append(step) }
+                if clampedLayers.allSatisfy({ $0 == clampedLayers[0] }) { found.smooth.append(step) } else { found.atClamp.append(step) }
             }
         }
         return found
@@ -118,11 +119,11 @@ struct ColorVolumeTests {
     func saturationAndHueChangeThePrintSmoothly(_ edit: Edit) throws {
         for (axis, ramps) in [("saturation", Self.saturationRamps), ("hue", Self.hueRamps)] {
             let steps = try Self.steps(along: ramps, edit.adjustments)
-            #expect(steps.exposed.isEmpty, "\(axis)")
-            let largest = steps.clamped.map(\.deltaE).max() ?? 0
+            #expect(steps.smooth.isEmpty, "\(axis): \(steps.smooth)")
+            let largest = steps.atClamp.map(\.deltaE).max() ?? 0
             #expect(largest < Self.largestClampedStep, "\(axis)")
             withKnownIssue("MOV-99: a layer clamped at zero exposure leaves a step") {
-                #expect(largest == 0, "\(axis): \(steps.clamped.count) steps")
+                #expect(largest == 0, "\(axis): \(steps.atClamp.count) steps")
             }
         }
     }
