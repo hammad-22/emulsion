@@ -18,7 +18,8 @@ struct SensorCSSProfile: Codable, Sendable, Equatable {
     let blue: [Double]
     /// Relative L2 spectral error when ground truth is known (nil for real unmeasured captures).
     let relativeSpectralError: Double?
-    /// Per-channel (R, G, B) RMS fit residuals against the observed grating / matrix targets.
+    /// Per-channel (R, G, B) RMS misfit to the `ColorMatrix` tags; for the grating, as a share of their overall signal.
+    /// A small misfit doesn't prove the curves are right.
     let channelRMSResiduals: [Double]
     /// SHA-256 hex digest of the input measurements or camera matrices.
     let inputSHA256: String

@@ -27,10 +27,10 @@ struct CameraContent: View {
             usesCompactVerticalRuler: usesFoldedControls
         ) {
             if alwaysShowsRecipes {
-                HStack(spacing: FilmLabLayout.compact) {
+                ViewfinderBesideRecipes(recipeWidth: verticalRecipeWidth) {
                     viewfinder
+                } recipes: {
                     recipeStrip(axis: .vertical)
-                        .frame(width: verticalRecipeWidth)
                         .padding(.vertical, FilmLabLayout.inset)
                 }
             } else {
@@ -127,7 +127,9 @@ struct CameraContent: View {
     }
 
     private func recipeStrip(axis: Axis) -> some View {
-        RecipeStrip(model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis) {
+        RecipeStrip(
+            model: model, recipes: CuratedLooks.recipes + savedLooks.recipes, selection: model.recipe, axis: axis
+        ) {
             model.recipe = $0
         }
     }
@@ -156,6 +158,35 @@ struct CameraContent: View {
 
     private var isWide: Bool { horizontalSizeClass == .regular || verticalSizeClass == .compact }
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
+}
+
+/// Partly open, an iPhone Duo folds between the two, or after both where large text leaves the recipes too little room.
+private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
+    let recipeWidth: CGFloat
+    @ViewBuilder let viewfinder: Viewfinder
+    @ViewBuilder let recipes: Recipes
+
+    /// Leaves a swatch 88 of its default 92 points inside the strip's padding.
+    private static var minimumRecipeWidth: CGFloat { 104 }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let split = split(of: geometry.size.width, fold: geometry.activeFold(along: .vertical))
+            HStack(spacing: split.spacing) {
+                viewfinder.frame(width: split.viewfinderWidth)
+                recipes.frame(width: split.recipeWidth)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func split(of width: CGFloat, fold: CGRect?) -> (viewfinderWidth: CGFloat?, spacing: CGFloat, recipeWidth: CGFloat) {
+        let spacing = FilmLabLayout.compact
+        guard let fold, fold.minX > recipeWidth + spacing else { return (nil, spacing, recipeWidth) }
+        let widthAfterFold = width - fold.maxX
+        guard widthAfterFold >= Self.minimumRecipeWidth else { return (fold.minX - spacing - recipeWidth, spacing, recipeWidth) }
+        return (fold.minX, fold.width, min(recipeWidth, widthAfterFold))
+    }
 }
 
 /// The camera's and the library's errors, one at a time: iOS drops an alert asked for while another shows, which would leave

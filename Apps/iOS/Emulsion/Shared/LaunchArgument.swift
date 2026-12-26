@@ -10,6 +10,7 @@ enum LaunchArgument {
     static let autoSaveError = "--auto-save-error"
     /// With `autoSaveError`: a camera error 2 seconds after it.
     static let thenCameraError = "--then-camera-error"
+    static let reservedRegions = "--reserved-regions"
     static let viewfinderTiming = "--viewfinder-timing"
     /// Read as a `UserDefaults` key: launch with `-camera-scenario <name>`.
     static let cameraScenario = "camera-scenario"

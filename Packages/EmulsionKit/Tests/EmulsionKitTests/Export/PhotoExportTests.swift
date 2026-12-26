@@ -11,9 +11,9 @@ struct PhotoExportTests {
     /// HEIC on the Mac and on a device only: under the load of the whole suite the Simulator's HEIC encoder locks up for good,
     /// which froze CI's iOS job. The UI tests save HEIC from the app in the Simulator.
     #if targetEnvironment(simulator)
-        private static let formats: [(Renderer.ExportFormat, UTType, Int)] = [(.jpeg, .jpeg, 8)]
+        private nonisolated static let formats: [(Renderer.ExportFormat, UTType, Int)] = [(.jpeg, .jpeg, 8)]
     #else
-        private static let formats: [(Renderer.ExportFormat, UTType, Int)] = [(.heic, .heic, 10), (.jpeg, .jpeg, 8)]
+        private nonisolated static let formats: [(Renderer.ExportFormat, UTType, Int)] = [(.heic, .heic, 10), (.jpeg, .jpeg, 8)]
     #endif
 
     @Test(arguments: formats)
