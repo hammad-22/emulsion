@@ -127,9 +127,8 @@ struct FittingReportTests {
             green["statusM"] = statusM
         }
         #expect(try Self.problems(report).map { $0.prefix(9) } == ["Fit error"])
-        #expect(throws: NegativeFitError.failsLibraryChecks(Self.daylight, ["Fit error, Status M RMS (D)"])) {
-            try FitTool.requirePassing(report)
-        }
+        let manifest = try StockManifest.load(id: Self.daylight, from: #require(Self.directory))
+        #expect(try FitTool.libraryFailures(report, manifest: manifest) == ["Fit error, Status M RMS (D)"])
         #expect(FittingReportSummary.text(report).contains("**FAILS**"))
     }
 
@@ -156,6 +155,20 @@ struct FittingReportTests {
             json["printingDensity"] = conversion
         }
         #expect(report.checks.filter { !$0.passed }.map { $0.name.prefix(16) } == ["Printing-density"])
+    }
+
+    @Test(.enabled(if: NegativeFitTests.hasData))
+    func theBundledDefaultIsNotWrittenFromAFitTheGateRefuses() throws {
+        let out = FileManager.default.temporaryDirectory.appending(path: "emulsion-fit-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: out) }
+        let defaultFile = out.appending(path: "default.json")
+        let command = try FitCommand(arguments: [
+            "negative", "--stock", Self.daylight, "--out", out.path, "--mid-gray-log-exposure", "-1.31",
+            "--bundled-default", defaultFile.path,
+        ])
+        let problem = "its fit puts mid-gray at another exposure than the manifest."
+        #expect(throws: NegativeFitError.failsLibraryChecks(Self.daylight, [problem])) { try FitTool.perform(command) }
+        #expect(!FileManager.default.fileExists(atPath: defaultFile.path))
     }
 
     @Test func anUnsettledOrBoundedOrEmptyFitIsRefused() throws {

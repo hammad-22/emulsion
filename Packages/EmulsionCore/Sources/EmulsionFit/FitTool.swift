@@ -220,12 +220,14 @@ public enum FitTool {
             to: out.appending(path: "\(stock.id).\(FittingReport.committedSummaryFileName)"))
         try write(report.reportJSON(), to: out.appending(path: "\(stock.id).negative-fit.json"))
         try write(Data(report.plotTable().utf8), to: out.appending(path: "\(stock.id).negative-fit.csv"))
+        let failures = try libraryFailures(fittingReport, manifest: stock.manifest)
         var wrote =
-            "\nLibrary checks: \(fittingReport.passes ? "passed" : "FAILED"), see \(stock.id).\(FittingReport.committedSummaryFileName)\n"
+            "\nLibrary checks: \(failures.isEmpty ? "passed" : "FAILED"), see \(stock.id).\(FittingReport.committedSummaryFileName)\n"
+            + failures.map { "  \($0)\n" }.joined()
             + "Wrote \(stock.id).stock.json, .fitting-report.json, .fitting-report.md, .negative-fit.json, .negative-fit.csv to "
             + "\(out.path)\n"
         if let bundledDefault = options.bundledDefault {
-            try requirePassing(fittingReport)
+            guard failures.isEmpty else { throw NegativeFitError.failsLibraryChecks(stock.id, failures) }
             try write(FittedStock.bundledDefault(from: fitted).encoded(), to: bundledDefault)
             wrote += "Wrote the bundled default to \(bundledDefault.path)\n"
         }
@@ -234,10 +236,10 @@ public enum FitTool {
             + "fitting-report files have fitted numbers only.\n"
     }
 
-    /// The bundled default is a library stock: it isn't written from a fit that fails the library checks.
-    static func requirePassing(_ report: FittingReport) throws(NegativeFitError) {
-        let failed = report.checks.filter { !$0.passed }.map(\.name)
-        guard failed.isEmpty else { throw .failsLibraryChecks(report.stock, failed) }
+    /// Why `StockLibraryGate` would refuse a stock made from this fit; the bundled default isn't written from one it refuses.
+    static func libraryFailures(_ report: FittingReport, manifest: StockManifest) throws(FitError) -> [String] {
+        try report.checks.filter { !$0.passed }.map(\.name)
+            + StockLibraryGate.outdatedInputs(report, manifest: manifest, standards: .bundled())
     }
 
     /// Needs no local data: the committed reports hold every number the gate uses.
