@@ -15,6 +15,7 @@ struct DigitizedChart: Sendable, Equatable {
                 [
                     ["wavelength_nm", "yellow", "magenta", "cyan", "midscale_neutral", "minimum_density"],
                     ["wavelength_nm", "yellow", "magenta", "cyan", "visual_neutral"],
+                    ["wavelength_nm", "yellow", "magenta", "cyan"],
                     ["wavelength_nm", "midscale_neutral", "minimum_density"],
                 ]
             }
@@ -45,6 +46,11 @@ struct DigitizedChart: Sendable, Equatable {
     static func sha256(of data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     func curve(named name: String) -> DigitizedCurve? { curves.first { $0.name == name } }
+
+    /// Red, green, blue. From the whole curves: a channel can reach its lowest where another isn't drawn.
+    var lowestDensities: [Double] {
+        SpectralResponsivities.Channel.allCases.map { curve(named: $0.rawValue)?.y.min() ?? 0 }
+    }
 
     func aligned(_ names: [String]) -> (x: [Double], columns: [[Double]])? {
         let picked = names.compactMap(curve(named:))

@@ -6,10 +6,10 @@ import SwiftUI
 /// before/after, rendered off the main actor at the size it's shown.
 /// Until the first render, it shows a cached thumbnail of this exact edit, or for the edited
 /// photo the service's latest render of it unless this render failed (so a layout rebuilt by
-/// a fold doesn't flash); failing those, a filled frame (a thumbnail) waits as a quiet placeholder and a fitted one
-/// shows progress.
-/// Re-renders when the edit or size changes, keeping the last image so slider drags don't flash
-/// and showing each render that finishes during a drag (`RenderOrder`), at the service's priority for its size, and
+/// a fold doesn't flash); failing those, a thumbnail or filled frame waits as a quiet placeholder and any other shows progress.
+/// Re-renders when the edit or size changes, or when the app comes back after a failed render (`RenderRetry`), keeping
+/// the last image so slider drags don't flash and showing each render that finishes during a drag (`RenderOrder`), at
+/// the service's priority for its size, and
 /// once more when a render was made while the photo's clipped light was being measured (`RenderService.refinableImage`).
 /// The lab build (MOV-189) sets `renderVariant` around it to render with its tuning, show one effect alone, or show another
 /// edit instead of the original; the main app never sets it.
@@ -19,22 +19,25 @@ public struct RenderedPhoto: View {
     private let contentMode: ContentMode
     private let showsOriginal: Bool
     private let allowsZoom: Bool
+    private let isThumbnail: Bool
     private let maxPixels: CGFloat
 
     @Environment(\.renderService) private var renderService
     @Environment(\.displayScale) private var displayScale
     @Environment(\.renderVariant) private var renderVariant
     @Environment(\.previewScope) private var scope
+    @Environment(\.scenePhase) private var scenePhase
     @State private var image: CGImage?
     @State private var failed = false
     @State private var renderScale: CGFloat = 1
     @State private var order = RenderOrder()
+    @State private var retry = RenderRetry()
 
     /// `maxPixels` caps the longest side rendered: `RenderService.thumbnailMaxDimension` keeps a large grid cell's render
     /// in the thumbnail cache.
     public init(
         url: URL, adjustments: Adjustments, contentMode: ContentMode = .fit, showsOriginal: Bool = false, allowsZoom: Bool = false,
-        maxPixels: CGFloat = .infinity
+        isThumbnail: Bool = false, maxPixels: CGFloat = .infinity
     ) {
         self.maxPixels = maxPixels
         self.url = url
@@ -42,6 +45,7 @@ public struct RenderedPhoto: View {
         self.contentMode = contentMode
         self.showsOriginal = showsOriginal
         self.allowsZoom = allowsZoom
+        self.isThumbnail = isThumbnail
     }
 
     public var body: some View {
@@ -51,9 +55,12 @@ public struct RenderedPhoto: View {
                 variant: showsOriginal ? renderVariant : renderVariant.withoutComparison)
             content(request)
                 .frame(width: proxy.size.width, height: proxy.size.height)
-                .task(id: request, priority: RenderService.priority(forMaxDimension: request.pixels)) { await render(request) }
+                .task(
+                    id: Attempt(request: request, number: retry.attempt), priority: RenderService.priority(forMaxDimension: request.pixels)
+                ) { await render(request) }
         }
         .clipped()
+        .onChange(of: scenePhase) { if scenePhase == .active { retry.appBecameActive() } }
     }
 
     /// The last render, or until there is one, the cached thumbnail for this exact request (a
@@ -68,7 +75,7 @@ public struct RenderedPhoto: View {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("This photo couldn't be rendered")
-        } else if contentMode == .fill {
+        } else if isThumbnail || contentMode == .fill {
             Rectangle().fill(.quaternary)
         } else {
             ProgressView()
@@ -121,6 +128,7 @@ public struct RenderedPhoto: View {
     private func render(_ request: Request) async {
         guard request.pixels > 0 else { return }
         let ticket = scope?.begin() ?? order.begin()
+        let activation = retry.activations
         do {
             guard let (adjustments, variant) = Self.shownEdit(request) else {
                 let original = try await renderService.original(request.url, maxDimension: request.pixels)
@@ -140,6 +148,7 @@ public struct RenderedPhoto: View {
         } catch is CancellationError {
         } catch {
             failed = image == nil
+            retry.renderFailed(ticket, startedAt: activation)
         }
     }
 
@@ -149,6 +158,7 @@ public struct RenderedPhoto: View {
         guard isShown else { return false }
         image = frame
         failed = false
+        retry.renderShown(ticket)
         return true
     }
 
@@ -157,6 +167,11 @@ public struct RenderedPhoto: View {
     private static func shownEdit(_ request: Request) -> (Adjustments, RenderVariant)? {
         guard request.showsOriginal else { return (request.adjustments, request.variant) }
         return request.variant.comparison.map { ($0.adjustments, RenderVariant(tuning: $0.tuning)) }
+    }
+
+    private struct Attempt: Equatable {
+        let request: Request
+        let number: Int
     }
 
     private struct Request: Equatable {

@@ -39,8 +39,9 @@ float3 fromLab(float3 lab) {
                   dot(lms,float3(-.0041960863,-.7034186147,1.7076147010)));
 }
 bool insideP3(float3 rgb) { float3 p=toP3(rgb); return all(p>=-1e-5) && all(p<=1.00001); }
+constant float maxChroma = .5; // the boundary search's upper end
 float boundaryChroma(float L, float2 axis) {
-    float lo=0, hi=.5;
+    float lo=0, hi=maxChroma;
     for(int i=0;i<16;i++) { float t=(lo+hi)*.5; if(insideP3(fromLab(float3(L,axis*t)))) lo=t; else hi=t; }
     return lo;
 }
@@ -52,14 +53,19 @@ float compressDistance(float d, float threshold, float limit, float power) {
     float n=(d-threshold)/s;
     return threshold+s*n/pow(1.0+pow(n,power),1.0/power);
 }
+constant float compressionStart = .85; // fraction of the boundary chroma the fit leaves alone
 float3 fitP3(float3 rgb) {
     float3 lab=toLab(rgb);
     lab.x=clamp(lab.x,0.0,1.0);
     float C=length(lab.yz);
     if (C<1e-6) return float3(lab.x*lab.x*lab.x);
+    // Skips the boundary search where compressDistance would change nothing: almost every pixel of a photo, and
+    // about half of the film kernel's GPU time (MOV-173, docs/ENGINE.md "Speed").
+    if (C<compressionStart*maxChroma && insideP3(fromLab(float3(lab.x,lab.yz/compressionStart))))
+        return fromP3(clamp(toP3(fromLab(lab)),0.0,1.0));
     float2 axis=lab.yz/C;
     float Cb=boundaryChroma(lab.x,axis);
-    float d=compressDistance(C/max(Cb,1e-6),.85,1.35,1.2);
+    float d=compressDistance(C/max(Cb,1e-6),compressionStart,1.35,1.2);
     float3 p=clamp(toP3(fromLab(float3(lab.x,axis*min(d,1.0)*Cb))),0.0,1.0);
     return fromP3(p);
 }
@@ -79,7 +85,9 @@ float3 fitP3(float3 rgb) {
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
 // filmSystemRelative adds ends and then baseLights = the calibrated printer lights alone; its scene sampler (the light
-// as exposed) is followed by `original` (the photo's scene estimate without a leak).
+// as exposed) is followed by `original` (the photo's scene estimate without a leak). filmSystemRelativeLeaked, the
+// relative print with a light leak, takes filmSystemRelative's arguments with `unleaked` (the light as exposed before the
+// leak) after `original`; halation off is k = 0.
 // Halation (filmSystem, filmSystemRelative): the scene sampler (and `original`) is followed by `glow` (halationConvolution: rgb = the glow G
 // per layer R, G, B, before the exposure control). After the film arguments (for filmSystemRelative, after ends and
 // baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
@@ -370,6 +378,39 @@ extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage:
     return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 
+// Share of the photo's own offset from its print that stays under a light leak, per channel: the part of the layer's
+// exposure that is the photo's, less the white retention turns the print to under the leak (FilmModel.photoShare).
+// x and x0: what the layers receive with the leak and without, both with the halation. Both exposures are weighed over
+// photoShareFloor plus photoShareCrosstalk of the photo's brightest layer: a leak too faint to show in the print, or in
+// one layer under a bright one, must not take a dark channel's offset away at once.
+constant float photoShareFloor=0.18/32.0;
+constant float photoShareCrosstalk=0.25;
+float retentionWhiteShare(float3 q) {
+    return smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,log2(max(max(q.x,q.y),max(q.z,layerExposureFloor))/0.18));
+}
+float3 photoShare(LayerExposure x, LayerExposure x0) {
+    float3 E=0.18*exp10(x.logE), E0=0.18*exp10(x0.logE);
+    float base=photoShareFloor+photoShareCrosstalk*max(max(E0.x,E0.y),E0.z);
+    return min((E0+base)/(E+base),1.0)*(1.0-max(retentionWhiteShare(x.q)-retentionWhiteShare(x0.q),0.0));
+}
+// filmSystemRelative for a photo with a light leak: where the leak's light takes over from the photo's, the print turns
+// from the photo's relative print to the film's own print of the light, as on scene light (photoShare). `unleaked` is the
+// light as exposed before the leak. Halation off is k = 0. A kernel of its own, so renders without a leak are unchanged.
+extern "C" float4 filmSystemRelativeLeaked(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t unleaked,
+                                           coreimage::sample_t glow, float4 m0, float4 m1, float4 m2,
+                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
+                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                           float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
+    float a=sample.a;
+    float3 s0=toP3(sample.rgb/max(a,1e-6));
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
+    float3 e=filmPrint(x.q,x.logE,f);
+    float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
+    LayerExposure x0=exposeLayers(toP3(unleaked.rgb/max(unleaked.a,1e-6)),glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
+    return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
+}
+
 // ---- Input transforms: camera log / display encodings → working-space light ----
 // Code values arrive untouched (the source image is created without color matching). Each curve
 // below takes its formula's own input: 10-bit legal code / 1023 for S-Log3, LogC3 and V-Log, the
@@ -461,7 +502,7 @@ float3 halationExposure(float3 p, float4 m0, float4 m1, float4 m2, float saturat
     return max(layerExposure(saturated(p,saturation),m0.xyz,m1.xyz,m2.xyz),0.0);
 }
 extern "C" float4 halationSource(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2, float saturation) {
-    return float4(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),1.0);
+    return float4(min(halationExposure(toP3(sample.rgb/max(sample.a,1e-6)),m0,m1,m2,saturation),halationMaxSourceExposure),1.0);
 }
 // halationSource boosted by p + gain·max(c, 0) (Halation.highlightEnergySource), capped (Halation.cappedSourceExposure). energy = (lamp stops, start,
 // full, extended stops); lit = (0, the surround brightness range over which the boost goes). The soft-clip share k =
@@ -727,6 +768,60 @@ float3 scanToned(float3 c, float amount) {
 extern "C" float4 scanToning(coreimage::sample_t s, float amount) {
     float a=s.a;
     return float4(fromP3(scanToned(toP3(s.rgb/max(a,1e-6)),amount))*a,a);
+}
+
+// ---- Color mixer (ColorMixer+Mixing.swift; names match); artistic, see docs/ENGINE.md, "Color mixer" ----
+constant int mixerBandCount=8;
+constant float mixerFirstCenter=25.0;  // ColorMixer.Band.red.centerDegrees
+constant float mixerBandGaps[mixerBandCount]={25.0,55.0,37.0,53.0,60.0,45.0,40.0,45.0};  // ColorMixer.bandGaps
+constant float mixerNeutralChroma=0.08;
+constant float mixerGrayChroma=1e-5;
+// How far a color with P3 offsets p/Y − 1 is from gray (ColorMixer.purity).
+float mixerPurity(float3 offset) {
+    float3 b=max(-offset,0.0); b*=b;
+    return sqrt(sqrt(dot(b,b)));
+}
+// Scene light (working space, premultiplied) → the same with hue, saturation and luminance changed per color band.
+// b0..b7, per band in hue order = (hue shift in degrees, hue curve slope, saturation, stops) (ColorMixer.effects).
+extern "C" float4 colorMixer(coreimage::sample_t s, float4 b0, float4 b1, float4 b2, float4 b3,
+                             float4 b4, float4 b5, float4 b6, float4 b7) {
+    float a=s.a;
+    float3 scene=toP3(s.rgb/max(a,1e-6));
+    float3 p=max(scene,0.0), outside=scene-p;
+    float Y=lumaP3(p);
+    float3 lab=toLab(fromP3(p));
+    float C=length(lab.yz);
+    if(!(Y>0.0 && lab.x>0.0 && C>mixerGrayChroma*lab.x)) return s;
+    // ColorMixer.effect(atHue:effects:): the band the hue is in, then a monotone cubic to the next band.
+    float4 bands[mixerBandCount]={b0,b1,b2,b3,b4,b5,b6,b7};
+    float along=atan2(lab.z,lab.y)*(180.0/M_PI_F)-mixerFirstCenter;
+    along-=360.0*floor(along/360.0);
+    int i=0;
+    while(i+1<mixerBandCount && along>=mixerBandGaps[i]) { along-=mixerBandGaps[i]; i++; }
+    float4 lower=bands[i], upper=bands[(i+1)%mixerBandCount];
+    float gap=mixerBandGaps[i], t=along/gap;
+    float4 effect=mix(lower,upper,smoothstep(0.0,1.0,t));
+    effect.x+=gap*t*(1.0-t)*((1.0-t)*(lower.y-1.0)-t*(upper.y-1.0));
+    if(all(effect.xzw==0.0)) return s;
+
+    float turn=effect.x*(M_PI_F/180.0), c=cos(turn), n=sin(turn);
+    float3 turned=toP3(fromLab(float3(lab.x,lab.y*c-lab.z*n,lab.y*n+lab.z*c)));
+    float turnedY=lumaP3(turned);
+    if(!(turnedY>0.0)) return s;
+    float3 offset=turned/turnedY-1.0;
+    float purity=mixerPurity(p/Y-1.0);
+    float kept=min(purity/max(mixerPurity(offset),1e-6),1.0/max(-min(offset.x,min(offset.y,offset.z)),1e-6));
+    float saturation=1.0+effect.z*(effect.z>0.0 ? 1.0-min(purity,1.0) : 1.0);
+    float gain=exp2(effect.w*smoothstep(0.0,mixerNeutralChroma,C/lab.x));
+    float3 mixed=gain*(Y*(1.0+offset*(kept*saturation))+outside*min(saturation,1.0));
+    return float4(fromP3(mixed)*a,a);
+}
+
+// Clipped light through colorMixer, and before it (highlightClippedLight; alpha k·Σmax(c, 0)) → the mixed light with its
+// soft-clip share k kept, so the mixer never changes how much of a lamp counts as clipped.
+extern "C" float4 clippedLightMixed(coreimage::sample_t mixed, coreimage::sample_t clippedLight) {
+    float3 m=max(mixed.rgb,0.0), c=max(clippedLight.rgb,0.0);
+    return float4(mixed.rgb,clippedLight.a*(m.x+m.y+m.z)/max(c.x+c.y+c.z,1e-6));
 }
 
 // ---- Light leak (LightLeak.swift; names match); see docs/ENGINE.md, "Light leak" ----

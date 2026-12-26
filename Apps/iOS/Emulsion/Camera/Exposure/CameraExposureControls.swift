@@ -23,6 +23,19 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         return scrubbedStop(scrubStart.control, from: scrubIndex, translation: dragTranslation, count: scrubStart.stops.count)
     }
 
+    private var dialedExposure: CameraExposure.Change? {
+        guard let drag, let stops = scrubStart?.stops,
+            drag.index != appliedStop(drag.control, stops: stops, startedAt: drag.startIndex)
+        else { return nil }
+        return drag.control.change(to: stops[drag.index])
+    }
+
+    /// A hardware press during the drag may already have applied a stop. Auto keeps the metered stop the drag started from.
+    private func appliedStop(_ control: ExposureControl, stops: [Double], startedAt start: Int) -> Int {
+        guard let exposure = model.capabilities?.exposure, exposure.isManual else { return start }
+        return control.nearestStopIndex(to: control.value(in: exposure), stops: stops) ?? start
+    }
+
     private let minimumRailWidth: CGFloat = 216
     private let accessibleCaptureHeight: CGFloat = 104
     private let verticalRulerWidth: CGFloat = 132
@@ -61,12 +74,14 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         .modifier(CameraISOMeter(model: model, isVisible: showsAutoISO, iso: $meteredISO))
         .onChange(of: model.status) { _, _ in setActiveControl(nil) }
         .onChange(of: model.capabilities?.lens) { _, _ in setActiveControl(nil) }
+        .onChange(of: model.capabilities?.camera) { _, _ in setActiveControl(nil) }
         .onChange(of: model.focusPoint) { _, point in
             if point != nil { setActiveControl(nil) }
         }
         .onChange(of: dragTranslation == nil) { _, ended in
             if ended { resetScrub() }
         }
+        .onChange(of: drag?.index) { model.dialedExposure = dialedExposure }
         .sensoryFeedback(.selection, trigger: drag?.index) { previous, next in
             guard let next, let drag else { return false }
             return next != (previous ?? drag.startIndex)
@@ -75,7 +90,10 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
 
     private var cameraRail: some View {
         VStack(spacing: FilmLabLayout.gap) {
-            CaptureFormatBar(model: model)
+            HStack {
+                CaptureFormatBar(model: model)
+                CameraDirectionControls(model: model)
+            }
             Spacer(minLength: 0)
             if usesVerticalControls {
                 HStack(spacing: FilmLabLayout.compact) {
@@ -253,7 +271,8 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                 Task {
                     guard let index = await start.read.value, model.capabilities == capabilities, activeControl == control else { return }
                     let next = scrubbedStop(control, from: index, translation: distance * direction, count: start.stops.count).index
-                    if next != index { await model.changeExposure(control.change(to: start.stops[next])) }
+                    guard next != appliedStop(control, stops: start.stops, startedAt: index) else { return }
+                    await model.changeExposure(control.change(to: start.stops[next]))
                 }
             }
     }

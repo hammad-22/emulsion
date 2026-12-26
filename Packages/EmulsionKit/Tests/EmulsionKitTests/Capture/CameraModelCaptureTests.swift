@@ -55,6 +55,74 @@ struct CameraModelCaptureTests {
         #expect(model.focusPoint == nil)
     }
 
+    @Test func hardwareShutterIsHeldThroughACaptureAndIgnoresExtraPresses() async {
+        let library = TestLibrary()
+        let hold = ShutterHold()
+        let model = library.camera(MockCameraSource(captureGate: hold.gate))
+        #expect(!model.handlesHardwareShutter, "a stopped camera leaves the volume buttons to the system")
+        await model.start()
+        #expect(model.handlesHardwareShutter)
+
+        let capture = Task { await model.capture() }
+        await hold.waitUntilCaptureStarts()
+        #expect(!model.acceptsInput)
+        #expect(model.handlesHardwareShutter)
+        await model.pressHardwareShutter()
+        #expect(model.captureCount == 1)
+
+        hold.release()
+        await capture.value
+        await model.stop()
+        #expect(!model.handlesHardwareShutter)
+    }
+
+    @Test func hardwareShutterIsReleasedWhilePausedOrShowingAnError() async {
+        let library = TestLibrary()
+        let model = library.camera()
+        await model.start()
+
+        model.handle(.interrupted(.inUseByAnotherApp))
+        #expect(!model.handlesHardwareShutter)
+        model.handle(.interruptionEnded)
+        #expect(model.handlesHardwareShutter)
+
+        model.error = .captureFailed
+        #expect(!model.handlesHardwareShutter)
+        model.error = nil
+        #expect(model.handlesHardwareShutter)
+    }
+
+    @Test func hardwarePressDuringAnExposureChangeIsTakenAfterIt() async {
+        let library = TestLibrary()
+        let hold = ShutterHold()
+        let model = library.camera(MockCameraSource(exposureGate: hold.gate))
+        await model.start()
+
+        let change = Task { await model.changeExposure(.iso(400)) }
+        await hold.waitUntilCaptureStarts()
+        await model.pressHardwareShutter()
+        #expect(model.captureCount == 0)
+        hold.release()
+        await change.value
+        await CameraTestSupport.settle { model.captureCount == 1 }
+
+        #expect(model.captureCount == 1)
+        #expect(model.capabilities?.exposure?.iso == 400)
+    }
+
+    @Test func hardwarePressWhileDraggingARulerUsesTheStopShown() async {
+        let library = TestLibrary()
+        let model = library.camera()
+        await model.start()
+        model.dialedExposure = .shutter(seconds: 1.0 / 500)
+
+        await model.pressHardwareShutter()
+
+        #expect(model.capabilities?.exposure?.shutterSeconds == 1.0 / 500)
+        #expect(model.captureCount == 1)
+        #expect(model.dialedExposure == nil)
+    }
+
     @Test func captureAddsOneUneditedPhotoToTheLibrary() async throws {
         let library = TestLibrary()
         let existing = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
@@ -84,12 +152,12 @@ struct CameraModelCaptureTests {
         model.cycleFlashMode()
         #expect(model.flashMode == .on)
         await model.capture()
-        #expect(await source.lastCaptureFlashMode == .on)
+        #expect(await source.capturedFlashModes.last == .on)
         #expect(await source.lastCaptureResolution == .standard)
         model.cycleFlashMode()
         #expect(model.flashMode == .auto)
         await model.capture()
-        #expect(await source.lastCaptureFlashMode == .auto)
+        #expect(await source.capturedFlashModes.last == .auto)
         #expect(await source.lastCaptureResolution == .full)
         #expect(library.settings.resolution == .full)
         model.cycleFlashMode()
@@ -105,7 +173,7 @@ struct CameraModelCaptureTests {
         model.cycleFlashMode()
         #expect(model.flashMode == .off)
         await model.capture()
-        #expect(await source.lastCaptureFlashMode == .off)
+        #expect(await source.capturedFlashModes.last == .off)
     }
 
     @Test func captureStartsWithTheRecipeAsItsEdit() async throws {

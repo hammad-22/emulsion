@@ -18,7 +18,7 @@ extension Renderer {
         return MeasuredHighlights(
             map: map, light: light, clippedScene: negative.image, lightTransform: Self.lightTransform(negative, clipLevel: clipLevel),
             energy: Halation.clippedRange(clipLevel: clipLevel), estimateScale: Halation.maxReturn / measuredMaxReturn,
-            fullSizeLight: negative.clippedHighlights?.fullSizeLight)
+            fullSizeLight: negative.clippedHighlights?.fullSizeLight, colorMixer: a.colorMixer)
     }
 
     /// The map's light (relative to the clip level) → `negative`'s working-space light: the clip level × its white-balance
@@ -47,8 +47,8 @@ extension Renderer {
         guard let map = negative.highlightEnergy, let clipLevel = negative.clipLevel, clipLevel > 0 else { return nil }
         let full = negative.image
         let toOrigin = CGAffineTransform(translationX: -full.extent.minX, y: -full.extent.minY)
-        let fullLight = try (negative.clippedHighlights?.light ?? kernels.clippedLight(of: full, clipLevel: clipLevel))
-            .transformed(by: toOrigin)
+        let own = try negative.clippedHighlights ?? kernels.clippedHighlights(of: full, clipLevel: clipLevel)
+        let fullLight = own.light.transformed(by: toOrigin)
         let longEdge = CGFloat(HighlightEnergyMap.maxLongEdge)
         let reducedScene = negative.resized(longestEdge: longEdge).image
         let scene = reducedScene.transformed(
@@ -62,7 +62,7 @@ extension Renderer {
         let measured = MeasuredHighlights(
             map: map, light: light, clippedScene: scene, lightTransform: Self.lightTransform(negative, clipLevel: clipLevel),
             energy: Halation.clippedRange(clipLevel: clipLevel), estimateScale: Halation.maxReturn / measuredMaxReturn,
-            fullSizeLight: scale < 1 ? fullLight : nil)
+            fullSizeLight: scale < 1 ? fullLight : nil, colorMixer: a.colorMixer)
         let added = try kernels.addedLight(of: measured, measuredLight: map.image(over:))
         let halationLight = try kernels.halationLight(of: kernels.trueLight(measured), measured)
         let measuredSource = try kernels.run(kernels.halationSource, extent, [halationLight] + exposure)
@@ -70,7 +70,8 @@ extension Renderer {
         if map.hasLowerBounds, a.usesClippedHighlightEstimate,
             let energy = Halation.highlightEnergy(stops: a.highlightEnergyStops, clipLevel: clipLevel)
         {
-            let highlights = try kernels.clippedHighlights(of: scene, clipLevel: clipLevel, light: light)
+            let highlights = ClippedHighlights(
+                light: light, surround: own.surround.stretched(to: extent), colorMixer: a.colorMixer)
             estimatedSource = try kernels.lowerBoundEstimate(measured, (energy, highlights), exposure: exposure)
         }
         return Self.report(

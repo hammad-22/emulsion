@@ -6,11 +6,15 @@ struct StandardsTables: Sendable, Equatable {
     static let statusMSlopesFile = "iso5-3-1995-status-m.slopes.json"
     static let academyPrintingDensityFile = "st2065-2a-2020.csv"
     static let rp180File = "rp180-1999-table1.csv"
+    static let statusAFile = "iso5-3-1995-status-a.csv"
+    static let statusASlopesFile = "iso5-3-1995-status-a.slopes.json"
+    /// Read only by the commands for materials viewed directly (`loadStatusA`).
+    static let statusAFiles = [statusAFile, statusASlopesFile]
     static let files = [statusMFile, statusMSlopesFile, academyPrintingDensityFile, rp180File]
     static let environmentVariable = "EMULSION_STANDARDS_DIR"
     static let siblingFolderName = "standards"
-    /// ISO 5-3 Table 4 log10 spectral product at each channel's peak.
-    static let statusMLogPeak = 5.0
+    /// ISO 5-3 Tables 3 and 4: log10 spectral product at each channel's peak.
+    static let statusLogPeak = 5.0
 
     let statusM: SpectralResponsivities
     let academyPrintingDensity: SpectralResponsivities
@@ -32,17 +36,7 @@ struct StandardsTables: Sendable, Equatable {
     static func load(
         from directory: URL, manifest: StandardsManifest? = nil, grid: [Double] = SpectralResponsivities.grid
     ) throws(FitError) -> StandardsTables {
-        let manifest = if let manifest { manifest } else { try StandardsManifest.bundled() }
-        var texts: [String: String] = [:]
-        var provenance: [StandardsManifest.Entry] = []
-        for name in files {
-            guard let entry = manifest.entry(name) else {
-                throw .invalidManifest(file: "standards-manifest.json", reason: "no entry for \(name).")
-            }
-            let text = try DigitizedStock.readVerifiedText(directory.appending(path: name), sha256: entry.sha256)
-            texts[name] = text.replacingOccurrences(of: "\r\n", with: "\n")
-            provenance.append(entry)
-        }
+        let (texts, provenance) = try verifiedTexts(files, from: directory, manifest: manifest)
         func path(_ name: String) -> String { directory.appending(path: name).path }
         return StandardsTables(
             statusM: try statusM(
@@ -53,8 +47,42 @@ struct StandardsTables: Sendable, Equatable {
             provenance: provenance)
     }
 
+    /// Density of prints and slides, with the tables it was read from.
+    struct StatusA: Sendable, Equatable {
+        let responsivities: SpectralResponsivities
+        let provenance: [StandardsManifest.Entry]
+    }
+
+    static func loadStatusA(
+        from directory: URL, manifest: StandardsManifest? = nil, grid: [Double] = SpectralResponsivities.grid
+    ) throws(FitError) -> StatusA {
+        let (texts, provenance) = try verifiedTexts(statusAFiles, from: directory, manifest: manifest)
+        return StatusA(
+            responsivities: try statusResponsivities(
+                "Status A (ISO 5-3:1995)", csv: texts[statusAFile] ?? "", slopesJSON: texts[statusASlopesFile] ?? "",
+                file: directory.appending(path: statusAFile).path, grid: grid),
+            provenance: provenance)
+    }
+
+    private static func verifiedTexts(_ names: [String], from directory: URL, manifest: StandardsManifest?) throws(FitError)
+        -> (texts: [String: String], provenance: [StandardsManifest.Entry])
+    {
+        let manifest = if let manifest { manifest } else { try StandardsManifest.bundled() }
+        var texts: [String: String] = [:]
+        var provenance: [StandardsManifest.Entry] = []
+        for name in names {
+            guard let entry = manifest.entry(name) else {
+                throw .invalidManifest(file: "standards-manifest.json", reason: "no entry for \(name).")
+            }
+            let text = try DigitizedStock.readVerifiedText(directory.appending(path: name), sha256: entry.sha256)
+            texts[name] = text.replacingOccurrences(of: "\r\n", with: "\n")
+            provenance.append(entry)
+        }
+        return (texts, provenance)
+    }
+
     /// Per channel, log10 slope per nm below and above the tabulated span.
-    struct StatusMSlopes: Decodable, Sendable, Equatable {
+    struct StatusSlopes: Decodable, Sendable, Equatable {
         struct Pair: Decodable, Sendable, Equatable {
             let below: Double
             let above: Double
@@ -65,9 +93,16 @@ struct StandardsTables: Sendable, Equatable {
     }
 
     static func statusM(csv: String, slopesJSON: String, file: String, grid: [Double]) throws(FitError) -> SpectralResponsivities {
-        let slopes: StatusMSlopes
+        try statusResponsivities("Status M (ISO 5-3:1995)", csv: csv, slopesJSON: slopesJSON, file: file, grid: grid)
+    }
+
+    /// Status A and Status M share one layout.
+    static func statusResponsivities(_ name: String, csv: String, slopesJSON: String, file: String, grid: [Double]) throws(FitError)
+        -> SpectralResponsivities
+    {
+        let slopes: StatusSlopes
         do {
-            slopes = try JSONDecoder().decode(StatusMSlopes.self, from: Data(slopesJSON.utf8))
+            slopes = try JSONDecoder().decode(StatusSlopes.self, from: Data(slopesJSON.utf8))
         } catch {
             throw .invalidTable(file: file, reason: "slopes: \(error)")
         }
@@ -75,9 +110,9 @@ struct StandardsTables: Sendable, Equatable {
         let pairs = [slopes.red, slopes.green, slopes.blue]
         let channels = zip(SpectralResponsivities.Channel.allCases, pairs).map { channel, pair in
             let curve = curves.first { $0.name == channel.rawValue } ?? DigitizedCurve(name: channel.rawValue, x: [], y: [])
-            return curve.resampled(onto: grid, edge: .slopes(below: pair.below, above: pair.above)).map { pow(10, $0 - statusMLogPeak) }
+            return curve.resampled(onto: grid, edge: .slopes(below: pair.below, above: pair.above)).map { pow(10, $0 - statusLogPeak) }
         }
-        return SpectralResponsivities(name: "Status M (ISO 5-3:1995)", wavelengths: grid, channels: channels)
+        return SpectralResponsivities(name: name, wavelengths: grid, channels: channels)
     }
 
     /// The file has title rows before its ` nm,Red,Green,Blue` header.

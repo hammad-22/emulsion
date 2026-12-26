@@ -17,11 +17,8 @@ struct CameraScreen: View {
                 CameraContent(model: model, showsLibrary: $showsLibrary, transition: libraryTransition)
                     .allowsHitTesting(!showsLibrary)
                     .accessibilityHidden(showsLibrary)
+                    .outerDisplayPreview(of: model)
             }
-        }
-        // Presenting from here while the library covers the camera would dismiss the cover.
-        .background {
-            if !showsLibrary { Color.clear.libraryErrorAlert(store) }
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)

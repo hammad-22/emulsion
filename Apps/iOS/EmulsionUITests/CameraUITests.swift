@@ -77,8 +77,7 @@ final class CameraUITests: XCTestCase {
         app.buttons["Auto Exposure"].tap()
         XCTAssertEqual(shutter.value as? String, "Auto")
         XCTAssertEqual(iso.value as? String, "Auto")
-        let automaticISO = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Auto, 100"), object: scale)
-        XCTAssertEqual(XCTWaiter.wait(for: [automaticISO], timeout: 5), .completed)
+        expect(scale, toHaveValue: "Auto, 100")
         iso.tap()
         XCTAssertFalse(app.buttons["Auto Exposure"].exists)
         XCTAssertTrue(captureButton.waitForExistence(timeout: 5))
@@ -145,7 +144,8 @@ final class CameraUITests: XCTestCase {
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 10))
         let aperture = app.staticTexts["Aperture"].firstMatch
         XCTAssertTrue(aperture.waitForExistence(timeout: 5))
-        if app.frame.height > app.frame.width {
+        // Unfolded, the app can report a portrait frame while its window is landscape.
+        if app.frame.height > app.frame.width, !app.expectsExpandedCanvas {
             XCTAssertEqual(viewfinder.frame.width / viewfinder.frame.height, 3.0 / 4, accuracy: 0.01)
             XCTAssertGreaterThanOrEqual(viewfinder.frame.minY, aperture.frame.maxY)
             XCTAssertGreaterThanOrEqual(app.buttons["Take Photo"].frame.minY, viewfinder.frame.maxY)
@@ -169,13 +169,23 @@ final class CameraUITests: XCTestCase {
         keepScreenshot(app, named: "Camera 2 Ultra Wide")
         app.buttons["Wide, 1×"].tap()
 
-        let recipe = app.buttons["Recipe"]
-        let frameBeforeRecipes = viewfinder.frame
-        recipe.tap()
+        // On the expanded canvas the strip is always shown, and Recipe only names the selection.
+        let recipe = app.descendants(matching: .any)["Recipe"].firstMatch
+        XCTAssertTrue(recipe.waitForExistence(timeout: 5))
+        let revealsStrip = !app.expectsExpandedCanvas
+        XCTAssertEqual(app.buttons["Recipe"].exists, revealsStrip, "Recipe toggle in \(app.frame.size)")
         let warm = app.buttons["Warm Light"]
-        XCTAssertTrue(warm.waitForExistence(timeout: 2))
-        XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
-        XCTAssertFalse(app.buttons["Wide, 1×"].exists, "Opening filters replaces the zoom buttons")
+        if revealsStrip {
+            let frameBeforeRecipes = viewfinder.frame
+            recipe.tap()
+            XCTAssertTrue(warm.waitForExistence(timeout: 2))
+            XCTAssertEqual(viewfinder.frame, frameBeforeRecipes, "Opening filters keeps the preview still")
+            XCTAssertFalse(app.buttons["Wide, 1×"].exists, "Opening filters replaces the zoom buttons")
+        } else {
+            XCTAssertTrue(warm.waitForExistence(timeout: 5), "The expanded canvas shows the recipes without a toggle")
+            XCTAssertTrue(app.buttons["Wide, 1×"].exists, "The zoom buttons stay beside the recipes")
+            XCTAssertTrue(viewfinder.frame.intersection(warm.frame).isEmpty, "The recipes sit beside the preview")
+        }
         if recipe.value as? String != "Everyday" { app.buttons["Everyday"].tap() }
         XCTAssertTrue(app.buttons["Everyday"].isSelected)
         sleep(1)
@@ -186,10 +196,12 @@ final class CameraUITests: XCTestCase {
         sleep(1)
         keepScreenshot(app, named: "Camera 2b Warm Light")
         let focusPoint = viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
-        focusPoint.tap()
-        XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 2))
-        XCTAssertFalse(warm.exists)
-        XCTAssertFalse(app.descendants(matching: .any)[AccessibilityID.focusReticle].exists)
+        if revealsStrip {
+            focusPoint.tap()
+            XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 2))
+            XCTAssertFalse(warm.exists)
+            XCTAssertFalse(app.descendants(matching: .any)[AccessibilityID.focusReticle].exists)
+        }
         focusPoint.tap()
         XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.focusReticle].waitForExistence(timeout: 1))
         keepScreenshot(app, named: "Camera 3 Focus")
@@ -205,18 +217,19 @@ final class CameraUITests: XCTestCase {
         sleep(1)
         keepScreenshot(app, named: "Camera 5 Library")
 
-        // Newest first: deleting the capture leaves the library as it was for the next test.
-        photos.firstMatch.press(forDuration: 1)
-        app.buttons["Delete"].tap()
-        app.buttons["Delete 1 Photo"].tap()
-        let deleted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", photosBefore), object: photos)
-        XCTAssertEqual(XCTWaiter.wait(for: [deleted], timeout: 5), .completed)
+        // Leaves the library as it was for the next test.
+        deleteNewestPhoto(app)
         app.buttons["Camera"].tap()
         XCTAssertTrue(viewfinder.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Take Photo"].isEnabled, "the camera runs again")
         XCTAssertEqual(recipe.value as? String, "Warm Light", "the recipe is kept")
 
-        if !app.buttons["Everyday"].exists { recipe.tap() }
+        if revealsStrip {
+            recipe.tap()
+        } else {
+            XCTAssertTrue(warm.waitForExistence(timeout: 5))
+            XCTAssertTrue(warm.isSelected, "the strip still marks the kept recipe")
+        }
         app.buttons["Everyday"].tap()
         XCTAssertEqual(recipe.value as? String, "Everyday")
     }
@@ -247,6 +260,108 @@ final class CameraUITests: XCTestCase {
 
         XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.viewfinder].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Take Photo"].isEnabled)
+    }
+
+    @MainActor
+    func testSwitchCameraFacesTheViewerAndBack() {
+        let app = XCUIApplication()
+        app.launch()
+        let switchCamera = app.buttons["Switch Camera"]
+        guard switchCamera.waitForExistence(timeout: 10) else { return XCTFail("Switch Camera is visible on the camera") }
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        let originalFrame = viewfinder.frame
+        XCTAssertEqual(switchCamera.value as? String, "Facing away")
+        keepScreenshot(app, named: "Camera 8 Facing away")
+
+        switchCamera.tap()
+        expect(switchCamera, toHaveValue: "Facing you")
+        XCTAssertFalse(app.buttons["Wide, 1×"].exists, "the front camera has one lens")
+        XCTAssertEqual(viewfinder.frame, originalFrame)
+        XCTAssertTrue(app.buttons["Take Photo"].isEnabled)
+        sleep(1)
+        keepScreenshot(app, named: "Camera 9 Facing you")
+
+        switchCamera.tap()
+        expect(switchCamera, toHaveValue: "Facing away")
+        XCTAssertTrue(app.buttons["Wide, 1×"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSwitchCameraNeverCoversAZoomStop() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityM"] {
+            let app = XCUIApplication()
+            app.launchArguments =
+                LaunchArgument.cameraScenarioArguments("native-zoom") + ["-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            let last = app.buttons["Telephoto, 8×"]
+            guard last.waitForExistence(timeout: 10) else { return XCTFail("The fifth zoom stop is offered at \(size)") }
+            XCTAssertTrue(last.frame.intersection(app.buttons["Switch Camera"].frame).isEmpty, size)
+            XCTAssertTrue(app.buttons["Switch Camera"].isHittable, size)
+            keepScreenshot(app, named: "Camera 12 Five zoom stops \(size)")
+        }
+    }
+
+    /// Both are ultra wide, so the lens alone doesn't say that the camera changed.
+    @MainActor
+    func testSwitchingCameraClosesAnOpenExposureScale() {
+        let app = XCUIApplication()
+        app.launch()
+        let ultraWide = app.buttons["Ultra Wide, 0.5×"]
+        guard ultraWide.waitForExistence(timeout: 10) else { return XCTFail("The rear ultra-wide lens is offered") }
+        ultraWide.tap()
+        app.buttons["ISO"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)[AccessibilityID.exposureScale].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Take Photo"].exists)
+
+        app.buttons["Switch Camera"].tap()
+
+        XCTAssertTrue(app.buttons["Take Photo"].waitForExistence(timeout: 5), "the shutter is back")
+    }
+
+    @MainActor
+    func testRearCameraTurnedTowardTheViewerIsMirrored() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("turned-around")
+        app.launch()
+        let switchCamera = app.buttons["Switch Camera"]
+        guard switchCamera.waitForExistence(timeout: 10) else { return XCTFail("Switch Camera is visible on the camera") }
+
+        expect(switchCamera, toHaveValue: "Facing you")
+        XCTAssertTrue(app.buttons["Wide, 1×"].exists, "the rear lenses stay")
+        let viewfinder = app.descendants(matching: .any)[AccessibilityID.viewfinder]
+        viewfinder.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        let reticle = app.descendants(matching: .any)[AccessibilityID.focusReticle]
+        XCTAssertTrue(reticle.waitForExistence(timeout: 1))
+        XCTAssertLessThan(reticle.frame.midX, viewfinder.frame.midX, "the reticle is where the finger was")
+        keepScreenshot(app, named: "Camera 10 Rear camera turned toward the viewer")
+    }
+
+    @MainActor
+    func testOuterDisplayPreviewCapturesAndTurnsOff() throws {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("outer-display")
+        app.launch()
+        let shutter = app.buttons[AccessibilityID.outerDisplayShutter]
+        guard shutter.waitForExistence(timeout: 10) else { return XCTFail("The outer-display preview has a shutter") }
+        let toggle = app.buttons["Outer Display Preview"]
+        XCTAssertEqual(toggle.value as? String, "On")
+        sleep(1)
+        keepScreenshot(app, named: "Camera 11 Outer display preview")
+
+        shutter.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: shutter)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.photos.firstMatch.waitForExistence(timeout: 5), "the outer shutter's photo is in the library")
+        deleteNewestPhoto(app)
+        app.buttons["Camera"].tap()
+
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertFalse(shutter.exists)
+        XCTAssertEqual(toggle.value as? String, "Off")
+        toggle.tap()
+        XCTAssertTrue(shutter.waitForExistence(timeout: 2))
     }
 
     @MainActor

@@ -11,7 +11,6 @@ import simd
 /// Shared renderer and measurement helpers for the engine tests.
 class EmulsionTestCase: XCTestCase {
     static let sharedRenderer = try! Renderer()
-    let p3 = Renderer.outputSpace
 
     var renderer: Renderer { Self.sharedRenderer }
     /// The renderer's kernels, for tests that run a stage on its own.
@@ -41,13 +40,7 @@ class EmulsionTestCase: XCTestCase {
     static func pixel(x: Int, y: Int, width: Int) -> Int { y * width + x }
     /// Linear Display P3 → OKLab.
     func p3ToLab(_ p: SIMD3<Double>) -> SIMD3<Double> { Self.p3ToLab(p) }
-    static func p3ToLab(_ p: SIMD3<Double>) -> SIMD3<Double> {
-        let m = simd_double3x3(rows: [
-            SIMD3(1.2249401763, -0.2249401763, 0), SIMD3(-0.0420569547, 1.0420569547, 0),
-            SIMD3(-0.0196375546, -0.0786360456, 1.0982736001),
-        ])
-        return Fixtures.toOKLab(m * p)
-    }
+    static func p3ToLab(_ p: SIMD3<Double>) -> SIMD3<Double> { OutputGamut.oklab(fromLinearP3: p) }
     /// Writes `image` as a PNG, for opt-in proof renders.
     static func writePNG(_ image: CIImage, to url: URL) throws {
         let cgImage = try sharedRenderer.cgImage(image)
@@ -73,17 +66,5 @@ extension CuratedLooks {
             fatalError("the curated looks have no Night Glow (no unbacked recipe on the standard stock)")
         }
         return look.adjustments
-    }
-}
-
-/// SplitMix64 (Steele, Lea & Flood 2014): deterministic random numbers for test inputs.
-struct SplitMix: RandomNumberGenerator {
-    var state: UInt64
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
     }
 }

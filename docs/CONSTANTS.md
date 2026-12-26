@@ -161,6 +161,39 @@ The digicam process's kernels (`Kernels/Digicam.ci.metal`) are linked into the s
 film kernels (`Tools/build-kernels.sh`). Each property is named like its Metal function, without the
 `digicam` prefix.
 
+# Film scans (EmulsionCore)
+
+## ADXEncoding
+
+Printing density above the film base (Academy Printing Density minus its minimum) as integer codes,
+all sourced from SMPTE ST 2065-3:2020
+(<https://pub.smpte.org/doc/st2065-3/20200909-pub/st2065-3-2020.pdf>):
+
+- **Base 95 / 1520, 500 / 8000 codes per unit density, k = (1.00, 0.92, 0.95)** for red, green, blue:
+  Eqs. 1–2. ADX10 therefore tops out at 1.856 / 2.017 / 1.954 density.
+- **Rounding**: the standard's ROUND is floor(x + 0.5), so halves round up, also below zero. Reducing
+  ADX16 to ADX10 instead sends halves to the even code (Eq. 4); widening multiplies by 16 (Eq. 3).
+- Codes below the base are valid. They decode to negative density, which is kept.
+- No matrix is applied: decoded values are channel-dependent density, what the print film sees.
+- Decode in `Double` or `Float`. Half floats are too coarse for 16-bit codes.
+
+## DPXFormat
+
+Header offsets and codes are sourced from SMPTE ST 268-1:2014
+(<https://pub.smpte.org/pub/st268/st0268-2014_stable2015.pdf>). `DPXImage` reads one R, G, B element
+(descriptor 50), 10-bit filled by method A or 16-bit, in either byte order; a second element is a matte
+and is ignored. Everything else is rejected with a reason.
+
+- **Padding bits**: in a 10-bit word the two padding bits are the lowest (Table 7) and red is on top.
+- **Byte order**: `SDPX` in the file's own order. A 10-bit word is swapped as 32 bits, a 16-bit sample
+  as 16 bits. The 16-bit case is our reading of "packed sequentially"; no real little-endian scan has
+  been checked.
+- **Rows** start on a 32-bit word. The header's end-of-line padding is added before rounding up to a
+  word, so it does not matter whether a file counts the alignment bytes there.
+- **ADX** is 13 in both the transfer and colorimetric fields (Table 7). It is a hint: we have no
+  sample showing that scanners fill it in.
+- **Untrusted input**: a file is read only when its real length holds every row its header promises.
+
 # Negative export (EmulsionCore)
 
 What the files are and what goes in which: `ENGINE.md`, "Negative and print apart (MOV-183)".
@@ -182,8 +215,7 @@ What the files are and what goes in which: `ENGINE.md`, "Negative and print apar
 
 ## DPXFile
 
-Header fields and packing are sourced from SMPTE ST 268-1:2014
-(<https://pub.smpte.org/pub/st268/st0268-2014_stable2015.pdf>):
+What the writer puts in the header; the offsets and codes are `DPXFormat`'s (above), from the same standard:
 
 - Transfer characteristic and colorimetric specification 1 (printing density), with that standard's
   defaults for 10 bits: code 0 is density 0.00, code 1023 is 2.048. Its scale has no base offset; the
@@ -346,7 +378,7 @@ below zero near 445 nm).
 - **Acceptance** (`acceptance(_:filmType:)`), target max |residual| ≤ 0.05 D (MOV-17):
   - camera negatives: neutral − minimum density against the fitted dye sum. The sheets draw the dye
     curves "D-mins subtracted" while the neutral and minimum-density spectra are drawn as measured;
-  - print film: neutral against the fitted dye sum over 400–700 nm, where the three image dyes account
+  - print and slide film: neutral against the fitted dye sum over 400–700 nm, where the three image dyes account
     for the visual neutral; below 400 nm the neutral rises steeply above the dye sum.
 - Negatives draw a midscale neutral; the print film draws a visual neutral. `minimum_density` is the
   negatives' base + mask spectrum.
@@ -359,7 +391,7 @@ below zero near 445 nm).
 
 ## NegativeDyeSet
 
-A camera negative's dye set, from its datasheet's spectral dye density chart, on a wavelength grid.
+A camera negative's dye set (and a slide's, with the film base as `minimumDensity`), from its datasheet's spectral dye density chart, on a wavelength grid.
 
 The sheet's cyan, magenta and yellow curves are "D-mins subtracted" and peak-normalized: each is the
 net spectral density change per unit of dye formed, already including the coloured masking coupler
@@ -380,7 +412,7 @@ zero-filling the dyes instead changes the results). The minimum density always h
 - **Solving for amounts**: Newton's method with the analytic Jacobian (each step solves
   JᵀJ δ = −Jᵀr, the Newton step for a square, nonsingular J); the spectral density is computed once
   per step, for both the residual and the Jacobian. Converged when every channel misses its target by
-  at most 1e-10 D. From the previous neutral-scale sample's amounts Newton converges quadratically in a
+  at most 1e-10 D (`DyeAmountSolver`, shared with `PaperDyeSet`). From the previous neutral-scale sample's amounts Newton converges quadratically in a
   handful of steps; 50 iterations at most.
 
 ## SpectralResponsivities
@@ -409,6 +441,145 @@ table it transcribes, where from, and the digest. The tables stay local (MOV-94)
   rows before its ` nm,Red,Green,Blue` header.
 - **APD**: SMPTE ST 2065-2:2020 element a, at 2 nm, linear between samples, zero outside.
 - **RP 180**: SMPTE RP 180-1999 Table 1, at 10 nm, linear between samples, zero outside.
+- **Status A** (prints and slides, viewed directly): ISO 5-3:1995 Table 3, same layout and handling as
+  Status M. Read by `loadStatusA` only when a command needs it, so the negative commands run without it.
+
+## PaperReflection
+
+The Williams–Clapper reflectance of a dyed gelatin layer on a diffuse white base, lit at 45° and read at
+0° (`FILM-THEORY.md` §4.3; Judd 1942; Hébert & Hersch 2006). For single-pass density d, t = 10^(−d):
+
+    R(d) = r_s + C·ρ·t^m / (1 − ρ·r(t)),  r(t) = ∫₀^(π/2) t^(2/cos θ)·R₁₀(θ)·sin 2θ dθ
+
+- **m** = 1 + 1/cos(asin(sin 45°/n)): the thicknesses crossed in and out. **C** = T(45°)·T(0°)/n².
+  T and R₁₀ are unpolarized Fresnel; R₁₀ = 1 past the critical angle.
+- **n** = 1.53, photographic gelatin. n = 1.50 is used only to check against published values.
+- **r_s** = 0.001 (glossy): assumed, no sheet gives one. It limits density to −log10 r_s = 3.0. About
+  0.0012 more reproduces the published matte loss of 0.05 D at 2.00.
+- **Quadrature**: Gauss–Legendre, 48 nodes on each side of the critical angle, with squared substitutions
+  that cluster nodes at grazing light and at the critical angle. Measured: within 1e-11 of adaptive
+  quadrature for t from 1e-6 to 1, at both indices.
+- **Inverse**: Newton's method kept inside a bisection bracket, to 1e-12 D. Below the bare base's density
+  ln R continues in a straight line in d, so R and its slope stay continuous: solving for three dyes with
+  unwanted absorptions can ask for a slightly negative amount near paper white.
+- **Engine table**: r(t) at 65 even steps of u = 1 − √(1 − t), read linearly in u. Measured: density error
+  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001.
+
+## PaperDyeSet
+
+A paper's dyes as single-pass densities, D(λ) = Σ_k c_k·ε_k(λ), over a base ρ(λ). Its densitometer
+integrates R(λ) through Status A, with the analytic Jacobian
+∂D_i/∂c_k = −Σ Π_i (dR/dd) ε_k / (ln 10 · Σ Π_i R).
+
+## PaperDyeCurves
+
+Paper sheets don't say what their dye charts plot. Three readings: `reflectionAboveBase`,
+`reflectionIncludingBase` and `singlePass`. Each is inverted to single-pass density, the three dyes are
+fitted to the sheet's neutral over 400–700 nm (non-negative least squares), and the sum is turned back
+into what the sheet plots. The reading with the lowest RMS is used, unless `--dye-curves` names one.
+A reading whose densities the paper couldn't show (past −log10 r_s) is dropped. The choice is marked
+`inconclusiveNeutralCheck` when another reading comes within 0.01 D RMS (the synthetic paper's smallest gap
+is 0.017) or the best misses the neutral by more than 0.05 D anywhere.
+Without a neutral on the sheet the choice is an assumption, `reflectionAboveBase`, and the report says so.
+All readings take the plotted densities at their true level; a peak-normalized chart only approximates
+that, because the reflection equation isn't linear.
+
+## PaperSensitivity
+
+Paper printing density: 10^(log sensitivity) of the cyan-, magenta- and yellow-forming layers (red, green,
+blue) times a 2856 K Planckian lamp, peak-normalized and zero where the sheet draws nothing, gaps between
+two peaks included. The lamp is
+assumed; the enlarger's color filters are left out.
+
+## PaperPrintReport
+
+What `emulsion-fit paper` computes from a sheet whose manifest says `"filmType": "reflectionPaper"`.
+
+- **Base**: each channel's lowest traced density gives a base reflectance, placed at that channel's Status A
+  centroid; linear between the three, held outside. Assumed: no sheet publishes the base's spectrum.
+- **Neutral scale**: at every characteristic sample, the dye amounts whose Status A density above minimum
+  equals the chart's. Each dye is normalized to a single-pass peak of 1, so its amount is the
+  single-pass density at that peak.
+- **Curves** (`PaperCurveFit`): the engine's Richards print curve without its base, per dye:
+  range·(1 + exp(−4·gamma/range·(x − center)))^(−1/shape). `curveResiduals` reads the fitted curves back
+  through the dyes and Status A.
+- **Engine form**: per channel, single-pass density M·c over a flat base, as MOV-213's stage would compute
+  it; M is fitted with neutral-scale rows weighted 10 against a 9×9×9 lattice (as `PrintingDensityConversion`).
+  Residuals are reflection densities against the full spectral model.
+- **Negative**: the paper printing density conversion for one camera negative, and how far its matrix moves
+  from the cinema (APD) one.
+
+Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a new `charts.json` entry with
+`"filmType": "reflectionPaper"`), keep the CSVs in the reference-data folder, then
+
+    (cd Packages/EmulsionCore && swift test --filter localStatusATableLoads)
+    (cd Packages/EmulsionCore && swift run -c release emulsion-fit paper --stock <paper id> --manifests <dir> --out /tmp/paper)
+
+`--manifests` must also hold the negative's manifest (copy the bundled one). The JSON report contains traced samples: never commit it.
+
+**E-4070 (run 25 Dec 2026, r_s 0.001).** Not checked against real prints.
+
+- **Dye chart**: the sheet draws no neutral, so `neutralChecks` is empty. `reflectionIncludingBase` is ruled
+  out: yellow and magenta fall below 0.01 D, under the paper's own minimum density (0.08–0.10).
+  `reflectionAboveBase` and `singlePass` both remain, and the default is still an assumption.
+- **What the choice changes**: between those two, neutrals differ by at most 0.0013 D. Colors (each
+  layer's exposure moved by 0 or ±0.3 log10 around −1.25) differ by RMS 0.04 / 0.10 / 0.07 D and at most
+  0.08 / 0.22 / 0.15 D in Status A red / green / blue.
+- **Status A residuals** of the fitted curves (`reflectionAboveBase`): RMS 0.006 / 0.003 / 0.004, max
+  0.018 / 0.008 / 0.014 D. Per-channel engine form: neutrals within 0.023 / 0.016 / 0.003 D, colors
+  within 0.07 / 0.08 / 0.02 D.
+- **Falling shoulder**: the sheet draws red falling 0.02 D past its maximum. The fitted curves only rise, so
+  they can't follow it, and `emulsion-fit check` allows a fall this small on paper.
+- **r_s** can't exceed 0.00175 on this sheet: its highest density is 2.756.
+- **Check**: a separate SciPy version of the reflection model, with its own dye inversion, reads the
+  report's dye amounts back to the chart within 0.0014 D.
+
+## SlideViewing
+
+What a slide looks like on a light, for MOV-221's engine step: transmittance 10^(−D(λ)) at 16 wavelengths
+(400–700 nm, every 20 nm) times the light and the analytic observer, so changing the light only changes
+the 16 × 3 weights. White is the bare light. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
+Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's highest on the neutral scale.
+
+- **Lights**: light table 5000 K, tungsten projector 3200 K, xenon projector 5400 K. Assumed: blackbodies
+  stand in for all three.
+- **Weights** are the plain samples at the 16 wavelengths. In a NumPy comparison, halving the two end weights
+  raised the largest difference at 5000 K from 0.36 to 1.1, and spreading the 5 nm weights onto the bins raised it to 3.2.
+- Measured on the synthetic slide of `SlideFilmTests`: at most 0.36 (light table), 0.26 (tungsten) and 0.39 (xenon),
+  RMS 0.1–0.2. It depends on the dyes, so the report gives it for each film.
+
+## SlideFilmReport
+
+What `emulsion-fit slide` computes from a sheet whose manifest says `"filmType": "slideFilm"`. A slide has
+no print stage: exposure removes dye, and the film itself is viewed.
+
+- **Base**: a density at each channel's Status A centroid, linear between the three and held outside, solved
+  so the undyed film reads exactly the chart's three lowest densities. Assumed: no sheet publishes the base's
+  spectrum. On a synthetic slide with a yellowish base this put the yellow amounts up to 0.04 off.
+- **Dyes**: the sheet's cyan, magenta and yellow, taken as drawn above the base, each scaled to a peak of 1
+  and held outside its traced span.
+- **Neutral scale**: at every characteristic sample, the dye amounts whose Status A density above minimum
+  equals the chart's (`DyeAmountSolver`). The sheet's curves are densities through all three dyes, so using
+  them as dye amounts would count unwanted absorptions twice.
+- **Curves** (`SlideCurveFit`): the engine's own negative curve with the exposure sign reversed, x relative to
+  mid-gray:
+
+      offset + gamma·( w_h·softplus((x_h − x)/w_h) − w_s·softplus((x_s − x)/w_s) )
+
+  x_h is where the straight line reaches clear film, x_s where it reaches maximum density, gamma·(x_h − x_s)
+  above clear. The offset (within ±0.1) is there because the lightest traced density still holds a little dye.
+- **Mid-gray**: the chart's camera stop 0, else `--mid-gray-log-exposure`; it only shifts the exposures.
+- **Bins**: the base and dyes at the 16 viewing wavelengths. These are samples of the traced curves, so they
+  stay local like the rest of the JSON report.
+- **Neutral check** (`DyeSumCheck`): only when the sheet draws a neutral. One drawn with the base included
+  misses by about the base's density.
+
+Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a new `charts.json` entry with
+`"filmType": "slideFilm"`), keep the CSVs in the reference-data folder, then
+
+    (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
+
+Not yet run on a real sheet, and not checked against real slides.
 
 ## NeutralScale
 
@@ -497,9 +668,10 @@ digitized datasheet data, not measured on film. It encodes with sorted keys (as 
 - **StockDataAudit**: checks beyond loading: samples on the digitizer's grid (within 1e-6 grid steps:
   parsing `-3.70` gives −74.000000001 × 0.05), inside the traced extent (the manifest rounds `xRange`
   to three decimals, and the digitizer resamples onto grid points up to half a pixel beyond the traced
-  ends), and characteristic curves that never fall by more than one chart pixel of density below their
-  running maximum: a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
-  2383 chart).
+  ends), and characteristic curves that never turn back by more than one chart pixel of density (a slide's fall
+  with exposure, every other film's rise): a tracing can't resolve less than a pixel (0.006 D on the 250D chart, 0.016 D on the
+  2383 chart). Past its maximum, a reflection paper may fall 0.03 D (`paperShoulderFall`,
+  engineering choice): E-4070 draws red falling 0.020 D past its maximum.
 
 # Tests (EmulsionCoreTests, EmulsionFitTests)
 
@@ -520,7 +692,6 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | `correctedNeutralTolerance` | 0.011 | Measured worst 0.0053 on the gray patches at 2856 K, tint 0. |
 | `correctedMatchTolerance` | 0.037 | Measured worst 0.0183 (relative, any channel; chromatic patches, gray 0.0053) between the develop at 2856 K, tint 0, and the correctly tagged file: Apple reads that file as 2862.8 K. |
 | `readBackMatchTolerance` | 0.012 | Measured worst 0.0056 (Bayer; linear 2.5e-5) at the temperature and tint read from the correctly tagged file. |
-| `asShotRepeatTolerance` | 2e-5 | Measured worst 7.4e-6 (absolute, any channel and pixel) setting the as-shot values back. |
 | `previewTolerance` | 0.002 | Measured worst 0.0009 (relative to max(1, value)), draft half size vs full. |
 | `tintPerDuv` | 3000.0 | Apple's tint is the light's distance from the Planckian locus (Duv, CIE 1960 uv) × 3000, positive above the locus (green light, magenta correction): the scale of the DNG SDK's `dng_temperature` (\|kTintScale\| = 3000). Measured here, not documented by Apple. |
 
@@ -529,11 +700,8 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | Constant | Value | Source |
 | --- | --- | --- |
 | `identityAnchorTolerance` | 6e-4 | Measured worst 3.0e-4 stops (12 MP-like, identity curve). |
-| `pairAnchorTolerance` | 2e-6 | Measured worst 8.1e-7 stops: 48 MP-like anchor − 12 MP-like anchor − 2. |
-| `pairValueTolerance` | 4e-4 | Measured worst 2.1e-4 (relative, any channel, any patch) between the two anchored develops. |
 | `sceneTolerance` | 0.003 | Measured worst 0.0014 (relative to the larger of 1 and the value, any channel) against the scene. |
 | `toneCurveShiftTolerance` | 5e-4 | Measured worst 2.2e-4 stops: tone-curve anchor shift against log2(0.7). |
-| `scalarTolerance` | 2e-6 | Measured worst 6.4e-7 (relative) per pixel and channel: anchored ÷ un-anchored against 2^anchor. |
 | `scalarFloor` | 1e-3 | Pixels this close to zero have no meaningful ratio. |
 
 ### RAWDevelopTests
@@ -560,12 +728,20 @@ synthetic DNGs unless the row says otherwise; the measurement is the source of e
 | --- | --- | --- |
 | `asShotRepeatTolerance` | 4e-4 | Measured worst 1.6e-4 (any channel and pixel, relative to max(1, value), 1024 px; absolute 0.0024 on a file anchored +2.95 stops) setting the as-shot values back. |
 
-### RAWDecoderTests
+### DevelopDifference
+
+Two developments of one RAW file at one setting (MOV-166). Core Image listens for the system's memory
+warnings: after a critical one it rounds the RAW decode's intermediates differently for the rest of the
+process, so two developments can land on each side of the warning. Reproduced by sending only this
+process's Core Image handler a critical warning. The measured worst cases are both synthetic mosaics, full
+size and 256 px, and the chart files, at white balances from 2000 K to 50000 K.
 
 | Constant | Value | Source |
 | --- | --- | --- |
-| `backToAsShotTolerance` | 2e-6 | Back at as shot after another white balance, against the file's own untouched neutral: measured 6.0e-7 on the linear file and 9.5e-7 on the Bayer one (about 2× the worst). |
-| `sameDevelopTolerance` | 2 × 2^-10 (relative) | A kept decoder's develop against a fresh develop of the same file at the same white balance: two half-float steps. Usually bit-identical; under system load the two land one or two steps apart (measured 6.1e-5 and 1.2e-4 near 0.06–0.25, MOV-166). |
+| `pixelSteps`, `darkFloor` | 2 half-float steps (2^-10) of the pixel's own brightest channel, plus 5e-4 | Measured worst across a critical warning: 2.2e-4 above two steps, near a hard edge on the Bayer file. A limit relative to each channel's own value is wrong: a near-black channel of a bright pixel moves by up to 61 of its own steps. |
+| `meanTolerance` | 5e-4 of the brightest channel's mean | Measured worst 2.5e-4 on any channel's frame mean. Real errors at 4200 K move it more: 5 K gives 9.7e-4, 0.003 stops gives 2.1e-3 (`aSlightlyWrongDevelopIsNotRounding`). |
+| `patchTolerance`, `patchFloor` | 0.003, relative to the larger of the patch's brightest channel and 0.01 | Measured worst 1.5e-3 on any chart patch, so an error in one dark patch shows. |
+| `anchorToleranceStops` | 2e-5 | Measured worst 6.9e-6 stops. |
 
 ### RAWDevelopRealFileTests
 
@@ -619,17 +795,16 @@ highlights and no gamut mapping, for Bayer and linear (ProRAW-container) files.
 - A draft RAW decode may come back larger than asked, so preview tests only bound its size.
 - These tests measure Apple's decode as the develop configures it (`RAWDevelopSupport.develop` reads
   `RAWDecoder.decode`), at float precision. The develop itself is that decode in a half-float buffer
-  (MOV-147); `developIsTheDecodeInHalfFloat` bounds the difference (`halfFloatTolerance` 0.002
-  relative, floor 0.01: measured worst 9.5e-4, about one half-float step, 2^-10).
+  (MOV-147); `developIsTheDecodeInHalfFloat` bounds the difference: `DevelopDifference`'s
+  pixel limit, and one half-float step (2^-10) on the mean (measured worst 5.7e-4).
 - The pre-MOV-79 configuration (`applyPreMOV79Develop`) is frozen for before/after comparisons:
   Apple's look processing off, gamut mapping, shadow bias and highlight recovery at the file's
   defaults. Real files are decoded at a 1024 px long edge to keep 48 MP files fast.
 - `RAWDecoderTests` (MOV-137): a decoder kept alive for interactive white balance develops what a
-  develop from the file does, within two half-float steps (`sameDevelopTolerance`): usually
-  bit-identical, but under system load the two land a step or two apart (MOV-166).
+  develop from the file does, within rounding (`DevelopDifference`, MOV-166).
   `Developer.develop` is itself one negative of a decoder, so the reference for as shot is a
-  `CIRAWFilter` nothing has set a neutral on; back at as shot the decode is within the return
-  tolerance.
+  `CIRAWFilter` nothing has set a neutral on; back at as shot the decode is within
+  the same rounding.
 - `ExposureAnchorRealFileTests` (MOV-134): anchored develops land near Apple's default render (every
   `CIRAWFilter` default) in median luminance, whatever the file's megapixels.
 
@@ -811,5 +986,28 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   p₁ ≥ −1; a zero gradient at the start makes the damped system singular (plateau ending at 0.2); the
   line fit checks SE(slope) = σ / √Σ(x − x̄)²; a parameter held on its bound counts as fixed, so its
   standard errors and degrees of freedom match the model without it.
+- `PaperReflectionTests`: expected values recomputed in SciPy (adaptive quadrature plus the exponential
+  integral E₃ for the totally reflected part); 0.596 at n = 1.50 is Judd's.
+- `PaperPrintTests`: a paper drawn from known dye amounts, plotted under each `PaperDyeCurves` reading, must
+  come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
+- `SlideFilmTests`: a slide drawn from MOV-221's curve parameters must come back; the expected dye amounts were
+  recomputed in NumPy.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
+
+# Color mixer (EmulsionCore)
+
+## ColorMixer
+
+- **Band centers** (`Band.centerDegrees`, OKLab hue): **artistic**. sRGB red, yellow, green, cyan, blue
+  and magenta compute to 29°, 110°, 143°, 195°, 264° and 328°; the centers stay near them, with orange
+  at 50° so it sits on the ColorChecker's published skin patches (44° dark, 46° light) and blue at 255°
+  for skies (the ColorChecker's blue sky is at 258°).
+- **Reach, strengths and fades** (`hueReach` 0.35, `luminanceStops` 1, `neutralChroma` 0.08): **artistic**.
+  Below 0.5 the hue curve alone keeps opposed neighbors in order, but restoring a color's purity after the
+  turn shifts its OKLab hue a little. Over all 256 settings with every hue at an end, the lowest slope of
+  output over input hue at chroma/lightness 0.2 is 0.05 at a reach of 0.35, −0.01 at 0.4 and −0.06 at 0.45
+  (**measured**, lightness 0.6). Published light skin is at chroma/lightness
+  0.085, just past the fade.
+- **`steepestSlope`** 2: below the 3 that keeps a cubic monotone (Fritsch and Carlson, 1980), so opposed
+  hues are squeezed but never merged.

@@ -7,9 +7,11 @@ enum FitCommand: Equatable {
     case check(manifests: URL?, data: URL?)
     case negative(NegativeOptions)
     case dyes(DyesOptions)
+    case paper(PaperOptions)
+    case slide(SlideOptions)
     case upsample(out: URL?)
 
-    /// What `negative` and `dyes` share: the stock, where to write, and where its data and the standards tables are.
+    /// What `negative`, `dyes`, `paper` and `slide` share: the stock, where to write, and where its data and the standards tables are.
     struct StockOptions: Equatable {
         static let names: Set<String> = ["--stock", "--out", "--data", "--manifests", "--standards"]
 
@@ -31,6 +33,21 @@ enum FitCommand: Equatable {
         var bundledDefault: URL? = nil
     }
 
+    struct PaperOptions: Equatable {
+        var shared: StockOptions
+        /// The camera negative printed on the paper.
+        var negative = FittedStock.defaultSourceStock
+        var surfaceReflectance = PaperReflection.glossySurfaceReflectance
+        /// nil: whichever best rebuilds the sheet's neutral.
+        var dyeCurves: PaperDyeCurves?
+    }
+
+    struct SlideOptions: Equatable {
+        var shared: StockOptions
+        /// nil: the chart's camera stop 0.
+        var midGrayLogExposure: Double?
+    }
+
     struct DyesOptions: Equatable {
         var shared: StockOptions
         /// Separated-dye reference stock ID used as basis prior for composite-only still C-41 stocks (MOV-220).
@@ -46,6 +63,8 @@ enum FitCommand: Equatable {
         case .list(let manifests, _), .check(let manifests, _): manifests
         case .negative(let options): options.shared.manifests
         case .dyes(let options): options.shared.manifests
+        case .paper(let options): options.shared.manifests
+        case .slide(let options): options.shared.manifests
         }
     }
 
@@ -56,6 +75,8 @@ enum FitCommand: Equatable {
         case .list(_, let data), .check(_, let data): data
         case .negative(let options): options.shared.data
         case .dyes(let options): options.shared.data
+        case .paper(let options): options.shared.data
+        case .slide(let options): options.shared.data
         }
     }
 
@@ -69,19 +90,28 @@ enum FitCommand: Equatable {
                                 [--bundled-default <file>]
           emulsion-fit dyes --stock <id> --out <dir> [--standards <dir>] [--data <dir>] [--manifests <dir>]
                             [--prior-stock <id>] [--max-shift-nm <nm>]
+          emulsion-fit paper --stock <id> --out <dir> [--negative <id>] [--standards <dir>] [--data <dir>] [--manifests <dir>]
+                             [--surface-reflectance <0 to 1>]
+                             [--dye-curves \(PaperDyeCurves.allCases.map(\.rawValue).joined(separator: "|"))]
+          emulsion-fit slide --stock <id> --out <dir> [--mid-gray-log-exposure <log10 lux-s>] [--standards <dir>] [--data <dir>]
+                             [--manifests <dir>]
           emulsion-fit upsample [--out <dir>]
 
         --data       reference data: the traced curve CSVs, <dir>/<stock>/<chart>.csv. They are not published:
                      re-trace them with Tools/stock-digitizing/digitize.py. Default: $\(DigitizedStock.referenceDataEnvironmentVariable),
-                     else ~/\(DigitizedStock.defaultReferenceDataPath). check, negative and dyes need it;
+                     else ~/\(DigitizedStock.defaultReferenceDataPath). check, negative, dyes, paper and slide need it;
                      list shows sample counts when it exists.
         --manifests  stock manifests (default: the bundled ones).
-        --standards  standards tables (negative and dyes; not published). Default: $\(StandardsTables.environmentVariable),
+        --standards  standards tables (negative, dyes, paper and slide; not published). Default: $\(StandardsTables.environmentVariable),
                      else \(StandardsTables.siblingFolderName)/ beside the reference data.
+        --mid-gray-log-exposure  negative and slide: where mid-gray sits on the chart (default: its camera stop 0).
         --bundled-default  negative, \(FittedStock.defaultSourceStock) only: also write the engine's bundled default
                      (named "\(FittedStock.bundledDefaultName)", no film brand in its provenance) to <file>.
         --prior-stock  dyes, composite-only still C-41 stocks: separated-dye camera-negative stock ID used as dye prior.
         --max-shift-nm  dyes, composite-only still C-41 stocks: max bounded dye wavelength shift in nm (default 15).
+        --negative   paper: the camera negative printed on it (default \(FittedStock.defaultSourceStock)).
+        --surface-reflectance  paper: glare off the surface (default \(PaperReflection.glossySurfaceReflectance), glossy; assumed).
+        --dye-curves  paper: what the sheet's dye chart plots (default: whichever best rebuilds its neutral).
         """
 
     init(arguments: [String]) throws(CommandLineError) {
@@ -92,6 +122,8 @@ enum FitCommand: Equatable {
             case "list", "check": ["--data", "--manifests"]
             case "negative": StockOptions.names.union(["--base", "--mid-gray-log-exposure", "--fit-date", "--name", "--bundled-default"])
             case "dyes": StockOptions.names.union(["--prior-stock", "--max-shift-nm"])
+            case "paper": StockOptions.names.union(["--negative", "--surface-reflectance", "--dye-curves"])
+            case "slide": StockOptions.names.union(["--mid-gray-log-exposure"])
             case "upsample": ["--out"]
             default: throw .unknownCommand(command)
             }
@@ -113,16 +145,16 @@ enum FitCommand: Equatable {
                         }
                         return value == 0 ? 0.0 : value
                     }))
+        case "paper": self = .paper(try Self.paperOptions(options, command: command))
+        case "slide":
+            self = .slide(
+                SlideOptions(
+                    shared: try Self.stockOptions(options, command: command), midGrayLogExposure: try Self.midGrayLogExposure(options)))
         case "negative":
             self = .negative(
                 NegativeOptions(
                     shared: try Self.stockOptions(options, command: command), base: options["--base"].map { URL(filePath: $0) },
-                    midGrayLogExposure: try options["--mid-gray-log-exposure"].map { text throws(CommandLineError) in
-                        guard let value = Double(text), value.isFinite else {
-                            throw .invalidNumber(option: "--mid-gray-log-exposure", text: text)
-                        }
-                        return value
-                    },
+                    midGrayLogExposure: try Self.midGrayLogExposure(options),
                     fitDate: try options["--fit-date"].map { text throws(CommandLineError) in
                         guard Self.isCalendarDate(text) else { throw .invalidDate(option: "--fit-date", text: text) }
                         return text
@@ -140,6 +172,31 @@ enum FitCommand: Equatable {
         return StockOptions(
             stock: stock, out: directory(out), manifests: options["--manifests"].map(directory), data: options["--data"].map(directory),
             standards: options["--standards"].map(directory))
+    }
+
+    private static func midGrayLogExposure(_ options: [String: String]) throws(CommandLineError) -> Double? {
+        let option = "--mid-gray-log-exposure"
+        guard let text = options[option] else { return nil }
+        guard let value = Double(text), value.isFinite else { throw .invalidNumber(option: option, text: text) }
+        return value
+    }
+
+    private static func paperOptions(_ options: [String: String], command: String) throws(CommandLineError) -> PaperOptions {
+        var paper = PaperOptions(shared: try stockOptions(options, command: command))
+        if let negative = options["--negative"] { paper.negative = negative }
+        if let text = options["--surface-reflectance"] {
+            guard let value = Double(text), (0..<1).contains(value) else {
+                throw .numberOutOfRange(option: "--surface-reflectance", text: text, allowed: "at least 0 and below 1")
+            }
+            paper.surfaceReflectance = value
+        }
+        if let text = options["--dye-curves"] {
+            guard let value = PaperDyeCurves(rawValue: text) else {
+                throw .invalidChoice(option: "--dye-curves", text: text, allowed: PaperDyeCurves.allCases.map(\.rawValue))
+            }
+            paper.dyeCurves = value
+        }
+        return paper
     }
 
     private static func options(_ arguments: [String], allowed: Set<String>, command: String) throws(CommandLineError) -> [String: String] {

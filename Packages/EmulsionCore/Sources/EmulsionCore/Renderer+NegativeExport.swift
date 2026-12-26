@@ -10,7 +10,7 @@ extension Renderer {
     private static let exportRows = 2048
 
     /// The simulated negative of `negative` under `adjustments` as a 10-bit DPX file: printing density above minimum
-    /// density in Cineon log, with exposure, rating, Color, halation and light leak in it. Throws
+    /// density in Cineon log, with exposure, rating, Color, the color mixer, halation and light leak in it. Throws
     /// `EmulsionError.noNegativeToExport` for a display-referred source or a non-film process.
     public func negativeDPX(_ negative: Negative, _ adjustments: Adjustments) throws -> Data {
         let image = try cineonNegative(negative, adjustments)
@@ -54,13 +54,13 @@ extension Renderer {
         case .displayReferred, .previewEstimate: throw EmulsionError.noNegativeToExport
         }
         guard a.process == .film else { throw EmulsionError.noNegativeToExport }
-        let (scene, glow) = try exposedFilm(negative, a)
+        let (exposure, glow) = try exposedFilm(negative, a)
         // Without a glow, halation is 0 and so is the kernel's share of it.
         let halation = Halation.kernelArguments(
             for: a.model, amount: a.halation, backing: a.backing, maxReturn: maxReturn(for: negative, a))
         return try kernels.run(
-            kernels.negativeToCineon, scene.extent,
-            [scene, glow ?? CIImage(color: .clear)] + a.filmArguments + halation + [CineonLog.kernelArgument]
+            kernels.negativeToCineon, exposure.light.extent,
+            [exposure.light, glow ?? CIImage(color: .clear)] + a.filmArguments + halation + [CineonLog.kernelArgument]
         ).cropped(to: negative.image.extent)
     }
 }

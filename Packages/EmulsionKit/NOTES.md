@@ -73,6 +73,28 @@ named after the type that points to it.
 - **Lens magnification** comes from the 35 mm equivalent focal lengths (AVCaptureDevice.h, iOS 26),
   or the field of view if one is unknown.
 
+## CameraDirections
+
+- An iPhone Duo has a camera above each display, so which way a camera points depends on the display
+  showing its picture. `CameraDirectionObserver` wraps `AVCaptureDeviceDirectionCoordinator` for one
+  view; an app with a picture on both displays keeps one per view. Follows Apple's
+  [Choosing a camera by the direction it faces](https://developer.apple.com/documentation/avkit/choosing-a-camera-by-the-direction-it-faces).
+- The source uses Duo's two physical front cameras, not the virtual one, which has only what both
+  share. iPhones with one display use their one front camera; before iOS 27.1 position decides.
+- A view that lists any front camera treats an unlisted one as not facing the viewer: a closed Duo
+  leaves out its covered inner camera. Where no front camera is listed, position decides.
+- If no usable camera points the other way, Switch Camera goes from a front camera to the rear lenses,
+  so they always stay in reach.
+- When a fold turns the active front camera away from the viewer, the best camera that points at them
+  takes over, rear lenses first. The rear lenses are never swapped out by a fold, and a camera the
+  user chose stays until its direction changes. `CameraModel` decides, once a photo in flight is done; a
+  source only lists its cameras and uses the one it is given.
+- Whether a front camera offers RAW is known only once it is connected. One that doesn't is reported
+  once, the previous camera returns, and it is never offered again.
+- `CaptureInfo.lens` records a Duo front camera as `ultraWide`, its device type; nothing says yet that
+  it was a front camera. RAW from Duo's front cameras, the time a switch takes and the outer display's
+  picture orientation are unverified: they need a Duo.
+
 ## CameraSource
 
 - `frames()`: viewfinder frames, newest only: a slow consumer skips frames instead of queueing them.
@@ -172,6 +194,12 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
 - `stop` also stops a camera that failed while running, so a later recovery can't restart it behind
   the app. It forgets an interruption: a camera that's still taken reports it again on the next
   start.
+- **Hardware shutter (MOV-61):** `handlesHardwareShutter` decides when the camera screen takes over Camera Control and
+  the volume buttons (`onCameraCaptureEvent`). While it is false the system gets the buttons back, as Apple asks of an app
+  that can't respond. It ignores the waits in `acceptsInput`. A press during a lens or exposure change is taken when the
+  change ends; one while an exposure ruler is dragged applies the stop shown first (`dialedExposure`); one during a
+  capture (seconds, with dark frames on) is dropped, as on the on-screen shutter. AirPods stem presses are capture events too
+  (AVCaptureEvent.h). The system sends events only to an app using a real camera; no button is checked on a phone yet.
 - Lens switches are ignored while a photo is in flight, so the capture finishes on its lens.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);
@@ -243,6 +271,10 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
+A failed measurement is an error and is never saved (MOV-224). Before that it was saved as 0, which
+is also a real value (files without a gain table), so a saved 0 without `failuresAreErrors` is
+measured once more and saved again.
+
 ## Adjustments defaults
 
 Grain seeds are whole numbers below 1024: small whole numbers keep float precision exact in the grain
@@ -299,9 +331,9 @@ warmer, the way Warmth does.
   relaunched library shows them without developing every visible photo again; the system may
   delete the folder when space is short.
 - A file's name covers the photo (its URL) and, hashed, its file's size and modification date, the
-  whole edit and the size, so any change misses instead of showing a stale thumbnail. A folder per
-  build (app version and executable), so a new engine never shows an old build's renders; other
-  builds' folders are removed on the first write.
+  whole edit and the rendered size (`RenderService.previewDimension`), so any change misses instead
+  of showing a stale thumbnail. A folder per build (app version and executable), so a new engine
+  never shows an old build's renders; other builds' folders are removed on the first write.
 - Bounded at `byteLimit`: past it, the least recently shown files (by modification date, touched on
   every read) are deleted down to three quarters of it.
 - JPEG at quality 0.9 is a deliberate, artistic trade: a stored thumbnail is not bit-identical to a

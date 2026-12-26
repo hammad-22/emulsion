@@ -1,13 +1,15 @@
+import AVKit
 import EmulsionCore
 import EmulsionKit
 import EmulsionUI
 import SwiftUI
 
 struct CameraContent: View {
-    @Bindable var model: CameraModel
+    let model: CameraModel
     @Binding var showsLibrary: Bool
     let transition: Namespace.ID
 
+    @Environment(PhotoStore.self) private var store
     @Environment(RecipeStore.self) private var savedLooks
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -50,7 +52,11 @@ struct CameraContent: View {
         .onChange(of: activeExposureControl) { _, control in
             if control != nil { showsRecipes = false }
         }
-        .alert(Text(model.error?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $model.error)) {}
+        .onCameraCaptureEvent(isEnabled: usesHardwareShutter) { event in
+            if event.phase == .ended { Task { await model.pressHardwareShutter() } }
+        }
+        .sensoryFeedback(.impact(flexibility: .rigid), trigger: model.captureCount)
+        .modifier(CameraAlerts(model: model, store: store, showsLibrary: showsLibrary))
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -77,15 +83,36 @@ struct CameraContent: View {
                                 .transition(.opacity)
                         }
                     } else if !isWide {
-                        zoomPicker
-                            .frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
-                            .padding(.horizontal, usesFoldedControls ? FilmLabLayout.inset : 0)
+                        zoomAndDirection
+                            .padding(.horizontal, FilmLabLayout.inset)
                             .transition(.opacity)
                     }
                 }
                 .padding(.bottom, FilmLabLayout.gap)
             }
         }
+    }
+
+    /// Over the picture, as the header has no room for the direction controls on a folded Duo without shrinking it.
+    private var zoomAndDirection: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: 0) {
+                // Balances the trailing controls, so the zoom stays centered.
+                if !usesFoldedControls { directionControls.hidden() }
+                zoomPicker.frame(maxWidth: .infinity, alignment: usesFoldedControls ? .leading : .center)
+                Spacer(minLength: 0)
+                directionControls
+            }
+            VStack(alignment: .trailing, spacing: 0) {
+                directionControls
+                zoomPicker.frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var directionControls: some View {
+        CameraDirectionControls(model: model)
+            .shadow(color: .black, radius: LensPicker.labelShadowRadius)
     }
 
     @ViewBuilder private var zoomPicker: some View {
@@ -119,9 +146,38 @@ struct CameraContent: View {
 
     private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
 
+    private var usesHardwareShutter: Bool { model.handlesHardwareShutter && store.lastError == nil && !showsLibrary }
+
     // The cover display's side safe area belongs to the system status and camera area.
     private var usesFoldedControls: Bool { !isWide && hasSideSafeArea }
 
     private var isWide: Bool { horizontalSizeClass == .regular || verticalSizeClass == .compact }
     private var alwaysShowsRecipes: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
+}
+
+/// The camera's and the library's errors, one at a time: iOS drops an alert asked for while another shows, which would leave
+/// its error set and the hardware shutter off.
+private struct CameraAlerts: ViewModifier {
+    let model: CameraModel
+    let store: PhotoStore
+    let showsLibrary: Bool
+    @State private var shownError: CameraError?
+
+    func body(content: Content) -> some View {
+        content
+            .alert(Text(shownError?.localizedDescription ?? ""), isPresented: Binding(isPresenting: $shownError)) {}
+            .onChange(of: nextError, initial: true) { _, error in
+                if let error { shownError = error }
+            }
+            .onChange(of: shownError) { dismissed, error in
+                // A newer error, set while this one or a library alert was up, still has to show.
+                if error == nil && model.error == dismissed { model.error = nil }
+            }
+            .background {
+                // Presenting from here while the library covers the camera would dismiss the cover.
+                if !showsLibrary && shownError == nil { Color.clear.libraryErrorAlert(store) }
+            }
+    }
+
+    private var nextError: CameraError? { store.lastError == nil ? model.error : nil }
 }

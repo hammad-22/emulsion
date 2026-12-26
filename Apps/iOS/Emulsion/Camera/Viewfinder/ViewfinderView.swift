@@ -1,7 +1,6 @@
 import EmulsionKit
 import EmulsionUI
 import SwiftUI
-import UIKit
 
 struct ViewfinderView<Accessory: View>: View {
     let model: CameraModel
@@ -14,6 +13,8 @@ struct ViewfinderView<Accessory: View>: View {
     @State private var display = ViewfinderDisplay()
     @State private var aspectRatio: CGFloat?
     @State private var size = CGSize.zero
+    /// As the picture on screen, which a camera switch leaves up until the new camera's first frame.
+    @State private var isMirrored = false
     /// Larger frames cost render time without visible gain on a phone.
     private let maxPixels: CGFloat = 1920
 
@@ -22,6 +23,7 @@ struct ViewfinderView<Accessory: View>: View {
             .overlay { paused }
             .overlay(alignment: .topLeading) { timingOverlay }
             .task { await model.attachViewfinder(ViewfinderLayer(display.view.layer)) }
+            .task { await display.followDirections { model.follow($0) } }
             .task(id: pixels) { await showFrames(maxDimension: pixels) }
     }
 
@@ -30,20 +32,29 @@ struct ViewfinderView<Accessory: View>: View {
             .aspectRatio(aspectRatio ?? uprightAspectRatioBeforeFirstFrame, contentMode: .fit)
             .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
             .modifier(ShutterBlink(captureCount: model.captureCount))
+            .overlay { if !isCovered { focusTarget } }
+            .overlay { if !isCovered { FocusReticle(point: model.focusPoint.map(mirrored)) } }
+            .overlay(alignment: .bottom) { if !isCovered { accessory } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The pause message covers the picture. Hiding what is under it from accessibility still left it in the
+    /// element tree, so it is removed.
+    private var isCovered: Bool { model.visibleInterruption != nil }
+
+    private var focusTarget: some View {
+        Color.clear
             .contentShape(.rect)
             .onTapGesture { activate(at: $0) }
             .accessibilityElement()
             .accessibilityLabel("Viewfinder")
-            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the centre" : "Double-tap to dismiss filters")
+            .accessibilityHint(dismissOverlay == nil ? "Double-tap to focus and expose on the center" : "Double-tap to dismiss filters")
             .accessibilityAction { activate(at: CGPoint(x: size.width / 2, y: size.height / 2)) }
             .accessibilityIdentifier(AccessibilityID.viewfinder)
-            .overlay { FocusReticle(point: model.focusPoint) }
-            .overlay(alignment: .bottom) { accessory }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var paused: some View {
-        if case .interrupted(let interruption) = model.status {
+        if let interruption = model.visibleInterruption {
             CameraPausedView(interruption: interruption)
         }
     }
@@ -61,9 +72,10 @@ struct ViewfinderView<Accessory: View>: View {
     private func showFrames(maxDimension: CGFloat) async {
         guard maxDimension > 0 else { return }
         for await frame in model.viewfinderImages(maxDimension: maxDimension) {
-            display.show(frame, animated: !reduceMotion)
-            let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height)
-            if aspectRatio != aspect { aspectRatio = aspect }
+            let mirrors = frame.isMirrored(in: model.directions)
+            display.show(frame, isMirrored: mirrors, animated: !reduceMotion)
+            if isMirrored != mirrors { isMirrored = mirrors }
+            if aspectRatio != frame.aspectRatio { aspectRatio = frame.aspectRatio }
         }
     }
 
@@ -74,7 +86,12 @@ struct ViewfinderView<Accessory: View>: View {
         }
         guard size.width > 0, size.height > 0 else { return }
         let point = CGPoint(x: location.x / size.width, y: location.y / size.height)
-        Task { await model.focus(at: point) }
+        Task { await model.focus(at: mirrored(point)) }
+    }
+
+    /// Between the picture as shown and the camera's frame; its own inverse.
+    private func mirrored(_ point: CGPoint) -> CGPoint {
+        isMirrored ? CGPoint(x: 1 - point.x, y: point.y) : point
     }
 }
 
@@ -95,38 +112,11 @@ private struct ShutterBlink: ViewModifier {
     }
 }
 
-@MainActor
-private final class ViewfinderDisplay {
-    let view = UIView()
-    private var zoom: LensOption?
-    private static let lensDissolveDuration = 0.22
-
-    init() {
-        view.backgroundColor = .black
-        view.layer.contentsGravity = .resizeAspect
-        // Taps go to SwiftUI's gesture, which knows the picture's size.
-        view.isUserInteractionEnabled = false
+extension CameraModel {
+    /// Why the pause message covers the viewfinder, or nil when it doesn't.
+    var visibleInterruption: CameraInterruption? {
+        if case .interrupted(let interruption) = status { interruption } else { nil }
     }
-
-    func show(_ frame: CameraModel.ViewfinderImage, animated: Bool) {
-        let layer = view.layer
-        if animated, let zoom, let nextZoom = frame.zoom, zoom != nextZoom {
-            let transition = CATransition()
-            transition.type = .fade
-            transition.duration = Self.lensDissolveDuration
-            transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer.add(transition, forKey: "lensDissolve")
-        }
-        zoom = frame.zoom
-        layer.contents = frame.image
-    }
-}
-
-private struct ViewfinderLayerView: UIViewRepresentable {
-    let display: ViewfinderDisplay
-
-    func makeUIView(context: Context) -> UIView { display.view }
-    func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
 private struct CameraPausedView: View {
@@ -136,10 +126,10 @@ private struct CameraPausedView: View {
         ContentUnavailableView {
             Label(title, systemImage: symbol)
         } description: {
-            Text(description)
+            Text(description).foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+        .background(.regularMaterial)
         .accessibilityIdentifier(AccessibilityID.cameraPaused)
     }
 

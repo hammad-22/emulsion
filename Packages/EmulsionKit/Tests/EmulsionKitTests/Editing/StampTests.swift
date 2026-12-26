@@ -14,6 +14,7 @@ import Testing
         var source = Adjustments()
         source.exposure = 1
         source.warmth = 0.5
+        source.colorMixer[.blue].hue = 0.4
         source.stock = .tungsten
         source.grain = 0.6
         source.lightLeak = 0.5
@@ -25,6 +26,7 @@ import Testing
         session.stamp(recipe, groups: [.color])
         var expected = original
         expected.warmth = source.warmth
+        expected.colorMixer = source.colorMixer
         #expect(session.adjustments == expected)
         session.stamp(recipe, groups: [.texture, .film])
         #expect(session.adjustments.exposure == -1)
