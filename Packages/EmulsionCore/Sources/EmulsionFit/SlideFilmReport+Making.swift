@@ -19,7 +19,7 @@ extension SlideFilmReport {
         let scale = try neutralScale(characteristic, lowest: lowest, densitometer: densitometer)
         let (curves, residuals) = try dyeCurves(scale, midGray: midGray, densitometer: densitometer, film: film.id)
         let highest = NegativeDyeSet.Dye.allCases.indices.map { k in scale.map { $0.dyeAmounts[k] }.max() ?? 0 }
-        let trials = try bandTrials(
+        let (trials, failed) = try bandTrials(
             film, characteristic, lowest: lowest, dyeSet: dyeSet, scale: scale, midGray: midGray, responsivities: responsivities)
         let chosen = choosing(trials)
         let source = film.manifest.source
@@ -38,7 +38,7 @@ extension SlideFilmReport {
                 notes: notes + SlideFilmParameters.notes, midGrayLogExposure: midGray, baseWavelengths: base.x, baseDensity: base.y,
                 dyes: chosen.dyes, curves: chosen.curves, curveResiduals: chosen.curveResiduals, bins: Bins(chosen.dyeSet),
                 colorShift: chosen.colorShift),
-            bandTrials: trials.map(\.colorShift))
+            bandTrials: trials.map(\.colorShift), failedBandCounts: failed)
     }
 
     private struct BandTrial {
@@ -53,7 +53,7 @@ extension SlideFilmReport {
     private static func bandTrials(
         _ film: DigitizedStock, _ characteristic: (x: [Double], columns: [[Double]]), lowest: [Double], dyeSet: NegativeDyeSet,
         scale: [Sample], midGray: Double, responsivities: SpectralResponsivities
-    ) throws -> [BandTrial] {
+    ) throws -> (trials: [BandTrial], failed: [Int]) {
         let fits = try NegativeDyeSet.Dye.allCases.enumerated().map { k, dye in
             guard let traced = film.spectralDyeDensity.curve(named: dye.rawValue), let first = traced.x.first, let last = traced.x.last
             else { throw DyeSetError.missingCurve(stock: film.id, curve: dye.rawValue) }
@@ -61,7 +61,7 @@ extension SlideFilmReport {
             return SlideDyeFit.fittings(
                 dye, DigitizedCurve(name: dye.rawValue, x: inside.map { dyeSet.wavelengths[$0] }, y: inside.map { dyeSet.dyes[k][$0] }))
         }
-        return try (1...(fits.map(\.count).max() ?? 1)).map { bandCount in
+        return try succeeding(1...(fits.map(\.count).max() ?? 1)) { bandCount in
             let dyes = fits.compactMap { $0.prefix(bandCount).last }
             let fitted = NegativeDyeSet(
                 wavelengths: dyeSet.wavelengths, minimumDensity: dyeSet.minimumDensity,
@@ -73,6 +73,23 @@ extension SlideFilmReport {
                 dyes: dyes, dyeSet: fitted, curves: curves, curveResiduals: residuals,
                 colorShift: .comparing(fitted: fitted, fittedScale, bandCount: bandCount, traced: dyeSet, scale))
         }
+    }
+
+    /// Crude dyes may not reach the sheet's densities, so one failed trial doesn't stop the rest; throws only if all fail.
+    static func succeeding<Trial>(_ bandCounts: ClosedRange<Int>, _ trial: (Int) throws -> Trial) throws -> (
+        trials: [Trial], failed: [Int]
+    ) {
+        var trials: [Trial] = []
+        var failed: [Int] = []
+        var lastError: (any Error)?
+        for bandCount in bandCounts {
+            do { trials.append(try trial(bandCount)) } catch {
+                failed.append(bandCount)
+                lastError = error
+            }
+        }
+        if trials.isEmpty, let lastError { throw lastError }
+        return (trials, failed)
     }
 
     /// The fewest bands that meet the target, else the closest.

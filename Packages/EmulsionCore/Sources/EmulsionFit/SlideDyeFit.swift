@@ -25,6 +25,9 @@ struct SlideDyeFit: Codable, Sendable, Equatable {
     static let heightBounds = 1e-4...1.5
     static let widthBounds = 5.0...150.0
     static let startingWidth = 30.0
+    /// Residual per nm away from `startingWidth`. It decides a width only where no sample does: on the far side of a band
+    /// centered at or past the end of the trace.
+    static let widthPull = 1e-6
 
     let dye: NegativeDyeSet.Dye
     let bands: [Band]
@@ -44,26 +47,46 @@ struct SlideDyeFit: Codable, Sendable, Equatable {
         var residuals = curve.y
         while fits.count < bandLimit, (fits.last?.maxAbs ?? .infinity) > closeEnough {
             guard let worst = residuals.indices.max(by: { residuals[$0] < residuals[$1] }) else { break }
-            start += [curve.x[worst], residuals[worst], startingWidth, startingWidth]
-            let bounds = (0...fits.count).flatMap { _ in [centers, heightBounds, widthBounds, widthBounds] }
+            start += parameters(
+                Band(center: curve.x[worst], height: residuals[worst], shortWidth: startingWidth, longWidth: startingWidth))
+            let corners = [\ClosedRange<Double>.lowerBound, \ClosedRange<Double>.upperBound].map { bound in
+                parameters(
+                    Band(
+                        center: centers[keyPath: bound], height: heightBounds[keyPath: bound], shortWidth: widthBounds[keyPath: bound],
+                        longWidth: widthBounds[keyPath: bound]))
+            }
+            let limits = corners.map { corner in (0...fits.count).flatMap { _ in corner } }
             let result = LeastSquares(
-                lower: bounds.map(\.lowerBound), upper: bounds.map(\.upperBound),
+                lower: limits[0], upper: limits[1],
                 residuals: { p in
                     let bands = Self.bands(p)
-                    return zip(curve.x, curve.y).map { x, y in y - bands.reduce(0) { $0 + $1.density(at: x) } }
+                    return misses(bands, curve) + bands.flatMap { [$0.shortWidth, $0.longWidth].map { widthPull * ($0 - startingWidth) } }
                 }
             ).minimize(from: start)
+            residuals = misses(bands(result.parameters), curve)
             fits.append(
                 SlideDyeFit(
-                    dye: dye, bands: bands(result.parameters).sorted { $0.center < $1.center }, rms: result.residuals.rms,
-                    maxAbs: result.residuals.maxAbs, termination: result.termination))
+                    dye: dye, bands: bands(result.parameters).sorted { $0.center < $1.center }, rms: residuals.rms,
+                    maxAbs: residuals.maxAbs, termination: result.termination))
             start = result.parameters
-            residuals = result.residuals
         }
         return fits
     }
 
+    private static func misses(_ bands: [Band], _ curve: DigitizedCurve) -> [Double] {
+        zip(curve.x, curve.y).map { x, y in y - bands.reduce(0) { $0 + $1.density(at: x) } }
+    }
+
+    /// Wavelengths in `startingWidth`s, so the solver sees every parameter near the same size.
+    private static func parameters(_ band: Band) -> [Double] {
+        [band.center / startingWidth, band.height, band.shortWidth / startingWidth, band.longWidth / startingWidth]
+    }
+
     private static func bands(_ p: [Double]) -> [Band] {
-        stride(from: 0, to: p.count, by: 4).map { Band(center: p[$0], height: p[$0 + 1], shortWidth: p[$0 + 2], longWidth: p[$0 + 3]) }
+        stride(from: 0, to: p.count, by: 4).map {
+            Band(
+                center: p[$0] * startingWidth, height: p[$0 + 1], shortWidth: p[$0 + 2] * startingWidth,
+                longWidth: p[$0 + 3] * startingWidth)
+        }
     }
 }

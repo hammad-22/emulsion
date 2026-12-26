@@ -134,6 +134,23 @@ struct SlideFilmTests {
         #expect(zip(fit.bands.map(\.height), [0.14, 1]).allSatisfy { abs($0 - $1) < 0.01 })
     }
 
+    /// A sheet may stop where a dye is still high, or still rising toward a peak it doesn't show.
+    @Test(arguments: [405.0, 390.0, 440.0])
+    func bandsFitADyeCutOffByTheTrace(_ peak: Double) throws {
+        let x = Array(stride(from: 405.0, through: 680, by: 5))
+        let y = x.map { exp(-0.5 * pow(($0 - peak) / 40, 2)) + 0.3 * exp(-0.5 * pow(($0 - 690) / 30, 2)) }
+        let fits = SlideDyeFit.fittings(.yellow, DigitizedCurve(name: "y", x: x, y: y))
+        #expect(fits.allSatisfy { $0.termination.converged }, "\(fits.map(\.termination))")
+        #expect(try #require(fits.last).maxAbs < 2e-3, "\(fits)")
+    }
+
+    @Test func aFailedBandCountLeavesTheOthers() throws {
+        let error = DyeSetError.missingCurve(stock: "s", curve: "c")
+        let result = try SlideFilmReport.succeeding(1...3) { if $0 == 1 { throw error } else { $0 } }
+        #expect(result.trials == [2, 3] && result.failed == [1])
+        #expect(throws: error) { try SlideFilmReport.succeeding(1...2) { _ -> Int in throw error } }
+    }
+
     @Test func ourDyesKeepTheSlidesColors() throws {
         let report = try Self.unlikeOurBandsReport.get()
         let trials = report.bandTrials

@@ -26,6 +26,8 @@ struct SlideFilmReport: Codable, Sendable, Equatable {
     let parameters: SlideFilmParameters
     /// One per band count tried, fewest first; `parameters` has the chosen one.
     let bandTrials: [SlideColorShift]
+    /// Band counts whose dyes couldn't rebuild the film.
+    let failedBandCounts: [Int]
 
     /// How well the dyes add up to the sheet's neutral over 400–700 nm (`DyeSumCheck`).
     struct NeutralCheck: Codable, Sendable, Equatable {

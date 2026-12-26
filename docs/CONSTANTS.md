@@ -587,14 +587,16 @@ Run on one real sheet (results on MOV-221), before the fitted dyes were added. N
 ### SlideDyeFit
 
 A dye's density over wavelength as one to four bands, each a Gaussian with its own width on either side of its
-center. Artistic freedom ends there: the bands describe the curve's shape and are not claimed to be chemistry.
+center. The bands describe the curve's shape; they are not claimed to be chemistry.
 
 - Fitted by `LeastSquares` to the traced dye (peak 1) at 5 nm, inside its traced span only. Outside the span the
   bands run on, while the traced dye is held; neither is measured.
 - Each further band starts where the last fit falls short most, 30 nm wide. Adding stops at 4 bands, or once the
   largest miss is under 0.001 of the peak, finer than tracing resolves.
-- Bounds: centers up to 60 nm outside the span, widths 5–150 nm, heights 0.0001–1.5.
-- **Chosen**: the fewest bands whose largest color shift is at most 1 Delta E76, else the closest. The limit is a
+- Bounds: centers up to 60 nm outside the span, widths 5–150 nm, heights 0.0001–1.5. A band centered at or past the
+  end of the trace has a side no sample sees; a pull of 0.000001 per nm keeps that width at 30 nm.
+- **Chosen**: the fewest bands whose largest color shift is at most 1 Delta E76, else the closest; a count whose dyes can't
+  rebuild the film is reported and skipped. The limit is a
   working number, about where a side-by-side difference starts to show.
 
 ### SlideColorShift

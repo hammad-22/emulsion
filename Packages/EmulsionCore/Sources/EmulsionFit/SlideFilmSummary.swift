@@ -83,6 +83,7 @@ enum SlideFilmSummary {
                     + "\(row([$0.rmsDeltaE76, $0.maxDeltaE76, $0.binnedRMSDeltaE76, $0.binnedMaxDeltaE76])) |"
             }
         }
+        lines += report.failedBandCounts.map { "| \($0) | couldn't rebuild the film | | | | |" }
         lines += [
             "",
             "| Dye | bands | RMS, of peak | max, of peak | stopped by |",
