@@ -20,6 +20,9 @@ struct CameraScreen: View {
                     .outerDisplayPreview(of: model)
             }
         }
+        #if DEBUG
+            .reservedRegionOutlines()
+        #endif
         .environment(\.colorScheme, .dark)
         .tint(.white)
         #if LAB
