@@ -121,6 +121,7 @@ public final class Renderer: @unchecked Sendable {
         let extent = scene.extent
         let model = a.model
         let film = a.filmArguments
+        let print = kernels.printing(on: model)
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
         // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
@@ -132,17 +133,17 @@ public final class Renderer: @unchecked Sendable {
         }
         if relative, a.lightLeak > 0 {
             return try kernels.run(
-                kernels.filmSystemRelativeLeaked, extent,
+                print.filmSystemRelativeLeaked, extent,
                 [scene, negative.image, unleaked, glow ?? CIImage(color: .clear)] + film + ends
                     + halation(glow == nil ? 0 : a.halation))
         }
         guard let glow else {
             return try kernels.run(
-                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent,
+                relative ? print.filmSystemRelativePlain : print.filmSystemPlain, extent,
                 (relative ? [scene, negative.image] : [scene]) + film + ends)
         }
         return try kernels.run(
-            relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
+            relative ? print.filmSystemRelative : print.filmSystem, extent,
             (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
                 + halation(a.halation))
     }

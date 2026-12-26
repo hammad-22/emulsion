@@ -32,7 +32,8 @@ extension Renderer {
         let a = adjustments.clamped()
         guard a.process == .film else { throw EmulsionError.noNegativeToExport }
         let inputs = CubeLUT.inputs(size: Self.printLUTSize)
-        var image = try kernels.run(kernels.cineonToPrint, inputs.extent, [inputs] + a.filmArguments + a.model.cineonToPrintArguments)
+        var image = try kernels.run(
+            kernels.printing(on: a.model).cineonToPrint, inputs.extent, [inputs] + a.filmArguments + a.model.cineonToPrintArguments)
         if a.scanToning > 0 { image = try kernels.scanToned(image, amount: a.scanToning) }
         defer { context.clearCaches() }
         let lut = CubeLUT(
