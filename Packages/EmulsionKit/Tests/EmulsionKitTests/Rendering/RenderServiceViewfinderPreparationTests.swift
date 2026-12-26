@@ -24,15 +24,6 @@ struct RenderServiceViewfinderPreparationTests {
     }
 }
 
-/// Runs each job on a new thread. On CI's three cores the shared pool keeps a task waiting for most of a minute behind
-/// the other tests, longer than `occupy` holds the actor.
-private final class OwnThreads: TaskExecutor {
-    func enqueue(_ job: consuming ExecutorJob) {
-        let job = UnownedJob(job)
-        Thread.detachNewThread { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
-    }
-}
-
 extension RenderService {
     /// Holds the actor as a full-size export does; times out if the test waits for it.
     fileprivate func occupy(started: AsyncStream<Void>.Continuation, until finish: DispatchSemaphore) -> DispatchTimeoutResult {

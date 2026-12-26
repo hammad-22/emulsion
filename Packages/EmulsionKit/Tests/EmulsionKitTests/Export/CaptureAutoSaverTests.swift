@@ -38,8 +38,16 @@ struct CaptureAutoSaverTests {
         func open() { release.continuation.finish() }
     }
 
+    /// Every saver here comes from this, set to JPEG: HEIC encoding would starve the pool these tests share (`ownThreads`).
+    private func saver(
+        _ library: TestLibrary, headStart: Duration = .zero, add: @escaping @Sendable (Data, Date) async throws -> Void
+    ) -> CaptureAutoSaver {
+        library.settings.format = .jpeg
+        return CaptureAutoSaver(store: library.store, settings: library.settings, headStart: headStart, addToPhotos: add)
+    }
+
     private func saver(_ library: TestLibrary, _ album: Album) -> CaptureAutoSaver {
-        CaptureAutoSaver(store: library.store, settings: library.settings, headStart: .zero) { try await album.add($0, $1) }
+        saver(library) { try await album.add($0, $1) }
     }
 
     private func camera(_ library: TestLibrary, _ saver: CaptureAutoSaver) async -> CameraModel {
@@ -53,7 +61,6 @@ struct CaptureAutoSaverTests {
     @Test func aCaptureIsAddedWithItsLookInTheChosenFormat() async throws {
         let library = TestLibrary()
         library.settings.autoSave = true
-        library.settings.format = .jpeg
         library.settings.recipe = try TestLooks.curated(1)
         let album = Album()
         let saver = saver(library, album)
@@ -143,7 +150,7 @@ struct CaptureAutoSaverTests {
         library.settings.autoSave = true
         let adding = AsyncStream.makeStream(of: Void.self)
         let finish = AsyncStream.makeStream(of: Void.self)
-        let saver = CaptureAutoSaver(store: library.store, settings: library.settings, headStart: .zero) { _, _ in
+        let saver = saver(library) { _, _ in
             adding.continuation.yield()
             for await _ in finish.stream { break }
         }
@@ -227,7 +234,7 @@ struct CaptureAutoSaverTests {
         library.settings.autoSave = true
         let album = Album()
         let headStart = Duration.seconds(1)
-        let saver = CaptureAutoSaver(store: library.store, settings: library.settings, headStart: headStart) {
+        let saver = saver(library, headStart: headStart) {
             try await album.add($0, $1)
         }
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @testable import EmulsionKit
 
 @MainActor
+@Suite(.ownThreads)
 struct PhotoExportTests {
     @Test(arguments: [(Renderer.ExportFormat.heic, UTType.heic, 10), (.jpeg, .jpeg, 8)])
     func theSharedFileIsTheEditInTheChosenFormat(_ format: Renderer.ExportFormat, _ type: UTType, _ bitDepth: Int) async throws {
