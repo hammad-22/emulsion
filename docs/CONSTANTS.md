@@ -570,7 +570,10 @@ no print stage: exposure removes dye, and the film itself is viewed.
   above clear. The offset (within ±0.1) is there because the lightest traced density still holds a little dye.
 - **Mid-gray**: the chart's camera stop 0, else `--mid-gray-log-exposure`; it only shifts the exposures.
 - **Bins**: the base and dyes at the 16 viewing wavelengths. These are samples of the traced curves, so they
-  stay local like the rest of the JSON report.
+  stay local like the rest of `<id>.slide-film.json`.
+- **Our own dyes** (`SlideFilmParameters`): the film again with fitted dyes (below) in place of the traced ones,
+  its amounts and curves solved anew through them. `<id>.slide-parameters.json` holds only this part: fitted
+  numbers and residuals, no traced sample, so it may be published (`docs/DECISIONS.md`, 26 December 2026).
 - **Neutral check** (`DyeSumCheck`): only when the sheet draws a neutral. One drawn with the base included
   misses by about the base's density.
 
@@ -579,7 +582,28 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
     (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
 
-Not yet run on a real sheet, and not checked against real slides.
+Run on one real sheet (results on MOV-221), before the fitted dyes were added. Not checked against real slides.
+
+### SlideDyeFit
+
+A dye's density over wavelength as one to four bands, each a Gaussian with its own width on either side of its
+center. Artistic freedom ends there: the bands describe the curve's shape and are not claimed to be chemistry.
+
+- Fitted by `LeastSquares` to the traced dye (peak 1) at 5 nm, inside its traced span only. Outside the span the
+  bands run on, while the traced dye is held; neither is measured.
+- Each further band starts where the last fit falls short most, 30 nm wide. Adding stops at 4 bands, or once the
+  largest miss is under 0.001 of the peak, finer than tracing resolves.
+- Bounds: centers up to 60 nm outside the span, widths 5–150 nm, heights 0.0001–1.5.
+- **Chosen**: the fewest bands whose largest color shift is at most 1 Delta E76, else the closest. The limit is a
+  working number, about where a side-by-side difference starts to show.
+
+### SlideColorShift
+
+What the fitted dyes cost in color. Nine exposures per layer, evenly spaced over the sheet's scale, give 729
+combinations; each dye set develops them with its own amounts from the neutral scale. Differences are Delta E76
+from the traced dyes at 5 nm, for the fitted dyes at 5 nm (the dye shapes alone) and at the engine's 16
+wavelengths. The curve fit's own error is not in it: `curveResiduals` gives that. On a synthetic slide with dyes
+unlike the bands, the largest shift was 31, 1.6, 1.3 and 0.9 for one to four bands.
 
 ## NeutralScale
 

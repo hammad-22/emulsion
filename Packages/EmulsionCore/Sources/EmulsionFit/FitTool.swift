@@ -267,8 +267,9 @@ public enum FitTool {
         try createDirectory(out)
         try write(report.reportJSON(), to: out.appending(path: "\(film.id).slide-film.json"))
         try write(Data(summary.utf8), to: out.appending(path: "\(film.id).slide-film.md"))
-        return summary + "\nWrote \(film.id).slide-film.json, .slide-film.md to \(out.path)\n"
-            + "The JSON report contains traced samples: keep it out of the repository.\n"
+        try write(report.parameters.reportJSON(), to: out.appending(path: "\(film.id).slide-parameters.json"))
+        return summary + "\nWrote \(film.id).slide-film.json, .slide-film.md, .slide-parameters.json to \(out.path)\n"
+            + "slide-film.json contains traced samples: keep it out of the repository. slide-parameters.json has fitted numbers only.\n"
     }
 
     private static func upsample(out: URL?) throws -> String {

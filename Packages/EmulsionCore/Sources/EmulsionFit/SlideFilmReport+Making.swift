@@ -17,29 +17,82 @@ extension SlideFilmReport {
         let dyeSet = try makeDyeSet(film, base: base, grid: responsivities.wavelengths)
         let densitometer = dyeSet.densitometer(responsivities)
         let scale = try neutralScale(characteristic, lowest: lowest, densitometer: densitometer)
-        let curves = try NegativeDyeSet.Dye.allCases.enumerated().map { k, dye in
-            let curve = DigitizedCurve(
-                name: dye.rawValue, x: scale.map { $0.logExposure - midGray }, y: scale.map { $0.dyeAmounts[k] })
-            guard let fit = SlideCurveFit.fitting(dye, curve) else {
-                throw SlideFilmError.noStraightLine(stock: film.id, dye: dye.rawValue)
-            }
-            return fit
-        }
-        let fitted = scale.map { sample in
-            densitometer.densityAboveMinimum(curves.map { $0.amount(at: sample.logExposure - midGray) })
-        }
+        let (curves, residuals) = try dyeCurves(scale, midGray: midGray, densitometer: densitometer, film: film.id)
         let highest = NegativeDyeSet.Dye.allCases.indices.map { k in scale.map { $0.dyeAmounts[k] }.max() ?? 0 }
-        let binned = dyeSet.resampled(onto: SlideViewing.bins.wavelengths)
+        let trials = try bandTrials(
+            film, characteristic, lowest: lowest, dyeSet: dyeSet, scale: scale, midGray: midGray, responsivities: responsivities)
+        let chosen = choosing(trials)
+        let source = film.manifest.source
+        let hashes = Dictionary(uniqueKeysWithValues: film.charts.map { ($0.kind.rawValue, $0.sha256) })
 
         return SlideFilmReport(
-            tool: tool, film: film.id, source: film.manifest.source,
-            chartSHA256: Dictionary(uniqueKeysWithValues: film.charts.map { ($0.kind.rawValue, $0.sha256) }),
+            tool: tool, film: film.id, source: source, chartSHA256: hashes,
             standards: statusA.provenance, notes: notes, midGrayLogExposure: midGray,
             neutralCheck: DyeSumCheck.acceptance(film.spectralDyeDensity, filmType: .slideFilm).map(NeutralCheck.init),
             chartMinimumDensity: lowest, modelMinimumDensity: densitometer.minimumDensities, baseWavelengths: base.x, baseDensity: base.y,
-            curves: curves, curveResiduals: .init(measured: scale.map(\.statusA), modeled: fitted),
-            bins: Bins(wavelengths: binned.wavelengths, baseDensity: binned.minimumDensity, dyes: binned.dyes),
-            viewing: SlideViewing.comparing(dyeSet, over: PrintingDensityConversion.lattice(maxAmounts: highest)), neutralScale: scale)
+            curves: curves, curveResiduals: residuals,
+            bins: Bins(dyeSet),
+            viewing: SlideViewing.comparing(dyeSet, over: PrintingDensityConversion.lattice(maxAmounts: highest)), neutralScale: scale,
+            parameters: SlideFilmParameters(
+                tool: tool, film: film.id, source: source, chartSHA256: hashes, standards: statusA.provenance,
+                notes: notes + SlideFilmParameters.notes, midGrayLogExposure: midGray, baseWavelengths: base.x, baseDensity: base.y,
+                dyes: chosen.dyes, curves: chosen.curves, curveResiduals: chosen.curveResiduals, bins: Bins(chosen.dyeSet),
+                colorShift: chosen.colorShift),
+            bandTrials: trials.map(\.colorShift))
+    }
+
+    private struct BandTrial {
+        let dyes: [SlideDyeFit]
+        let dyeSet: NegativeDyeSet
+        let curves: [SlideCurveFit]
+        let curveResiduals: PrintingDensityConversion.Residuals
+        let colorShift: SlideColorShift
+    }
+
+    /// The film rebuilt with one band per dye, two, and so on.
+    private static func bandTrials(
+        _ film: DigitizedStock, _ characteristic: (x: [Double], columns: [[Double]]), lowest: [Double], dyeSet: NegativeDyeSet,
+        scale: [Sample], midGray: Double, responsivities: SpectralResponsivities
+    ) throws -> [BandTrial] {
+        let fits = try NegativeDyeSet.Dye.allCases.enumerated().map { k, dye in
+            guard let traced = film.spectralDyeDensity.curve(named: dye.rawValue), let first = traced.x.first, let last = traced.x.last
+            else { throw DyeSetError.missingCurve(stock: film.id, curve: dye.rawValue) }
+            let inside = dyeSet.wavelengths.indices.filter { (first...last).contains(dyeSet.wavelengths[$0]) }
+            return SlideDyeFit.fittings(
+                dye, DigitizedCurve(name: dye.rawValue, x: inside.map { dyeSet.wavelengths[$0] }, y: inside.map { dyeSet.dyes[k][$0] }))
+        }
+        return try (1...(fits.map(\.count).max() ?? 1)).map { bandCount in
+            let dyes = fits.compactMap { $0.prefix(bandCount).last }
+            let fitted = NegativeDyeSet(
+                wavelengths: dyeSet.wavelengths, minimumDensity: dyeSet.minimumDensity,
+                dyes: dyes.map { dyeSet.wavelengths.map($0.density) })
+            let densitometer = fitted.densitometer(responsivities)
+            let fittedScale = try neutralScale(characteristic, lowest: lowest, densitometer: densitometer)
+            let (curves, residuals) = try dyeCurves(fittedScale, midGray: midGray, densitometer: densitometer, film: film.id)
+            return BandTrial(
+                dyes: dyes, dyeSet: fitted, curves: curves, curveResiduals: residuals,
+                colorShift: .comparing(fitted: fitted, fittedScale, bandCount: bandCount, traced: dyeSet, scale))
+        }
+    }
+
+    /// The fewest bands that meet the target, else the closest.
+    private static func choosing(_ trials: [BandTrial]) -> BandTrial {
+        trials.first { $0.colorShift.maxDeltaE76 <= SlideFilmParameters.targetMaxDeltaE76 }
+            ?? trials.dropFirst().reduce(trials[0]) { $1.colorShift.maxDeltaE76 < $0.colorShift.maxDeltaE76 ? $1 : $0 }
+    }
+
+    private static func dyeCurves(
+        _ scale: [Sample], midGray: Double, densitometer: NegativeDyeSet.Densitometer, film: String
+    ) throws(SlideFilmError) -> (curves: [SlideCurveFit], residuals: PrintingDensityConversion.Residuals) {
+        let x = scale.map { $0.logExposure - midGray }
+        var curves: [SlideCurveFit] = []
+        for (k, dye) in NegativeDyeSet.Dye.allCases.enumerated() {
+            guard let fit = SlideCurveFit.fitting(dye, DigitizedCurve(name: dye.rawValue, x: x, y: scale.map { $0.dyeAmounts[k] }))
+            else { throw .noStraightLine(stock: film, dye: dye.rawValue) }
+            curves.append(fit)
+        }
+        let fitted = x.map { x in densitometer.densityAboveMinimum(curves.map { $0.amount(at: x) }) }
+        return (curves, .init(measured: scale.map(\.statusA), modeled: fitted))
     }
 
     /// Density at each channel's centroid, linear between and held outside, that reads as the three minimum densities.
@@ -88,5 +141,12 @@ extension SlideFilmReport.NeutralCheck {
         self.init(
             amounts: check.scales.reversed(), rms: check.rms, maxAbsResidual: check.maxAbsResidual,
             wavelengthOfMax: check.wavelengthOfMax, meetsTarget: check.meetsTarget)
+    }
+}
+
+extension SlideFilmReport.Bins {
+    init(_ dyeSet: NegativeDyeSet) {
+        let binned = dyeSet.resampled(onto: SlideViewing.bins.wavelengths)
+        self.init(wavelengths: binned.wavelengths, baseDensity: binned.minimumDensity, dyes: binned.dyes)
     }
 }

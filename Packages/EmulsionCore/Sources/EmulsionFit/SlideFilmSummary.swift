@@ -60,7 +60,45 @@ enum SlideFilmSummary {
         lines += report.viewing.map { viewing in
             "| \(viewing.light.rawValue) | \(String(format: "%.0f", viewing.kelvin)) | \(row([viewing.rmsDeltaE76, viewing.maxDeltaE76])) |"
         }
+        lines += ourDyes(report)
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func ourDyes(_ report: SlideFilmReport) -> [String] {
+        let parameters = report.parameters
+        let meetsTarget = parameters.colorShift.maxDeltaE76 <= SlideFilmParameters.targetMaxDeltaE76
+        var lines = [
+            "",
+            "## Our own dye curves instead of the sheet's",
+            "",
+            "Chosen: at most \(parameters.colorShift.bandCount) bands per dye. Target, largest Delta E76 "
+                + "\(SlideFilmParameters.targetMaxDeltaE76) at 5 nm: \(meetsTarget ? "met" : "**missed**").",
+            "",
+            "| Bands | light | RMS Delta E76 | max | RMS, 16 wavelengths | max, 16 wavelengths |",
+            "| ---: | --- | ---: | ---: | ---: | ---: |",
+        ]
+        for trial in report.bandTrials {
+            lines += trial.differences.map {
+                "| \(trial.bandCount) | \($0.light.rawValue) | "
+                    + "\(row([$0.rmsDeltaE76, $0.maxDeltaE76, $0.binnedRMSDeltaE76, $0.binnedMaxDeltaE76])) |"
+            }
+        }
+        lines += [
+            "",
+            "| Dye | bands | RMS, of peak | max, of peak | stopped by |",
+            "| --- | ---: | ---: | ---: | --- |",
+        ]
+        lines += parameters.dyes.map {
+            "| \($0.dye.rawValue) | \($0.bands.count) | \(row([$0.rms, $0.maxAbs])) | \($0.termination.rawValue) |"
+        }
+        lines += [
+            "",
+            "| Status A with our dyes (D) | R | G | B |",
+            "| --- | ---: | ---: | ---: |",
+            "| Fitted curves, RMS residual | \(row(parameters.curveResiduals.rms)) |",
+            "| Fitted curves, max residual | \(row(parameters.curveResiduals.maxAbs)) |",
+        ]
+        return lines
     }
 
     private static func row(_ values: [Double]) -> String { values.map { String(format: "%.4f", $0) }.joined(separator: " | ") }

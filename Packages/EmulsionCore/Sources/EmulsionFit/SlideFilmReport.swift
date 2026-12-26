@@ -22,6 +22,10 @@ struct SlideFilmReport: Codable, Sendable, Equatable {
     let bins: Bins
     let viewing: [SlideViewing]
     let neutralScale: [Sample]
+    /// The film with our own dye curves in place of the traced ones.
+    let parameters: SlideFilmParameters
+    /// One per band count tried, fewest first; `parameters` has the chosen one.
+    let bandTrials: [SlideColorShift]
 
     /// How well the dyes add up to the sheet's neutral over 400–700 nm (`DyeSumCheck`).
     struct NeutralCheck: Codable, Sendable, Equatable {
