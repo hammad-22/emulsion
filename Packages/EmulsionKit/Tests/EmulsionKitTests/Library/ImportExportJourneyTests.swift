@@ -10,10 +10,21 @@ import UniformTypeIdentifiers
 
 /// The path a photo takes through the app, from a file on disk to an exported file:
 /// import, edit, export, relaunch, export again.
-@MainActor @Suite(.ownThreads)
+@MainActor
 struct ImportExportJourneyTests {
+    /// The Simulator's HEIC encoder can lock up while other tests run, which froze CI, so only the Mac run writes HEIC.
+    private nonisolated static let encodesHEIC: Bool = {
+        #if targetEnvironment(simulator)
+            false
+        #else
+            true
+        #endif
+    }()
+
     enum Source: String, CaseIterable, CustomTestStringConvertible {
         case jpeg, heic, png, tiff, raw
+
+        static let tested = allCases.filter { $0 != .heic || encodesHEIC }
 
         var testDescription: String { rawValue }
 
@@ -37,7 +48,7 @@ struct ImportExportJourneyTests {
         }
     }
 
-    @Test(arguments: Source.allCases) func anImportedFileEditsExportsAndSurvivesARelaunch(_ source: Source) async throws {
+    @Test(arguments: Source.tested) func anImportedFileEditsExportsAndSurvivesARelaunch(_ source: Source) async throws {
         try await journey(try source.file())
     }
 
@@ -70,10 +81,12 @@ struct ImportExportJourneyTests {
         library.store.update(photo.id, adjustments: edit)
 
         let first = try await library.renderService.export(library.store.url(for: photo), edit, format: .jpeg)
-        let heic = try await library.renderService.export(library.store.url(for: photo), edit, format: .heic)
         let (plain, jpeg) = (try Self.decoded(unedited), try Self.decoded(first))
         #expect(jpeg.type == UTType.jpeg.identifier)
-        #expect(try Self.decoded(heic).type == UTType.heic.identifier)
+        if Self.encodesHEIC {
+            let heic = try await library.renderService.export(library.store.url(for: photo), edit, format: .heic)
+            #expect(try Self.decoded(heic).type == UTType.heic.identifier)
+        }
         let original = try Self.decodedSize(file)
         #expect(Set([jpeg.image.width, jpeg.image.height]) == original, "Exports are full size")
         #expect(try Self.brightness(jpeg.image) > Self.brightness(plain.image) + 5, "A stop of exposure shows in the export")
