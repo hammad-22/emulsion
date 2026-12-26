@@ -34,9 +34,13 @@ struct CameraScreen: View {
         #endif
         .task {
             guard model == nil else { return }
-            let camera = CameraModel(source: Self.makeSource(), store: store, settings: settings)
+            let source = Self.makeSource()
+            let camera = CameraModel(source: source, store: store, settings: settings)
             #if DEBUG
                 camera.recordsViewfinderTiming = ViewfinderTimingOverlay.isEnabled
+                #if targetEnvironment(simulator)
+                    CameraScenario.launched?.sendEvent(from: source, to: camera)
+                #endif
             #endif
             model = camera
             #if DEBUG
@@ -52,6 +56,10 @@ struct CameraScreen: View {
             if canDevelop { model?.autoSaver.resume() } else { model?.autoSaver.pause() }
         }
         .task(id: isLive) {
+            #if DEBUG && targetEnvironment(simulator)
+                if isLive { await CameraScenario.launched?.delayStart() }
+                guard !Task.isCancelled else { return }
+            #endif
             if isLive { await model?.start() } else { await model?.stop() }
         }
         .fullScreenCover(isPresented: $showsLibrary) {
