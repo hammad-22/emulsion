@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 
 /// The path a photo takes through the app, from a file on disk to an exported file:
 /// import, edit, export, relaunch, export again.
-@MainActor
+@MainActor @Suite(.ownThreads)
 struct ImportExportJourneyTests {
     enum Source: String, CaseIterable, CustomTestStringConvertible {
         case jpeg, heic, png, tiff, raw
