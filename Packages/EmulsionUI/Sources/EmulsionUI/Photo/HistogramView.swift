@@ -65,8 +65,7 @@ public struct HistogramView: View {
                     }
                 }
             }
-            .frame(height: 84).padding(6)
-            .background(Color(white: 0.068), in: .rect(cornerRadius: 9))
+            .frame(height: 84).scopeBackground()
             .overlay { if scope?.image != nil && scope?.histogram == nil { Text("Preview unavailable") } }
             .accessibilityLabel("Preview histogram")
             .help("sRGB preview · Hover for counts at a level · Square-root scale")
