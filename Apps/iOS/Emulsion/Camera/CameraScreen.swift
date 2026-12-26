@@ -8,18 +8,22 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CameraModel?
     @State private var showsLibrary = false
+    @State private var showsAutoSaveError = false
     @Namespace private var libraryTransition
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let model {
-                CameraContent(model: model, showsLibrary: $showsLibrary, transition: libraryTransition)
-                    .allowsHitTesting(!showsLibrary)
-                    .accessibilityHidden(showsLibrary)
-                    .outerDisplayPreview(of: model)
+                CameraContent(
+                    model: model, showsLibrary: $showsLibrary, showsAutoSaveError: showsAutoSaveError, transition: libraryTransition
+                )
+                .allowsHitTesting(!showsLibrary)
+                .accessibilityHidden(showsLibrary)
+                .outerDisplayPreview(of: model)
             }
         }
+        .autoSaveErrorAlert(model?.autoSaver, isShowing: $showsAutoSaveError)
         #if DEBUG
             .reservedRegionOutlines()
         #endif
@@ -35,6 +39,17 @@ struct CameraScreen: View {
                 camera.recordsViewfinderTiming = ViewfinderTimingOverlay.isEnabled
             #endif
             model = camera
+            #if DEBUG
+                guard LaunchArgument.isPresent(LaunchArgument.autoSaveError) else { return }
+                try? await Task.sleep(for: .seconds(15))
+                camera.autoSaver.errorMessage = "Test auto-save error"
+                guard LaunchArgument.isPresent(LaunchArgument.thenCameraError) else { return }
+                try? await Task.sleep(for: .seconds(2))
+                camera.error = .captureFailed
+            #endif
+        }
+        .onChange(of: canDevelop, initial: true) { _, canDevelop in
+            if canDevelop { model?.autoSaver.resume() } else { model?.autoSaver.pause() }
         }
         .task(id: isLive) {
             if isLive { await model?.start() } else { await model?.stop() }
@@ -46,6 +61,8 @@ struct CameraScreen: View {
         }
     }
 
+    /// iOS refuses GPU work in the background.
+    private var canDevelop: Bool { model != nil && scenePhase != .background }
     private var isLive: Bool { model != nil && scenePhase == .active && !showsLibrary }
 
     private static func makeSource() -> any CameraSource {

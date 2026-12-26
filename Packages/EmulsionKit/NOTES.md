@@ -363,6 +363,34 @@ the recipe being deleted from the saved looks; missing or unreadable reads as th
 `CuratedLooks` is a constant, non-empty list (EmulsionCore's `RecipeTests`), so the precondition on
 it can't fail.
 
+`capturesToSave` is `CaptureAutoSaver`'s line, not a preference; it is here so it is stored with the setting it serves.
+
+## CaptureAutoSaver
+
+- Camera captures are developed at full size and added to Photos one at a time, as Save to Photos does, after the
+  library has stored them; the shutter never waits. Exports hold `RenderService`'s actor, but viewfinder frames run
+  beside it, so the camera stays live. Imports are never auto-saved.
+- iOS refuses GPU work in the background, so `pause()` puts the photo being developed back in line and its render is
+  discarded; `resume()` develops it again, also after a relaunch (`AppSettings.capturesToSave`).
+- A photo leaves the stored line before it is developed: if a full-size develop ends the app (memory), the next launch
+  skips it instead of failing the same way. That photo is then only in Emulsion's library. Once developed it goes back in
+  line until Photos has it, so an app ended in between adds it at the next launch; ended just after, Photos can get it twice.
+- An export holds up the editor's preview, so the line waits while a photo is open there (`PhotoStore.openPhoto`), and
+  opening one cancels the export under way and puts its photo back in line. The export stops at its next step, not at once.
+  A new photo in the unfolded Duo's library preview does the same, but the line goes on once it has rendered.
+- Exports run at the thumbnails' priority after a short head start, so new photos appear in the library first.
+- Turning the setting off drops the captures still waiting. A photo deleted while it develops is not added.
+- Photos dates each one by when it was taken (`PhotoRecord.created`), however late it develops.
+- Refused access turns the setting off, so it reports once rather than at every shot.
+- **Unverified on a device:** the viewfinder's frame rate while a 48 MP capture develops, and memory with the camera running.
+
+## PhotoExport
+
+- The file is developed when the share sheet asks for it, not when it opens, so opening the sheet costs nothing and the
+  file has the latest edit. Save to Files is the share sheet's own action.
+- The iPhone share sheet is a popover underneath, so its `ShareLink` must sit in a menu or button of ours, not in the
+  toolbar's `.secondaryAction` overflow, which crashed it.
+
 ## Lab
 
 The lab build (MOV-179) is an internal research tool, never a product: it judges engine parameters on a real phone so

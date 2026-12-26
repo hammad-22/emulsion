@@ -1,45 +1,24 @@
-import CoreImage
 import EmulsionCore
 import Foundation
 import ImageIO
 import Testing
-import UniformTypeIdentifiers
 
 @testable import EmulsionKit
 
 @MainActor
 struct EditSessionTests {
     @Test func saveToPhotosPreservesDateAndMakesLocationOptIn() async throws {
-        let context = CIContext()
-        let cg = try #require(
-            context.createCGImage(
-                CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32)),
-                from: CGRect(x: 0, y: 0, width: 32, height: 32)))
-        let sourceData = NSMutableData()
-        let dest = try #require(CGImageDestinationCreateWithData(sourceData, UTType.jpeg.identifier as CFString, 1, nil))
-        let props: [CFString: Any] = [
-            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:01 09:15:00"],
-            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.77, kCGImagePropertyGPSLatitudeRef: "N"],
-        ]
-        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
-        #expect(CGImageDestinationFinalize(dest))
-
         let library = TestLibrary()
-        let photo = try await library.store.add(sourceData as Data, fileExtension: "jpg")
+        let photo = try await library.store.add(TestPhoto.located(), fileExtension: "jpg")
         let session = EditSession(photo: photo, store: library.store)
         defer { session.close() }
 
-        func readProps(_ data: Data) throws -> [CFString: Any] {
-            let src = try #require(CGImageSourceCreateWithData(data as CFData, nil))
-            return try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
-        }
-
-        let defaultProps = try readProps(try await session.exportData(format: .jpeg))
+        let defaultProps = try TestPhoto.properties(of: try await session.exportData(format: .jpeg))
         let defaultExif = try #require(defaultProps[kCGImagePropertyExifDictionary] as? [CFString: Any])
         #expect(defaultExif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:12:01 09:15:00")
         #expect(defaultProps[kCGImagePropertyGPSDictionary] == nil)
 
-        let withLocationProps = try readProps(try await session.exportData(format: .jpeg, includeLocation: true))
+        let withLocationProps = try TestPhoto.properties(of: try await session.exportData(format: .jpeg, includeLocation: true))
         let gps = try #require(withLocationProps[kCGImagePropertyGPSDictionary] as? [CFString: Any])
         #expect(abs(((gps[kCGImagePropertyGPSLatitude] as? Double) ?? 0) - 37.77) < 1e-3)
     }
@@ -188,6 +167,24 @@ struct EditSessionTests {
         await session.editorAppeared()
 
         #expect(session.asShotWhiteBalance != nil)
+    }
+
+    /// An auto-saved capture develops while another photo is open: two full decodes at once is too much memory.
+    @Test func exportingAnyPhotoReleasesTheOpenPhotosDecoder() async throws {
+        let library = TestLibrary()
+        let open = try await library.store.add(TestRAW.tungstenTaggedAsDaylight, fileExtension: "dng")
+        let other = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let session = EditSession(photo: open, store: library.store)
+        defer { session.close() }
+        let service = library.renderService
+        _ = try await service.image(session.url, session.adjustments, maxDimension: 900)
+        #expect(await service.keptDecoderURL == session.url)
+
+        _ = try await service.export(library.store.url(for: other), other.adjustments, format: .jpeg)
+
+        #expect(await service.keptDecoderURL == nil)
+        _ = try await service.image(session.url, session.adjustments, maxDimension: 1200)
+        #expect(await service.keptDecoderURL == session.url, "made again for the next preview")
     }
 
     @Test func theOpenPhotoKeepsItsDecoderUntilTheSessionCloses() async throws {

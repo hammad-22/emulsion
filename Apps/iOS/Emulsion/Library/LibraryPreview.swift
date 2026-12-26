@@ -20,6 +20,7 @@ struct LibraryPreview: View {
                 PreviewCaption(photo: photo, canEdit: !isSelecting) { edit(photoID) }
             }
             .padding(FilmLabLayout.inset)
+            .onChange(of: photoID, initial: true) { store.prepareForLargePreview() }
         }
     }
 }

@@ -7,6 +7,7 @@ import SwiftUI
 struct CameraContent: View {
     let model: CameraModel
     @Binding var showsLibrary: Bool
+    let showsAutoSaveError: Bool
     let transition: Namespace.ID
 
     @Environment(PhotoStore.self) private var store
@@ -148,7 +149,9 @@ struct CameraContent: View {
 
     private var showsOverlayRecipes: Bool { showsRecipes && !alwaysShowsRecipes && activeExposureControl == nil }
 
-    private var usesHardwareShutter: Bool { model.handlesHardwareShutter && store.lastError == nil && !showsLibrary }
+    private var usesHardwareShutter: Bool {
+        model.handlesHardwareShutter && store.lastError == nil && !showsLibrary && !showsAutoSaveError
+    }
 
     // The cover display's side safe area belongs to the system status and camera area.
     private var usesFoldedControls: Bool { !isWide && hasSideSafeArea }

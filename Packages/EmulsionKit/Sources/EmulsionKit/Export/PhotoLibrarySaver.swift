@@ -10,11 +10,19 @@ enum PhotoLibrarySaver {
         }
     }
 
-    static func save(_ data: Data) async throws {
+    /// Asks the first time; later calls answer at once.
+    static func requestAccess() async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw Failure.denied }
+    }
+
+    /// `date`: when the photo was taken; nil leaves it to the file's metadata, else to now.
+    static func save(_ data: Data, takenAt date: Date? = nil) async throws {
+        try await requestAccess()
         try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            let request = PHAssetCreationRequest.forAsset()
+            if let date { request.creationDate = date }
+            request.addResource(with: .photo, data: data, options: nil)
         }
     }
 }

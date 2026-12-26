@@ -40,7 +40,7 @@ struct ViewfinderRenderTests {
         try await library.renderService.prepareViewfinder()
         let hold = ActorHold()
         defer { hold.release() }
-        Task { await library.renderService.occupy(until: hold) }
+        Task(executorPreference: OwnThreads()) { await library.renderService.occupy(until: hold) }
         await hold.waitUntilOccupied()
 
         _ = try await withTaskCancellationHandler {
