@@ -38,7 +38,7 @@ struct CaptureAutoSaverTests {
         func open() { release.continuation.finish() }
     }
 
-    /// Every saver here comes from this, set to JPEG: HEIC encoding would starve the pool these tests share (`ownThreads`).
+    /// Every saver here comes from this, set to JPEG: the Simulator's HEIC encoder can lock up (`PhotoExportTests.formats`).
     private func saver(
         _ library: TestLibrary, headStart: Duration = .zero, add: @escaping @Sendable (Data, Date) async throws -> Void
     ) -> CaptureAutoSaver {

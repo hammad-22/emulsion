@@ -7,9 +7,16 @@ import UniformTypeIdentifiers
 @testable import EmulsionKit
 
 @MainActor
-@Suite(.ownThreads)
 struct PhotoExportTests {
-    @Test(arguments: [(Renderer.ExportFormat.heic, UTType.heic, 10), (.jpeg, .jpeg, 8)])
+    /// HEIC on the Mac and on a device only: under the load of the whole suite the Simulator's HEIC encoder locks up for good,
+    /// which froze CI's iOS job. The UI tests save HEIC from the app in the Simulator.
+    #if targetEnvironment(simulator)
+        private static let formats: [(Renderer.ExportFormat, UTType, Int)] = [(.jpeg, .jpeg, 8)]
+    #else
+        private static let formats: [(Renderer.ExportFormat, UTType, Int)] = [(.heic, .heic, 10), (.jpeg, .jpeg, 8)]
+    #endif
+
+    @Test(arguments: formats)
     func theSharedFileIsTheEditInTheChosenFormat(_ format: Renderer.ExportFormat, _ type: UTType, _ bitDepth: Int) async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
@@ -47,9 +54,9 @@ struct PhotoExportTests {
         let session = EditSession(photo: photo, store: library.store)
         defer { session.close() }
 
-        let file = try await PhotoExport(session: session, format: .heic, includeLocation: false).write()
+        let file = try await PhotoExport(session: session, format: .jpeg, includeLocation: false).write()
 
-        #expect(file.lastPathComponent == "Emulsion 2026-12-01 09.15.00.heic")
+        #expect(file.lastPathComponent == "Emulsion 2026-12-01 09.15.00.jpeg")
     }
 
     @Test func aFileWithoutACaptureTimeIsNamedForWhenThePhotoWasAdded() throws {
