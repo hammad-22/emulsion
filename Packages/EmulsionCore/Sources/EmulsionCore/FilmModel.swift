@@ -179,20 +179,30 @@ public struct FilmModel: Sendable, Equatable {
         let white = Self.retentionWhiteShare(stops: stops)
         let w = Self.retentionWeight(amount: highlightChromaRetention, stops: stops)
         guard w > 0 else { return perLayer }
-        let neutral = timedNeutral(m, lights: lights, rating: rating)
+        let neutral = timedNeutral(s, brightest: m, lights: lights, rating: rating)
         let ratioPreserving = s / m * neutral
         let target = ratioPreserving + (neutral - ratioPreserving) * white
         return perLayer + (target - perLayer) * w
     }
 
-    /// Retention's neutral for light `m`: gray without the user's printer `lights`, and with them colored by the ratio
-    /// they change the film's own print of `m` by, so retention leaves the timing of bright neutrals alone.
-    private func timedNeutral(_ m: Double, lights: SIMD3<Double>, rating: SIMD3<Double>) -> SIMD3<Double> {
+    /// Over this band of saturation (1 − weakest ÷ brightest channel) the user's timing leaves retention's neutral. Saturated
+    /// light would multiply it, which leaves visible steps on highly rated stocks. Artistic (docs/ENGINE.md, "Print timing").
+    static let retentionTimingSaturation = 0.25...0.75
+
+    /// Retention's neutral for `light`, whose brightest channel is `m`: gray without the user's printer `lights`. With them,
+    /// near-neutral light colors it by the ratio they change the film's own print of `m` by, so retention leaves the timing
+    /// of bright neutrals alone.
+    private func timedNeutral(
+        _ light: SIMD3<Double>, brightest m: Double, lights: SIMD3<Double>, rating: SIMD3<Double>
+    ) -> SIMD3<Double> {
         let logExposure = layerLogExposure(SIMD3(repeating: m))
         let timed = system(logExposure: logExposure, lights: lights + rating)
-        guard lights != .zero else { return SIMD3(repeating: timed.y) }
+        let gray = SIMD3(repeating: timed.y)
+        let band = Self.retentionTimingSaturation
+        let share = 1 - Self.smoothstep(band.lowerBound, band.upperBound, (m - light.min()) / m)
+        guard share > 0, lights != .zero else { return gray }
         let untimed = system(logExposure: logExposure, lights: rating)
-        return timed * untimed.y / untimed
+        return gray + (timed * untimed.y / untimed - gray) * share
     }
 
     /// What the layers receive from `scene` (kernel `exposeLayers`): their exposure with halation, and the light they see

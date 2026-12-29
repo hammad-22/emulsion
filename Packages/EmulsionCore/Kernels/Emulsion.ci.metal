@@ -271,15 +271,19 @@ float3 filmRender(float3 logE, FilmArgs f) { return printedLight(negativeDensity
 constant float2 retentionOnsetStops=float2(1.5,4.0);
 constant float2 retentionWhiteStops=float2(6.0,9.0);
 
-// Retention's neutral for light m: gray, colored by the ratio the user's printer lights change the film's own print of m
-// by (FilmModel.timedNeutral).
-float3 timedNeutral(float m, FilmArgs f) {
+// How saturated light may be before retention's neutral starts to lose the user's timing, and where it has none left.
+constant float2 retentionTimingSaturation=float2(0.25,0.75);
+// Retention's neutral for light q, brightest channel m: gray, colored for near-neutral light by the ratio the user's
+// printer lights change the film's own print of m by (FilmModel.timedNeutral).
+float3 timedNeutral(float3 q, float m, FilmArgs f) {
     float3 logE=logExposure(layerExposure(float3(m),f));
     float3 timed=filmRender(logE,f);
-    if(all(f.lights==f.untimedLights)) { return float3(timed.y); }
+    float saturation=(m-min(q.x,min(q.y,q.z)))/m;
+    float share=1.0-smoothstep(retentionTimingSaturation.x,retentionTimingSaturation.y,saturation);
+    if(share<=0.0 || all(f.lights==f.untimedLights)) { return float3(timed.y); }
     f.lights=f.untimedLights;
     float3 untimed=filmRender(logE,f);
-    return timed*untimed.y/untimed;
+    return mix(float3(timed.y),timed*untimed.y/untimed,share);
 }
 // The print o (display-linear P3) of light q with highlight chroma retention (misc.w), which blends bright
 // saturated light toward a ratio-preserving rendering through the same neutral response (see FilmModel.retained).
@@ -290,7 +294,7 @@ float3 retained(float3 o, float3 q, FilmArgs f) {
     float onset=f.misc.w*smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops);
     float w=onset+(1.0-onset)*white;
     if(w>0.0) {
-        float3 neutral=timedNeutral(m,f);
+        float3 neutral=timedNeutral(q,m,f);
         float3 ratio=q/m*neutral;
         o=mix(o,ratio+(neutral-ratio)*white,w);
     }

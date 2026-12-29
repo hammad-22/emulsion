@@ -75,10 +75,18 @@ struct ColorVolumeTests {
         testDescription: "Tungsten 800",
         adjustments: RegressionCase.adjust(CuratedLooks.tungsten800) { ($0.grain, $0.halation) = (0, 0) })
 
+    /// Retention starts in midtones on a stock rated up, where timed saturated light stepped by ΔE00 4 before the timing
+    /// left it (`FilmModel.retentionTimingSaturation`).
+    static let ratedAndTimed = FilmStockChoice.allCases.map { stock in
+        Edit(
+            testDescription: "\(stock) rated +2, cool, magenta, color +1",
+            adjustments: RegressionCase.adjust { ($0.stock, $0.ratingStops, $0.warmth, $0.tint, $0.color) = (stock, 2, -1, 1, 1) })
+    }
+
     // MARK: Exposure
 
     /// Along every exposure ramp, brighter light never prints darker, no step bands, and the top reaches the print's white.
-    @Test(arguments: edits + [tungsten800])
+    @Test(arguments: edits + [tungsten800] + ratedAndTimed)
     func brighterLightPrintsBrighterUpToWhite(_ edit: Edit) throws {
         for (i, ramp) in try Self.printed(Self.exposureRamps, edit.adjustments).enumerated() {
             let place = "hue \(Self.hues[i % Self.hues.count]), saturation \(Self.saturations[i / Self.hues.count])"
@@ -115,7 +123,7 @@ struct ColorVolumeTests {
 
     /// Small changes of saturation or hue make small changes in the print, except where a nearly pure color drives a layer's
     /// exposure below zero (docs/ENGINE.md, "Retention fade", open defects).
-    @Test(arguments: edits + [tungsten800])
+    @Test(arguments: edits + [tungsten800] + ratedAndTimed)
     func saturationAndHueChangeThePrintSmoothly(_ edit: Edit) throws {
         for (axis, ramps) in [("saturation", Self.saturationRamps), ("hue", Self.hueRamps)] {
             let steps = try Self.steps(along: ramps, edit.adjustments)
