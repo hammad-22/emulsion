@@ -20,6 +20,16 @@ struct TranslucentPixelTests {
         try expectSameColor { try developer.workingLight(fromEncoded: $0, as: space, range: .full) }
     }
 
+    /// Such as a frame whose unused fourth byte is 0. Dividing its codes by alpha would overflow the log curves to NaN,
+    /// which halation spreads.
+    @Test(arguments: InputColorSpace.allCases)
+    func colorWithoutAlphaDecodesToNothing(space: InputColorSpace) throws {
+        let pixels = Self.codes.map { SIMD4($0, 0) }
+        let light = try EmulsionTestCase.sharedRenderer.developer.workingLight(
+            fromEncoded: Self.row(pixels), as: space, range: .full)
+        for pixel in Self.rgba(light) { #expect(pixel == .zero) }
+    }
+
     @Test(arguments: [InputColorSpace.appleLog, .sLog3SGamut3Cine, .displayP3], Look.allCases)
     func encodedInputPrintsTheSameColor(space: InputColorSpace, look: Look) throws {
         let renderer = EmulsionTestCase.sharedRenderer
@@ -45,8 +55,8 @@ struct TranslucentPixelTests {
     }
 
     private func expectSameColor(_ output: (CIImage) throws -> CIImage) throws {
-        let opaque = Self.rgba(try output(Self.row(alpha: 1)))
-        let translucent = Self.rgba(try output(Self.row(alpha: Self.alpha)))
+        let opaque = Self.rgba(try output(Self.row(Self.codes.map { SIMD4($0, 1) })))
+        let translucent = Self.rgba(try output(Self.row(Self.codes.map { SIMD4($0 * Self.alpha, Self.alpha) })))
         let limit = Self.tolerance * max(1, opaque.map { max($0.x, $0.y, $0.z) }.max() ?? 1)
         for (expected, actual) in zip(opaque, translucent) {
             #expect(expected.w == 1)
@@ -56,10 +66,9 @@ struct TranslucentPixelTests {
         }
     }
 
-    /// `codes` premultiplied by `alpha`, as Core Image holds them, with no color matching.
-    private static func row(alpha: Float) -> CIImage {
-        let pixels = codes.map { SIMD4($0 * alpha, alpha) }
-        return CIImage(
+    /// Premultiplied code values, as Core Image holds them, with no color matching.
+    private static func row(_ pixels: [SIMD4<Float>]) -> CIImage {
+        CIImage(
             bitmapData: pixels.withUnsafeBytes { Data($0) }, bytesPerRow: pixels.count * MemoryLayout<SIMD4<Float>>.stride,
             size: CGSize(width: pixels.count, height: 1), format: .RGBAf, colorSpace: nil)
     }
