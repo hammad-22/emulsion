@@ -142,10 +142,50 @@ struct CameraModelLifecycleTests {
         #expect(model.status == .running)
     }
 
-    /// Returns once the model has seen the failure: events arrive in order, so the pressure comes after it.
-    private func failWhileStarting(_ model: CameraModel, _ source: MockCameraSource, _ hold: PreparationHold) async {
+    @Test func returningWhileTheCameraStillStartsKeepsItRunning() async {
+        let library = TestLibrary()
+        let source = MockCameraSource()
+        let hold = PreparationHold(renderer: library.renderService)
+        let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: hold)
+        let first = Task { await model.start() }
+        await waitUntilSourceRuns(source, hold)
+        await model.stop()
+        let second = Task { await model.start() }
+        await waitUntilSourceRuns(source, hold)
+
+        hold.release()
+        await first.value
+        await second.value
+
+        #expect(model.status == .running)
+        #expect(await source.isRunning, "the older start must not stop the newer one's camera")
+    }
+
+    @Test func aStartThatFailsAfterStoppingReportsNothing() async {
+        let library = TestLibrary()
+        let hold = PreparationHold(renderer: library.renderService)
+        let model = CameraModel(
+            source: MockCameraSource(failingStartWith: .unavailable), store: library.store, settings: library.settings,
+            viewfinderRenderer: hold)
+        let start = Task { await model.start() }
+        await hold.waitUntilPreparing()
+        await model.stop()
+
+        hold.release()
+        await start.value
+
+        #expect(model.status == .idle)
+        #expect(model.error == nil)
+    }
+
+    private func waitUntilSourceRuns(_ source: MockCameraSource, _ hold: PreparationHold) async {
         await hold.waitUntilPreparing()
         while await !source.isRunning { await Task.yield() }
+    }
+
+    /// Returns once the model has seen the failure: events arrive in order, so the pressure comes after it.
+    private func failWhileStarting(_ model: CameraModel, _ source: MockCameraSource, _ hold: PreparationHold) async {
+        await waitUntilSourceRuns(source, hold)
         await source.emit(.failed)
         await source.emit(.pressure(.critical))
         await CameraTestSupport.settle { model.pressure == .critical }

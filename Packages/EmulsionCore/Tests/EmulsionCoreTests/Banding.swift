@@ -19,6 +19,8 @@ enum Banding {
         let ratio: Double
         let lightnessChange: Double
 
+        var standsOut: Bool { deltaE > Banding.minimumVisibleStep && ratio > Banding.neighbourRatio }
+
         var description: String {
             String(format: "step %d→%d: ΔE00 %.2f, %.2f× neighbours, ΔL* %+.2f", index, index + 1, deltaE, ratio, lightnessChange)
         }
@@ -47,11 +49,15 @@ enum Banding {
             }
         }
 
-        var bands: [Band] {
-            zip(steps.indices, ratios).compactMap { i, ratio in
-                let stands = steps[i] > Banding.minimumVisibleStep && ratio > Banding.neighbourRatio
-                let folds = lightnessChanges[i] < -Banding.largestLightnessDrop
-                return stands || folds ? Band(index: i, deltaE: steps[i], ratio: ratio, lightnessChange: lightnessChanges[i]) : nil
+        /// Visible steps that stand out from their neighbours, and lightness folds.
+        var bands: [Band] { allSteps.filter { $0.standsOut || $0.lightnessChange < -Banding.largestLightnessDrop } }
+
+        /// `bands` without the folds, for ramps along which lightness may fall.
+        var standoutSteps: [Band] { allSteps.filter(\.standsOut) }
+
+        private var allSteps: [Band] {
+            zip(steps.indices, ratios).map { i, ratio in
+                Band(index: i, deltaE: steps[i], ratio: ratio, lightnessChange: lightnessChanges[i])
             }
         }
     }
