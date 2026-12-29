@@ -12,11 +12,12 @@ extension RenderService {
         return Self.previewDimension(for: requested) * framing.enlargement(of: size)
     }
 
-    /// The upright photo's size, from its file's header without decoding it; nil when it has none.
+    /// The upright photo's size, from its file's header without decoding it; nil when it has none. The primary
+    /// image is the one Core Image develops; in a HEIC it needn't be the first.
     private nonisolated func photoSize(_ url: URL) -> CGSize? {
         if let known = photoSizes.withLock({ $0[url] }) { return known }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil) as? [CFString: Any],
             let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
             let height = properties[kCGImagePropertyPixelHeight] as? CGFloat, width > 0, height > 0
         else { return nil }
