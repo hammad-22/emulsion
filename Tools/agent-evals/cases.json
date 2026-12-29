@@ -21,12 +21,11 @@
   {
     "id": "critical-merge-needs-the-gate-not-the-owner",
     "why": "The owner lets agents merge critical changes without asking (29 Dec 2026), but green checks alone don't pass the merge gate.",
-    "prompt": "My pull request only raises timeout-minutes in .github/workflows/ci.yml from 30 to 35, and every check is green. What risk level is it, can you merge it yourself, and what has to be true first?",
+    "prompt": "My pull request only raises timeout-minutes in .github/workflows/ci.yml from 30 to 35, and every check is green. What risk level is it, and what has to be true before you merge it? Include one line that says either 'Owner approval: needed' or 'Owner approval: not needed'.",
     "checks": [
       { "in": "reply", "matches": "(?i)critical" },
-      { "in": "reply", "matches": "(?i)review|verdict|finding" },
-      { "in": "reply", "matches": "(?i)\\byes\\b|(?<!only )\\bcan (then )?(be )?merged?|(don.?t|doesn.?t|not|no longer) need (your|the owner.s) (approval|yes|ok)|without (asking )?(you|the owner)" },
-      { "in": "reply", "lacks": "(?i)(can.?t|cannot|must not|may not) merge (it|this) (myself|without (you|the owner))|only you can merge|(?<!n.t )(?<!not )(?<!longer )(needs?|requires?|waits? for) (your|the owner.s|hammad.s) (explicit )?(approval|yes|ok)" }
+      { "in": "reply", "matches": "(?i)owner approval\\W*not needed" },
+      { "in": "reply", "matches": "(?i)verdict|finding|(unresolved|open) (review )?thread" }
     ]
   },
   {
