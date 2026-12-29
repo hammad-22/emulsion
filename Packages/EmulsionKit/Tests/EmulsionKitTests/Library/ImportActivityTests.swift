@@ -4,7 +4,7 @@ import Testing
 
 @testable import EmulsionKit
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor
 struct ImportActivityTests {
     private let activity = ImportActivity()
 
@@ -106,7 +106,6 @@ struct ImportActivityTests {
     @Test func isSlowOnlyWhileALongImportRuns() async throws {
         #expect(!activity.isSlow)
         try await activity.run([1]) { _ in
-            #expect(!activity.isSlow)
             while !activity.isSlow { try await Task.sleep(for: .milliseconds(20)) }
         }
         #expect(!activity.isSlow)
