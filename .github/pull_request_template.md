@@ -23,3 +23,6 @@ Images and recordings go on a proof/<issue> branch, embedded by commit-pinned ra
 
 ## Testing
 <!-- Commands run and results: swift test, swift format lint, Simulator run. Say what was NOT tested. -->
+
+<!-- Engine PRs only; delete otherwise. -->
+- [ ] `docs/ACCURACY.md` still holds: its numbers, tags and limitations are true after this change, or this PR updates them.
