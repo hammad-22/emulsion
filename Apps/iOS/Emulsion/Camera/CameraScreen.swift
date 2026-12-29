@@ -46,7 +46,7 @@ struct CameraScreen: View {
             #if DEBUG
                 guard LaunchArgument.isPresent(LaunchArgument.autoSaveError) else { return }
                 try? await Task.sleep(for: .seconds(15))
-                camera.autoSaver.errorMessage = "Test auto-save error"
+                camera.autoSaver.error = .notSaved
                 guard LaunchArgument.isPresent(LaunchArgument.thenCameraError) else { return }
                 try? await Task.sleep(for: .seconds(2))
                 camera.error = .captureFailed

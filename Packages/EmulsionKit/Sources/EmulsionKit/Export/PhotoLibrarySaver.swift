@@ -1,6 +1,11 @@
 import Foundation
 import Photos
 
+extension Error {
+    /// Only the Settings app can undo this: iOS asks once.
+    public var isPhotosAccessDenied: Bool { self as? PhotoLibrarySaver.Failure == .denied }
+}
+
 /// Add-only access: Emulsion never reads the user's library.
 enum PhotoLibrarySaver {
     enum Failure: LocalizedError {

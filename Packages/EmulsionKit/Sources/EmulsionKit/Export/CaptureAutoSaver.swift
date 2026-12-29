@@ -6,8 +6,25 @@ import Observation
 /// Packages/EmulsionKit/NOTES.md, "CaptureAutoSaver".
 @MainActor @Observable
 public final class CaptureAutoSaver {
+    public enum Failure: LocalizedError {
+        case accessDenied
+        case notSaved
+
+        public var errorDescription: String? {
+            switch self {
+            case .accessDenied:
+                String(
+                    localized:
+                        "Save Captures to Photos is now off because Emulsion can't add photos. Allow it in the Settings app, then turn this on again.",
+                    bundle: .module)
+            case .notSaved:
+                String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
+            }
+        }
+    }
+
     /// Set it to nil once shown.
-    public var errorMessage: String?
+    public var error: Failure?
 
     private let store: PhotoStore
     private let settings: AppSettings
@@ -105,12 +122,9 @@ public final class CaptureAutoSaver {
             try await addToPhotos(data, photo.created)
         } catch PhotoLibrarySaver.Failure.denied {
             settings.turnOffAutoSave()
-            errorMessage = String(
-                localized:
-                    "Save Captures to Photos is now off because Emulsion can't add photos. Allow it in the Settings app, then turn this on again.",
-                bundle: .module)
+            error = .accessDenied
         } catch {
-            errorMessage = String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
+            self.error = .notSaved
         }
     }
 }

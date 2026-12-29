@@ -74,7 +74,7 @@ struct CaptureAutoSaverTests {
         #expect(await album.added == [expected])
         #expect(await album.dates == [photo.created], "dated when it was taken, however late it develops")
         #expect(library.settings.capturesToSave.isEmpty)
-        #expect(saver.errorMessage == nil)
+        #expect(saver.error == nil)
     }
 
     @Test(arguments: [false, true])
@@ -264,7 +264,7 @@ struct CaptureAutoSaverTests {
         await saver.work?.value
 
         #expect(await album.added.count == 1)
-        #expect(saver.errorMessage == nil)
+        #expect(saver.error == nil)
     }
 
     @Test func aCaptureDeletedWhileItDevelopsIsNotAdded() async throws {
@@ -282,7 +282,7 @@ struct CaptureAutoSaverTests {
         await saver.work?.value
 
         #expect(await album.added.isEmpty)
-        #expect(saver.errorMessage == nil, "nothing failed")
+        #expect(saver.error == nil, "nothing failed")
     }
 
     @Test(arguments: [false, true])
@@ -317,7 +317,7 @@ struct CaptureAutoSaverTests {
 
         #expect(!library.settings.autoSave)
         #expect(library.settings.capturesToSave.isEmpty)
-        #expect(saver.errorMessage?.contains("now off") == true)
+        #expect(saver.error == .accessDenied)
     }
 
     @Test func aFailedSaveIsReportedAndTheNextOneStillRuns() async throws {
@@ -331,7 +331,7 @@ struct CaptureAutoSaverTests {
         for photo in photos { saver.add(photo.id) }
         await saver.work?.value
 
-        #expect(saver.errorMessage != nil)
+        #expect(saver.error == .notSaved)
         #expect(await album.added.count == 1)
         #expect(library.settings.autoSave)
     }
