@@ -37,7 +37,8 @@ public final class RAWDecoder {
         if let fit = [longestEdge, self.longestEdge].compactMap(\.self).min() { decoded = decoded.resized(longestEdge: fit) }
         return Negative(
             image: try context.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace), contract: decoded.contract,
-            exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance, clipLevel: decoded.clipLevel)
+            exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance, clipLevel: decoded.clipLevel,
+            photoLongEdge: decoded.photoLongEdge)
     }
 
     /// Apple's lazy decode at `whiteBalance`, for `negative` only; tests read it to measure the decoder in float.
@@ -63,7 +64,8 @@ public final class RAWDecoder {
         let clipLevel = pow(2, Double(raw.baselineExposure) + exposureAnchorStops)
         return Negative(
             image: Developer.normalized(output), contract: .sceneReferred, exposureAnchorStops: exposureAnchorStops,
-            asShotWhiteBalance: asShotWhiteBalance, clipLevel: clipLevel)
+            asShotWhiteBalance: asShotWhiteBalance, clipLevel: clipLevel,
+            photoLongEdge: raw.scaleFactor < 1 ? max(raw.nativeSize.width, raw.nativeSize.height) : nil)
     }
 
     /// The temperature and tint the decoder is set to: as shot on a filter nothing has changed.

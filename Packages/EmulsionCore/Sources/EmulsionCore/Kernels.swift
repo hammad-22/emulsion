@@ -7,7 +7,7 @@ struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
     let negativeToCineon, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
-    let printGrain, printGrainLab, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
+    let printGrain, printGrainLab, printGrainPreview, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
         localTone: CIColorKernel
     let highlightMeasureWeights, highlightEnergyCells, highlightAddedLight, highlightTrueLight, halationSourceLowerBound: CIColorKernel
     let mirroredEdges: CIWarpKernel
@@ -29,6 +29,7 @@ struct Kernels {
         halationSourceClipped = try load("halationSourceClipped")
         printGrain = try load("printGrain")
         printGrainLab = try load("printGrainLab")
+        printGrainPreview = try load("printGrainPreview")
         labDifference = try load("labDifference")
         scanToning = try load("scanToning")
         colorMixer = try load("colorMixer")

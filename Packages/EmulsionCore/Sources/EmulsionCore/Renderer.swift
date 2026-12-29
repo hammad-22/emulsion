@@ -50,8 +50,9 @@ public final class Renderer: @unchecked Sendable {
     /// Scene light → display light (in the working space), look applied. Display-referred
     /// negatives are printed relative to the photo they were developed from. The digicam process
     /// crops to 4:3, caps the size at its sensor's and compresses exports (`renderDigicam`); the film
-    /// process renders previews and exports alike. `tuning` is the lab build's (MOV-179), for the film process only; at
-    /// `LabTuning.approved` the render is the same.
+    /// process renders previews and exports alike, but for the grain of a preview smaller than its photo
+    /// (`Negative.photoLongEdge`). `tuning` is the lab build's (MOV-179), for the film process only; at `LabTuning.approved`
+    /// the render is the same.
     public func render(
         _ negative: Negative, _ adjustments: Adjustments, intent: RenderIntent = .preview, tuning: LabTuning = .approved
     ) throws -> CIImage {
@@ -72,7 +73,10 @@ public final class Renderer: @unchecked Sendable {
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
-        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed, tuning: tuning.grain) }
+        if a.grain > 0 {
+            image = try kernels.printGrain(
+                image, photoLongEdge: negative.photoLongEdge, amount: a.grain, seed: a.seed, tuning: tuning.grain)
+        }
         return image.cropped(to: extent)
     }
 

@@ -1,0 +1,111 @@
+import CoreImage
+import EmulsionFixtures
+import Foundation
+import Testing
+
+@testable import EmulsionCore
+
+/// A preview shows the grain of the full-size export shrunk to its size (`Kernels.printGrainPreview`, MOV-230).
+struct PreviewGrainTests {
+    private static let renderer = EmulsionTestCase.sharedRenderer
+
+    /// The grain of a mid-gray strip in display codes.
+    private struct Grain {
+        let luma: [Double]
+        let sigma: Double
+        /// Of red minus green: the color hint.
+        let colorSigma: Double
+        /// Fine over coarse noise power.
+        let highToLowPower: Double
+
+        init(_ image: CIImage) {
+            let codes = EmulsionTestCase.codes(image)
+            luma = codes.map(EmulsionTestCase.luma)
+            sigma = EmulsionTestCase.sd(luma)
+            colorSigma = EmulsionTestCase.sd(codes.map { $0.x - $0.y })
+            highToLowPower =
+                GrainStatistics.Patch(densities: luma, width: Int(image.extent.width), height: Int(image.extent.height)).highToLowPower
+        }
+    }
+
+    private static func strip(longEdge: Double) -> Negative {
+        Negative(image: SceneFixtures.flat(0.18, width: Int(longEdge), height: Int(longEdge / 4)), contract: .sceneReferred)
+    }
+
+    private static func grained(_ amount: Double) -> Adjustments {
+        var a = Adjustments.neutral
+        (a.grain, a.seed) = (amount, 9)
+        return a
+    }
+
+    private static func compare(preview: Double, photo: Double, amount: Double) throws -> (preview: Grain, export: Grain) {
+        let full = strip(longEdge: photo)
+        let small = renderer.resized(full, longestEdge: preview)
+        let export = try renderer.render(full, grained(amount), intent: .export)
+        let shrunk = export.lanczosScaled(by: preview / photo).cropped(to: small.image.extent)
+        return (Grain(try renderer.render(small, grained(amount))), Grain(shrunk))
+    }
+
+    /// The sizes of MOV-230, from phone photos of 12 and 48 MP, and the app's own preview sizes. Strength within 10%
+    /// (measured 0.94–1.07; before, 0.72 at 1179 px, 0.80 at 1600 and 1.15 at 2556), color grain within 12%, fine
+    /// against coarse detail within 30%, and the same specks in the same places (correlation at least 0.85; before, below 0.1
+    /// up to 2048 px).
+    @Test(arguments: [1179.0, 1280, 1600, 2048, 2556, 2560], [(4032.0, 0.35), (8064, 0.35), (4032, 1)])
+    func previewShowsTheExportsGrain(preview: Double, photo: (longEdge: Double, amount: Double)) throws {
+        let grain = try Self.compare(preview: preview, photo: photo.longEdge, amount: photo.amount)
+        let strength = grain.preview.sigma / grain.export.sigma
+        let color = grain.preview.colorSigma / grain.export.colorSigma
+        let detail = grain.preview.highToLowPower / grain.export.highToLowPower
+        let match = GrainMeasurement.correlation(grain.preview.luma, grain.export.luma)
+        print(
+            String(
+                format: "PREVIEW GRAIN %.0f of %.0f px, amount %.2f: strength %.3f, color %.3f, detail %.2f, correlation %.3f", preview,
+                photo.longEdge, photo.amount, strength, color, detail, match))
+        #expect(abs(strength - 1) < 0.1)
+        #expect(abs(color - 1) < 0.12)
+        #expect(abs(detail - 1) < 0.3)
+        #expect(match > 0.85)
+    }
+
+    /// Thumbnails, photos no larger than the bundled samples (whose exports have sub-pixel cells) and previews close to
+    /// their photo's size, where averaging over whole pixels blurs a little: strength within 15% (measured 0.87–1.11).
+    @Test(
+        arguments: [(512.0, 4032.0), (512, 1800), (1280, 1800), (1536, 1800), (1792, 1800), (1792, 2400), (2048, 2400), (2560, 3024)],
+        [0.35, 1])
+    func smallPhotosAndThumbnailsStayClose(size: (preview: Double, photo: Double), amount: Double) throws {
+        let grain = try Self.compare(preview: size.preview, photo: size.photo, amount: amount)
+        #expect(abs(grain.preview.sigma / grain.export.sigma - 1) < 0.15)
+        #expect(GrainMeasurement.correlation(grain.preview.luma, grain.export.luma) > 0.8)
+    }
+
+    /// A photo that isn't shrunk previews with the export's own grain, bit for bit.
+    @Test(arguments: [1800.0, 2400])
+    func aPhotoThatFitsIsItsExport(longEdge: Double) throws {
+        let full = Self.strip(longEdge: longEdge)
+        let preview = try Self.renderer.render(Self.renderer.resized(full, longestEdge: 2560), Self.grained(0.35))
+        let export = try Self.renderer.render(full, Self.grained(0.35), intent: .export)
+        #expect(Fixtures.linear(preview) == Fixtures.linear(export))
+    }
+
+    /// Every way to a smaller develop records the photo's size, and a full-size one doesn't.
+    @Test func smallerDevelopsKnowTheirPhotosSize() throws {
+        let developer = Self.renderer.developer
+        let raw = RAWDevelopChart.dng(.bayerRGGB, chart: RAWDevelopChart.chart())
+        for data in [raw, try ExportTests.cameraJPEG()] {
+            let full = try developer.develop(data)
+            #expect(full.photoLongEdge == nil)
+            let size = max(full.size.width, full.size.height)
+            #expect(try developer.develop(data, maxDimension: size).photoLongEdge == nil)
+            let small = try developer.develop(data, maxDimension: size / 2)
+            #expect(small.photoLongEdge == size)
+            let smaller = try Self.renderer.preview(small, longestEdge: size / 4)
+            #expect(smaller.photoLongEdge == size)
+            #expect(smaller.withHighlightEnergy(nil).photoLongEdge == size)
+        }
+    }
+
+    @Test func aViewfinderFrameHasTheCapturesSize() {
+        let frame = Self.renderer.developer.viewfinderNegative(from: SceneFixtures.flat(0.18, width: 1280, height: 320))
+        #expect(frame.photoLongEdge == Developer.captureLongEdge)
+    }
+}
