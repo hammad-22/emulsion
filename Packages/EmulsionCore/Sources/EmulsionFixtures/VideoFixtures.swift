@@ -36,11 +36,15 @@ public enum VideoFixtures {
         defer { try? FileManager.default.removeItem(at: url) }
         let format = codec.pixelFormat(fullRange: fullRange)
         let source = try frame(patches, format: format)
+        let properties: [String: String]?
         if let logTag {
+            properties = nil
             CVBufferSetAttachment(source, kCVImageBufferLogTransferFunctionKey, logTag as CFString, .shouldPropagate)
             CVBufferSetAttachment(source, kCVImageBufferYCbCrMatrixKey, matrixTag as CFString, .shouldPropagate)
+        } else {
+            properties = colorProperties(matrixTag: matrixTag)
         }
-        try await write(source, to: url, codec: codec, colorProperties: logTag == nil ? colorProperties(matrixTag: matrixTag) : nil)
+        try await write(source, to: url, codec: codec, colorProperties: properties)
         return try await firstFrame(of: url, format: format)
     }
 

@@ -53,10 +53,11 @@ import simd
     /// The limits docs/ENGINE.md states ("Look packages").
     @Test(arguments: InputColorSpace.lookLUTInputs, LookPackage.sizes)
     func lutIsTheEnginesPrint(input: InputColorSpace, size: Int) throws {
+        let lights = [(Self.light, size == 65 ? 1.2 : 2.5), (Self.vividLight, size == 65 ? 10 : 14)]
+            .map { light, limit in (signals: light.map { Self.signal($0, in: input) }, limit: limit) }
         for look in Self.filmLooks {
             let lut = try Self.cube(look.adjustments, from: input, to: .displayP3, size: size)
-            for (light, limit) in [(Self.light, size == 65 ? 1.2 : 2.5), (Self.vividLight, size == 65 ? 10 : 14)] {
-                let signals = light.map { Self.signal($0, in: input) }
+            for (signals, limit) in lights {
                 let direct = try Self.direct(signals, look.adjustments, from: input)
                 let differences = zip(signals, direct).map { ColorDifference.deltaE2000(displayP3: lut.apply($0 * 1023), $1) }
                 let summary = ColorDifference.Summary(differences)

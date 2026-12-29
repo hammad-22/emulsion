@@ -120,16 +120,12 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
 }
 
 extension InputColorSpace {
-    /// The log a frame is tagged with. Untagged stays nil: Apple Log and Apple Log 2 share a curve, so pixels can't tell them apart.
+    /// The log a frame is tagged with. Nil when untagged: Apple's two logs share a curve, so pixels can't tell them apart.
     init?(taggedIn frame: CVPixelBuffer) {
-        guard let tag = CVBufferCopyAttachment(frame, kCVImageBufferLogTransferFunctionKey, nil) as? String else { return nil }
-        self.init(logTag: tag)
-    }
-
-    init?(logTag: String) {
-        if logTag == kCVImageBufferLogTransferFunction_AppleLog as String {
+        let tag = CVBufferCopyAttachment(frame, kCVImageBufferLogTransferFunctionKey, nil) as? String
+        if tag == kCVImageBufferLogTransferFunction_AppleLog as String {
             self = .appleLog
-        } else if logTag == kCVImageBufferLogTransferFunction_AppleLog2 as String {
+        } else if tag == kCVImageBufferLogTransferFunction_AppleLog2 as String {
             self = .appleLog2
         } else {
             return nil

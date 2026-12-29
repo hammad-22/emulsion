@@ -45,9 +45,7 @@ WORKING.use_derived_transformation_matrices(True)
 HLG_SCENE_SCALE = 0.18 / (0.38 * 0.38 / 3)
 m = colour.models
 
-# Apple Wide Gamut, missing from the pinned colour-science. Primaries as OpenColorIO and colour-science's
-# development branch (both BSD-3-Clause) credit them to the Apple Log 2 white paper; not yet checked against
-# the paper itself (MOV-81).
+# Missing from the pinned colour-science. Source and what is unverified: docs/CONSTANTS.md, "Apple Log 2".
 APPLE_WIDE_GAMUT = colour.RGB_Colourspace(
     "Apple Wide Gamut", np.array([[0.725, 0.301], [0.221, 0.814], [0.068, -0.076]]), WORKING.whitepoint, "D65",
     use_derived_matrix_RGB_to_XYZ=True, use_derived_matrix_XYZ_to_RGB=True)
@@ -174,9 +172,10 @@ def legal_code(signal):
     return int(round(64 + 876 * float(signal)))
 
 
-# rawValue: (Y'CbCr matrix the fixture is tagged with, [(patch, legal-range Y' code, source)])
 APPLE_LOG_PATCHES = [("gray", legal_code(m.log_encoding_AppleLogProfile(0.18)), "colour-science encoding of 18%"),
                      ("white", legal_code(m.log_encoding_AppleLogProfile(0.9)), "colour-science encoding of 90%")]
+
+# rawValue: (Y'CbCr matrix the fixture is tagged with, [(patch, legal-range Y' code, source)])
 VIDEO = {
     "sLog3SGamut3Cine": ("bt709", [("gray", 420, "Sony S-Log3 technical summary: 18% = 420"),
                                    ("white", 598, "Sony S-Log3 technical summary: 90% = 598")]),
