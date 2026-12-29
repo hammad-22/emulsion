@@ -30,7 +30,7 @@ extension Renderer {
     /// one pixel's density.
     public func printLUT(_ adjustments: Adjustments) throws -> Data {
         let a = adjustments.clamped()
-        guard a.process == .film, a.model.exportsNegative, let cineonToPrint = kernels.printing(on: a.model).cineonToPrint else {
+        guard a.process == .film, a.model.exportsNegative, let cineonToPrint = try kernels.printing(on: a.model).cineonToPrint else {
             throw EmulsionError.noNegativeToExport
         }
         let inputs = CubeLUT.inputs(size: Self.printLUTSize)

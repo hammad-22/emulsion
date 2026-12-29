@@ -7,7 +7,7 @@ struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
     let negativeToCineon, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
-    let monochromePrint, viewedMonochromePrint: (halated: CIColorKernel, plain: CIColorKernel)
+    let monochromePrint: (halated: CIColorKernel, plain: CIColorKernel)
     let printGrain, printGrainLab, printGrainPreview, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
         localTone: CIColorKernel
     let highlightMeasureWeights, highlightEnergyCells, highlightAddedLight, highlightTrueLight, halationSourceLowerBound: CIColorKernel
@@ -15,16 +15,14 @@ struct Kernels {
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
     private let filmPrint, paperPrint, slideFilm: PrintKernels
-    private let viewedFilmPrint, viewedPaperPrint, viewedSlideFilm: PrintKernels
+    let viewed: ViewedPrintKernels
 
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
         filmPrint = try PrintKernels(.film, load: load)
         paperPrint = try PrintKernels(.paper, load: load)
         slideFilm = try PrintKernels(.slide, load: load)
-        viewedFilmPrint = try PrintKernels(.film, viewed: true, load: load)
-        viewedPaperPrint = try PrintKernels(.paper, viewed: true, load: load)
-        viewedSlideFilm = try PrintKernels(.slide, viewed: true, load: load)
+        viewed = ViewedPrintKernels(library: data)
         negativeToCineon = try load("negativeToCineon")
         inputTransform = try load("inputTransform")
         ycbcrInputTransform = try load("ycbcrInputTransform")
@@ -33,7 +31,6 @@ struct Kernels {
         highlightSurroundSource = try load("highlightSurroundSource")
         halationSourceClipped = try load("halationSourceClipped")
         monochromePrint = (try load("monochromeSystem"), try load("monochromeSystemPlain"))
-        viewedMonochromePrint = (try load("monochromeSystemViewed"), try load("monochromeSystemPlainViewed"))
         printGrain = try load("printGrain")
         printGrainLab = try load("printGrainLab")
         printGrainPreview = try load("printGrainPreview")
@@ -74,12 +71,12 @@ struct Kernels {
     /// The kernels that print on `model`'s print film or photo paper, or show its slide: the `Viewed` copies only where its
     /// viewing changes the picture, so every other render stays bit-identical. Black-and-white film prints with
     /// `monochromePrint` instead.
-    func printing(on model: FilmModel) -> PrintKernels {
-        let viewed = !model.viewing.changesNothing
+    func printing(on model: FilmModel) throws -> PrintKernels {
+        guard model.viewing.changesNothing else { return try viewed.printing(on: model.medium) }
         return switch model.medium {
-        case .film: viewed ? viewedFilmPrint : filmPrint
-        case .paper: viewed ? viewedPaperPrint : paperPrint
-        case .slide: viewed ? viewedSlideFilm : slideFilm
+        case .film: filmPrint
+        case .paper: paperPrint
+        case .slide: slideFilm
         case .silverPaper: preconditionFailure("black-and-white film prints with Kernels.monochromePrint")
         }
     }

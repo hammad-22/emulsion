@@ -70,7 +70,7 @@ The print is **not** fitted to a print film. Its overall contrast is artistic. A
 
 So Emulsion's print is softer, and its mid-gray is lighter: 17% of white, where the published aim works out to about 11%. That is a choice for phone and computer screens (MOV-5). The film figures are approximate readings of charts, or worked out from a published printing rule.
 
-The brightest white is about 500 times brighter than black. No projector or room light is modeled (MOV-214).
+The brightest white is about 500 times brighter than black. No projector or room light is added: the engine can model it, but every stock leaves it off (MOV-214).
 
 Source: `docs/FILM-THEORY.md` §7.
 
@@ -115,7 +115,7 @@ A test shoot on real film, developed and scanned under known conditions, is plan
 | How each film layer responds to each wavelength | A hand-tuned 3×3 color mix. Two lights that look alike to the camera always print alike | Provisional | MOV-22, MOV-23 |
 | Chemical effects between layers (interimage), which raise color separation in real film | Nothing | Provisional | MOV-27 |
 | Print dyes, projector lamp and eye, wavelength by wavelength | A hand-tuned 3×3 mix | Provisional | MOV-26 |
-| Stray light in a cinema or on a paper print | Nothing | Provisional | MOV-214 |
+| Stray light in a cinema or on a paper print | Nothing: the stage is built but off, with no values chosen (MOV-214) | Provisional | MOV-5 |
 | Film's own softness, and the crisp edges development adds | Nothing. Sharpness is the camera's | Provisional | MOV-34, MOV-33 |
 | Push and pull processing, bleach bypass | Rating a film faster changes exposure and printing only, not contrast from longer development | Provisional | MOV-35 |
 | The most saturated colors, such as deep neon | Our 3×3 color mix gives very pure colors less than zero light in some layers, which is cut to zero | Provisional | MOV-23 |

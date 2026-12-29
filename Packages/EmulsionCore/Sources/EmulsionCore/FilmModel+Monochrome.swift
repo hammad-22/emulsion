@@ -65,7 +65,7 @@ extension Kernels {
     ) throws -> CIImage {
         let arguments = model.monochromeKernelArguments(
             rating: model.ratingPrinterLights(stops: a.ratingStops), exposure: a.exposure + a.ratingStops)
-        let print = model.viewing.changesNothing ? monochromePrint : viewedMonochromePrint
+        let print = model.viewing.changesNothing ? monochromePrint : try viewed.monochromePrint()
         guard let halation else { return try run(print.plain, scene.extent, [scene] + arguments) }
         return try run(print.halated, scene.extent, [scene, halation.glow] + arguments + [halation.returned])
     }

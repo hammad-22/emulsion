@@ -163,6 +163,57 @@ struct ViewingTests {
         #expect(compared > print.count / 2, "only \(compared) of \(print.count) compared")
     }
 
+    /// A finished photo under edits has its own kernels: plain, with halation, and with a light leak.
+    @Test(arguments: [ViewedMedium.film, .paper, .slide])
+    func editedPhotosMatchSwift(_ medium: ViewedMedium) throws {
+        let model = try FilmModel(stock: medium.stock(viewing: Self.cinema))
+        let kernels = try EmulsionTestCase.kernels.printing(on: model)
+        let photos = PrintStageChecks.display.map { model.sceneEstimate(fromDisplay: SIMD3<Double>($0)) }
+        let (exposure, saturation, glow, returned) = (0.5, 0.8, SIMD3(0.3, 0.2, 0.1), SIMD3(0.05, 0.01, 0.0))
+        let leak = SIMD3(0.02, 0.01, 0.005)
+        func row(_ colors: [SIMD3<Double>]) -> CIImage {
+            Fixtures.row(colors.map { SIMD3<Float>($0) }, space: SceneFixtures.linearP3)
+        }
+        let (scene, leaked) = (row(photos), row(photos.map { $0 + leak }))
+        // The glow holds layer exposures, not a color, so it takes no conversion from P3.
+        let glows = Fixtures.row(photos.map { _ in SIMD3<Float>(glow) }, space: Fixtures.linearSRGB)
+        let ends = model.kernelArguments(exposure: exposure, saturation: saturation) + model.relativeArguments
+        let halation = [CIVector(returned, w: 0)] + model.inverseSensitivityRows
+        let plain = try EmulsionTestCase.kernels.run(kernels.filmSystemRelativePlain, scene.extent, [scene, scene] + ends)
+        let halated = try EmulsionTestCase.kernels.run(
+            kernels.filmSystemRelative, scene.extent, [scene, scene, glows] + ends + halation)
+        let withLeak = try EmulsionTestCase.kernels.run(
+            kernels.filmSystemRelativeLeaked, scene.extent, [leaked, scene, scene, glows] + ends + halation)
+        let gain = pow(2, exposure)
+        for (i, photo) in photos.enumerated() {
+            let bare = model.renderRelative(estimate: photo, edited: photo * gain, lights: .zero, saturation: saturation)
+            let glowing = model.renderRelative(
+                estimate: photo, edited: photo * gain, lights: .zero, saturation: saturation, glow: glow * gain, layerReturn: returned)
+            let leaking = model.renderRelative(
+                estimate: photo, edited: (photo + leak) * gain, lights: .zero, saturation: saturation, glow: glow * gain,
+                layerReturn: returned, unleaked: photo * gain)
+            for (image, expected) in [(plain, bare), (halated, glowing), (withLeak, leaking)] {
+                #expect(simd_abs(Self.linearP3(image)[i] - ReferenceFit.fit(expected)).max() < 1e-4, "\(medium) \(photo)")
+            }
+        }
+    }
+
+    /// The exported print LUT's kernel.
+    @Test(arguments: [ViewedMedium.film, .paper])
+    func printsFromTheNegativeMatchSwift(_ medium: ViewedMedium) throws {
+        let model = try FilmModel(stock: medium.stock(viewing: Self.cinema))
+        let kernel = try #require(try EmulsionTestCase.kernels.printing(on: model).cineonToPrint)
+        let codes = stride(from: 0.15, through: 0.6, by: 0.05).map { SIMD3(repeating: $0) }
+        let signals = Fixtures.row(codes.map { SIMD3<Float>($0) }, space: Fixtures.linearSRGB)
+        let shown = Self.linearP3(
+            try EmulsionTestCase.kernels.run(
+                kernel, signals.extent, [signals] + model.kernelArguments() + model.cineonToPrintArguments))
+        for (code, gpu) in zip(codes, shown) {
+            let print = model.print(density: CineonLog.density(code: code * CineonLog.maximumCode))
+            #expect(simd_abs(gpu - ReferenceFit.fit(print)).max() < 1e-4, "\(code): \(gpu) vs \(print)")
+        }
+    }
+
     @Test(arguments: FilmStockChoice.allCases)
     func bundledStocksHaveNoViewing(_ choice: FilmStockChoice) {
         #expect(choice.model.viewing.changesNothing)
