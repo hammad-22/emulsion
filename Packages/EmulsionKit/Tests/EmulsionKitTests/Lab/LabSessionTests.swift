@@ -309,8 +309,6 @@ import Testing
         reopened.close()
     }
 
-    /// The lab look seeded into the recipe store is a copy with a new ID; applied from there, it is still remembered as
-    /// the lab's look.
     @Test func aSeededCopyOfALabLookIsRememberedAsThatLook() async throws {
         let library = TestLibrary()
         let (session, sidecar) = try await session(library)

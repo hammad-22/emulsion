@@ -5,8 +5,17 @@ import Observation
 /// Saved looks. See Packages/EmulsionKit/NOTES.md, "RecipeStore and RecipeTransfer".
 @MainActor @Observable
 public final class RecipeStore {
-    public private(set) var recipes: [Recipe] = []
+    public var recipes: [Recipe] {
+        guard !builtIns.isEmpty || !replacedIDs.isEmpty else { return saved }
+        return builtIns + saved.filter { !replacedIDs.contains($0.id) }
+    }
+
     public private(set) var loadError: EmulsionError?
+    private var saved: [Recipe] = []
+    private var loadedIndex = false
+    private var builtIns: [Recipe] = []
+    private var replacedIDs: Set<UUID> = []
+    private let defaults: UserDefaults
     private let folder: URL
     private var indexURL: URL { folder.appending(path: StoredFileName.recipes) }
     private static let maximumRecipes = 256
@@ -16,7 +25,8 @@ public final class RecipeStore {
         self.init(folder: StoredFileName.appFolderURL)
     }
 
-    init(folder: URL) {
+    init(folder: URL, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.folder = folder
         do {
             let data = try Self.read(indexURL, limit: Self.maximumIndexSize)
@@ -24,17 +34,48 @@ public final class RecipeStore {
             guard loaded.count <= Self.maximumRecipes, Set(loaded.map(\.id)).count == loaded.count else {
                 throw EmulsionError.recipesUnreadable
             }
-            recipes = loaded
+            saved = loaded
+            loadedIndex = true
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
         } catch {
             loadError = .recipesUnreadable
         }
     }
 
+    package func offerBuiltIn(_ look: Recipe, replacing seed: Recipe? = nil) {
+        guard loadError == nil, !builtIns.contains(where: { $0.id == look.id }), !saved.contains(where: { $0.id == look.id }) else {
+            return
+        }
+        if let seed { identifySeed(seed) }
+        if !defaults.bool(forKey: Key.deleted(look)) { builtIns.append(look) }
+    }
+
+    private enum Key {
+        static func deleted(_ look: Recipe) -> String { "deletedBuiltIn.\(look.id)" }
+        static func source(_ look: Recipe) -> String { "builtInSource.\(look.id)" }
+    }
+
+    // MOV-189 saved a random ID. Remember it once, before the user can save an identical copy.
+    private func identifySeed(_ seed: Recipe) {
+        let key = Key.source(seed)
+        if let source = defaults.string(forKey: key) {
+            if let id = UUID(uuidString: source), id != seed.id { replacedIDs.insert(id) }
+            return
+        }
+        let original = saved.first { $0.name == seed.name && $0.summary.isEmpty && $0.adjustments == seed.adjustments }
+        if let original {
+            replacedIDs.insert(original.id)
+        } else if loadedIndex {
+            // A previous Lab had a recipe index but no seed left. Honor its deletion.
+            defaults.set(true, forKey: Key.deleted(seed))
+        }
+        defaults.set((original?.id ?? seed.id).uuidString, forKey: key)
+    }
+
     @discardableResult
     public func save(name: String, adjustments: Adjustments) throws -> Recipe {
         let recipe = try Recipe(name: name, adjustments: adjustments)
-        try commit(recipes + [recipe])
+        try commit(saved + [recipe])
         return recipe
     }
 
@@ -43,7 +84,7 @@ public final class RecipeStore {
     public func importRecipe(_ data: Data) throws -> Recipe {
         let imported = try Recipe.decode(data)
         let recipe = try Recipe(name: imported.name, summary: imported.summary, adjustments: imported.adjustments)
-        try commit(recipes + [recipe])
+        try commit(saved + [recipe])
         return recipe
     }
 
@@ -55,7 +96,12 @@ public final class RecipeStore {
     }
 
     public func delete(_ recipe: Recipe) throws {
-        try commit(recipes.filter { $0.id != recipe.id })
+        if let index = builtIns.firstIndex(where: { $0.id == recipe.id }) {
+            defaults.set(true, forKey: Key.deleted(recipe))
+            builtIns.remove(at: index)
+            return
+        }
+        try commit(saved.filter { $0.id != recipe.id })
     }
 
     private func commit(_ updated: [Recipe]) throws(EmulsionError) {
@@ -67,7 +113,7 @@ public final class RecipeStore {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: indexURL, options: .atomic)
         } catch { throw .recipeSaveFailed }
-        recipes = updated
+        saved = updated
     }
 
     private static func read(_ url: URL, limit: Int) throws -> Data {

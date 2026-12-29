@@ -8,8 +8,12 @@
             defer { app.removeSamples() }
             let options = app.buttons["Options for Warm Portrait · provisional"]
             func openSavedLooks() {
-                app.openFirstPhoto()
-                app.buttons["Looks"].tap()
+                _ = openEditor(app)
+                let looks = app.buttons["Looks"]
+                // On the folded Duo the Lab button pushes Looks into the system overflow.
+                if !looks.exists { app.buttons["BottomOverflowBarButtonItem"].tap() }
+                XCTAssertTrue(looks.waitForExistence(timeout: 5))
+                looks.tap()
                 let list = app.collectionViews[AccessibilityID.looksCollection]
                 XCTAssertTrue(list.waitForExistence(timeout: 5))
                 reveal(app.staticTexts["Your Looks"], in: app)
@@ -29,6 +33,7 @@
             keepScreenshot(app, named: "Saved looks after relaunch")
             XCTAssertFalse(options.exists)
             XCTAssertTrue(app.staticTexts["Save your current edit as a look, or import one to make it yours."].exists)
+            app.buttons["Done"].firstMatch.tap()
         }
 
         /// Swipes to reach any row of the panel's longest tab.

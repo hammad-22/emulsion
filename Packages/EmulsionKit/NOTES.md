@@ -283,6 +283,13 @@ differ.
 
 ## RecipeStore and RecipeTransfer
 
+The Lab offers its provisional look in memory by stable ID (MOV-201). Only saved and imported looks
+go into the recipe index. Deleting a built-in sets a preference for that ID. The old Lab wrote a
+random-ID copy with an empty summary. On first use the store remembers the first exact match by
+original name, empty summary and original adjustments, and hides it without rewriting the index.
+A readable old index without that match counts as a deletion, even if the old Lab never seeded it.
+The old file cannot distinguish an identical user copy from the seed. Later copies stay independent.
+
 Saved looks are separate from the photo library. A failed read never enables an overwrite; a missing
 file is a new collection, not an unreadable one. Reads are bounded even when a provider doesn't
 report a reliable file size. An imported recipe gets a new identity, so it never overwrites a saved

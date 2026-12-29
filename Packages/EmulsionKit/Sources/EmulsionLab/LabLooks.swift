@@ -18,8 +18,16 @@ public enum LabLooks {
 
     public static func isProvisional(_ recipe: Recipe) -> Bool { recipe.id == provisionalID }
 
+    @MainActor
+    public static func offerProvisionalLooks(in store: RecipeStore) {
+        if let look = provisionalWarmPortrait { store.offerBuiltIn(look, replacing: originalWarmPortrait) }
+    }
+
+    private static let provisionalWarmPortrait = originalWarmPortrait
+
+    /// Keep the MOV-189 seed fixed when updating the current look so older installs can still identify it.
     /// Artistic starting values on the default daylight stock, to be checked against real film (MOV-184).
-    private static var provisionalWarmPortrait: Recipe? {
+    static var originalWarmPortrait: Recipe? {
         guard let provisionalID else { return nil }
         var adjustments = Adjustments()
         adjustments.stock = .standard

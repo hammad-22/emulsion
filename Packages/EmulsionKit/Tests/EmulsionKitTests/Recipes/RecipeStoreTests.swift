@@ -31,6 +31,20 @@ struct RecipeStoreTests {
         #expect(RecipeStore(folder: library.folder).recipes == [saved, imported])
     }
 
+    @Test func aChangedBuiltInReplacesTheOldSeedOnFirstUpgrade() throws {
+        let library = TestLibrary()
+        let original = try Recipe(name: "Test", adjustments: Adjustments())
+        let oldStore = RecipeStore(folder: library.folder)
+        try oldStore.save(name: original.name, adjustments: original.adjustments)
+        var changed = original.adjustments
+        changed.color = 0.3
+        let updated = try Recipe(id: original.id, name: original.name, adjustments: changed)
+
+        let upgraded = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+        upgraded.offerBuiltIn(updated, replacing: original)
+        #expect(upgraded.recipes == [updated])
+    }
+
     @Test func persistenceImportAndDeleteRoundTrip() throws {
         let library = TestLibrary()
         let store = RecipeStore(folder: library.folder)
