@@ -623,6 +623,8 @@ extern "C" float4 PRINT_KERNEL(monochromeSystemPlain)(coreimage::sample_t sample
 // below takes its formula's own input: 10-bit legal code / 1023 for S-Log3, LogC3 and V-Log, the
 // BT.2100 signal E′ for the rest (see InputColorSpace.formulaTakesCodeValues).
 // Constants: manufacturers' white papers (see ColorSpaces.swift, which mirrors this).
+// Largest half float. Caps decoded light, which a color brighter than its alpha allows would take to infinity.
+constant float halfFloatMax=65504.0;
 float decodeCurve(float v, int curve) {
     switch (curve) {
     case 1: { // Apple Log
@@ -644,7 +646,7 @@ float decodeCurve(float v, int curve) {
     case 6: // DaVinci Intermediate
         return v>0.02740668 ? exp2(v/0.07329248-7.0)-0.0075 : v/10.44426855;
     case 7: // ACEScct
-        return v<=0.155251141552511 ? (v-0.0729055341958355)/10.5402377416545 : min(exp2(v*17.52-9.72),65504.0);
+        return v<=0.155251141552511 ? (v-0.0729055341958355)/10.5402377416545 : min(exp2(v*17.52-9.72),halfFloatMax);
     case 8: { // BT.2100 HLG inverse OETF, scaled so 38% signal = 18% gray (BT.2408);
               // sub-black signals mirror (odd extension) so the curve stays monotonic
         float a=0.17883277, b=0.28466892, c=0.55991073, sceneScale=0.18/(0.38*0.38/3.0);
@@ -661,10 +663,11 @@ float decodeCurve(float v, int curve) {
 float3 samplesToWorking(float4 p, float4 r0, float4 r1, float4 r2, float curve, float4 m0, float4 m1, float4 m2) {
     int c=int(curve+0.5);
     float3 v=float3(decodeCurve(dot(r0,p),c),decodeCurve(dot(r1,p),c),decodeCurve(dot(r2,p),c));
+    v=clamp(v,-halfFloatMax,halfFloatMax);
     return float3(dot(m0.xyz,v),dot(m1.xyz,v),dot(m2.xyz,v));
 }
 // R′G′B′ code values (no color matching, premultiplied) → working-space scene light, premultiplied. No alpha is
-// no light: dividing its codes by alpha would overflow the log curves.
+// no light.
 extern "C" float4 inputTransform(coreimage::sample_t s, float4 r0, float4 r1, float4 r2, float curve,
                                  float4 m0, float4 m1, float4 m2) {
     float a=s.a;
