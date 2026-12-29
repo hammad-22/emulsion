@@ -1,7 +1,7 @@
 import CoreImage
 
-/// The kernels that contain the print stage, compiled once each for print film, photo paper and slide film
-/// (docs/ENGINE.md, "Reflection print" and "Slide film").
+/// The kernels that contain the print stage, compiled once each for print film, photo paper and slide film, and again
+/// for each with its viewing (docs/ENGINE.md, "Reflection print", "Slide film" and "Viewing").
 struct PrintKernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal, before the suffix.
     let filmSystem, filmSystemPlain, filmSystemRelative, filmSystemRelativePlain, filmSystemRelativeLeaked: CIColorKernel
@@ -9,8 +9,8 @@ struct PrintKernels {
     /// nil for slide film, which has no negative to print.
     let cineonToPrint: CIColorKernel?
 
-    init(_ medium: FilmModel.Medium, load: (String) throws -> CIColorKernel) throws {
-        let suffix = medium.kernelSuffix
+    init(_ medium: FilmModel.Medium, viewed: Bool = false, load: (String) throws -> CIColorKernel) throws {
+        let suffix = medium.kernelSuffix + (viewed ? "Viewed" : "")
         filmSystem = try load("filmSystem" + suffix)
         filmSystemPlain = try load("filmSystemPlain" + suffix)
         filmSystemRelative = try load("filmSystemRelative" + suffix)

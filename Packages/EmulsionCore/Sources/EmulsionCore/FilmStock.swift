@@ -27,10 +27,12 @@ public struct FilmStock: Codable, Sendable, Equatable {
     /// Black-and-white film and its paper, instead of the color negative and print, whose values must still be valid but are
     /// unused. nil, or absent in the file, means color.
     public var monochrome: Monochrome?
+    /// How the print film, the slide or the black-and-white paper is looked at. nil, or absent in the file, means as it is.
+    public var viewing: Viewing?
 
     public init(
         name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil,
-        slide: Slide? = nil, monochrome: Monochrome? = nil
+        slide: Slide? = nil, monochrome: Monochrome? = nil, viewing: Viewing? = nil
     ) {
         self.formatVersion = Self.supportedFormatVersion
         self.name = name
@@ -41,6 +43,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         self.colorBalanceKelvin = colorBalanceKelvin
         self.slide = slide
         self.monochrome = monochrome
+        self.viewing = viewing
     }
 
     /// Where the parameters came from: hand-tuned or fitted, from what, by which tool.
@@ -184,7 +187,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
     public struct Rendering: Codable, Sendable, Equatable {
         /// Blend toward ratio-preserving highlights, 0...1 (artistic, see `FilmModel`).
         public var highlightChromaRetention: Double
-        /// Display-linear value scene mid-gray is timed to, on every channel.
+        /// Display-linear value scene mid-gray is timed to, on every channel, before `viewing`.
         public var middleGrayOut: Double
         /// Green layer's share of red's halation (artistic); nil, or absent in the file, means the default.
         public var halationGreenShare: Double?
@@ -201,7 +204,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
     // MARK: Files
 
     private enum CodingKeys: String, CodingKey {
-        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, slide, monochrome
+        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, slide, monochrome, viewing
     }
 
     public init(from decoder: any Decoder) throws {
@@ -220,6 +223,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         colorBalanceKelvin = try c.decodeIfPresent(Double.self, forKey: .colorBalanceKelvin)
         slide = try c.decodeIfPresent(Slide.self, forKey: .slide)
         monochrome = try c.decodeIfPresent(Monochrome.self, forKey: .monochrome)
+        viewing = try c.decodeIfPresent(Viewing.self, forKey: .viewing)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.

@@ -7,7 +7,7 @@ import simd
 ///               ─▶ printing density (dye amounts through the printing-density matrix)
 ///               ─▶ print exposure through the negative (printer lights)
 ///               ─▶ print H&D curves → print dye density (approximate dye crosstalk)
-///               ─▶ viewing: light = 10^−(density − paper white)
+///               ─▶ viewing: light = 10^−(density − paper white), then the stock's surround and flare (`viewed`)
 ///
 /// A stock with a `reflection` block prints on photo paper instead of print film (`Paper`): the last two steps become
 /// its dye curves and the light it reflects. A stock with a `slide` block has no negative and no print (`Slide`): the
@@ -79,7 +79,7 @@ public struct FilmModel: Sendable, Equatable {
     /// Artistic; see docs/ENGINE.md, "Retention fade" (MOV-99).
     public let highlightChromaRetention: Double
 
-    /// Scene mid-gray (18%) is timed to this display-linear value on every channel.
+    /// Scene mid-gray (18%) is timed to this display-linear value on every channel, before `viewed`.
     public let middleGrayOut: Double
 
     /// The light the negative is balanced for (kelvin), or nil: RAW photos then develop at this white balance unless
@@ -89,6 +89,9 @@ public struct FilmModel: Sendable, Equatable {
     /// The green layer's share of the red layer's halation (`Halation.layerReturn`): the stock's, else
     /// `Halation.defaultGreenShare`.
     let halationGreenShare: Double
+
+    /// How the print or slide is looked at (`viewed`).
+    var viewing: FilmStock.Viewing
 
     /// Printer lights (log10 print exposure per channel) solved for a neutral mid-gray. A slide has none: they lower its
     /// layers' log exposure, as filters on the camera would.
@@ -136,6 +139,7 @@ public struct FilmModel: Sendable, Equatable {
         middleGrayOut = stock.rendering.middleGrayOut
         colorBalanceKelvin = stock.colorBalanceKelvin
         halationGreenShare = stock.rendering.halationGreenShare ?? Halation.defaultGreenShare
+        viewing = stock.viewing ?? FilmStock.Viewing()
         calibrate()
         try validateCalibration()
     }
@@ -190,6 +194,14 @@ public struct FilmModel: Sendable, Equatable {
     func render(
         _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double>,
         layerReturn k: SIMD3<Double>, rating: SIMD3<Double> = .zero
+    ) -> SIMD3<Double> {
+        viewed(printLight(scene, lights: lights, saturation: saturation, glow: glow, layerReturn: k, rating: rating))
+    }
+
+    /// The light of the print or slide itself, which its timing is set on: `render` before `viewed`.
+    func printLight(
+        _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double> = .zero,
+        layerReturn k: SIMD3<Double> = .zero, rating: SIMD3<Double> = .zero
     ) -> SIMD3<Double> {
         let (light, halated) = exposeLayers(scene, saturation: saturation, glow: glow, layerReturn: k)
         let print = system(logExposure: Self.logExposure(halated), lights: lights + rating)
@@ -322,7 +334,7 @@ public struct FilmModel: Sendable, Equatable {
     /// Dyes 1.8 times as broad as the test slide's took 24.
     private static let slideSweepLimit = 100
 
-    private var midGrayError: Double { simd_abs(render(SIMD3(repeating: 0.18)) - middleGrayOut).max() }
+    private var midGrayError: Double { simd_abs(printLight(SIMD3(repeating: 0.18)) - middleGrayOut).max() }
 
     /// Bisection range for each printer light, in log10 print exposure: far wider than any printable timing.
     private static let printerLightBracket = 4.0
@@ -344,7 +356,7 @@ public struct FilmModel: Sendable, Equatable {
                     var model = self
                     model.printerLights = trial
                     // More print exposure → denser print → darker.
-                    if model.render(SIMD3(repeating: 0.18))[c] > middleGrayOut { lo = mid } else { hi = mid }
+                    if model.printLight(SIMD3(repeating: 0.18))[c] > middleGrayOut { lo = mid } else { hi = mid }
                 }
                 printerLights[c] = (lo + hi) / 2
             }
@@ -401,6 +413,7 @@ extension FilmModel {
         if let share = stock.rendering.halationGreenShare {
             try require((0...1).contains(share), "the halation green share must be between 0 and 1.")
         }
+        if let viewing = stock.viewing { try validate(viewing) }
         if let paper = print.reflection { try validate(paper) }
         if let slide = stock.slide {
             try require(print.reflection == nil, "a slide has no print, so it can't have a photo paper.")
@@ -443,6 +456,14 @@ extension FilmModel {
         try require(
             Slide.lightThroughLightestFilm(slide).reduce(.zero, +).min() > 0,
             "a slide's lightest film must pass red, green and blue light.")
+    }
+
+    /// Far past any room or theater (docs/FILM-THEORY.md, 5.2 and 5.3), and within what a finished photo can be printed
+    /// relative to.
+    private static func validate(_ viewing: FilmStock.Viewing) throws(EmulsionError) {
+        try require((0..<0.25).contains(viewing.flareAmbient), "ambient flare must be from 0 to below 0.25.")
+        try require((0..<0.5).contains(viewing.flareSceneMean), "scene-mean flare must be from 0 to below 0.5.")
+        try require((0.5...2).contains(viewing.surroundGamma), "surround gamma must be between 0.5 and 2.")
     }
 
     private static func validate(_ film: FilmStock.Monochrome) throws(EmulsionError) {
@@ -522,13 +543,13 @@ extension FilmModel {
     }
 
     private func validateCalibration() throws(EmulsionError) {
-        let midGray = render(SIMD3(repeating: 0.18))
+        let midGray = printLight(SIMD3(repeating: 0.18))
         let timed = (0..<3).allSatisfy { abs(midGray[$0] - middleGrayOut) <= Self.calibrationTolerance }
         try Self.require(
             timed,
             "the printer lights can't time mid-gray to \(middleGrayOut) (mid-gray prints at \(midGray), lights \(printerLights)).")
-        // Only these print a finished photo relative to itself, against the print's own white.
-        if medium == .paper || medium == .slide {
+        // These print a finished photo relative to itself, against the print's own white; plain print film always reaches it.
+        if medium == .paper || medium == .slide || (medium == .film && !viewing.changesNothing) {
             let white = neutralPrint(0.18 * pow(2, FilmLook.displayCeilingStops))
             try Self.require(
                 white > FilmLook.displayShoulderKnee,

@@ -560,6 +560,17 @@ Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's h
 - **Paper gamma:** the Richards curve D = range · σ(4·gamma·x/range)^(1/shape) solved for x at both densities:
   gamma = range/4 · [L(0.9) − L(0.04/range)] / (R/100), with L(u) = ln(uˢ/(1 − uˢ)).
 
+## Viewing
+
+- **`FilmStock.Viewing.nominalFrameMean` 0.10:** the frame mean of pictures it isn't measured on. SMPTE ST 196:2003,
+  Annex A.4: a typical film's average screen luminance is about a tenth of the open gate's.
+- **`Renderer.frameMeanLongEdge` 128 px:** the size the frame mean is measured at. Ours: previews and exports from 300 to
+  4000 px agree within 1% (`ViewingTests`).
+- **`FilmModel.viewedLuminanceFloor` 1e-7** (kernel `viewedLuminanceFloor`): keeps the surround's power finite at black.
+  Ours: four decades under the darkest print.
+- **Limits** (`FilmModel.validate`): `flareAmbient` below 0.25, `flareSceneMean` below 0.5, `surroundGamma` 0.5 to 2. Ours:
+  far outside any real room, only there to reject typing errors.
+
 ## SlideFilmReport
 
 What `emulsion-fit slide` computes from a sheet whose manifest says `"filmType": "slideFilm"`. A slide has

@@ -30,7 +30,9 @@ extension FilmModel {
             CIVector(
                 x: negativeGamma.x * negativeToeWidth.x, y: negativeGamma.x * negativeShoulderWidth.x,
                 z: printerLights.x + rating.x, w: 4 * printGamma.x / printRange),
-            CIVector(x: printRange, y: 1 / printShape),
+            viewing.changesNothing
+                ? CIVector(x: printRange, y: 1 / printShape)
+                : CIVector(x: printRange, y: 1 / printShape, z: viewing.flare(), w: viewing.surroundGamma),
         ]
     }
 }
@@ -57,13 +59,14 @@ extension PrintGrainTuning {
 
 extension Kernels {
     /// `scene` printed on the black-and-white film `model` (kernels `monochromeSystem`, and `monochromeSystemPlain` without
-    /// halation): its glow and the light it returns per unit of exposing light.
+    /// halation, or their `Viewed` copies): its glow and the light it returns per unit of exposing light.
     func monochromePrint(
         _ scene: CIImage, on model: FilmModel, _ a: Adjustments, halation: (glow: CIImage, returned: Double)? = nil
     ) throws -> CIImage {
         let arguments = model.monochromeKernelArguments(
             rating: model.ratingPrinterLights(stops: a.ratingStops), exposure: a.exposure + a.ratingStops)
-        guard let halation else { return try run(monochromeSystemPlain, scene.extent, [scene] + arguments) }
-        return try run(monochromeSystem, scene.extent, [scene, halation.glow] + arguments + [halation.returned])
+        let print = model.viewing.changesNothing ? monochromePrint : viewedMonochromePrint
+        guard let halation else { return try run(print.plain, scene.extent, [scene] + arguments) }
+        return try run(print.halated, scene.extent, [scene, halation.glow] + arguments + [halation.returned])
     }
 }
