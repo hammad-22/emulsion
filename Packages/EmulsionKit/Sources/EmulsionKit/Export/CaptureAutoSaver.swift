@@ -8,6 +8,7 @@ import Observation
 public final class CaptureAutoSaver {
     public enum Failure: LocalizedError {
         case accessDenied
+        case accessRestricted
         case notSaved
 
         public var errorDescription: String? {
@@ -16,6 +17,11 @@ public final class CaptureAutoSaver {
                 String(
                     localized:
                         "Save Captures to Photos is now off because Emulsion can't add photos. Allow it in the Settings app, then turn this on again.",
+                    bundle: .module)
+            case .accessRestricted:
+                String(
+                    localized:
+                        "Save Captures to Photos is now off because adding to Photos is restricted on this device, for example by Screen Time.",
                     bundle: .module)
             case .notSaved:
                 String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
@@ -120,9 +126,9 @@ public final class CaptureAutoSaver {
             settings.capturesToSave.insert(id, at: 0)
             defer { settings.capturesToSave.removeAll { $0 == id } }
             try await addToPhotos(data, photo.created)
-        } catch PhotoLibrarySaver.Failure.denied {
+        } catch let refusal as PhotoLibrarySaver.Failure {
             settings.turnOffAutoSave()
-            error = .accessDenied
+            error = refusal == .denied ? .accessDenied : .accessRestricted
         } catch {
             self.error = .notSaved
         }

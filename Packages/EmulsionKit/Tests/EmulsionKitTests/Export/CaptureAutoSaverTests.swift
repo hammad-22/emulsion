@@ -307,17 +307,25 @@ struct CaptureAutoSaverTests {
         #expect(library.reopenedSettings().capturesToSave.isEmpty)
     }
 
-    @Test func refusedAccessTurnsAutoSaveOffAndSaysWhy() async throws {
+    @Test func onlyADeniedStatusCanBeChangedInSettings() {
+        #expect(PhotoLibrarySaver.Failure(.authorized) == nil)
+        #expect(PhotoLibrarySaver.Failure(.limited) == nil)
+        #expect(PhotoLibrarySaver.Failure(.denied)?.isPhotosAccessDenied == true)
+        #expect(PhotoLibrarySaver.Failure(.restricted)?.isPhotosAccessDenied == false)
+    }
+
+    @Test(arguments: [(PhotoLibrarySaver.Failure.denied, CaptureAutoSaver.Failure.accessDenied), (.restricted, .accessRestricted)])
+    func refusedAccessTurnsAutoSaveOffAndSaysWhy(refusal: PhotoLibrarySaver.Failure, reported: CaptureAutoSaver.Failure) async throws {
         let library = TestLibrary()
         library.settings.autoSave = true
-        let saver = saver(library, Album(failure: PhotoLibrarySaver.Failure.denied))
+        let saver = saver(library, Album(failure: refusal))
         for photo in try await library.addPhotos(2) { saver.add(photo.id) }
 
         await saver.work?.value
 
         #expect(!library.settings.autoSave)
         #expect(library.settings.capturesToSave.isEmpty)
-        #expect(saver.error == .accessDenied)
+        #expect(saver.error == reported)
     }
 
     @Test func aFailedSaveIsReportedAndTheNextOneStillRuns() async throws {
