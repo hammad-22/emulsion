@@ -5,9 +5,7 @@ import Foundation
 /// and Tools/build-kernels.sh).
 struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
-    let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain, filmSystemRelativeLeaked: CIColorKernel
-    let negativeToCineon, cineonToPrint: CIColorKernel
-    let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
+    let negativeToCineon, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
     let printGrain, printGrainLab, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
         localTone: CIColorKernel
@@ -15,16 +13,14 @@ struct Kernels {
     let mirroredEdges: CIWarpKernel
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
+    private let filmPrint, paperPrint, slideFilm: PrintKernels
+
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
-        filmSystem = try load("filmSystem")
-        filmSystemRelative = try load("filmSystemRelative")
-        filmSystemPlain = try load("filmSystemPlain")
-        filmSystemRelativePlain = try load("filmSystemRelativePlain")
-        filmSystemRelativeLeaked = try load("filmSystemRelativeLeaked")
+        filmPrint = try PrintKernels(.film, load: load)
+        paperPrint = try PrintKernels(.paper, load: load)
+        slideFilm = try PrintKernels(.slide, load: load)
         negativeToCineon = try load("negativeToCineon")
-        cineonToPrint = try load("cineonToPrint")
-        displayToScene = try load("displayToScene")
         inputTransform = try load("inputTransform")
         ycbcrInputTransform = try load("ycbcrInputTransform")
         halationSource = try load("halationSource")
@@ -65,6 +61,15 @@ struct Kernels {
             throw EmulsionError.kernelsMissing
         }
         return try Data(contentsOf: url)
+    }
+
+    /// The kernels that print on `model`'s print film or photo paper, or show its slide.
+    func printing(on model: FilmModel) -> PrintKernels {
+        switch model.medium {
+        case .film: filmPrint
+        case .paper: paperPrint
+        case .slide: slideFilm
+        }
     }
 
     func run(_ kernel: CIColorKernel, _ extent: CGRect, _ arguments: [Any]) throws -> CIImage {

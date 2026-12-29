@@ -465,7 +465,8 @@ The Williams–Clapper reflectance of a dyed gelatin layer on a diffuse white ba
   ln R continues in a straight line in d, so R and its slope stay continuous: solving for three dyes with
   unwanted absorptions can ask for a slightly negative amount near paper white.
 - **Engine table**: r(t) at 65 even steps of u = 1 − √(1 − t), read linearly in u. Measured: density error
-  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001.
+  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001. The engine carries the table, m and C as literals
+  (`PaperOptics`, kernel `paperReflectance`); `PaperReflectionTests` checks them against this derivation.
 
 ## PaperDyeSet
 
@@ -538,9 +539,10 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
 ## SlideViewing
 
-What a slide looks like on a light, for MOV-221's engine step: transmittance 10^(−D(λ)) at 16 wavelengths
+What a slide looks like on a light, in the engine (`FilmModel.Slide`) and the fit tool: transmittance 10^(−D(λ)) at 16 wavelengths
 (400–700 nm, every 20 nm) times the light and the analytic observer, so changing the light only changes
-the 16 × 3 weights. White is the bare light. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
+the 16 × 3 weights. White is the bare light in the fit tool's
+comparison and the lightest film in the engine. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
 Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's highest on the neutral scale.
 
 - **Lights**: light table 5000 K, tungsten projector 3200 K, xenon projector 5400 K. Assumed: blackbodies
@@ -585,7 +587,8 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
     (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
 
 Run on one real sheet (results on MOV-221): three bands per dye, at most 0.40 Delta E76 at
-5 nm and 0.47 through 16 wavelengths. Not checked against real slides.
+5 nm and 0.47 through 16 wavelengths. Its characteristic chart stops before clear film, so the curves'
+offset ends on its bound and the brightest highlights are uncertain. Not checked against real slides.
 
 ### SlideDyeFit
 
@@ -1023,6 +1026,8 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
 - `SlideFilmTests`: a slide drawn from MOV-221's curve parameters must come back; the expected dye amounts were
   recomputed in NumPy.
+- `SlideFilmStageTests`: a made-up slide (Gaussian dyes, MOV-221's curve parameters); the expected dye amounts were
+  recomputed in NumPy, and the 16 wavelengths are compared with 10 nm sums over the same 400–700 nm.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
 

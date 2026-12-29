@@ -1,20 +1,13 @@
+import EmulsionCore
+
 /// A slide seen by one light through 16 wavelengths, checked against 5 nm (docs/CONSTANTS.md, "SlideViewing").
 struct SlideViewing: Codable, Sendable, Equatable {
-    /// Assumed: a blackbody stands in for each light.
-    enum Light: String, CaseIterable, Codable, Sendable {
-        case lightTable, tungstenProjector, xenonProjector
+    typealias Light = FilmStock.Slide.Light
 
-        var kelvin: Double {
-            switch self {
-            case .lightTable: 5000
-            case .tungstenProjector: PlanckianIlluminant.studioTungstenCCT
-            case .xenonProjector: 5400
-            }
-        }
-    }
-
-    /// The engine's bins (MOV-221): 400–700 nm at 20 nm.
-    static let bins = SpectralGrid(startNanometers: 400, endNanometers: 700, stepNanometers: 20)
+    /// The engine's wavelengths.
+    static let bins = SpectralGrid(
+        startNanometers: FilmStock.Slide.firstWavelength, endNanometers: FilmStock.Slide.lastWavelength,
+        stepNanometers: FilmStock.Slide.wavelengthStep)
 
     let light: Light
     let kelvin: Double
