@@ -97,8 +97,9 @@ float3 fitP3(float3 rgb) {
 // ---- Photochemical film system (see FilmModel.swift; equations must match) ----
 // Kernel-argument ABI (packed by FilmModel+Kernel.swift):
 // m0..m2: layer sensitivity rows.
-// toe = (toeExposure R, G, B log10, exposure EV + rating stops). toeR = (1/toeWidth R, G, B, 0).
-// sh = (shoulderExposure R, G, B, 0). shR = (1/shoulderWidth R, G, B, 0).
+// toe = (toeExposure R, G, B log10, exposure EV + rating stops). toeR = (1/toeWidth R, G, B, …).
+// sh = (shoulderExposure R, G, B, …). shR = (1/shoulderWidth R, G, B, …).
+// (toeR.w, sh.w, shR.w) = the printer lights without the user's (calibrated + rating) R, G, B, on every medium.
 // qt0..qt2, qs0..qs2: rows of printingDensity · diag(gamma · toeWidth) and printingDensity · diag(gamma ·
 // shoulderWidth); the Swift packing folds gamma and the widths in, so the kernel needs no division.
 // prt = (gammaR, gammaG, gammaB, range).
@@ -132,7 +133,7 @@ struct FilmArgs {
     float4 toe,toeR,sh,shR;
     float3 qt0,qt1,qt2,qs0,qs1,qs2;
     float4 prt,misc;
-    float3 lights,d0,d1,d2;
+    float3 lights,untimedLights,d0,d1,d2;
 #ifdef REFLECTION_PRINT
     float3 paperBase,paperInverseShape;
     float paperSurface;
@@ -149,7 +150,7 @@ FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, floa
     f.toe=toe; f.toeR=toeR; f.sh=sh; f.shR=shR;
     f.qt0=qt0.xyz; f.qt1=qt1.xyz; f.qt2=qt2.xyz; f.qs0=qs0.xyz; f.qs1=qs1.xyz; f.qs2=qs2.xyz;
     f.prt=prt; f.misc=misc;
-    f.lights=lights.xyz; f.d0=d0.xyz; f.d1=d1.xyz; f.d2=d2.xyz;
+    f.lights=lights.xyz; f.untimedLights=float3(toeR.w,sh.w,shR.w); f.d0=d0.xyz; f.d1=d1.xyz; f.d2=d2.xyz;
 #ifdef REFLECTION_PRINT
     f.paperBase=float3(d0.w,d1.w,d2.w); f.paperInverseShape=float3(prt.w,misc.x,misc.y); f.paperSurface=lights.w;
 #endif
@@ -270,6 +271,20 @@ float3 filmRender(float3 logE, FilmArgs f) { return printedLight(negativeDensity
 constant float2 retentionOnsetStops=float2(1.5,4.0);
 constant float2 retentionWhiteStops=float2(6.0,9.0);
 
+// How saturated light may be before retention's neutral starts to lose the user's timing, and where it has none left.
+constant float2 retentionTimingSaturation=float2(0.25,0.75);
+// Retention's neutral for light q, brightest channel m: gray, colored for near-neutral light by the ratio the user's
+// printer lights change the film's own print of m by (FilmModel.timedNeutral).
+float3 timedNeutral(float3 q, float m, FilmArgs f) {
+    float3 logE=logExposure(layerExposure(float3(m),f));
+    float3 timed=filmRender(logE,f);
+    float saturation=(m-min(q.x,min(q.y,q.z)))/m;
+    float share=1.0-smoothstep(retentionTimingSaturation.x,retentionTimingSaturation.y,saturation);
+    if(share<=0.0 || all(f.lights==f.untimedLights)) { return float3(timed.y); }
+    f.lights=f.untimedLights;
+    float3 untimed=filmRender(logE,f);
+    return mix(float3(timed.y),timed*untimed.y/untimed,share);
+}
 // The print o (display-linear P3) of light q with highlight chroma retention (misc.w), which blends bright
 // saturated light toward a ratio-preserving rendering through the same neutral response (see FilmModel.retained).
 float3 retained(float3 o, float3 q, FilmArgs f) {
@@ -279,9 +294,9 @@ float3 retained(float3 o, float3 q, FilmArgs f) {
     float onset=f.misc.w*smoothstep(retentionOnsetStops.x,retentionOnsetStops.y,stops);
     float w=onset+(1.0-onset)*white;
     if(w>0.0) {
-        float g=filmRender(logExposure(layerExposure(float3(m),f)),f).y;
-        float3 ratio=q*(g/m);
-        o=mix(o,ratio+(float3(g)-ratio)*white,w);
+        float3 neutral=timedNeutral(q,m,f);
+        float3 ratio=q/m*neutral;
+        o=mix(o,ratio+(neutral-ratio)*white,w);
     }
     return o;
 }
@@ -435,6 +450,9 @@ float3 comparable(float3 picture) {
     return max(picture,slideComparisonShare*max(picture.x,max(picture.y,picture.z)));
 }
 #endif
+// Retention's neutral stays gray on a display-referred photo even with Warmth and Tint: its picture has no room above
+// white, so a colored one leaves the gamut (docs/ENGINE.md, "Print timing").
+FilmArgs grayRetention(FilmArgs f) { f.untimedLights=f.lights; return f; }
 // The edited print e (display-linear P3) of scene estimate s0 applied to the photo: the edited
 // print's change from the zero-edit print (calibrated printer lights baseLights) carried onto the
 // original display value (see FilmModel.relative). The ratio g carries the photo's offset from its
@@ -444,7 +462,7 @@ float3 comparable(float3 picture) {
 float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 baseLights) {
     // The zero-edit print: the calibrated printer lights alone (filmPrint takes the light already
     // exposed and saturated, so f's exposure and saturation don't enter).
-    FilmArgs base=f; base.lights=baseLights;
+    FilmArgs base=f; base.lights=base.untimedLights=baseLights;
     float3 E=max(layerExposure(s0,f),float3(layerExposureFloor));
 #ifdef SLIDE_FILM
     e=comparable(e);
@@ -477,7 +495,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, c
                                      float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
+    FilmArgs f=grayRetention(filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS));
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
     return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
@@ -489,7 +507,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t samp
                                           float4 ends, float4 baseLights) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
+    FilmArgs f=grayRetention(filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS));
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
@@ -522,11 +540,12 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sam
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
+    FilmArgs photo=grayRetention(f);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    float3 e=filmPrint(x.q,x.logE,f);
-    float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
+    float3 o=filmRender(x.logE,f);
+    float3 relative=printedRelative(retained(o,x.q,photo),toP3(original.rgb/max(original.a,1e-6)),photo,ends,baseLights.xyz);
     LayerExposure x0=exposeLayers(toP3(unleaked.rgb/max(unleaked.a,1e-6)),glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
+    return float4(fitP3(fromP3(mix(retained(o,x.q,f),relative,photoShare(x,x0))))*a,a);
 }
 
 #ifndef PRINT_STAGE_COPY
