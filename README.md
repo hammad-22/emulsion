@@ -2,7 +2,7 @@
 
 A free, open-source film lab for iPhone and Mac. Shoot or import RAW and log footage, and Emulsion develops it through a simulated negative → print film process instead of a filter.
 
-- **Engine** (`EmulsionCore`): scene-referred input transforms (ProRAW, Apple Log, S-Log3, LogC, V-Log, DaVinci Intermediate, ACEScct, HLG), a photochemical negative/print model, halation, grain and halo-free local tone, all on Core Image + Metal. See [docs/ENGINE.md](docs/ENGINE.md).
+- **Engine** (`EmulsionCore`): scene-referred input transforms (ProRAW, Apple Log, S-Log3, LogC, V-Log, DaVinci Intermediate, ACEScct, HLG), a photochemical negative/print model, halation, grain and halo-free local tone, all on Core Image + Metal. See [docs/ENGINE.md](docs/ENGINE.md), and [docs/ACCURACY.md](docs/ACCURACY.md) for how close it is to film and what is missing.
 - **iPhone app:** camera-first. Shoot in RAW with a film "recipe" applied non-destructively; simple editing. Designed for regular iPhones and iPhone Duo.
 - **Mac app** (planned): a pro editor for colorists on the same engine.
 

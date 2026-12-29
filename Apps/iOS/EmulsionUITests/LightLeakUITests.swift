@@ -1,6 +1,6 @@
 import XCTest
 
-/// The light leak (MOV-150): Tungsten 800 on a sample photo, the leak set to 60, then shuffled twice.
+/// The light leak (MOV-150): Cinema on a sample photo, the leak set to 60, then shuffled twice.
 final class LightLeakUITests: XCTestCase {
     private static let target = 60
     /// Small drags can stop a step short of the target.
@@ -12,7 +12,7 @@ final class LightLeakUITests: XCTestCase {
         defer { app.removeSamples() }
         app.openFirstPhoto()
         app.buttons["Looks"].tap()
-        let look = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tungsten 800'")).firstMatch
+        let look = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cinema'")).firstMatch
         XCTAssertTrue(app.navigationBars["Looks"].waitForExistence(timeout: 5))
         for _ in 0..<4 where !look.exists || !look.isHittable { app.windows.firstMatch.swipeUp() }
         look.tap()

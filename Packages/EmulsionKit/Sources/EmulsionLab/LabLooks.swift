@@ -5,7 +5,7 @@ import Foundation
 /// The looks the lab judges parameters on (MOV-179): three curated film looks, found by their fixed IDs, and one
 /// lab-only provisional look that is never curated or saved.
 public enum LabLooks {
-    /// Everyday, Night Glow and Tungsten 800 in `CuratedLooks`.
+    /// Everyday, Night Glow and Cinema in `CuratedLooks`.
     static let curatedIDs = [
         "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000004",
         "00000000-0000-0000-0000-000000000006",
