@@ -169,6 +169,28 @@ struct LabComparisonTests {
         for curated in LabLooks.recipes.dropLast() { #expect(CuratedLooks.recipes.contains(curated)) }
     }
 
+    @Test func originalSeedIsReplacedInMemoryWithoutChangingSavedLooks() throws {
+        let library = TestLibrary()
+        let provisional = try #require(LabLooks.recipes.first(where: LabLooks.isProvisional))
+        let oldStore = RecipeStore(folder: library.folder)
+        let seed = try oldStore.save(name: provisional.name, adjustments: provisional.adjustments)
+        let custom = try oldStore.save(name: provisional.name, adjustments: Adjustments())
+        let index = library.folder.appending(path: StoredFileName.recipes)
+        let before = try Data(contentsOf: index)
+        func reopen() -> RecipeStore {
+            let store = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+            LabLooks.offerProvisionalLooks(in: store)
+            return store
+        }
+        let upgraded = reopen()
+        LabLooks.offerProvisionalLooks(in: upgraded)
+        #expect(upgraded.recipes == [provisional, custom])
+        try upgraded.delete(provisional)
+        #expect(reopen().recipes == [custom])
+        #expect(try Data(contentsOf: index) == before)
+        #expect(RecipeStore(folder: library.folder).recipes == [seed, custom])
+    }
+
     @Test func theProvisionalLookIsNeverCuratedOrSaved() {
         let library = TestLibrary()
         let store = RecipeStore(folder: library.folder)

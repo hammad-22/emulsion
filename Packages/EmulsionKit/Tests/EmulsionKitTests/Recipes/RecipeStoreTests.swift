@@ -6,6 +6,31 @@ import Testing
 
 @MainActor
 struct RecipeStoreTests {
+    @Test func builtInsFollowUpdatesUntilDeletedAndNeverEnterTheIndex() throws {
+        let library = TestLibrary()
+        let original = try Recipe(name: "Test", adjustments: Adjustments())
+        var changed = original.adjustments
+        changed.warmth = 0.5
+        let updated = try Recipe(id: original.id, name: original.name, adjustments: changed)
+        func reopen(_ look: Recipe) -> RecipeStore {
+            let store = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+            store.offerBuiltIn(look)
+            return store
+        }
+
+        let store = reopen(original)
+        #expect(store.recipes == [original])
+        let saved = try store.save(name: original.name, adjustments: original.adjustments)
+        let imported = try store.importRecipe(updated.encoded())
+        #expect(RecipeStore(folder: library.folder).recipes == [saved, imported])
+        let upgraded = reopen(updated)
+        #expect(upgraded.recipes == [updated, saved, imported])
+        try upgraded.delete(updated)
+        #expect(upgraded.recipes == [saved, imported])
+        #expect(reopen(original).recipes == [saved, imported])
+        #expect(RecipeStore(folder: library.folder).recipes == [saved, imported])
+    }
+
     @Test func persistenceImportAndDeleteRoundTrip() throws {
         let library = TestLibrary()
         let store = RecipeStore(folder: library.folder)

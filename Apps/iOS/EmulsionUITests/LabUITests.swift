@@ -2,6 +2,35 @@
     import XCTest
 
     final class LabUITests: XCTestCase {
+        @MainActor
+        func testDeletedProvisionalLookStaysDeletedAfterRelaunch() throws {
+            let app = try XCUIApplication.launchSampleLibrary()
+            defer { app.removeSamples() }
+            let options = app.buttons["Options for Warm Portrait · provisional"]
+            func openSavedLooks() {
+                app.openFirstPhoto()
+                app.buttons["Looks"].tap()
+                let list = app.collectionViews[AccessibilityID.looksCollection]
+                XCTAssertTrue(list.waitForExistence(timeout: 5))
+                reveal(app.staticTexts["Your Looks"], in: app)
+                list.swipeUp()
+            }
+            openSavedLooks()
+            XCTAssertTrue(options.waitForExistence(timeout: 5))
+            options.tap()
+            app.buttons["Delete Look"].tap()
+            app.buttons["Delete Look"].tap()
+            XCTAssertTrue(options.waitForNonExistence(timeout: 5))
+            keepScreenshot(app, named: "Deleted provisional look")
+
+            app.terminate()
+            app.launch()
+            openSavedLooks()
+            keepScreenshot(app, named: "Saved looks after relaunch")
+            XCTAssertFalse(options.exists)
+            XCTAssertTrue(app.staticTexts["Save your current edit as a look, or import one to make it yours."].exists)
+        }
+
         /// Swipes to reach any row of the panel's longest tab.
         private static let maxScrolls = 8
 
