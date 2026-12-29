@@ -92,38 +92,18 @@ extension FilmModel {
     /// same light without it: `photoShare` of the relative print is kept and the rest is the film's own edited print.
     func renderRelative(
         estimate: SIMD3<Double>, edited: SIMD3<Double>, lights: SIMD3<Double>, saturation: Double, glow: SIMD3<Double> = .zero,
-        layerReturn k: SIMD3<Double> = .zero, unleaked: SIMD3<Double>? = nil, rating: SIMD3<Double> = .zero
+        layerReturn k: SIMD3<Double> = .zero, unleaked: SIMD3<Double>? = nil
     ) -> SIMD3<Double> {
         let base = comparable(render(estimate))
-        let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k, rating: rating)
+        let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k)
         let compared = comparable(print)
         let photo = display(fromSceneEstimate: estimate)
-        let received = exposeLayers(edited, saturation: saturation, glow: glow, layerReturn: k)
-        let relative = timingFadedToWhite(
-            SIMD3((0..<3).map { c in Self.relative(print: compared[c], base: base[c], photo: photo[c]) }), light: received.light,
-            lights: lights, rating: rating)
+        let relative = SIMD3((0..<3).map { c in Self.relative(print: compared[c], base: base[c], photo: photo[c]) })
         guard let unleaked else { return relative }
         let share = photoShare(
-            leaked: received,
+            leaked: exposeLayers(edited, saturation: saturation, glow: glow, layerReturn: k),
             unleaked: exposeLayers(unleaked, saturation: saturation, glow: glow, layerReturn: k))
         return print + (relative - print) * share
-    }
-
-    /// The luminance over which `timingFadedToWhite` takes timing out. Artistic: narrow, but wide enough to leave no visible
-    /// step (`BandingTests`).
-    static let timingFadeLuminance = 0.85...0.98
-
-    /// Display white has no room for a tint, so near it the user's printer timing leaves the photo's print `picture`. Without
-    /// this the gamut fit drops the whole tint within a code of white (kernel `timingFadedToWhite`). `light` is what the
-    /// layers saw.
-    private func timingFadedToWhite(
-        _ picture: SIMD3<Double>, light: SIMD3<Double>, lights: SIMD3<Double>, rating: SIMD3<Double>
-    ) -> SIMD3<Double> {
-        let band = Self.timingFadeLuminance
-        let share = Self.smoothstep(band.lowerBound, band.upperBound, dot(picture, Self.p3Luminance))
-        guard share > 0, lights != .zero else { return picture }
-        let neutral = timedNeutral(max(light.max(), Self.layerExposureFloor), lights: lights, rating: rating)
-        return SIMD3((0..<3).map { picture[$0] * pow(neutral.y / neutral[$0], share) })
     }
 
     /// The least a slide's channel counts as in `renderRelative`, as a share of its brightest. A saturated slide color can

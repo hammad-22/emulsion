@@ -238,29 +238,6 @@ struct DisplayReferredTests {
         }
     }
 
-    /// Near white the timing leaves the print (`FilmModel.timingFadedToWhite`): every tint is under a code by code 252.
-    @Test(arguments: [0.0, -2.0 / 3.0], [SIMD2(1.0, -1.0), SIMD2(-1, 0.5), SIMD2(0, -1)])
-    func timingFadesOutJustBelowWhite(_ ratingStops: Double, _ timing: SIMD2<Double>) throws {
-        let a = RegressionCase.adjust { ($0.ratingStops, $0.warmth, $0.tint) = (ratingStops, timing.x, timing.y) }
-        let codes = Array(200...252)
-        let colors = codes.map { SIMD3<Float>(repeating: Float($0) / 255) }
-        let gpu = try renderedCodes(Fixtures.row(colors, space: DisplayFixtures.displayP3), a, materialized: false)
-        let rating = model.ratingPrinterLights(stops: a.ratingStops)
-        for (i, color) in colors.enumerated() {
-            let estimate = model.sceneEstimate(fromDisplay: linear(color))
-            let reference = model.renderRelative(
-                estimate: estimate, edited: estimate * pow(2, a.ratingStops), lights: a.printerLights,
-                saturation: a.printSaturation, rating: rating)
-            for c in 0..<3 {
-                let code = Double(Fixtures.encode(Float(min(1, max(0, reference[c]))))) * 255
-                #expect(abs(gpu[i][c] - code) <= 0.6, "code \(codes[i]) channel \(c): \(gpu[i][c]) vs \(code)")
-            }
-        }
-        let last = try #require(gpu.last)
-        #expect(last.max() - last.min() < 1, "\(last)")
-        #expect(gpu[0].max() - gpu[0].min() > 3, "\(gpu[0])")
-    }
-
     /// Halation enters the edited print only: the GPU's relative print with it on (the glow read back from its kernel)
     /// matches `renderRelative` given the same glow, at an exposure and Color edit.
     @Test func gpuRelativePrintWithHalationMatchesTheSwiftMirror() throws {

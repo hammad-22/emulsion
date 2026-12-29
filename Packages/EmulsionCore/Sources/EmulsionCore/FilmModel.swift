@@ -187,7 +187,7 @@ public struct FilmModel: Sendable, Equatable {
 
     /// Retention's neutral for light `m`: gray without the user's printer `lights`, and with them colored by the ratio
     /// they change the film's own print of `m` by, so retention leaves the timing of bright neutrals alone.
-    func timedNeutral(_ m: Double, lights: SIMD3<Double>, rating: SIMD3<Double>) -> SIMD3<Double> {
+    private func timedNeutral(_ m: Double, lights: SIMD3<Double>, rating: SIMD3<Double>) -> SIMD3<Double> {
         let logExposure = layerLogExposure(SIMD3(repeating: m))
         let timed = system(logExposure: logExposure, lights: lights + rating)
         guard lights != .zero else { return SIMD3(repeating: timed.y) }
