@@ -3,6 +3,8 @@ import Foundation
 /// A photo paper any negative can be printed on, with where its values came from (`Resources/Papers/*.json`).
 struct PhotoPaper: Codable, Sendable, Equatable {
     static let supportedFormatVersion = 1
+    /// Every paper the engine ships.
+    static let bundledNames: Set = ["glossy-paper"]
 
     let formatVersion: Int
     let name: String
