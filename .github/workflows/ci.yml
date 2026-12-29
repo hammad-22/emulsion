@@ -26,7 +26,12 @@ jobs:
       - name: Lint (swift format)
         run: swift format lint --strict --recursive Packages Apps Tools
 
-      # Compile-only for now: byte-for-byte comparison needs path-independent builds (MOV-123).
+      # Checked before the build replaces them; MetallibPathTests then checks the rebuilt ones (MOV-123).
+      - name: Committed kernels hold no local path
+        run: |
+          if grep -rl /Users/ Packages/EmulsionCore/Sources/EmulsionCore/Resources/Kernels; then exit 1; fi
+
+      # Compile-only: this Xcode's Metal compiler isn't the one that built the committed files, so bytes can differ.
       - name: Kernels compile
         run: sh Tools/build-kernels.sh
 
