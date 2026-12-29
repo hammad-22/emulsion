@@ -45,7 +45,7 @@ WORKING.use_derived_transformation_matrices(True)
 HLG_SCENE_SCALE = 0.18 / (0.38 * 0.38 / 3)
 m = colour.models
 
-# Missing from the pinned colour-science. Source and what is unverified: docs/CONSTANTS.md, "Apple Log 2".
+# Missing from the pinned colour-science. Source: docs/CONSTANTS.md, "Apple Log 2".
 APPLE_WIDE_GAMUT = colour.RGB_Colourspace(
     "Apple Wide Gamut", np.array([[0.725, 0.301], [0.221, 0.814], [0.068, -0.076]]), WORKING.whitepoint, "D65",
     use_derived_matrix_RGB_to_XYZ=True, use_derived_matrix_XYZ_to_RGB=True)

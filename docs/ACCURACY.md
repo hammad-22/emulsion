@@ -163,7 +163,7 @@ These tests check the software against its own design or against published stand
 | --- | --- | --- |
 | The graphics-chip version matches the reference math, mild colors | within 0.6 codes | `FilmModelTests` |
 | Grays stay gray, −6 to +5 stops, standard negative | red, green and blue differ by at most 0.003, where white is 1 | `FilmStockTests` |
-| Camera log and HLG video formats decode mid-gray to 0.18 | within 0.0002; two of the log formats are checked against their own formula, not a published code. Apple Log 2 uses Apple Log's curve; its wider color range comes from open-source libraries and is not yet checked against Apple's paper or a real clip | `ColorSpaceTests` |
+| Camera log and HLG video formats decode mid-gray to 0.18 | within 0.0002; one of the log formats (LogC4) is checked against its own formula, not a published code. Apple Log 2's curve and wider color range match Apple's white paper; it isn't checked on a real clip yet | `ColorSpaceTests` |
 | A JPEG with every effect off (grain and glow too) comes back nearly unchanged, standard negative | grays within 1 code; the strongest colors lose up to 6% of their saturation | `DisplayReferredTests` |
 | Exported negative plus print LUT (a color lookup table for grading software) equals the direct print, two real photos at 240 px | average ΔE00 0.12 to 0.14, largest 0.56; at full size 0.14 to 0.16, largest 0.68 | `NegativeExportTests`, `docs/ENGINE.md` |
 | The same export with strong colors outside the range our film layers can represent | largest ΔE00 5.2 | `NegativeExportTests` |
@@ -171,7 +171,7 @@ These tests check the software against its own design or against published stand
 | Whole looks exported as LUTs (65 points) equal the direct render: test chart, skin tones, grays from −6 to +4 stops | average ΔE00 0.02 to 0.24, largest 1.1 | `LookPackageTests` |
 | The same LUTs with bright colored light, up to +7 stops | average ΔE00 0.01 to 0.68, largest 9.0 | `LookPackageTests` |
 
-The negative and print export figures leave out Grain, Highlights and Shadows, which the two files don't carry. The look LUTs also leave out the glow and light leaks. DaVinci Resolve Studio (21.0 and 21.2.2) applied all 80 look LUTs to a synthetic chart as written: to within 16-bit rounding at 4,913 of each file's points, and within 0.1 ΔE00 of trilinear interpolation between them. We haven't tried them there on camera footage, and have no result yet from opening the negative and print files in a grading application.
+The negative and print export figures leave out Grain, Highlights and Shadows, which the two files don't carry. The look LUTs also leave out the glow and light leaks. DaVinci Resolve Studio (21.0 and 21.2.2) applied 80 of the 90 look LUTs (all but Apple Log 2's 10, added later) to a synthetic chart as written: to within 16-bit rounding at 4,913 of each file's points, and within 0.1 ΔE00 of trilinear interpolation between them. We haven't tried them there on camera footage, and have no result yet from opening the negative and print files in a grading application.
 
 ## Keeping this page honest
 

@@ -18,10 +18,11 @@ follow each manufacturer's published white paper, cross-checked against the colo
 (`Tools/color-references/`).
 
 - **Apple Log 2** (MOV-81) is the Apple Log curve with Apple Wide Gamut primaries: R (0.725, 0.301),
-  G (0.221, 0.814), B (0.068, −0.076), white D65. The values are OpenColorIO's (`AppleCameras.cpp`,
-  BSD-3-Clause), which credits them to Apple's Apple Log 2 white paper; colour-science's development
-  branch (BSD-3-Clause) has the same ones. **Not yet checked against the paper itself**, which needs a
-  developer sign-in, nor on a clip from a phone.
+  G (0.221, 0.814), B (0.068, −0.076), white D65. Curve, primaries, white and the BT.2020
+  Y′CbCr matrix are **sourced**: Apple, *Apple Log 2 White Paper*, September 2025, version 1.1 (pp. 4–7;
+  developer.apple.com/download/all, needs a developer sign-in), checked value by value on 29 Dec 2026.
+  OpenColorIO's `AppleCameras.cpp` and colour-science's development branch (both BSD-3-Clause) agree.
+  **Not yet checked on a clip from a phone.**
 - **Log tag** (`InputColorSpace(taggedIn:)`): Apple's two logs are told apart by CoreVideo's
   `LogTransferFunction` tag alone. Apple Log 2 frames carry no primaries or transfer function tag
   (`CVImageBuffer.h`), and the two share a curve, so an untagged frame is never guessed.

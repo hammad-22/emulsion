@@ -54,8 +54,9 @@ extension LookPackage {
         TESTED
         A 65-point package was checked in DaVinci Resolve Studio 21.0 and 21.2.2 on a Mac, with a synthetic color chart.
         At the LUT points we sampled, every LUT gave the values in its file to within 16-bit rounding. Between points it
-        matched trilinear interpolation to within 0.1 dE2000. We haven't tested camera footage, 33-point files,
-        tetrahedral interpolation or Baselight. Check one shot before you rely on them.
+        matched trilinear interpolation to within 0.1 dE2000. The Apple Log 2 LUTs were added later and haven't been
+        checked there. We haven't tested camera footage, 33-point files, tetrahedral interpolation or Baselight.
+        Check one shot before you rely on them.
 
         ABOUT THE LOOKS
         The looks are artistic. They aren't measured matches to any film stock.

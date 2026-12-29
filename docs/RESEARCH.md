@@ -81,7 +81,7 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 **Bugs and risks found by the review:**
 - **Fixed** (MOV-79, #41): RAW highlight headroom was clipped by Apple's gamut mapping.
 - **Fixed** (MOV-80, #10): video legal/full range wasn't handled. Inputs now declare it (`SignalRange`, `VideoSignal.swift`).
-- **Fixed in the engine** (MOV-81): Apple Log 2 decodes. Its primaries aren't yet checked against Apple's white paper, or on a real clip.
+- **Fixed in the engine** (MOV-81): Apple Log 2 decodes. Its curve and primaries match Apple's white paper (September 2025, version 1.1); not yet checked on a real clip.
 - **Fixed** (MOV-82, #25): JPEG/HEIC highlights posterized and saturated colors shifted after the inversion. Photos are now printed relative to themselves: with no edits on the default stock, only colors near the P3 boundary lose a little chroma (`docs/ENGINE.md`, "Input contracts").
 - **Fixed** (in the first public snapshot, `cadf2d0`; extended to all seeds below 2^23 in #74): integer grain seeds gave identical grain (`SeededHash.h`; test `neighbouringSeedsGiveIndependentGrain`).
 - **Fixed** (MOV-230): preview and export grain differed (up to about ±27% when this was written). A preview now averages the export's own grain under each pixel (`docs/ENGINE.md`, "Preview grain"; test `PreviewGrainTests`).
