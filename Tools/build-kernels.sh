@@ -16,8 +16,8 @@ link() {
     xcrun -sdk "$platform" metal -target "$target" -fcikernel -c "$kernels/$source.ci.metal" -o "$tmp/$platform-$source.air"
     set -- "$@" "$tmp/$platform-$source.air"; shift
   done
-  xcrun -sdk "$platform" metal-link "$@" -o "$tmp/$platform-$name.air"
-  xcrun -sdk "$platform" metallib -cikernel "$tmp/$platform-$name.air" -o "$out/$name-$platform.metallib"
+  xcrun -sdk "$platform" metal-link "$@" -o "$tmp/$platform-$name-linked.air"
+  xcrun -sdk "$platform" metallib -cikernel "$tmp/$platform-$name-linked.air" -o "$out/$name-$platform.metallib"
 }
 for platform in macosx iphoneos iphonesimulator; do
   case "$platform" in
