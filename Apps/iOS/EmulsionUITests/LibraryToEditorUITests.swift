@@ -82,10 +82,14 @@ final class LibraryToEditorUITests: XCTestCase {
         let label = app.buttons["Import"].staticTexts["Import"]
         let frame = label.frame
         let pixels = label.screenshot()
-        let contrast = try XCTUnwrap(pixels.textContrast(in: CGRect(origin: .zero, size: pixels.image.size)), "No pixels for Import")
+        let bounds = CGRect(origin: .zero, size: pixels.image.size)
+        // The text frame spans the capsule. A central square half its height excludes the plus and the glass edges.
+        let side = bounds.height / 2
+        let text = bounds.insetBy(dx: (bounds.width - side) / 2, dy: (bounds.height - side) / 2)
+        let contrast = try XCTUnwrap(pixels.textContrast(in: text), "No pixels for Import")
         let required = XCUIScreenshot.enhancedTextContrast
         XCTAssertGreaterThanOrEqual(contrast, required, "Import measures \(contrast):1")
-        print("Measured contrast \(contrast):1 (needs \(required):1) for Import")
+        print("Measured contrast \(contrast):1 (needs \(required):1) for Import at \(frame), sample \(text)")
 
         guard !XCUIApplication.isFoldedDuo else {
             print("Measured Import only. The system contrast audit is unreliable on folded Duo (MOV-140).")
