@@ -385,7 +385,10 @@ struct DisplayReferredTests {
 
     private func expectRoundTrip(_ photo: [SIMD3<Float>], sourceLocation: SourceLocation = #_sourceLocation) throws {
         let out = try renderedCodes(Fixtures.row(photo, space: DisplayFixtures.displayP3))
-        let shifts = zip(out, photo).map { simd_abs($0 - 255 * SIMD3<Double>($1)).max() }
+        let shifts = zip(out, photo).map { (code, color) -> Double in
+            let source = 255 * SIMD3<Double>(color)
+            return simd_abs(code - source).max()
+        }
         let worst = try #require(shifts.indices.max { shifts[$0] < shifts[$1] })
         print(String(format: "DISPLAY round trip: worst %.3f codes", shifts[worst]))
         #expect(shifts[worst] <= 0.5, "\(255 * photo[worst]) → \(out[worst])", sourceLocation: sourceLocation)
