@@ -4,27 +4,29 @@ import Foundation
 struct Acknowledgment: Identifiable {
     let title: String
     let credit: String
-    let terms: String
+    var isChanged = false
+    let terms: LocalizedStringResource
     let source: URL?
     var licenseText: String?
     var id: String { title }
 
     static let all = [
         Acknowledgment(
-            title: "Hash without Sine", credit: "David Hoskins. Changed for Emulsion.", terms: "MIT License",
+            title: "Hash without Sine", credit: "David Hoskins", isChanged: true, terms: "MIT License",
             source: URL(string: "https://www.shadertoy.com/view/4djSRW"), licenseText: hashWithoutSineLicense),
         Acknowledgment(
             title: "OKLab", credit: "Björn Ottosson", terms: "Public domain",
             source: URL(string: "https://bottosson.github.io/posts/oklab/")),
         Acknowledgment(
-            title: "Reference Gamut Compression", credit: "Academy Color Encoding System. Changed for Emulsion.",
+            title: "Reference Gamut Compression", credit: "Academy Color Encoding System", isChanged: true,
             terms: "CC BY 4.0 (creativecommons.org/licenses/by/4.0)",
             source: URL(string: "https://docs.acescentral.com/rgc/specification/")),
         Acknowledgment(
             title: "pcg4d", credit: "Mark Jarzynski and Marc Olano, Hash Functions for GPU Rendering, 2020",
-            terms: "Published in a CC BY-ND 3.0 paper", source: URL(string: "https://www.jcgt.org/published/0009/03/02/")),
+            terms: "Published in a CC BY-ND 3.0 paper; no separate license for the code was found",
+            source: URL(string: "https://www.jcgt.org/published/0009/03/02/")),
         Acknowledgment(
-            title: "SplitMix64", credit: "Steele, Lea and Flood, 2014. Reference sequence by Sebastiano Vigna.",
+            title: "SplitMix64", credit: "Steele, Lea and Flood, 2014; Sebastiano Vigna",
             terms: "Public domain", source: URL(string: "https://prng.di.unimi.it/splitmix64.c")),
     ]
 }

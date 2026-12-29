@@ -11,9 +11,11 @@ public struct AcknowledgmentsView: View {
                     VStack(alignment: .leading) {
                         Text(verbatim: item.title).font(.headline)
                         Text(verbatim: item.credit)
-                        Text(verbatim: item.terms).foregroundStyle(.secondary)
+                        if item.isChanged { Text("Changed for Emulsion.") }
+                        Text(item.terms).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
                     if let source = item.source { Link("Source", destination: source).accessibilityLabel(Text("Source for \(item.title)")) }
                     if let license = item.licenseText {
                         VStack(alignment: .leading, spacing: FilmLabLayout.gap) {

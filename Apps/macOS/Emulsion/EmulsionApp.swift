@@ -26,5 +26,6 @@ struct EmulsionApp: App {
         }
         .defaultSize(width: 520, height: 600)
         .commandsRemoved()
+        .restorationBehavior(.disabled)
     }
 }
