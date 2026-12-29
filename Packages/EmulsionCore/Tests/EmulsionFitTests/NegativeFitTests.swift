@@ -64,6 +64,51 @@ struct NegativeFitTests {
         }
     }
 
+    /// The rebalance sets the print film's gamma, which a paper ignores.
+    @Test func aBasePrintingOnPaperIsRejected() throws {
+        var base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let report = Self.syntheticReport(base: base.negative) { $1 }
+        base.print.reflection = FilmStock.Reflection(
+            gamma: .one, dyeRange: .one, shape: .one, dyeDensity: matrix_identity_double3x3, baseReflectance: .one,
+            surfaceReflectance: 0)
+        #expect {
+            try FittedStock.make(base: base, report: report, fitDate: nil)
+        } throws: { error in
+            guard case .fittedStockRejected(let reason) = error as? NegativeFitError else { return false }
+            return reason.contains("photo paper")
+        }
+    }
+
+    /// A slide never uses the negative the fit sets.
+    @Test func aSlideBaseIsRejected() throws {
+        var base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let report = Self.syntheticReport(base: base.negative) { $1 }
+        let unit = [SIMD3<Double>](repeating: .one, count: FilmStock.Slide.wavelengths.count)
+        base.slide = FilmStock.Slide(
+            offset: .zero, gamma: .one, highlightExposure: .one, highlightWidth: .one, shadowExposure: .zero, shadowWidth: .one,
+            dyeDensity: unit, baseDensity: unit.map(\.x))
+        #expect {
+            try FittedStock.make(base: base, report: report, fitDate: nil)
+        } throws: { error in
+            guard case .fittedStockRejected(let reason) = error as? NegativeFitError else { return false }
+            return reason.contains("base stock is slide film")
+        }
+    }
+
+    @Test func aBlackAndWhiteBaseIsRejected() throws {
+        var base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let report = Self.syntheticReport(base: base.negative) { $1 }
+        base.monochrome = FilmStock.Monochrome(
+            weights: SIMD3(0.2, 0.4, 0.4), gamma: 0.7, toeExposure: -0.7, toeWidth: 0.4, shoulderExposure: 2.2, shoulderWidth: 0.3,
+            paper: .init(densityRange: 2, shape: 0.7, isoRange: 90))
+        #expect {
+            try FittedStock.make(base: base, report: report, fitDate: nil)
+        } throws: { error in
+            guard case .fittedStockRejected(let reason) = error as? NegativeFitError else { return false }
+            return reason.contains("black-and-white film")
+        }
+    }
+
     /// The bundled default's provenance sentence describes one datasheet; another stock's fit can't become it.
     @Test func bundledDefaultIsMadeFromItsSourceStockOnly() throws {
         let base = try FilmStock.bundled(named: FitTool.defaultBaseStock)

@@ -33,7 +33,7 @@ extension XCUIApplication {
             XCTAssertTrue(app.photos.firstMatch.exists, "An empty library offers Import")
             throw XCTSkip("Needs an empty library; uninstall the isolated proof app first.")
         }
-        for _ in 0..<3 where !importButton.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !importButton.isHittable { app.windows.firstMatch.swipeUp() }
         return app
     }
 
@@ -100,7 +100,7 @@ extension XCUIApplication {
 
     /// The outer screen comes first; folded, the inner one is off.
     @MainActor
-    private static var isFoldedDuo: Bool {
+    static var isFoldedDuo: Bool {
         XCUIScreen.screens.dropFirst().contains { $0.screenshot().isBlank }
     }
 }

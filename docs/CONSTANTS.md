@@ -465,7 +465,8 @@ The Williams–Clapper reflectance of a dyed gelatin layer on a diffuse white ba
   ln R continues in a straight line in d, so R and its slope stay continuous: solving for three dyes with
   unwanted absorptions can ask for a slightly negative amount near paper white.
 - **Engine table**: r(t) at 65 even steps of u = 1 − √(1 − t), read linearly in u. Measured: density error
-  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001.
+  below 0.0002 D for t ≥ 0.005 at ρ = 0.90, r_s = 0.001. The engine carries the table, m and C as literals
+  (`PaperOptics`, kernel `paperReflectance`); `PaperReflectionTests` checks them against this derivation.
 
 ## PaperDyeSet
 
@@ -538,9 +539,10 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
 
 ## SlideViewing
 
-What a slide looks like on a light, for MOV-221's engine step: transmittance 10^(−D(λ)) at 16 wavelengths
+What a slide looks like on a light, in the engine (`FilmModel.Slide`) and the fit tool: transmittance 10^(−D(λ)) at 16 wavelengths
 (400–700 nm, every 20 nm) times the light and the analytic observer, so changing the light only changes
-the 16 × 3 weights. White is the bare light. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
+the 16 × 3 weights. White is the bare light in the fit tool's
+comparison and the lightest film in the engine. Checked against 380–780 nm at 5 nm (`SpectralGrid.standard`) in
 Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's highest on the neutral scale.
 
 - **Lights**: light table 5000 K, tungsten projector 3200 K, xenon projector 5400 K. Assumed: blackbodies
@@ -549,6 +551,23 @@ Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's h
   raised the largest difference at 5000 K from 0.36 to 1.1, and spreading the 5 nm weights onto the bins raised it to 3.2.
 - Measured on the synthetic slide of `SlideFilmTests`: at most 0.36 (light table), 0.26 (tungsten) and 0.39 (xenon),
   RMS 0.1–0.2. It depends on the dyes, so the report gives it for each film.
+
+## FilmModel+Monochrome
+
+- **`isoRangeLowDensity` 0.04, `isoRangeHighShare` 0.9:** ISO 6846 measures a paper's exposure range from 0.04 above
+  the paper to 90% of its density range. From secondary sources: the standard itself wasn't opened. It matches the
+  published ISO range of the first paper's softest filter (measured 1.61, published R 160; MOV-222).
+- **Paper gamma:** the Richards curve D = range · σ(4·gamma·x/range)^(1/shape) solved for x at both densities:
+  gamma = range/4 · [L(0.9) − L(0.04/range)] / (R/100), with L(u) = ln(uˢ/(1 − uˢ)).
+
+## Viewing
+
+- **`FilmStock.Viewing.nominalFrameMean` 0.10:** the frame mean of pictures it isn't measured on. SMPTE ST 196:2003,
+  Annex A.4: a typical film's average screen luminance is about a tenth of the open gate's.
+- **`FilmModel.viewedLuminanceFloor` 1e-7** (kernel `viewedLuminanceFloor`): keeps the surround's power finite at black.
+  Ours: four decades under the darkest print.
+- **Limits** (`FilmModel.validate`): `flareAmbient` below 0.25, `flareSceneMean` below 0.5, `surroundGamma` 0.5 to 2. Ours:
+  far outside any real room, only there to reject typing errors.
 
 ## SlideFilmReport
 
@@ -585,7 +604,8 @@ Running it on the Mac: trace the sheet with `Tools/stock-digitizing` first (a ne
     (cd Packages/EmulsionCore && swift run -c release emulsion-fit slide --stock <slide id> --mid-gray-log-exposure <log10 lux-s> --manifests <dir> --out /tmp/slide)
 
 Run on one real sheet (results on MOV-221): three bands per dye, at most 0.40 Delta E76 at
-5 nm and 0.47 through 16 wavelengths. Not checked against real slides.
+5 nm and 0.47 through 16 wavelengths. Its characteristic chart stops before clear film, so the curves'
+offset ends on its bound and the brightest highlights are uncertain. Not checked against real slides.
 
 ### SlideDyeFit
 
@@ -906,7 +926,9 @@ flat so chroma subsampling and compression leave their centres alone, and wider 
 swapped orientation shows up. Largest code-value error at a block centre, in 8-bit steps, measured on
 Xcode 27.2 at quality 0.95: JPEG 0.88, HEIC 0.18 (8-bit rounding alone is up to 0.5). The camera
 JPEG is stored landscape, tagged "rotate 90° clockwise to view", with a GPS position: the export must
-be upright (the develop already rotated the pixels) and carry no location.
+be upright (the develop already rotated the pixels) and carry no location. A JPEG's Exif `ColorSpace`
+must be 65535 (uncalibrated), as in Display P3 HEICs from an iPhone 15 Pro Max: Core Image's default
+is 1, sRGB, which contradicts the ICC profile (MOV-129).
 
 ## VideoSignalTests
 
@@ -1021,6 +1043,10 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   come back. Read the wrong way, its neutral misses by at least 0.017 D RMS.
 - `SlideFilmTests`: a slide drawn from MOV-221's curve parameters must come back; the expected dye amounts were
   recomputed in NumPy.
+- `SlideFilmStageTests`: a made-up slide (Gaussian dyes, MOV-221's curve parameters); the expected dye amounts were
+  recomputed in NumPy, and the 16 wavelengths are compared with 10 nm sums over the same 400–700 nm.
+- `MonochromeFilmTests`: the film and paper of `docs/STOCK-DATA.md`, "Black-and-white fits"; expected reflectances
+  computed in Python from the equations, not from the engine.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
 

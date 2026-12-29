@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lab tuning of the looks' grain (`Kernels.printGrain`, MOV-179; lab build only): artistic. The defaults are the
+/// Lab tuning of the looks' grain (`Kernels.printGrain`, MOV-179; for the lab build, and black-and-white film's grain without color): artistic. The defaults are the
 /// approved grain, the owner's pick of 15 Nov 2026 (docs/DECISIONS.md), and render it bit for bit.
 public struct PrintGrainTuning: Codable, Hashable, Sendable {
     /// Speck size, × the approved cell (`FilmLook.printGrainCell`).

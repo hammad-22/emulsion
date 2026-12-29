@@ -2,8 +2,8 @@ import Foundation
 
 /// CIE 1931 2° color-matching functions as Wyman, Sloan & Shirley's piecewise Gaussians (JCGT 2(2), 2013),
 /// so no CIE table (CC BY-SA 4.0) is needed.
-enum AnalyticObserver {
-    static func xyz(nanometers lambda: Double) -> SIMD3<Double> {
+package enum AnalyticObserver {
+    package static func xyz(nanometers lambda: Double) -> SIMD3<Double> {
         let x1 = (lambda - 442.0) * (lambda < 442.0 ? 0.0624 : 0.0374)
         let x2 = (lambda - 599.8) * (lambda < 599.8 ? 0.0264 : 0.0323)
         let x3 = (lambda - 501.1) * (lambda < 501.1 ? 0.0490 : 0.0382)

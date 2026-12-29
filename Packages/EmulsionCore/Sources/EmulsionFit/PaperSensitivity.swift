@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 
 /// How a paper sees the negative: its layer sensitivities times the enlarger's light (docs/CONSTANTS.md).

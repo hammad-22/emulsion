@@ -1,6 +1,9 @@
 import XCTest
 
 extension XCUIScreenshot {
+    // WCAG 2.2 success criterion 1.4.6 (AAA) for primary text.
+    static let enhancedTextContrast = 7.0
+
     /// The WCAG contrast ratio between text and its background inside `frame`, in the screenshot's points.
     ///
     /// The background is the median pixel by luminance; the text is whichever end of the range lies

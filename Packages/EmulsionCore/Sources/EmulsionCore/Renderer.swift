@@ -21,8 +21,8 @@ public final class Renderer: @unchecked Sendable {
     /// `Halation.maxReturn` of renders with a measured highlight energy map: `Halation.measuredMaxReturn`, another value
     /// only to sweep it in tests (MOV-158).
     let measuredMaxReturn: Double
-    /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
-    /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
+    /// For every render but viewfinder frames and full-size RAW decodes (`fullSizeDecodeContextOptions`). It caches
+    /// intermediates because a RAW decode comes back with corrupted tiles from a context that doesn't (MOV-147,
     /// docs/ENGINE.md). Each render clears the caches after itself.
     let context: CIContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
@@ -33,6 +33,11 @@ public final class Renderer: @unchecked Sendable {
             .workingColorSpace: workingSpace, .workingFormat: CIFormat.RGBAh, .outputColorSpace: outputSpace,
             .cacheIntermediates: true,
         ]
+    }
+    /// A full-size RAW decode's own context. The memory target is in megabytes; iOS's default is 256 (WWDC26, session
+    /// 305). 128 was chosen on a Mac, not yet measured on an iPhone (MOV-228).
+    static var fullSizeDecodeContextOptions: [CIContextOption: Any] {
+        contextOptions.merging([.memoryTarget: 128]) { $1 }
     }
 
     public convenience init() throws { try self.init(measuredMaxReturn: Halation.measuredMaxReturn) }
@@ -50,38 +55,44 @@ public final class Renderer: @unchecked Sendable {
     /// Scene light → display light (in the working space), look applied. Display-referred
     /// negatives are printed relative to the photo they were developed from. The digicam process
     /// crops to 4:3, caps the size at its sensor's and compresses exports (`renderDigicam`); the film
-    /// process renders previews and exports alike. `tuning` is the lab build's (MOV-179), for the film process only; at
-    /// `LabTuning.approved` the render is the same.
+    /// process renders previews and exports alike, but for the grain of a preview smaller than its photo
+    /// (`Negative.photoLongEdge`). `tuning` is the lab build's (MOV-179), for the film process only; at `LabTuning.approved`
+    /// the render is the same.
     public func render(
         _ negative: Negative, _ adjustments: Adjustments, intent: RenderIntent = .preview, tuning: LabTuning = .approved
     ) throws -> CIImage {
         let a = adjustments.clamped()
         switch a.process {
-        case .film: return try renderFilm(negative, a, tuning: tuning.effective(for: a))
+        case .film: return try renderFilm(negative, a, model: a.model, tuning: tuning.effective(for: a))
         case .digicam: return try renderDigicam(negative, a, intent: intent)
         }
     }
 
-    private func renderFilm(_ negative: Negative, _ a: Adjustments, tuning: LabTuning) throws -> CIImage {
+    /// `model` is the edit's film system, or one no edit can pick yet (black-and-white film, MOV-222).
+    func renderFilm(_ negative: Negative, _ edit: Adjustments, model: FilmModel, tuning: LabTuning = .approved) throws -> CIImage {
+        let a = model.isMonochrome ? edit.withoutColorControls : edit
         let extent = negative.image.extent
-        let (exposure, glow) = try exposedFilm(negative, a, tuning: tuning.halation)
-        var image = try filmPrint(negative, exposure: exposure, glow: glow, a, tuning: tuning.halation)
+        let (exposure, glow) = try exposedFilm(negative, a, model: model, tuning: tuning.halation)
+        var image = try filmPrint(negative, exposure: exposure, glow: glow, a, model: model, tuning: tuning.halation)
         if a.scanToning > 0 {
             image = try kernels.scanToned(image, amount: a.scanToning)
         }
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
-        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed, tuning: tuning.grain) }
+        if a.grain > 0 {
+            image = try kernels.printGrain(
+                image, photoLongEdge: negative.photoLongEdge, amount: a.grain, seed: a.seed, tuning: tuning.grain.onFilm(model))
+        }
         return image.cropped(to: extent)
     }
 
     /// What the film is exposed to: the scene light and its halation glow, nil with halation off.
-    func exposedFilm(_ negative: Negative, _ a: Adjustments, tuning: HalationTuning = .approved) throws -> (
-        exposure: Exposure, glow: CIImage?
-    ) {
+    func exposedFilm(
+        _ negative: Negative, _ a: Adjustments, model: FilmModel, tuning: HalationTuning = .approved
+    ) throws -> (exposure: Exposure, glow: CIImage?) {
         let measured = try measuredHighlights(of: negative, a)
-        var exposure = try exposure(of: negative, measured: measured, a)
+        var exposure = try exposure(of: negative, measured: measured, a, model: model)
         // Core Image keeps a computed scene (a leak, true light) in half float when the film and the glow both read it,
         // but computes it in float for the film alone. An intermediate keeps a render with a kept glow bit-identical.
         if a.halation > 0, negative.glowCache != nil, exposure.light !== negative.image {
@@ -91,23 +102,23 @@ public final class Renderer: @unchecked Sendable {
         // (`Kernels.printGrain`).
         let glow =
             a.halation > 0
-            ? try halationGlow(negative, scene: exposure.light, measured: measured, a, tuning: tuning) : nil
+            ? try halationGlow(negative, scene: exposure.light, measured: measured, a, model: model, tuning: tuning) : nil
         return (exposure, glow)
     }
 
     /// The scene light the negative is exposed to: the developed light, or with a measured highlight energy map its true
     /// light (MOV-158), color-mixed, plus a light leak, if any (docs/ENGINE.md, "Exposed scene").
     func exposedScene(_ negative: Negative, _ a: Adjustments) throws -> CIImage {
-        try exposure(of: negative, measured: measuredHighlights(of: negative, a), a).light
+        try exposure(of: negative, measured: measuredHighlights(of: negative, a), a, model: a.model).light
     }
 
     /// The scene light with the light leak, and as it was before it (color-mixed).
     typealias Exposure = (light: CIImage, unleaked: CIImage)
 
-    private func exposure(of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments) throws -> Exposure {
+    private func exposure(of negative: Negative, measured: MeasuredHighlights?, _ a: Adjustments, model: FilmModel) throws -> Exposure {
         let light = try measured.map(kernels.trueLight) ?? kernels.colorMixed(negative.image, a.colorMixer)
         guard a.lightLeak > 0 else { return (light, light) }
-        return (try kernels.lightLeaked(light, model: a.model, amount: a.lightLeak, variation: a.lightLeakVariation), light)
+        return (try kernels.lightLeaked(light, model: model, amount: a.lightLeak, variation: a.lightLeakVariation), light)
     }
 
     /// The film kernels: `negative` printed under clamped adjustments `a` with their stock, with the halation `glow`
@@ -115,34 +126,42 @@ public final class Renderer: @unchecked Sendable {
     /// arguments (`filmSystemPlain`, `filmSystemRelativePlain`) run. `exposure` is the scene light under `a` when the
     /// caller has it. A display-referred photo with a light leak has its own kernel, so renders without a leak are unchanged.
     func filmPrint(
-        _ negative: Negative, exposure: Exposure? = nil, glow: CIImage?, _ a: Adjustments, tuning: HalationTuning = .approved
+        _ negative: Negative, exposure: Exposure? = nil, glow: CIImage?, _ a: Adjustments, model: FilmModel? = nil,
+        tuning: HalationTuning = .approved
     ) throws -> CIImage {
-        let (scene, unleaked) = try exposure ?? self.exposure(of: negative, measured: measuredHighlights(of: negative, a), a)
+        var model = model ?? a.model
+        let (scene, unleaked) =
+            try exposure ?? self.exposure(of: negative, measured: measuredHighlights(of: negative, a), a, model: model)
+        model = try settingFlare(of: model, for: scene, contract: negative.contract, a)
         let extent = scene.extent
-        let model = a.model
-        let film = a.filmArguments
+        func halation(_ amount: Double) -> [CIVector] {
+            Halation.kernelArguments(
+                for: model, amount: amount, backing: a.backing, maxReturn: maxReturn(for: negative, a), tuning: tuning)
+        }
+        // A finished photo's scene estimate is printed like any scene: relative to itself it would keep its colors.
+        if model.isMonochrome {
+            return try kernels.monochromePrint(scene, on: model, a, halation: glow.map { ($0, halation(a.halation)[0].x) })
+        }
+        let film = a.filmArguments(on: model)
+        let print = try kernels.printing(on: model)
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
         // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
-        func halation(_ amount: Double) -> [CIVector] {
-            Halation.kernelArguments(
-                for: model, amount: amount, backing: a.backing, maxReturn: maxReturn(for: negative, a), tuning: tuning)
-        }
         if relative, a.lightLeak > 0 {
             return try kernels.run(
-                kernels.filmSystemRelativeLeaked, extent,
+                print.filmSystemRelativeLeaked, extent,
                 [scene, negative.image, unleaked, glow ?? CIImage(color: .clear)] + film + ends
                     + halation(glow == nil ? 0 : a.halation))
         }
         guard let glow else {
             return try kernels.run(
-                relative ? kernels.filmSystemRelativePlain : kernels.filmSystemPlain, extent,
+                relative ? print.filmSystemRelativePlain : print.filmSystemPlain, extent,
                 (relative ? [scene, negative.image] : [scene]) + film + ends)
         }
         return try kernels.run(
-            relative ? kernels.filmSystemRelative : kernels.filmSystem, extent,
+            relative ? print.filmSystemRelative : print.filmSystem, extent,
             (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
                 + halation(a.halation))
     }
@@ -226,12 +245,16 @@ public final class Renderer: @unchecked Sendable {
 
     public enum ExportFormat: String, CaseIterable, Codable, Sendable { case jpeg, heic }
 
+    /// Exif's "uncalibrated" color space, which an iPhone 15 Pro Max writes for its Display P3 photos. Core Image tags
+    /// every JPEG as 1, sRGB, unless told otherwise (MOV-129); it leaves the tag out of a HEIC.
+    private static let uncalibratedExifColorSpace = 65535
+
     /// Display P3 file with the look baked in. It carries only `metadata`, never the image's own properties
     /// (MOV-126), and `comment`, the lab build's settings (MOV-179), as the Exif user comment.
     public func export(
         _ image: CIImage, format: ExportFormat, quality: Double = 0.95, comment: String? = nil, metadata: ExportMetadata = .empty
     ) throws -> Data {
-        let properties = metadata.adding(comment: comment)
+        let properties = metadata.adding(comment: comment, exifColorSpace: format == .jpeg ? Self.uncalibratedExifColorSpace : nil)
         switch format {
         case .jpeg: return try jpegData(image, colorSpace: Self.outputSpace, quality: quality, properties: properties)
         case .heic:

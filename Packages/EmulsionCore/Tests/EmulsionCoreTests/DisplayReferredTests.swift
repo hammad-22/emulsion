@@ -238,6 +238,25 @@ struct DisplayReferredTests {
         }
     }
 
+    /// Bright photo grays keep retention's gray target under Warmth and Tint (docs/ENGINE.md, "Print timing"). The
+    /// colored one of scene light prints them about 4 codes off.
+    @Test(arguments: [SIMD2(1.0, -1.0), SIMD2(-1, 0.5), SIMD2(0, -1)])
+    func brightTimedPhotoKeepsTheGrayRetentionTarget(_ timing: SIMD2<Double>) throws {
+        let a = RegressionCase.adjust { ($0.warmth, $0.tint) = (timing.x, timing.y) }
+        let codes = Array(180...250)
+        let colors = codes.map { SIMD3<Float>(repeating: Float($0) / 255) }
+        let gpu = try renderedCodes(Fixtures.row(colors, space: DisplayFixtures.displayP3), a, materialized: false)
+        for (i, color) in colors.enumerated() {
+            let estimate = model.sceneEstimate(fromDisplay: linear(color))
+            let reference = model.renderRelative(
+                estimate: estimate, edited: estimate, lights: a.printerLights, saturation: a.printSaturation)
+            for c in 0..<3 {
+                let code = Double(Fixtures.encode(Float(min(1, max(0, reference[c]))))) * 255
+                #expect(abs(gpu[i][c] - code) <= 0.6, "code \(codes[i]) channel \(c): \(gpu[i][c]) vs \(code)")
+            }
+        }
+    }
+
     /// Halation enters the edited print only: the GPU's relative print with it on (the glow read back from its kernel)
     /// matches `renderRelative` given the same glow, at an exposure and Color edit.
     @Test func gpuRelativePrintWithHalationMatchesTheSwiftMirror() throws {

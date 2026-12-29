@@ -1,7 +1,7 @@
 ## What and why
 <!-- One or two sentences. Link the Linear issue (e.g. MOV-95). -->
 
-**Risk:** <!-- low / medium / high / critical, and one line of why (AGENTS.md, "Risk level"). By what the change does, not its size. Only low merges without the owner; add the `manual-review` label to force owner review. -->
+**Risk:** <!-- low / medium / high / critical, and one line of why (AGENTS.md, "Risk level"). By what the change does, not its size. Every level can merge without the owner once the merge gate passes; the `manual-review` label holds a PR for the owner. -->
 
 ## Proof
 <!-- Required (AGENTS.md, "Prove it in the PR"). A reviewer should be able to judge the change from this section alone.
@@ -23,3 +23,6 @@ Images and recordings go on a proof/<issue> branch, embedded by commit-pinned ra
 
 ## Testing
 <!-- Commands run and results: swift test, swift format lint, Simulator run. Say what was NOT tested. -->
+
+<!-- Engine PRs only; delete otherwise. -->
+- [ ] `docs/ACCURACY.md` still holds: its numbers, tags and limitations are true after this change, or this PR updates them.

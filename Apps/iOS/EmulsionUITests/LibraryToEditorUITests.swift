@@ -34,7 +34,8 @@ final class LibraryToEditorUITests: XCTestCase {
         for index in 0...nextRow { XCTAssertTrue(app.photos.element(boundBy: index).isSelected) }
         keepScreenshot(app, named: "Photos selected by dragging down")
 
-        let viewport = app.scrollViews.firstMatch.frame
+        let grid = app.scrollViews.firstMatch
+        let viewport = grid.frame
         let screen = app.frame
         let topLeft = app.coordinate(withNormalizedOffset: .zero)
         let firstY = first.frame.minY
@@ -43,6 +44,7 @@ final class LibraryToEditorUITests: XCTestCase {
             .press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .default, thenHoldForDuration: 1)
         XCTAssertLessThan(first.frame.minY, firstY, "Dragging to the edge follows the selection into later rows")
         app.buttons["Done"].tap()
+        for _ in 0..<4 where first.frame.minY < firstY { grid.swipeDown() }
     }
 
     @MainActor
@@ -79,15 +81,38 @@ final class LibraryToEditorUITests: XCTestCase {
     @MainActor
     func testEmptyLibraryContrast() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
-        try app.audit(.contrast)
+        let label = app.buttons["Import"].staticTexts["Import"]
+        let frame = label.frame
+        let pixels = label.screenshot()
+        let bounds = CGRect(origin: .zero, size: pixels.image.size)
+        // The text frame spans the capsule. A central square half its height excludes the plus and the glass edges.
+        let side = bounds.height / 2
+        let text = bounds.insetBy(dx: (bounds.width - side) / 2, dy: (bounds.height - side) / 2)
+        let contrast = try XCTUnwrap(pixels.textContrast(in: text), "No pixels for Import")
+        let required = XCUIScreenshot.enhancedTextContrast
+        XCTAssertGreaterThanOrEqual(contrast, required, "Import measures \(contrast):1")
+        print("Measured contrast \(contrast):1 (needs \(required):1) for Import at \(frame), sample \(text)")
+
+        guard !XCUIApplication.isFoldedDuo else {
+            print("Measured Import only. The system contrast audit is unreliable on folded Duo (MOV-140).")
+            return
+        }
+        // iOS 27 flags the label even at 19:1 (MOV-202). Keep findings for every other element.
+        try app.performAccessibilityAudit(for: .contrast) { issue in
+            guard contrast >= required, let element = issue.element, element.elementType == .staticText,
+                element.label == "Import", element.frame == frame
+            else { return false }
+            print("Ignored \(issue.compactDescription) for Import at \(frame), measured \(contrast):1")
+            return true
+        }
     }
 
     @MainActor
     func testEmptyLibraryTextScalingAndLabels() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
         try app.performAccessibilityAudit(for: [.textClipped, .dynamicType, .sufficientElementDescription, .trait, .hitRegion])
-        app.swipeUp()
-        app.swipeUp()
+        app.windows.firstMatch.swipeUp()
+        app.windows.firstMatch.swipeUp()
         keepScreenshot(app, named: "Empty library accessibility")
         try app.performAccessibilityAudit(for: [.textClipped, .dynamicType, .sufficientElementDescription, .trait])
     }
@@ -128,7 +153,7 @@ final class LibraryToEditorUITests: XCTestCase {
     func testLocationIsIncludedOnlyAfterTurningItOn() throws {
         let app = try launchSampleLibrary()
         defer { removeSamples(app) }
-        app.photos.firstMatch.tap()
+        app.openFirstPhoto()
         let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Edited photo' OR label == 'Selected photo'"))
         XCTAssertTrue(photo.firstMatch.waitForExistence(timeout: 30))
         let location = app.buttons["Include Location"]

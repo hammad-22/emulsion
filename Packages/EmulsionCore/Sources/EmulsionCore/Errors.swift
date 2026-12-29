@@ -9,7 +9,7 @@ public enum EmulsionError: LocalizedError, Equatable {
     case libraryUnreadable, librarySaveFailed, libraryDeleteFailed
     case invalidRecipe, recipeVersionUnsupported, recipeModelUnsupported, recipesUnreadable, recipeSaveFailed
     case unreadableHighlightEnergyMap
-    /// The edit has no simulated negative to export: a non-film process, or a finished picture printed relative to itself.
+    /// The edit has no simulated negative to export: a non-film process, slide film, or a finished picture printed relative to itself.
     case noNegativeToExport
     /// A map stored in a format this version no longer renders (MOV-158: version 1 held stops over Apple's rebuilt
     /// clipped light); measure the photo again.

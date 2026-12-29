@@ -64,7 +64,7 @@ final class WhiteBalanceUITests: XCTestCase {
         let temperature = app.ruler("Temperature")
         let tint = app.ruler("White Balance Tint")
         XCTAssertTrue(app.staticTexts["White Balance"].waitForExistence(timeout: 5))
-        for _ in 0..<4 where !tint.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !tint.isHittable { app.windows.firstMatch.swipeUp() }
         XCTAssertTrue(temperature.exists)
         XCTAssertTrue(tint.isHittable)
         XCTAssertEqual(temperature.value as? String, "5,200 kelvin")
