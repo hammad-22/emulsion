@@ -32,12 +32,16 @@ public struct Negative: @unchecked Sendable {
     let whiteBalanceTransform: WhiteBalanceTransform?
     /// The rendered halation glow of a materialized preview (MOV-187); nil never keeps one (exports, viewfinder frames).
     let glowCache: HalationGlowCache?
+    /// The photo's long edge at full size when this is a smaller develop of it, so its grain matches the export's
+    /// (MOV-230); nil at full size.
+    var photoLongEdge: CGFloat?
     public var size: CGSize { image.extent.size }
 
     init(
         image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
         clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil, highlightEnergy: HighlightEnergyMap? = nil,
-        whiteBalanceTransform: WhiteBalanceTransform? = nil, glowCache: HalationGlowCache? = nil
+        whiteBalanceTransform: WhiteBalanceTransform? = nil, glowCache: HalationGlowCache? = nil,
+        photoLongEdge: CGFloat? = nil
     ) {
         self.image = image
         self.contract = contract
@@ -48,6 +52,7 @@ public struct Negative: @unchecked Sendable {
         self.highlightEnergy = highlightEnergy
         self.whiteBalanceTransform = whiteBalanceTransform
         self.glowCache = glowCache
+        self.photoLongEdge = photoLongEdge
     }
 
     /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
@@ -56,7 +61,7 @@ public struct Negative: @unchecked Sendable {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
             clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: highlightEnergy,
-            whiteBalanceTransform: whiteBalanceTransform, glowCache: glowCache)
+            whiteBalanceTransform: whiteBalanceTransform, glowCache: glowCache, photoLongEdge: photoLongEdge)
     }
 
     /// Scaled down (Lanczos) to `longestEdge` on its long side; unchanged when it already fits.
@@ -64,7 +69,9 @@ public struct Negative: @unchecked Sendable {
         let scale = min(1, longestEdge / max(size.width, size.height))
         guard scale < 1 else { return self }
         let fitted = CGRect(x: 0, y: 0, width: floor(size.width * scale), height: floor(size.height * scale))
-        return with(image: image.lanczosScaled(by: scale).cropped(to: fitted), clippedHighlights: nil)
+        var smaller = with(image: image.lanczosScaled(by: scale).cropped(to: fitted), clippedHighlights: nil)
+        smaller.photoLongEdge = photoLongEdge ?? max(size.width, size.height)
+        return smaller
     }
 }
 
@@ -133,13 +140,12 @@ public struct Developer {
         guard var image = CIImage(data: data, options: Self.displayReferredDecodeOptions), !image.extent.isEmpty,
             !image.extent.isInfinite
         else { throw EmulsionError.unsupportedPhoto }
-        if let maxDimension {
-            let scale = min(1, maxDimension / max(image.extent.width, image.extent.height))
-            if scale < 1 {
-                image = image.lanczosScaled(by: scale)
-            }
-        }
-        return try sceneFromDisplay(Self.normalized(image))
+        let longEdge = max(image.extent.width, image.extent.height)
+        guard let maxDimension, maxDimension < longEdge else { return try sceneFromDisplay(Self.normalized(image)) }
+        image = image.lanczosScaled(by: maxDimension / longEdge)
+        var preview = try sceneFromDisplay(Self.normalized(image))
+        preview.photoLongEdge = longEdge
+        return preview
     }
 
     /// How display-referred stills decode: EXIF orientation applied, HDR stills as their SDR rendition.

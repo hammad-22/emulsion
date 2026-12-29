@@ -75,6 +75,45 @@ final class PerformanceProbe: XCTestCase {
         }
     }
 
+    /// The grain of a preview averaged from its photo's pixels (MOV-230) against the export's grain kernel run at the
+    /// preview's size, and no grain, alternating so all see the same machine load. Opt-in: EMULSION_PERF=1.
+    func testPreviewGrainTimings() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["EMULSION_PERF"] != nil, "set EMULSION_PERF=1 to run")
+        let r = try Renderer()
+        var grain = Adjustments.neutral
+        grain.grain = 0.35
+        for longEdge in [256, 512, 1280, 1536, 1920, 2560] {
+            let (w, h) = (longEdge, longEdge * 3 / 4)
+            let picture = Self.upscaled(w, h, DisplayFixtures.displayP3) { x, y in SIMD3(Float(x) / 63, Float(y) / 47, 0.5) }
+            let frame = r.developer.viewfinderNegative(from: picture)
+            var preview = try r.materialize(Negative(image: frame.image, contract: .sceneReferred))
+            let atItsSize = preview
+            preview.photoLongEdge = Developer.captureLongEdge
+            var unaveraged = frame
+            unaveraged.photoLongEdge = nil
+            let cases: [(String, Negative, Adjustments)] = [
+                ("editor no grain", atItsSize, .neutral), ("editor export kernel", atItsSize, grain),
+                ("editor preview kernel", preview, grain),
+                ("viewfinder no grain", frame, .neutral), ("viewfinder export kernel", unaveraged, grain),
+                ("viewfinder preview kernel", frame, grain),
+            ]
+            var times = [[Double]](repeating: [], count: cases.count)
+            for _ in 0..<40 {
+                for (i, (_, negative, look)) in cases.enumerated() {
+                    times[i] += try Self.milliseconds(runs: 1) {
+                        let isFrame = negative.contract == .previewEstimate
+                        let cg = isFrame ? try r.viewfinderImage(negative, look) : try r.cgImage(try r.render(negative, look))
+                        _ = cg.dataProvider?.data
+                    }
+                }
+            }
+            for ((label, _, _), all) in zip(cases, times) {
+                let sorted = all.dropFirst(3).sorted()
+                print(String(format: "GRAIN %dx%d %@: median %.2f ms (fastest %.2f)", w, h, label, sorted[sorted.count / 2], sorted[0]))
+            }
+        }
+    }
+
     /// A slider drag at an editor preview (MOV-187), halation split from grain: each step rendered from the preview, which
     /// reuses its glow, and from the same preview without a cache, alternating so both see the same machine load.
     /// Opt-in: EMULSION_PERF=1.

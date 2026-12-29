@@ -8,7 +8,8 @@ extension Negative {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
             clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: map,
-            whiteBalanceTransform: map == nil ? nil : whiteBalanceTransform, glowCache: glowCache)
+            whiteBalanceTransform: map == nil ? nil : whiteBalanceTransform, glowCache: glowCache,
+            photoLongEdge: photoLongEdge)
     }
 
     /// This negative without its measured map, so halation falls back to the look's estimate: compares the two on one photo.
