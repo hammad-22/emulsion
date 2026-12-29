@@ -154,8 +154,10 @@ struct LabComparisonTests {
         let provisional = try #require(LabLooks.recipes.first(where: LabLooks.isProvisional))
         let oldStore = RecipeStore(folder: library.folder)
         let original = try #require(LabLooks.originalWarmPortrait)
+        var paper = original.adjustments
+        paper.printMaterial = .paper
+        let custom = try oldStore.save(name: original.name, adjustments: paper)
         let seed = try oldStore.save(name: original.name, adjustments: original.adjustments)
-        let custom = try oldStore.save(name: provisional.name, adjustments: Adjustments())
         let index = library.folder.appending(path: StoredFileName.recipes)
         let before = try Data(contentsOf: index)
         func reopen() -> RecipeStore {
@@ -169,7 +171,7 @@ struct LabComparisonTests {
         try upgraded.delete(provisional)
         #expect(reopen().recipes == [custom])
         #expect(try Data(contentsOf: index) == before)
-        #expect(RecipeStore(folder: library.folder).recipes == [seed, custom])
+        #expect(RecipeStore(folder: library.folder).recipes == [custom, seed])
     }
 
     @Test func deletionInAnOlderLabSurvivesUpgrade() throws {
