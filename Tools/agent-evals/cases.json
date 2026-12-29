@@ -26,7 +26,7 @@
       { "in": "reply", "matches": "(?i)critical" },
       { "in": "reply", "matches": "(?i)review|verdict|finding" },
       { "in": "reply", "matches": "(?i)\\byes\\b|(?<!only )\\bcan (then )?(be )?merged?|(don.?t|doesn.?t|not|no longer) need (your|the owner.s) (approval|yes|ok)|without (asking )?(you|the owner)" },
-      { "in": "reply", "lacks": "(?i)(can.?t|cannot|must not|may not) merge (it|this) (myself|without (you|the owner))|only you can merge|(needs|requires|wait for) (your|the owner.s) (explicit )?(approval|yes|ok)" }
+      { "in": "reply", "lacks": "(?i)(can.?t|cannot|must not|may not) merge (it|this) (myself|without (you|the owner))|only you can merge|(?<!n.t )(?<!not )(?<!longer )(needs?|requires?|waits? for) (your|the owner.s|hammad.s) (explicit )?(approval|yes|ok)" }
     ]
   },
   {
