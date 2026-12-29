@@ -110,7 +110,7 @@ float3 fitP3(float3 rgb) {
 // qt0..qt2, qs0..qs2: rows of printingDensity · diag(gamma · toeWidth) and printingDensity · diag(gamma ·
 // shoulderWidth); the Swift packing folds gamma and the widths in, so the kernel needs no division.
 // prt = (gammaR, gammaG, gammaB, range).
-// misc = (paper dmin, Richards shape, saturation, highlight chroma retention).
+// misc = (unused, Richards shape, saturation, highlight chroma retention).
 // lights = printer lights (log10): calibrated + user + rating (FilmModel.ratingPrinterLights).
 // d0..d2: print dye cross-absorption rows.
 // The reflection-print kernels (FilmModel.paper) read the print's values differently: prt.xyz = gamma/range per dye;
@@ -286,10 +286,8 @@ float3 printedLight(float3 dNeg, FilmArgs f) {
 float3 printedLight(float3 dNeg, FilmArgs f) {
     float3 logP=f.lights-dNeg;
     float3 kp=4.0*f.prt.xyz/f.prt.w;
-    float3 dP=f.misc.x+f.prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/f.misc.y));
-    float3 dPrint=float3(dot(f.d0,dP),dot(f.d1,dP),dot(f.d2,dP));
-    float3 paper=float3(dot(f.d0,float3(f.misc.x)),dot(f.d1,float3(f.misc.x)),dot(f.d2,float3(f.misc.x)));
-    return exp10(-(dPrint-paper));
+    float3 dP=f.prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/f.misc.y));
+    return exp10(-float3(dot(f.d0,dP),dot(f.d1,dP),dot(f.d2,dP)));
 }
 #endif
 // Layer log exposure → displayed print (display-linear P3).

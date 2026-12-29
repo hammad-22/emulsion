@@ -136,9 +136,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
     public struct Print: Codable, Sendable, Equatable {
         /// Curve slope at its center, density per log10 print exposure (R, G, B layers).
         public var gamma: SIMD3<Double>
-        /// Paper-white density (base + fog).
-        public var minimumDensity: Double
-        /// Density span above `minimumDensity`.
+        /// Density span above paper white, which is display white: the paper's own density has no field.
         public var densityRange: Double
         /// Richards shape of the curve (1 = symmetric logistic).
         public var shape: Double
@@ -149,23 +147,21 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var reflection: Reflection?
 
         public init(
-            gamma: SIMD3<Double>, minimumDensity: Double, densityRange: Double, shape: Double, dyes: simd_double3x3,
+            gamma: SIMD3<Double>, densityRange: Double, shape: Double, dyes: simd_double3x3,
             reflection: Reflection? = nil
         ) {
             self.gamma = gamma
-            self.minimumDensity = minimumDensity
             self.densityRange = densityRange
             self.shape = shape
             self.dyes = dyes
             self.reflection = reflection
         }
 
-        private enum CodingKeys: String, CodingKey { case gamma, minimumDensity, densityRange, shape, dyes, reflection }
+        private enum CodingKeys: String, CodingKey { case gamma, densityRange, shape, dyes, reflection }
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             gamma = try c.decode(SIMD3<Double>.self, forKey: .gamma)
-            minimumDensity = try c.decode(Double.self, forKey: .minimumDensity)
             densityRange = try c.decode(Double.self, forKey: .densityRange)
             shape = try c.decode(Double.self, forKey: .shape)
             dyes = try c.decodeMatrix(forKey: .dyes)
@@ -175,7 +171,6 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public func encode(to encoder: any Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(gamma, forKey: .gamma)
-            try c.encode(minimumDensity, forKey: .minimumDensity)
             try c.encode(densityRange, forKey: .densityRange)
             try c.encode(shape, forKey: .shape)
             try c.encodeMatrix(dyes, forKey: .dyes)

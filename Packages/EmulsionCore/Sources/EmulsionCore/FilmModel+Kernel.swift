@@ -35,7 +35,7 @@ extension FilmModel {
             + (paper?.kernelArguments(lights: total, saturation: saturation, retention: highlightChromaRetention)
                 ?? [
                     CIVector(printGamma, w: printRange),
-                    CIVector(x: printDmin, y: printShape, z: saturation, w: highlightChromaRetention),
+                    CIVector(x: 0, y: printShape, z: saturation, w: highlightChromaRetention),
                     CIVector(total, w: 0),
                 ] + CIVector.rows(of: printDyes))
     }
