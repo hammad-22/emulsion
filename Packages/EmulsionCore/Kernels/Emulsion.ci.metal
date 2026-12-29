@@ -2,6 +2,14 @@
 #include "SeededHash.h"
 using namespace metal;
 
+// ReflectionPrint.ci.metal compiles the printing kernels again from this file with REFLECTION_PRINT defined, so a photo
+// paper never changes the film kernels' compiled math (docs/ENGINE.md, "Reflection print").
+#ifdef REFLECTION_PRINT
+#define PRINT_KERNEL(name) name##Paper
+#else
+#define PRINT_KERNEL(name) name
+#endif
+
 // Core Image working space: extended-range linear sRGB (D65). Looks are rendered in
 // linear Display P3 primaries and handed back in the working space.
 
@@ -81,6 +89,9 @@ float3 fitP3(float3 rgb) {
 // misc = (paper dmin, Richards shape, saturation, highlight chroma retention).
 // lights = printer lights (log10): calibrated + user + rating (FilmModel.ratingPrinterLights).
 // d0..d2: print dye cross-absorption rows.
+// The reflection-print kernels (FilmModel.paper) read the print's values differently: prt.xyz = gamma/range per dye;
+// (prt.w, misc.x, misc.y) = 1/shape of the cyan, magenta and yellow curves; d0..d2 = single-pass density per full range
+// of each dye, with the paper base's reflectance R, G, B in w; lights.w = the surface's reflectance.
 // Each extern "C" kernel packs these, once, into a FilmArgs (rows as float3) for the functions below.
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
@@ -99,6 +110,10 @@ struct FilmArgs {
     float3 qt0,qt1,qt2,qs0,qs1,qs2;
     float4 prt,misc;
     float3 lights,d0,d1,d2;
+#ifdef REFLECTION_PRINT
+    float3 paperBase,paperInverseShape;
+    float paperSurface;
+#endif
 };
 FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, float4 sh, float4 shR,
                   float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2, float4 prt, float4 misc,
@@ -109,6 +124,9 @@ FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, floa
     f.qt0=qt0.xyz; f.qt1=qt1.xyz; f.qt2=qt2.xyz; f.qs0=qs0.xyz; f.qs1=qs1.xyz; f.qs2=qs2.xyz;
     f.prt=prt; f.misc=misc;
     f.lights=lights.xyz; f.d0=d0.xyz; f.d1=d1.xyz; f.d2=d2.xyz;
+#ifdef REFLECTION_PRINT
+    f.paperBase=float3(d0.w,d1.w,d2.w); f.paperInverseShape=float3(prt.w,misc.x,misc.y); f.paperSurface=lights.w;
+#endif
     return f;
 }
 float logistic(float x) { return 1.0/(1.0+exp(-x)); }
@@ -151,6 +169,44 @@ float3 negativeDensity(float3 logE, FilmArgs f) {
     float3 spt=softplus((logE-f.toe.xyz)*f.toeR.xyz), sps=softplus((logE-f.sh.xyz)*f.shR.xyz);
     return float3(dot(f.qt0,spt),dot(f.qt1,spt),dot(f.qt2,spt))-float3(dot(f.qs0,sps),dot(f.qs1,sps),dot(f.qs2,sps));
 }
+
+#ifdef REFLECTION_PRINT
+// ---- Reflection print (see PaperOptics.swift; the constants and the table must match) ----
+constant float paperPathExponent=2.12765521;
+constant float paperDirectTransmission=0.386197717;
+constant int paperTableSteps=64;
+constant float paperInternalReflectance[65]={
+    0, 2.17638395e-05, 0.000128352386, 0.000371081975, 0.000795592349, 0.0014441635, 0.00235641149, 0.00356958754,
+    0.00511872091, 0.00703668661, 0.00935423245, 0.0120999822, 0.015300424, 0.0189798889, 0.0231605229, 0.0278622554,
+    0.033102763, 0.0388974327, 0.0452593224, 0.052199121, 0.0597251073, 0.067843109, 0.0765564607, 0.0858659626,
+    0.0957698391, 0.106263697, 0.117340486, 0.128990456, 0.141201122, 0.153957221, 0.167240679, 0.181030571,
+    0.195303093, 0.210031524, 0.225186201, 0.24073449, 0.256640763, 0.272866382, 0.289369679, 0.306105951,
+    0.323027454, 0.340083411, 0.35722002, 0.374380479, 0.39150502, 0.408530955, 0.425392742, 0.442022064,
+    0.458347932, 0.474296816, 0.489792804, 0.504757793, 0.519111732, 0.532772907, 0.545658295, 0.557683988,
+    0.568765715, 0.578819478, 0.587762334, 0.595513374, 0.601994946, 0.607134246, 0.610865416, 0.613132488,
+    0.613893965
+};
+// 1 − e^(−x) for x ≥ 0, by its series where the subtraction would lose float precision.
+float oneMinusExp(float x) { return x<0.02 ? x*(1.0-x*(0.5-x/6.0)) : 1.0-exp(-x); }
+// Single-pass dye density → reflectance (PaperOptics.reflectance).
+float paperReflectance(float density, float base, float surface) {
+    float depth=M_LN10_F*max(density,0.0);
+    float position=(1.0-sqrt(oneMinusExp(depth)))*float(paperTableSteps);
+    int i=min(int(position),paperTableSteps-1);
+    float internal=mix(paperInternalReflectance[i],paperInternalReflectance[i+1],position-float(i));
+    return surface+paperDirectTransmission*base*exp(-paperPathExponent*depth)/(1.0-base*internal);
+}
+// Printing density → displayed reflection print (display-linear P3; FilmModel.Paper.printed).
+float3 printedLight(float3 dNeg, FilmArgs f) {
+    float3 kp=4.0*f.prt.xyz*(f.lights-dNeg);
+    float3 dye=pow(float3(logistic(kp.x),logistic(kp.y),logistic(kp.z)),f.paperInverseShape);
+    // paperReflectance at no dye: the table's last entry.
+    float3 white=f.paperSurface+paperDirectTransmission*f.paperBase/(1.0-f.paperBase*paperInternalReflectance[paperTableSteps]);
+    return float3(paperReflectance(dot(f.d0,dye),f.paperBase.x,f.paperSurface),
+                  paperReflectance(dot(f.d1,dye),f.paperBase.y,f.paperSurface),
+                  paperReflectance(dot(f.d2,dye),f.paperBase.z,f.paperSurface))/white;
+}
+#else
 // Printing density → displayed print (display-linear P3; FilmModel.printed).
 float3 printedLight(float3 dNeg, FilmArgs f) {
     float3 logP=f.lights-dNeg;
@@ -160,6 +216,7 @@ float3 printedLight(float3 dNeg, FilmArgs f) {
     float3 paper=float3(dot(f.d0,float3(f.misc.x)),dot(f.d1,float3(f.misc.x)),dot(f.d2,float3(f.misc.x)));
     return exp10(-(dPrint-paper));
 }
+#endif
 // Layer log exposure → displayed print (display-linear P3).
 float3 filmRender(float3 logE, FilmArgs f) { return printedLight(negativeDensity(logE,f),f); }
 
@@ -189,7 +246,7 @@ float3 filmPrint(float3 q, float3 logE, FilmArgs f) { return retained(filmRender
 
 // Scene light (working space, premultiplied) and the halation glow → displayed print (working space), soft-mapped
 // into P3.
-extern "C" float4 filmSystem(coreimage::sample_t sample, coreimage::sample_t glow,
+extern "C" float4 PRINT_KERNEL(filmSystem)(coreimage::sample_t sample, coreimage::sample_t glow,
                              float4 m0, float4 m1, float4 m2,
                              float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                              float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
@@ -203,7 +260,7 @@ extern "C" float4 filmSystem(coreimage::sample_t sample, coreimage::sample_t glo
 }
 // filmSystem with halation off: no glow sampler, k or i0..i2, so a look-only render doesn't pay for them.
 // Matches filmSystem at k = 0 up to float rounding (HalationTests.halationZeroIsTheCleanRender).
-extern "C" float4 filmSystemPlain(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+extern "C" float4 PRINT_KERNEL(filmSystemPlain)(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                   float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                   float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2) {
     float a=sample.a;
@@ -221,6 +278,7 @@ extern "C" float4 filmSystemPlain(coreimage::sample_t sample, float4 m0, float4 
 constant float maximumLogExposure=6.0;
 constant int densitySearchSteps=24;
 
+#ifndef REFLECTION_PRINT
 // Scene light (working space, premultiplied) and the halation glow → the negative's printing density as Cineon
 // signal per channel, opaque. Arguments as filmSystem, plus encoding. Light too bright for the top code is
 // brought down, all layers alike, until it fits (FilmModel.exposure(_:within:)); export only (a bisection per pixel).
@@ -243,12 +301,13 @@ extern "C" float4 negativeToCineon(coreimage::sample_t sample, coreimage::sample
     }
     return float4(clamp(encoding.x+density*encoding.y,0.0,1.0),1.0);
 }
+#endif
 
 // Cineon signal of a negative → its displayed print (working space), soft-mapped into P3, opaque. The film arguments,
 // then i0..i2 = rows of the inverse sensitivity, p0..p2 = rows of the inverse printing-density matrix, and encoding.
 // Chroma retention needs the light the layers saw: bisection finds each layer's exposure from its dye amount. Export
 // only (the bisection is per pixel).
-extern "C" float4 cineonToPrint(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+extern "C" float4 PRINT_KERNEL(cineonToPrint)(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                 float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                 float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                 float4 i0, float4 i1, float4 i2, float4 p0, float4 p1, float4 p2,
@@ -303,7 +362,7 @@ float3 expandEnds3(float3 v, float4 ends) { return float3(expandEnds(v.x,ends),e
 // Display-referred photo (display-linear, working space, premultiplied) → scene estimate (linear,
 // working space, premultiplied). Per channel, bisection finds the neutral exposure v whose print
 // equals the soft-ended display value; the layers are then given exactly v (s = sensitivity⁻¹·v).
-extern "C" float4 displayToScene(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
+extern "C" float4 PRINT_KERNEL(displayToScene)(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                  float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                  float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                  float4 ends, float4 i0, float4 i1, float4 i2) {
@@ -352,7 +411,7 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
 // applied to the original display value, so zero edits reproduce the photo up to fitP3 (chroma above 85% of the P3
 // boundary is compressed) and a leak gets the film's response; edit arguments as filmSystem, plus ends and the
 // calibrated printer lights (baseLights). Halation enters the edited print only.
-extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t glow,
+extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t glow,
                                      float4 m0, float4 m1, float4 m2,
                                      float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                      float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
@@ -365,7 +424,7 @@ extern "C" float4 filmSystemRelative(coreimage::sample_t sample, coreimage::samp
     return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 // filmSystemRelative with halation off (as filmSystemPlain).
-extern "C" float4 filmSystemRelativePlain(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
+extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
                                           float4 ends, float4 baseLights) {
@@ -396,7 +455,7 @@ float3 photoShare(LayerExposure x, LayerExposure x0) {
 // filmSystemRelative for a photo with a light leak: where the leak's light takes over from the photo's, the print turns
 // from the photo's relative print to the film's own print of the light, as on scene light (photoShare). `unleaked` is the
 // light as exposed before the leak. Halation off is k = 0. A kernel of its own, so renders without a leak are unchanged.
-extern "C" float4 filmSystemRelativeLeaked(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t unleaked,
+extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t unleaked,
                                            coreimage::sample_t glow, float4 m0, float4 m1, float4 m2,
                                            float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
                                            float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
@@ -411,6 +470,7 @@ extern "C" float4 filmSystemRelativeLeaked(coreimage::sample_t sample, coreimage
     return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
 }
 
+#ifndef REFLECTION_PRINT
 // ---- Input transforms: camera log / display encodings → working-space light ----
 // Code values arrive untouched (the source image is created without color matching). Each curve
 // below takes its formula's own input: 10-bit legal code / 1023 for S-Log3, LogC3 and V-Log, the
@@ -973,3 +1033,4 @@ extern "C" float4 localTone(coreimage::sample_t s, coreimage::sample_t base,
     float ratio=pow(max(L,0.0)/max(Lp,.02),3.0);
     return float4(rgb*ratio*s.a,s.a);
 }
+#endif // REFLECTION_PRINT

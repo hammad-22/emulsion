@@ -8,8 +8,10 @@ extension simd_double3x3 {
 }
 
 extension CIVector {
-    /// The matrix rows as kernel arguments (`w` unused).
-    static func rows(of m: simd_double3x3) -> [CIVector] { m.rows.map { CIVector(x: $0.x, y: $0.y, z: $0.z, w: 0) } }
+    /// The matrix rows as kernel arguments, each with one extra value in its `w`.
+    static func rows(of m: simd_double3x3, w: SIMD3<Double> = .zero) -> [CIVector] {
+        zip(m.rows, [w.x, w.y, w.z]).map { CIVector($0, w: $1) }
+    }
 
     convenience init(_ v: SIMD3<Double>, w: Double) { self.init(x: v.x, y: v.y, z: v.z, w: w) }
 

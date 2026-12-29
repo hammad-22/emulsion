@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import EmulsionCore
 @testable import EmulsionFit
 
 /// Expected values recomputed independently (SciPy adaptive quadrature and exponential integral) unless a source is named.
@@ -79,6 +80,25 @@ struct PaperReflectionTests {
                 / (1 - Self.base * internalReflectance)
             let exact = reflection.density(singlePassDensity: -log10(transmittance), baseReflectance: Self.base)
             #expect(abs(-log10(reflectance) - exact) < 0.0002)
+        }
+    }
+
+    @Test func engineCarriesTheseConstants() {
+        let reflection = PaperReflection()
+        #expect(abs(PaperOptics.pathExponent - reflection.directPath) < 1e-8)
+        #expect(abs(PaperOptics.directTransmission - reflection.directTransmission) < 1e-9)
+        let table = reflection.internalReflectanceTable()
+        #expect(PaperOptics.internalReflectanceTable.count == table.count)
+        for (engine, exact) in zip(PaperOptics.internalReflectanceTable, table) { #expect(abs(engine - exact) < 1e-9) }
+    }
+
+    @Test(arguments: [0.001, 0.0022])
+    func engineReflectanceFollowsTheExactEquation(_ surface: Double) {
+        let exact = PaperReflection(surfaceReflectance: surface)
+        for singlePass in stride(from: 0, through: 2.3, by: 0.01) {
+            let engine = PaperOptics.reflectance(
+                singlePassDensity: singlePass, baseReflectance: Self.base, surfaceReflectance: surface)
+            #expect(abs(-log10(engine) - exact.density(singlePassDensity: singlePass, baseReflectance: Self.base)) < 0.0002)
         }
     }
 

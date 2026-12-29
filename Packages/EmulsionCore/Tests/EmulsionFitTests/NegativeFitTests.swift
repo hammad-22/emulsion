@@ -64,6 +64,21 @@ struct NegativeFitTests {
         }
     }
 
+    /// The rebalance sets the print film's gamma, which a paper ignores.
+    @Test func aBasePrintingOnPaperIsRejected() throws {
+        var base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let report = Self.syntheticReport(base: base.negative) { $1 }
+        base.print.reflection = FilmStock.Reflection(
+            gamma: .one, dyeRange: .one, shape: .one, dyeDensity: matrix_identity_double3x3, baseReflectance: .one,
+            surfaceReflectance: 0)
+        #expect {
+            try FittedStock.make(base: base, report: report, fitDate: nil)
+        } throws: { error in
+            guard case .fittedStockRejected(let reason) = error as? NegativeFitError else { return false }
+            return reason.contains("photo paper")
+        }
+    }
+
     /// The bundled default's provenance sentence describes one datasheet; another stock's fit can't become it.
     @Test func bundledDefaultIsMadeFromItsSourceStockOnly() throws {
         let base = try FilmStock.bundled(named: FitTool.defaultBaseStock)

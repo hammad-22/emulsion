@@ -9,6 +9,9 @@ import simd
 ///               ─▶ print H&D curves → print dye density (approximate dye crosstalk)
 ///               ─▶ viewing: light = 10^−(density − paper white)
 ///
+/// A stock with a `reflection` block prints on photo paper instead of print film (`Paper`): the last two steps become
+/// its dye curves and the light it reflects.
+///
 /// All math is in linear Display P3 scene light and log10 exposure / optical density. The
 /// Metal kernel `filmSystem` implements the same equations; this Swift mirror is used to
 /// calibrate the printer lights and to verify the kernel numerically.
@@ -48,6 +51,8 @@ public struct FilmModel: Sendable, Equatable {
     /// Stand-in for the print dyes' unwanted absorptions: a mix of integral densities, rows sum to 1. Approximated:
     /// hand-tuned, not measured from a print stock (docs/FILM-THEORY.md, section 7).
     public let printDyes: simd_double3x3
+    /// The photo paper printed on instead of the print film above, if the stock has one.
+    let paper: Paper?
 
     /// Highlight chroma retention (the one non-physical step). Per-layer shoulders flatten bright saturated light (neon,
     /// stage lights) far faster than its brightness warrants, so from `retentionOnsetStops` the result blends toward a
@@ -86,6 +91,7 @@ public struct FilmModel: Sendable, Equatable {
         printRange = stock.print.densityRange
         printShape = stock.print.shape
         printDyes = stock.print.dyes
+        paper = stock.print.reflection.map(Paper.init)
         highlightChromaRetention = stock.rendering.highlightChromaRetention
         middleGrayOut = stock.rendering.middleGrayOut
         colorBalanceKelvin = stock.colorBalanceKelvin
@@ -228,9 +234,10 @@ public struct FilmModel: Sendable, Equatable {
     func printed(density dNeg: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
         // More negative density → less light reaches the print.
         let logP = printerLights + lights - dNeg
+        if let paper { return paper.printed(logExposure: logP) }
         let dPrint = printDyes * printDensity(logP)
-        let paper = printDyes * SIMD3(repeating: printDmin)
-        return SIMD3((0..<3).map { pow(10, -(dPrint[$0] - paper[$0])) })
+        let white = printDyes * SIMD3(repeating: printDmin)
+        return SIMD3((0..<3).map { pow(10, -(dPrint[$0] - white[$0])) })
     }
 
     /// The printer lights (log10, added to the calibrated ones) that print a negative rated `stops` from box speed
@@ -296,10 +303,7 @@ extension FilmModel {
         try require(negative.shoulderWidth.min() > 0, "negative shoulder width must be above 0.")
         try require(
             all(negative.shoulderExposure .> negative.toeExposure), "each negative shoulder exposure must be above its toe exposure.")
-        let printingDensity = negative.printingDensity
-        try require(
-            (0..<3).allSatisfy { printingDensity[$0, $0] > 0 }, "the printing-density matrix must have a positive diagonal.")
-        try require(printingDensity.determinant != 0, "the printing-density matrix must be invertible (non-zero determinant).")
+        try requireDensityConversion(negative.printingDensity, "printing-density")
         try require(
             negative.printingDensityGamma.min() > 0,
             "each channel's printing density must rise with neutral exposure (printingDensity · gamma is "
@@ -322,6 +326,21 @@ extension FilmModel {
         if let share = stock.rendering.halationGreenShare {
             try require((0...1).contains(share), "the halation green share must be between 0 and 1.")
         }
+        if let paper = print.reflection { try validate(paper) }
+    }
+
+    private static func validate(_ paper: FilmStock.Reflection) throws(EmulsionError) {
+        let vectors = [paper.gamma, paper.dyeRange, paper.shape, paper.baseReflectance] + paper.dyeDensity.rows
+        try require(
+            vectors.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite } && paper.surfaceReflectance.isFinite,
+            "every paper parameter must be a finite number.")
+        try require(paper.gamma.min() > 0, "paper gamma must be above 0.")
+        try require(paper.dyeRange.min() > 0, "paper dye range must be above 0.")
+        try require(paper.shape.min() > 0, "paper shape must be above 0.")
+        try requireDensityConversion(paper.dyeDensity, "paper dye-density")
+        try require(
+            paper.baseReflectance.min() > 0 && paper.baseReflectance.max() <= 1, "paper base reflectance must be above 0, up to 1.")
+        try require((0..<1).contains(paper.surfaceReflectance), "paper surface reflectance must be from 0 to below 1.")
     }
 
     /// Each layer's dye amount must not fall as exposure rises, over every exposure the engine reaches. The curve's slope
@@ -342,6 +361,11 @@ extension FilmModel {
         }
     }
 
+    private static func requireDensityConversion(_ matrix: simd_double3x3, _ name: String) throws(EmulsionError) {
+        try require((0..<3).allSatisfy { matrix[$0, $0] > 0 }, "the \(name) matrix must have a positive diagonal.")
+        try require(matrix.determinant != 0, "the \(name) matrix must be invertible (non-zero determinant).")
+    }
+
     /// Rows summing to 1 is what keeps neutral light neutral through the matrix.
     private static func requireRowsSumToOne(_ m: simd_double3x3, _ name: String) throws(EmulsionError) {
         let sums = m.rows.map { $0.x + $0.y + $0.z }
@@ -356,6 +380,12 @@ extension FilmModel {
         try Self.require(
             timed,
             "the printer lights can't time mid-gray to \(middleGrayOut) (mid-gray prints at \(midGray), lights \(printerLights)).")
+        if paper != nil {
+            let white = neutralPrint(0.18 * pow(2, FilmLook.displayCeilingStops))
+            try Self.require(
+                white > FilmLook.displayShoulderKnee,
+                "the paper is too flat to print a finished photo's white (it prints at \(white)).")
+        }
     }
 
     private static func require(_ condition: Bool, _ reason: String) throws(EmulsionError) {

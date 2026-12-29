@@ -27,6 +27,9 @@ enum FittedStock {
     static func make(base: FilmStock, report: NegativeFitReport, fitDate: String?, name: String? = nil) throws(NegativeFitError)
         -> FilmStock
     {
+        guard base.print.reflection == nil else {
+            throw .fittedStockRejected("the base stock prints on photo paper, whose contrast the print-gamma rebalance can't set.")
+        }
         guard let fit = report.fit(.toeShoulder), fit.layers.count == 3 else {
             throw .fittedStockRejected("the report has no toe-and-shoulder fit.")
         }

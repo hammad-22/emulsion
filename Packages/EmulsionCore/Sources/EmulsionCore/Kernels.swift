@@ -5,9 +5,7 @@ import Foundation
 /// and Tools/build-kernels.sh).
 struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
-    let filmSystem, filmSystemRelative, filmSystemPlain, filmSystemRelativePlain, filmSystemRelativeLeaked: CIColorKernel
-    let negativeToCineon, cineonToPrint: CIColorKernel
-    let displayToScene, inputTransform, ycbcrInputTransform: CIColorKernel
+    let negativeToCineon, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
     let printGrain, printGrainLab, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
         localTone: CIColorKernel
@@ -15,16 +13,13 @@ struct Kernels {
     let mirroredEdges: CIWarpKernel
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
+    private let filmPrint, paperPrint: PrintKernels
+
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
-        filmSystem = try load("filmSystem")
-        filmSystemRelative = try load("filmSystemRelative")
-        filmSystemPlain = try load("filmSystemPlain")
-        filmSystemRelativePlain = try load("filmSystemRelativePlain")
-        filmSystemRelativeLeaked = try load("filmSystemRelativeLeaked")
+        filmPrint = try PrintKernels(suffix: "", load: load)
+        paperPrint = try PrintKernels(suffix: "Paper", load: load)
         negativeToCineon = try load("negativeToCineon")
-        cineonToPrint = try load("cineonToPrint")
-        displayToScene = try load("displayToScene")
         inputTransform = try load("inputTransform")
         ycbcrInputTransform = try load("ycbcrInputTransform")
         halationSource = try load("halationSource")
@@ -66,6 +61,9 @@ struct Kernels {
         }
         return try Data(contentsOf: url)
     }
+
+    /// The kernels that print on `model`'s print film or photo paper.
+    func printing(on model: FilmModel) -> PrintKernels { model.paper == nil ? filmPrint : paperPrint }
 
     func run(_ kernel: CIColorKernel, _ extent: CGRect, _ arguments: [Any]) throws -> CIImage {
         guard let image = kernel.apply(extent: extent, arguments: arguments) else { throw EmulsionError.renderFailed }
