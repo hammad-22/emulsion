@@ -95,7 +95,8 @@ extension FilmModel {
         layerReturn k: SIMD3<Double> = .zero, unleaked: SIMD3<Double>? = nil
     ) -> SIMD3<Double> {
         let base = comparable(render(estimate))
-        let print = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k)
+        // All lights as `rating`: retention's neutral stays gray (kernel `grayRetention`).
+        let print = render(edited, saturation: saturation, glow: glow, layerReturn: k, rating: lights)
         let compared = comparable(print)
         let photo = display(fromSceneEstimate: estimate)
         let relative = SIMD3((0..<3).map { c in Self.relative(print: compared[c], base: base[c], photo: photo[c]) })
