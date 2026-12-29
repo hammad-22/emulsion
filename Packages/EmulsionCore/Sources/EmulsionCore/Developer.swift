@@ -89,15 +89,23 @@ public struct Developer {
     /// The RAW type of `data`, or nil when it isn't RAW. Read from memory, ImageIO types many
     /// DNGs as plain TIFF (23 of 25 ProRAW files tested, MOV-79) and CIRAWFilter then decodes
     /// them as TIFF too (BaselineExposure ignored, values capped at 1.0), so a file that isn't
-    /// RAW on its own is asked again with a DNG hint. A plain TIFF keeps its type under the hint.
+    /// RAW on its own is asked again with a DNG hint. The hint also turns ordinary TIFFs into RAW,
+    /// so without a DNG version the decoder has the last word: it reports a TIFF as empty
+    /// (measured, macOS 27.2). A DNG it can't decode stays RAW, so it fails instead of opening as its preview.
     private static func rawTypeIdentifier(of data: Data) -> String? {
-        func type(hint: CFDictionary?) -> String? {
-            guard let source = CGImageSourceCreateWithData(data as CFData, hint),
-                let type = CGImageSourceGetType(source) as String?, UTType(type)?.conforms(to: .rawImage) == true
+        func rawType(of source: CGImageSource?) -> String? {
+            guard let type = source.flatMap(CGImageSourceGetType) as String?, UTType(type)?.conforms(to: .rawImage) == true
             else { return nil }
             return type
         }
-        return type(hint: nil) ?? type(hint: [kCGImageSourceTypeIdentifierHint: dngTypeIdentifier] as CFDictionary)
+        if let type = rawType(of: CGImageSourceCreateWithData(data as CFData, nil)) { return type }
+        let hint = [kCGImageSourceTypeIdentifierHint: dngTypeIdentifier] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, hint), let type = rawType(of: source) else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let dng = properties?[kCGImagePropertyDNGDictionary] as? [CFString: Any]
+        if dng?[kCGImagePropertyDNGVersion] != nil { return type }
+        guard let decoder = CIRAWFilter(imageData: data, identifierHint: type), decoder.nativeSize != .zero else { return nil }
+        return type
     }
 
     /// `maxDimension` develops a smaller image for fast previews. RAW files whose DNG profile

@@ -88,6 +88,8 @@ public final class CameraModel {
     private var interruption: CameraInterruption?
     /// `start` still waits for the renderer once the source runs, so the session can fail in between.
     @ObservationIgnored private var hasFailedWhileStarting = false
+    /// Counts starts and stops: a start still in flight after either is outdated.
+    @ObservationIgnored private var latestAttempt = 0
     private let source: any CameraSource
     private let store: PhotoStore
     private let viewfinderRenderer: any CameraViewfinderRendering
@@ -152,6 +154,8 @@ public final class CameraModel {
         guard lifecycle != .starting, lifecycle != .running else { return }
         lifecycle = .starting
         hasFailedWhileStarting = false
+        latestAttempt += 1
+        let attempt = latestAttempt
         let renderer = viewfinderRenderer
         // A renderer that can't be prepared fails on the first frame instead; the camera still starts.
         async let prepared: Void? = try? renderer.prepareViewfinder()
@@ -162,13 +166,13 @@ public final class CameraModel {
             result = .failure(error)
         }
         _ = await prepared
+        guard attempt == latestAttempt else {
+            let newerStartOwnsSource = lifecycle == .starting || lifecycle == .running
+            if !newerStartOwnsSource { await source.stop() }
+            return
+        }
         do {
-            let started = try result.get()
-            guard lifecycle == .starting else {
-                await source.stop()
-                return
-            }
-            capabilities = started
+            capabilities = try result.get()
             lifecycle = .running
             if hasFailedWhileStarting { handle(.failed) }
         } catch {
@@ -180,6 +184,7 @@ public final class CameraModel {
     public func stop() async {
         guard lifecycle == .starting || lifecycle == .running || lifecycle == .unavailable else { return }
         lifecycle = .idle
+        latestAttempt += 1
         recipeFrames?.finish()
         recipeFrames = nil
         interruption = nil

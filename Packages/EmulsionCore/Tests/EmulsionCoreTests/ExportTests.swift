@@ -26,12 +26,14 @@ import UniformTypeIdentifiers
         let bitDepth: Int
         /// Measured worst, 8-bit steps, quality 0.95: JPEG 0.88, HEIC 0.18.
         let tolerance: Double
+        /// nil: no tag.
+        let exifColorSpace: Int?
         var testDescription: String { format.rawValue }
     }
 
     static let formats = [
-        Expected(format: .jpeg, type: .jpeg, bitDepth: 8, tolerance: 1.5),
-        Expected(format: .heic, type: .heic, bitDepth: 10, tolerance: 0.5),
+        Expected(format: .jpeg, type: .jpeg, bitDepth: 8, tolerance: 1.5, exifColorSpace: 65535),
+        Expected(format: .heic, type: .heic, bitDepth: 10, tolerance: 0.5, exifColorSpace: nil),
     ]
 
     @Test(arguments: formats) func exportsAreDisplayP3AndKeepTheirValues(_ expected: Expected) throws {
@@ -130,6 +132,17 @@ import UniformTypeIdentifiers
 
         #expect(exif?[kCGImagePropertyExifDateTimeOriginal] == nil)
         #expect(properties[kCGImagePropertyGPSDictionary] == nil)
+    }
+
+    /// Exif's `ColorSpace` 1 means sRGB: a reader that trusts it over the ICC profile would desaturate the P3 values.
+    @Test(arguments: formats) func exportsNeverClaimToBeSRGB(_ expected: Expected) throws {
+        let plain = try Self.properties(of: EmulsionTestCase.sharedRenderer.export(Self.image, format: expected.format))
+        let withMetadata = try Self.exportedProperties(expected.format, includingLocation: true, comment: "lab-note")
+
+        for properties in [plain, withMetadata] {
+            let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            #expect(exif?[kCGImagePropertyExifColorSpace] as? Int == expected.exifColorSpace)
+        }
     }
 
     /// ImageIO's RAW reader leaves out the offset the file has, so an app elsewhere would misplace the photo in time.
