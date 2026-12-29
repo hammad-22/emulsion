@@ -129,10 +129,10 @@ public final class Renderer: @unchecked Sendable {
         _ negative: Negative, exposure: Exposure? = nil, glow: CIImage?, _ a: Adjustments, model: FilmModel? = nil,
         tuning: HalationTuning = .approved
     ) throws -> CIImage {
-        let film = model ?? a.model
+        var model = model ?? a.model
         let (scene, unleaked) =
-            try exposure ?? self.exposure(of: negative, measured: measuredHighlights(of: negative, a), a, model: film)
-        let model = try settingFlare(of: film, for: scene, contract: negative.contract, a)
+            try exposure ?? self.exposure(of: negative, measured: measuredHighlights(of: negative, a), a, model: model)
+        model = try settingFlare(of: model, for: scene, contract: negative.contract, a)
         let extent = scene.extent
         func halation(_ amount: Double) -> [CIVector] {
             Halation.kernelArguments(
@@ -142,7 +142,7 @@ public final class Renderer: @unchecked Sendable {
         if model.isMonochrome {
             return try kernels.monochromePrint(scene, on: model, a, halation: glow.map { ($0, halation(a.halation)[0].x) })
         }
-        let arguments = a.filmArguments(on: model)
+        let film = a.filmArguments(on: model)
         let print = try kernels.printing(on: model)
         // A finished picture is printed relative to itself: zero edits reproduce it up to the
         // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
@@ -152,17 +152,17 @@ public final class Renderer: @unchecked Sendable {
         if relative, a.lightLeak > 0 {
             return try kernels.run(
                 print.filmSystemRelativeLeaked, extent,
-                [scene, negative.image, unleaked, glow ?? CIImage(color: .clear)] + arguments + ends
+                [scene, negative.image, unleaked, glow ?? CIImage(color: .clear)] + film + ends
                     + halation(glow == nil ? 0 : a.halation))
         }
         guard let glow else {
             return try kernels.run(
                 relative ? print.filmSystemRelativePlain : print.filmSystemPlain, extent,
-                (relative ? [scene, negative.image] : [scene]) + arguments + ends)
+                (relative ? [scene, negative.image] : [scene]) + film + ends)
         }
         return try kernels.run(
             relative ? print.filmSystemRelative : print.filmSystem, extent,
-            (relative ? [scene, negative.image, glow] : [scene, glow]) + arguments + ends
+            (relative ? [scene, negative.image, glow] : [scene, glow]) + film + ends
                 + halation(a.halation))
     }
 

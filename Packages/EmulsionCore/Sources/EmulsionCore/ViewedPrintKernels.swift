@@ -2,32 +2,31 @@ import CoreImage
 import Foundation
 import Synchronization
 
-/// The printing kernels with the viewing stage (docs/ENGINE.md, "Viewing"), loaded on first use: no bundled stock needs
-/// them, and they would add about 5 ms to every renderer's start (measured on a Mac).
+/// The printing kernels with the viewing stage (docs/ENGINE.md, "Viewing"), in a metallib of their own that is read on
+/// first use: no bundled stock needs them, and they would slow every renderer's start by about 7 ms (measured on a Mac).
 final class ViewedPrintKernels: Sendable {
-    private let library: Data
-    private let color = Mutex<[FilmModel.Medium: PrintKernels]>([:])
-    private let monochrome = Mutex<(halated: CIColorKernel, plain: CIColorKernel)?>(nil)
+    private struct Loaded {
+        var library: Data?
+        var kernels: [String: CIColorKernel] = [:]
+    }
+    private let loaded = Mutex(Loaded())
 
-    init(library: Data) { self.library = library }
-
-    func printing(on medium: FilmModel.Medium) throws -> PrintKernels {
-        try color.withLock { loaded in
-            if let kernels = loaded[medium] { return kernels }
-            let kernels = try PrintKernels(medium, viewed: true, load: load)
-            loaded[medium] = kernels
-            return kernels
-        }
+    func printing(on medium: FilmModel.Medium, viewing unviewed: PrintKernels) throws -> PrintKernels {
+        try PrintKernels(medium, viewing: unviewed, load: load)
     }
 
     func monochromePrint() throws -> (halated: CIColorKernel, plain: CIColorKernel) {
-        try monochrome.withLock { loaded in
-            if let loaded { return loaded }
-            let kernels = (halated: try load("monochromeSystemViewed"), plain: try load("monochromeSystemPlainViewed"))
-            loaded = kernels
-            return kernels
-        }
+        (try load("monochromeSystemViewed"), try load("monochromeSystemPlainViewed"))
     }
 
-    private func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: library) }
+    private func load(_ name: String) throws -> CIColorKernel {
+        try loaded.withLock { loaded in
+            if let kernel = loaded.kernels[name] { return kernel }
+            let library = try loaded.library ?? Kernels.library(named: "EmulsionViewed")
+            let kernel = try CIColorKernel(functionName: name, fromMetalLibraryData: library)
+            loaded.library = library
+            loaded.kernels[name] = kernel
+            return kernel
+        }
+    }
 }

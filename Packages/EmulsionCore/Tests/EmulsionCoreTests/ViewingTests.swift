@@ -96,9 +96,7 @@ struct ViewingTests {
     /// 0.8 turns codes 14 to 23 back by up to 3.6e-5 (0.12 codes) at −3 EV, which can't be seen.
     @Test(arguments: [cinema, FilmStock.Viewing(flareAmbient: 0.01), FilmStock.Viewing(flareAmbient: 0.03, surroundGamma: 1.3)])
     func editedPhotosKeepTheirTonesInOrder(_ viewing: FilmStock.Viewing) throws {
-        let ramp = Fixtures.row(
-            (0..<256).map { SIMD3(repeating: Float(InputColorSpace.displayP3.decode(signal: Double($0) / 255))) },
-            space: SceneFixtures.linearP3)
+        let ramp = Fixtures.row(Fixtures.grayRamp(), space: DisplayFixtures.displayP3)
         let negative = try Self.renderer.developer.sceneFromDisplay(ramp)
         var previous: [Double]?
         for stops in [2.0, 1, 0, -1, -2, -3] {
@@ -136,11 +134,11 @@ struct ViewingTests {
 
     @Test func gpuMatchesSwiftInBlackAndWhite() throws {
         let model = try FilmModel(stock: ViewedMedium.blackAndWhite.stock(viewing: Self.cinema))
-        let grays = stride(from: -12.0, through: 8, by: 0.25).map { SIMD3(repeating: Float(0.18 * exp2($0))) }
+        let scenes = PrintStageChecks.scenes
         let shown = Fixtures.linear(
-            try Self.renderer.kernels.monochromePrint(Fixtures.row(grays, space: Fixtures.linearSRGB), on: model, .neutral))
-        for (gray, gpu) in zip(grays, shown) {
-            #expect(simd_abs(gpu - model.render(SIMD3<Double>(gray))).max() < 1e-5)
+            try Self.renderer.kernels.monochromePrint(Fixtures.row(scenes, space: SceneFixtures.linearP3), on: model, .neutral))
+        for (scene, gpu) in zip(scenes, shown) {
+            #expect(simd_abs(gpu - model.render(SIMD3<Double>(scene))).max() < 1e-5)
         }
     }
 
