@@ -13,6 +13,8 @@ public struct SelectionBadge: View {
             .symbolRenderingMode(.palette)
             .foregroundStyle(.white, .tint)
             .font(.title3)
+            // Larger, the badge covers the thumbnail it marks.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius)
             .padding(FilmLabLayout.compact)
             .accessibilityHidden(true)

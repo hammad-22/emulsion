@@ -1,9 +1,9 @@
-import EmulsionCore
 import EmulsionFixtures
 import Foundation
 import ImageIO
 import Testing
 
+@testable import EmulsionCore
 @testable import EmulsionKit
 
 /// The open photo's measured clipped light (MOV-148); the measurement runs on the actor by construction.
@@ -61,9 +61,9 @@ extension RenderServiceTests {
 
         // The glow the estimate adds (the render less the same render without it) moves to the export's, which develops
         // at full size and measures its own light. Measured (red excess over JPEG noise, codes summed): editor 850,
-        // export 1086, the light held from as shot 10920. The remaining gap is the preview's against the export's at
-        // this white balance (a service that measured at 3000 K first renders the same editor image); as shot they
-        // agree within 5% (1582, 1656).
+        // export 1086, the light held from as shot 10920. The remaining gap is the export's JPEG coding on this small
+        // sum: at this size the editor develops the export's pixels, and before coding the two agree within 0.1% (MOV-190;
+        // `PreviewExportGlowTests` compares a resized preview, uncoded).
         var plain = warm
         plain.highlightEnergyStops = 0
         let editorGlow = try await Self.glow(service.image(url, plain, maxDimension: 1024), refined.image)
@@ -72,6 +72,54 @@ extension RenderServiceTests {
         #expect(
             abs(editorGlow - exportGlow) < 0.1 * abs(provisionalGlow - exportGlow),
             "editor \(editorGlow), held \(provisionalGlow), export \(exportGlow)")
+    }
+
+    /// Renders that may reuse a halation glow (MOV-187) equal a fresh service's single render, both while the light held is
+    /// from the white balance before (MOV-190) and once it is measured again.
+    @Test func aWhiteBalanceChangeRebuildsTheGlow() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        var warm = Adjustments.clippedHighlightEstimate
+        warm.whiteBalance = CameraWhiteBalance(temperature: 3000, tint: 0)
+        /// The last render of an exposure drag at `warm`, with the light held from as shot, then with its own.
+        func renders(of service: RenderService, exposures: [Double]) async throws -> (held: CGImage, measured: CGImage) {
+            service.open(url)
+            for exposure in exposures {
+                var asShot = Adjustments.clippedHighlightEstimate
+                asShot.exposure = exposure
+                _ = try await service.image(url, asShot, maxDimension: 1024)
+                await service.clippedLightMeasurement(for: url)?.value
+            }
+            let gate = MeasurementGate(holding: .beforeDevelop)
+            await service.setClippedLightMeasurementGate { await gate.pass($0) }
+            func drag() async throws -> (image: CGImage, refinement: Task<Void, Never>?) {
+                var last: (image: CGImage, refinement: Task<Void, Never>?)?
+                for exposure in exposures {
+                    var step = warm
+                    step.exposure = exposure
+                    last = try await service.refinableImage(url, step, maxDimension: 1024)
+                }
+                return try #require(last)
+            }
+            let held = try await drag()
+            let refinement = try #require(held.refinement, "measured at another white balance")
+            try await gate.held()
+            await gate.release()
+            await refinement.value
+            let measured = try await drag()
+            #expect(measured.refinement == nil)
+            return (held.image, measured.image)
+        }
+
+        let service = library.renderService
+        let reusing = try await renders(of: service, exposures: [0, 0.25, 0.5, 0.75])
+        let preview = try await service.negative(
+            url, maxDimension: 1024, whiteBalance: warm.whiteBalance, clippedLight: nil, measured: false)
+        #expect(try #require(preview.glowCache).reuseCount > 0, "the drag reuses the glow")
+        let fresh = try await renders(of: TestLibrary().renderService, exposures: [0.75])
+        #expect(TestPixels.difference(reusing.held, fresh.held).max == 0)
+        #expect(TestPixels.difference(reusing.measured, fresh.measured).max == 0)
+        #expect(TestPixels.difference(reusing.held, reusing.measured).max > 0, "the light measured there changes the glow")
     }
 
     /// Red excess below this is JPEG coding, not glow (8-bit codes).

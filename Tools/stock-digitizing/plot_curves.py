@@ -71,19 +71,19 @@ def plot_tracings(tracing_a, tracing_b, stock, chart, filename, path):
 def plot_fit(stock, csv_path, path):
     with open(csv_path, newline="") as f:
         rows = list(csv.DictReader(f))
-    figure, top, bottom = two_panels(f"{stock}: characteristic curves vs fits", X_LABELS["characteristic"], "density", "fit - measured")
+    figure, top, bottom = two_panels(f"{stock}: characteristic curves vs fits", X_LABELS["characteristic"], "Status M density", "fit - measured")
     for layer in sorted({r["layer"] for r in rows}, key=["red", "green", "blue"].index):
         data = [r for r in rows if r["layer"] == layer]
         x = [float(r["log_exposure_lux_s"]) for r in data]
-        measured = [float(r["measured"]) for r in data]
-        shared = [float(r["fitted_shared_range"]) for r in data]
-        per_layer = [float(r["fitted_per_layer_range"]) for r in data]
+        measured = [float(r["status_m"]) for r in data]
+        toe_shoulder = [float(r["status_m_toe_shoulder"]) for r in data]
+        logistic = [float(r["status_m_logistic"]) for r in data]
         colour = COLOURS[layer]
         top.plot(x, measured, linestyle="none", marker="o", markersize=2.5, color=colour, label=f"{layer} measured")
-        top.plot(x, shared, color=colour, linewidth=1.2, label=f"{layer} fit, shared range")
-        top.plot(x, per_layer, color=colour, linewidth=1.2, linestyle="--", label=f"{layer} fit, per-layer range")
-        bottom.plot(x, [s - m for s, m in zip(shared, measured)], color=colour, linewidth=1)
-        bottom.plot(x, [p - m for p, m in zip(per_layer, measured)], color=colour, linewidth=1, linestyle="--")
+        top.plot(x, toe_shoulder, color=colour, linewidth=1.2, label=f"{layer} fit, toe and shoulder")
+        top.plot(x, logistic, color=colour, linewidth=1.2, linestyle="--", label=f"{layer} fit, logistic")
+        bottom.plot(x, [t - m for t, m in zip(toe_shoulder, measured)], color=colour, linewidth=1)
+        bottom.plot(x, [l - m for l, m in zip(logistic, measured)], color=colour, linewidth=1, linestyle="--")
     for level in (-FIT_GUIDE, FIT_GUIDE):
         bottom.axhline(level, color="#999999", linewidth=0.8, linestyle=":")
     top.legend(fontsize=7, frameon=False, ncol=3)

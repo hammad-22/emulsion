@@ -56,7 +56,6 @@ struct SpectralUpsampler: Sendable {
             let fit = solveWithContinuation(targetRGB: light, gamut: gamut)
             return UpsampledSpectrum(
                 reflectance: fit.reflectance,
-                coefficients: fit.coefficients,
                 luminanceScale: 1,
                 iterations: fit.iterations,
                 converged: fit.rgbError <= Self.convergenceRGBTolerance,
@@ -81,7 +80,6 @@ struct SpectralUpsampler: Sendable {
         let chosen = best!
         return UpsampledSpectrum(
             reflectance: chosen.fit.reflectance,
-            coefficients: chosen.fit.coefficients,
             luminanceScale: peak * chosen.headroom,
             iterations: chosen.fit.iterations,
             converged: chosen.relativeRGBError <= Self.convergenceRGBTolerance,

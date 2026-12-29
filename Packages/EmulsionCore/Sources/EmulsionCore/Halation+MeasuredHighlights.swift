@@ -16,6 +16,14 @@ extension Halation {
     /// `maxSourceExposure` (the sensitivity rows and the Color control's saturation raise a channel at most 2.6×,
     /// `MeasuredHalationTests.trueLightCapKeepsLayerExposureFinite`) and half float stays finite.
     static let maxTrueLight = 8192.0
+    /// Stops halation lifts the light of cells where the darkest frame saturated too, whose reading is only its ceiling
+    /// (MOV-204). A statistical fit to the glow just outside 125 lights over a 10-stop ceiling in views of CC0 HDR
+    /// panoramas: 0.32 stops rms off the true light's, against 0.54 without; it also helps at ceilings of 5 to 9 stops
+    /// (docs/ENGINE.md, "Measured clipped highlights"). Not checked on real captures.
+    static let saturatedLiftStops = 1.5
+    /// Lowest ceiling the lift applies at: the lowest it was fitted at, 5 stops, less half a stop for a frame whose
+    /// calibrated exposure falls short of its nominal one.
+    static let saturatedLiftCeilingStops = 4.5
 
     /// How strongly `light` counts as clipped, smoothstep(start, full, brightest channel): the weight inside
     /// `clippedLight`, for light the kernels weigh without scaling (`highlightMeasureWeights`).
@@ -42,6 +50,12 @@ extension Halation {
         let d = simd_max(added, .zero)
         let room = max(maxLight - scene.max(), 0)
         return scene + d * min(1, room / max(d.max(), 1e-30))
+    }
+
+    /// The light, relative to the clip level, that halation adds to a cell's measured light `q` for the share of it the
+    /// darkest frame saturated on (`HighlightEnergyMap.saturatedLiftImage(over:)`).
+    static func saturatedLift(_ q: SIMD3<Double>, lowerBoundShare: Double) -> SIMD3<Double> {
+        simd_min(q * lowerBoundShare * (exp2(saturatedLiftStops) - 1), SIMD3(repeating: maxTrueLight))
     }
 
     /// The estimated layer exposure capped per layer at the source the map's lower-bound ceiling gives (the layer

@@ -26,15 +26,19 @@ struct FitCommandTests {
     @Test func dyesParsesEveryOption() throws {
         let command = try FitCommand(arguments: [
             "dyes", "--stock", "s", "--out", "/tmp/o", "--standards", "/tmp/st", "--data", "/tmp/d", "--manifests", "/tmp/m",
+            "--prior-stock", "kodak-vision3-250d-5207", "--max-shift-nm", "12.5",
         ])
         #expect(
             command
                 == .dyes(
                     .init(
-                        stock: "s", out: URL(filePath: "/tmp/o", directoryHint: .isDirectory),
-                        manifests: URL(filePath: "/tmp/m", directoryHint: .isDirectory),
-                        data: URL(filePath: "/tmp/d", directoryHint: .isDirectory),
-                        standards: URL(filePath: "/tmp/st", directoryHint: .isDirectory))))
+                        shared: .init(
+                            stock: "s", out: URL(filePath: "/tmp/o", directoryHint: .isDirectory),
+                            manifests: URL(filePath: "/tmp/m", directoryHint: .isDirectory),
+                            data: URL(filePath: "/tmp/d", directoryHint: .isDirectory),
+                            standards: URL(filePath: "/tmp/st", directoryHint: .isDirectory)),
+                        priorStock: "kodak-vision3-250d-5207",
+                        maxWavelengthShiftNm: 12.5)))
     }
 
     static let badCommandLines: [([String], CommandLineError)] = [

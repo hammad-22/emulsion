@@ -207,7 +207,7 @@
                 for _ in 0..<Self.measuredRenders {
                     _ = try await session.measurements.measurePreview(
                         renderService, url: session.url, adjustments: session.edit.adjustments,
-                        maxDimension: Self.measuredDimension, render: session.render)
+                        maxDimension: Self.measuredDimension, variant: session.render)
                 }
                 logNote = nil
             } catch {

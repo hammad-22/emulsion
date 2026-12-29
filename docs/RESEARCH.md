@@ -18,10 +18,10 @@
 - **Barely verified on real material.** The test suite uses synthetic images. Real RAW files have been checked once, opt-in (25 DNGs, MOV-79); no real log clip has been run, and we have no iPhone performance numbers yet.
 - **Known input-correctness gaps (found in review, to fix first):**
   - RAW decoding clipped highlights near 1.0. Measured cause: Apple's gamut mapping, not `extendedDynamicRangeAmount`. Fixed in MOV-79, which also found that most iPhone ProRAW files read from memory never reached the RAW decoder.
-  - Video legal/full signal range isn't handled.
+  - Video legal/full signal range wasn't handled. Fixed in MOV-80.
   - Apple Log 2 (iPhone 17 Pro) is missing.
-  - JPEG/HEIC highlights posterize when re-printed.
-  - Integer grain seeds all produce the same grain.
+  - JPEG/HEIC highlights posterized when re-printed. Fixed in MOV-82.
+  - Integer grain seeds all produced the same grain. Fixed (see §3).
 
 **The seven findings that matter most:**
 1. **Kodak publishes the data needed for a far more realistic film model:** the color sensitivity of each film layer, the dyes each layer forms, and the contrast curves. Our current model approximates these; the next version should be built from them. This is the biggest quality upgrade available.
@@ -33,7 +33,7 @@
 7. **The market is more crowded than first assumed.** Dehancer already ships a native iOS 26 app (iPhone and iPad) with log profiles and video editing. The physically based spektrafilm simulator now ships free in darktable, vkdt and a Resolve plugin. "Physically modeled" alone is not a moat. Our differentiation has to be proven through quality, ease and workflow, with a teardown of competitors on device and with interviews. To win colorists we must speak their language: printer points, standard color spaces, LUT export.
 
 **Recommended next steps** (details in §5; revised after review):
-1. Fix input correctness first: RAW highlight headroom, video signal range, Apple Log 2, JPEG inversion, the grain seed bug.
+1. Fix input correctness first: RAW highlight headroom, video signal range, Apple Log 2, JPEG inversion, the grain seed bug. (All but Apple Log 2 are fixed, see §3.)
 2. Measure on an iPhone and bake the color path into a lookup table now.
 3. Run a competitor teardown on device and talk to users and colorists.
 4. Do a combined tone-reproduction refit (negative + print + flare) and add display outputs.
@@ -57,6 +57,8 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 
 ## 3. What the engine does today
 
+*Snapshot of 28 October 2026 (`b560b6a`). The bug list below was checked again on 25 December 2026; `docs/ENGINE.md` describes the current engine.*
+
 | Stage | Today | Plain-language effect |
 | --- | --- | --- |
 | Input | RAW (Apple's processing turned off), Apple Log, S-Log3, ARRI LogC3/LogC4, V-Log, DaVinci Intermediate, ACEScct, HLG, JPEG/HEIC | Every source becomes "the light the camera saw" |
@@ -66,7 +68,7 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 | Output | Display P3 stills: JPEG (8-bit) and HEIC (10-bit) | Wide-gamut iPhone output |
 
 **Measured** (synthetic images, Mac GPU):
-- The GPU result matches the reference math within 0.6 of one 8-bit step, but only for mildly saturated colors. The gamut-mapping step (`fitP3`) has no reference implementation yet.
+- The GPU result matches the reference math within 0.6 of one 8-bit step, for mildly saturated colors. The gamut-mapping step (`fitP3`) is checked on its own against a double-precision reference (`GamutFitTests`).
 - Gray stays near-neutral (OKLab chroma < 0.03) from −6 to +6 stops, and exactly neutral at mid-gray.
 - Every camera log decodes its published mid-gray code to 0.18 within 0.02%. Apple Log and LogC4 are checked by round-trip.
 - Render times (Apple M4 Max, 32-core GPU; warm medians, render plus readback, no encoding): about 4–7 ms at 1600×1200, 19–20 ms at 12 MP, 92–96 ms at 48 MP.
@@ -77,14 +79,14 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 - No video pipeline yet; output is limited to Display P3.
 
 **Bugs and risks found by the review:**
-- RAW highlight headroom was clipped by Apple's gamut mapping (fixed in MOV-79).
-- Video legal/full range isn't handled.
-- Apple Log 2 isn't supported.
-- JPEG/HEIC highlights posterize and saturated colors shift after the inversion.
-- Integer grain seeds give identical grain.
-- Preview/export grain differs by up to about ±27%.
-- Halation follows luminance rather than red-layer exposure.
-- Wide-gamut video is clipped per channel inside the film model.
+- **Fixed** (MOV-79, #41): RAW highlight headroom was clipped by Apple's gamut mapping.
+- **Fixed** (MOV-80, #10): video legal/full range wasn't handled. Inputs now declare it (`SignalRange`, `VideoSignal.swift`).
+- **Still true** (MOV-81): Apple Log 2 isn't supported (no case in `InputColorSpace`).
+- **Fixed** (MOV-82, #25): JPEG/HEIC highlights posterized and saturated colors shifted after the inversion. Photos are now printed relative to themselves: with no edits on the default stock, only colors near the P3 boundary lose a little chroma (`docs/ENGINE.md`, "Input contracts").
+- **Fixed** (in the first public snapshot, `cadf2d0`; extended to all seeds below 2^23 in #74): integer grain seeds gave identical grain (`SeededHash.h`; test `neighbouringSeedsGiveIndependentGrain`).
+- **Still true**: preview and export grain differ (up to about ±27% when this was written). The current grain measures a σ ratio of 0.80 for a 1600 px preview against a 4000 px export at the same size; the test allows 35% (`previewAndExportCarryMatchingGrain`).
+- **Fixed** (MOV-102, #74): halation followed luminance. Its source is now the layers' exposure, returned to the red layer with 3% as much to the green (kernel `halationSource`, `Halation.layerReturn`).
+- **Still true**: wide-gamut light that drives a layer's exposure negative is clipped per layer inside the film model (`exposeLayers`, or the `…Plain` kernels with halation off, in `Emulsion.ci.metal`).
 
 ---
 

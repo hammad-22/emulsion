@@ -1,10 +1,28 @@
 import EmulsionCore
+import Foundation
+import ImageIO
 import Testing
 
 @testable import EmulsionKit
 
 @MainActor
 struct EditSessionTests {
+    @Test func saveToPhotosPreservesDateAndMakesLocationOptIn() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.located(), fileExtension: "jpg")
+        let session = EditSession(photo: photo, store: library.store)
+        defer { session.close() }
+
+        let defaultProps = try TestPhoto.properties(of: try await session.exportData(format: .jpeg))
+        let defaultExif = try #require(defaultProps[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        #expect(defaultExif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:12:01 09:15:00")
+        #expect(defaultProps[kCGImagePropertyGPSDictionary] == nil)
+
+        let withLocationProps = try TestPhoto.properties(of: try await session.exportData(format: .jpeg, includeLocation: true))
+        let gps = try #require(withLocationProps[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+        #expect(abs(((gps[kCGImagePropertyGPSLatitude] as? Double) ?? 0) - 37.77) < 1e-3)
+    }
+
     @Test func closeWritesTheLastChangeAtOnce() async throws {
         let library = TestLibrary()
         let session = EditSession(photo: try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg"), store: library.store)
@@ -149,6 +167,24 @@ struct EditSessionTests {
         await session.editorAppeared()
 
         #expect(session.asShotWhiteBalance != nil)
+    }
+
+    /// An auto-saved capture develops while another photo is open: two full decodes at once is too much memory.
+    @Test func exportingAnyPhotoReleasesTheOpenPhotosDecoder() async throws {
+        let library = TestLibrary()
+        let open = try await library.store.add(TestRAW.tungstenTaggedAsDaylight, fileExtension: "dng")
+        let other = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let session = EditSession(photo: open, store: library.store)
+        defer { session.close() }
+        let service = library.renderService
+        _ = try await service.image(session.url, session.adjustments, maxDimension: 900)
+        #expect(await service.keptDecoderURL == session.url)
+
+        _ = try await service.export(library.store.url(for: other), other.adjustments, format: .jpeg)
+
+        #expect(await service.keptDecoderURL == nil)
+        _ = try await service.image(session.url, session.adjustments, maxDimension: 1200)
+        #expect(await service.keptDecoderURL == session.url, "made again for the next preview")
     }
 
     @Test func theOpenPhotoKeepsItsDecoderUntilTheSessionCloses() async throws {

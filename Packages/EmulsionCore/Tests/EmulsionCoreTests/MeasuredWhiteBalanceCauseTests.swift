@@ -33,13 +33,13 @@ struct MeasuredWhiteBalanceCauseTests {
         }
         let unclipped = HighlightMeasurementFileTests.dng(scene, .linearRGB, stops: Self.truthStops)
         let asShotMap = try #require(try Self.developer.measureHighlights(main: main, darkFrames: darkFrames)).map
-        let decoder = try #require(Self.developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
+        let decoder = try #require(try Self.developer.rawDecoder(main, maxDimension: HighlightMeasurer.measurementLongEdge))
         let sampleDecoder = try #require(
-            Self.developer.rawDecoder(
+            try Self.developer.rawDecoder(
                 main, maxDimension: WhiteBalanceSample.longEdge, exposureAnchorStops: decoder.exposureAnchorStops))
         let asShotSample = try sampleDecoder.whiteBalanceSample(nil)
         let truthDecoder = try #require(
-            Self.developer.rawDecoder(
+            try Self.developer.rawDecoder(
                 unclipped, maxDimension: HighlightMeasurer.measurementLongEdge, exposureAnchorStops: decoder.exposureAnchorStops))
         let width = scene.width
         let lampClip = Float(HighlightTruthScenes.clipLevel)

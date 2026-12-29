@@ -34,7 +34,7 @@ struct NegativeFitTests {
     func noisyCurvesLandWithinAFewStandardErrors(_ form: NegativeCurveForm) throws {
         let result = Self.synthetic(form, noise: 0.005).solve()
         #expect(result.termination.converged)
-        #expect(abs(result.rms - 0.005) < 0.001)
+        #expect(abs(result.residuals.rms - 0.005) < 0.001)
         for (index, name) in form.parameterNames.enumerated() {
             let error = try #require(result.standardErrors[index], "\(name)")
             #expect(abs(result.parameters[index] - Self.truth(form)[index]) <= 4 * error, "\(name)")
@@ -71,6 +71,15 @@ struct NegativeFitTests {
         #expect(throws: NegativeFitError.notTheDefaultSource("synthetic", expected: FittedStock.defaultSourceStock)) {
             try FittedStock.bundledDefault(from: other)
         }
+    }
+
+    /// `Tools/stock-digitizing/plot_curves.py` reads these columns by name.
+    @Test func plotTableNamesTheColumnsThePlotScriptReads() throws {
+        let base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let table = Self.syntheticReport(base: base.negative) { $1 }.plotTable()
+        let header = try #require(table.split(separator: "\n").first).split(separator: ",")
+        let read = ["log_exposure_lux_s", "layer", "status_m", "status_m_toe_shoulder", "status_m_logistic"]
+        #expect(Set(read).isSubset(of: header.map(String.init)))
     }
 
     /// A toe-and-shoulder report with `base`'s curves and printing density, each layer's parameters (in

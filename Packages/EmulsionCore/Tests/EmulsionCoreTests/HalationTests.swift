@@ -186,7 +186,7 @@ struct HalationTests {
     func filmKernelAddsTheGlowAsTheMirror(color: Double) throws {
         var colors: [SIMD3<Float>] = []
         var glows: [SIMD3<Float>] = []
-        var rng = SplitMix(state: 5)
+        var rng = SplitMix64(seed: 5)
         func next() -> Float { Float.random(in: 0..<1, using: &rng) }
         for _ in 0..<200 {
             let level = 0.18 * pow(2, 6 * next() - 4)
@@ -242,7 +242,7 @@ struct HalationTests {
     /// convolved on the CPU with `Halation.kernelWeights`, reflected at the edges. Measured: 4e-5 relative (half-float intermediates).
     @Test func convolutionMatchesItsMirror() throws {
         let (width, height) = (600, 400)
-        var rng = SplitMix(state: 6)
+        var rng = SplitMix64(seed: 6)
         func next() -> Float { Float.random(in: 0..<1, using: &rng) }
         let values = (0..<(width * height)).map { _ in SIMD3<Float>(next() * 4, next(), next() * 0.2) }
         let scene = Fixtures.image(width: width, height: height, space: SceneFixtures.linearP3) { x, y in values[y * width + x] }

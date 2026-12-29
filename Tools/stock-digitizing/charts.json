@@ -644,6 +644,89 @@
           "onAxisHalfWidth": 1.0
         }
       }
+    },
+    {
+      "id": "ra4-paper-e4070",
+      "bundled": false,
+      "filmType": "reflectionPaper",
+      "pdf": "e4070.pdf",
+      "revisionText": "KODAK Publication No. E-4070 Revised 12-17",
+      "tracedOn": "2026-12-25",
+      "method": "Each curve is read from the PDF's own vector path (poppler pdftocairo -svg), not traced from pixels. A linear fit over the drawn ticks and frame lines maps points to data. Bezier segments are cut into 16 chords and resampled linearly to the grid; nothing is smoothed or bridged. Curves lying on top of each other are separate paths, so none is shared.",
+      "source": {
+        "publisher": "Kodak Alaris Inc.",
+        "document": "E-4070",
+        "title": "KODAK PROFESSIONAL ENDURA Premier Paper",
+        "revision": "Revised 12-17",
+        "url": "https://business.kodakmoments.com/sites/default/files/files/products/e4070.pdf",
+        "pdfSHA256": "94ead00f26a4bbf8ce1a991ff73add049514e38f32d6e88aa7a8a1e3e2d7982e"
+      },
+      "charts": {
+        "characteristic": {
+          "file": "characteristic.csv",
+          "vector": true,
+          "page": 4,
+          "figureTitle": "Characteristic Curves",
+          "figureCode": null,
+          "conditions": "Exposure: 0.5 second; Process: RA-4 95 F (35 C), 45 sec; Densitometry: Status A",
+          "xColumn": "log_exposure_lux_s",
+          "gridStep": 0.05,
+          "xDecimals": 2,
+          "xAxis": {
+            "quantity": "log10 exposure (lux-seconds)",
+            "ticks": [[364.68, -3.0], [426.16, -2.0], [487.72, -1.0], [549.2, 0.0]]
+          },
+          "yAxis": {
+            "quantity": "density (Status A)",
+            "ticks": [[257.17, 0.0], [195.65, 1.0], [134.07, 2.0], [72.55, 3.0]]
+          },
+          "curves": { "red": { "path": 6 }, "green": { "path": 7 }, "blue": { "path": 8 } },
+          "notes": ["Curves are named by the R, G and B labels at their right ends."]
+        },
+        "spectralSensitivity": {
+          "file": "spectral_sensitivity.csv",
+          "vector": true,
+          "page": 4,
+          "figureTitle": "Spectral-Sensitivity Curves",
+          "figureCode": null,
+          "conditions": "Effective Exposure: 0.5 sec; Process: RA-4; the density the sensitivity refers to is not stated",
+          "xColumn": "wavelength_nm",
+          "gridStep": 5,
+          "xDecimals": 0,
+          "xAxis": {
+            "quantity": "wavelength (nm)",
+            "ticks": [[350.59, 250], [370.64, 300], [390.69, 350], [410.75, 400], [430.8, 450], [450.86, 500], [470.87, 550], [490.92, 600], [510.98, 650], [531.03, 700], [551.08, 750]]
+          },
+          "yAxis": {
+            "quantity": "log10 sensitivity (sensitivity = reciprocal of exposure in erg/cm2 required to produce the specified density)",
+            "ticks": [[467.33, -2.0], [429.41, -1.0], [391.54, 0.0], [353.61, 1.0], [315.74, 2.0]]
+          },
+          "curves": { "yellow_forming_layer": { "path": 12 }, "magenta_forming_layer": { "path": 13 }, "cyan_forming_layer": { "path": 14 } },
+          "notes": []
+        },
+        "spectralDyeDensity": {
+          "file": "spectral_dye_density.csv",
+          "vector": true,
+          "page": 5,
+          "figureTitle": "Spectral-Dye-Density Curves",
+          "figureCode": null,
+          "conditions": "Process: RA-4",
+          "dyeNormalization": "peak-normalized",
+          "xColumn": "wavelength_nm",
+          "gridStep": 5,
+          "xDecimals": 0,
+          "xAxis": {
+            "quantity": "wavelength (nm)",
+            "ticks": [[88.83, 400], [119.63, 450], [150.35, 500], [181.08, 550], [211.81, 600], [242.54, 650], [273.26, 700]]
+          },
+          "yAxis": {
+            "quantity": "diffuse spectral density",
+            "ticks": [[234.91, 0.0], [198.02, 0.5], [161.19, 1.0], [124.3, 1.5], [87.47, 2.0], [50.57, 2.5]]
+          },
+          "curves": { "yellow": { "path": 13 }, "magenta": { "path": 12 }, "cyan": { "path": 11 } },
+          "notes": ["The sheet draws no neutral and no minimum density, and does not say whether the axis is reflection or transmission density.", "The sheet does not say so, but all three dyes are drawn to a peak of 1.0."]
+        }
+      }
     }
   ]
 }

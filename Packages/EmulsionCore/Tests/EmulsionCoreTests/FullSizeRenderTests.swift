@@ -48,7 +48,7 @@ struct FullSizeRenderTests {
             let balance = look.developWhiteBalance
             let data = try Data(contentsOf: url)
             let renderer = try Renderer()
-            let anchor = try #require(renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
+            let anchor = try #require(try renderer.developer.rawDecoder(data, maxDimension: nil, anchor: .measured)).exposureAnchorStops
             let reference = TileComparison.pixels(
                 try renderer.cgImage(renderer.render(Self.referenceNegative(data, anchor: anchor, whiteBalance: balance), look)))
             // Another context decoding the same file first changed which renders corrupted.
@@ -138,7 +138,7 @@ func everyRAWDevelopIsAnOwnedBuffer(_ mosaic: SyntheticDNG.Mosaic, maxDimension:
         negative.image.pixelBuffer.map(CVPixelBufferGetPixelFormatType) == kCVPixelFormatType_64RGBAHalf
     }
     #expect(isHalfFloatBuffer(try developer.develop(dng, maxDimension: maxDimension)))
-    let decoder = try #require(developer.rawDecoder(dng, maxDimension: maxDimension))
+    let decoder = try #require(try developer.rawDecoder(dng, maxDimension: maxDimension))
     #expect(isHalfFloatBuffer(try decoder.negative()))
     #expect(isHalfFloatBuffer(try decoder.negative(whiteBalance: CameraWhiteBalance(temperature: 3200, tint: 0))))
 }
@@ -147,11 +147,16 @@ func everyRAWDevelopIsAnOwnedBuffer(_ mosaic: SyntheticDNG.Mosaic, maxDimension:
 /// through a context like the renderer's (Core Image's half-float working format already moves Bayer decodes more).
 @Test(arguments: SyntheticDNG.Mosaic.allCases, [nil, CameraWhiteBalance(temperature: 3200, tint: 10)])
 func developIsTheDecodeInHalfFloat(_ mosaic: SyntheticDNG.Mosaic, whiteBalance: CameraWhiteBalance?) throws {
-    let dng = RAWDevelopChart.dng(mosaic, chart: RAWDevelopTests.chart, baselineStops: 1)
-    let developed = try EmulsionTestCase.sharedRenderer.developer.develop(dng, whiteBalance: whiteBalance).image
-    let decoded = try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image
-    let worst = RAWDevelopSupport.worstRelativeDifference(
-        RAWDevelopSupport.linearThroughRendererContext(developed), RAWDevelopSupport.linearThroughRendererContext(decoded),
-        floor: RAWDevelopSupport.halfFloatFloor)
-    #expect(worst < RAWDevelopSupport.halfFloatTolerance, "worst relative difference \(worst)")
+    let chart = RAWDevelopTests.chart
+    let dng = RAWDevelopChart.dng(mosaic, chart: chart, baselineStops: 1)
+    let developed = RAWDevelopSupport.linearThroughRendererContext(
+        try EmulsionTestCase.sharedRenderer.developer.develop(dng, whiteBalance: whiteBalance).image)
+    let decoded = RAWDevelopSupport.linearThroughRendererContext(
+        try RAWDevelopSupport.decode(dng, whiteBalance: whiteBalance).image)
+    let difference = DevelopDifference(developed, decoded)
+    #expect(difference.worstPixel <= 1, "\(difference)")
+    #expect(difference.worstMean <= RAWDevelopSupport.halfFloatStep, "\(difference)")
+    expectSamePatches(
+        chart.means(of: developed, width: chart.width, height: chart.height),
+        chart.means(of: decoded, width: chart.width, height: chart.height))
 }

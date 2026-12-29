@@ -1,8 +1,8 @@
 import EmulsionCore
 import Foundation
 
-/// `emulsion-fit`: lists and checks the digitized datasheet data, reconstructs negative dye sets and fits the engine's
-/// negative to them.
+/// `emulsion-fit`: lists and checks the digitized datasheet data, reconstructs negative dye sets, fits the engine's
+/// negative to them, and turns photo-paper and slide-film sheets into dye curves.
 public enum FitTool {
     /// Written into fitted stock files and reports as `tool`.
     static let version = "0.1.0"
@@ -64,10 +64,18 @@ public enum FitTool {
             let local = try requiredStandards(options.shared.standards)
             return (try negative(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .dyes(let options):
-            let local = try requiredStandards(options.standards)
+            let local = try requiredStandards(options.shared.standards)
             return (try dyes(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
+        case .paper(let options):
+            let local = try requiredStandards(options.shared.standards)
+            return (try paper(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
+        case .slide(let options):
+            let local = try requiredStandards(options.shared.standards)
+            return (try slide(options, in: manifests(), referenceData: local.referenceData, standards: local.standards), true)
         case .upsample(let out):
             return (try upsample(out: out), true)
+        case .sensor(let out, let cameras, let showHelp):
+            return try sensor(out: out, cameras: cameras, showHelp: showHelp)
         }
     }
 
@@ -165,13 +173,16 @@ public enum FitTool {
                     dyeRow(id, "diagnostic: \($0.label)", $0.check, isAcceptance: false)
                 }
             } else {
-                dyeRows.append("\(id): no dye and neutral spectra to compare")
+                let reason =
+                    filmType == .reflectionPaper
+                    ? "reflection paper, see emulsion-fit paper" : "no neutral drawn beside separate dye spectra to compare"
+                dyeRows.append("\(id): \(reason)")
             }
         }
         lines += [
             "", "Dye sum vs neutral (residual = neutral − Σ a·dye; MOV-17 target max |residual| ≤ \(DyeSumCheck.targetMaxResidual) D)",
-            "Acceptance: negatives compare neutral − minimum_density (dyes are drawn D-min subtracted); the print film compares",
-            "its visual neutral over 400–700 nm. Diagnostic rows are reported, not judged.",
+            "Acceptance: negatives compare neutral − minimum_density (dyes are drawn D-min subtracted); print and slide films compare",
+            "their visual neutral over 400–700 nm. Diagnostic rows are reported, not judged.",
             "stock                    row                             nm        a_Y    a_M    a_C    RMS     mean r   max|r|  at nm  target",
         ]
         lines += dyeRows
@@ -211,16 +222,56 @@ public enum FitTool {
             + "The report and plot table contain traced samples: keep them out of the repository.\n"
     }
 
-    private static func dyes(_ options: FitCommand.StockOptions, in directory: URL, referenceData: URL, standards: URL) throws -> String {
+    private static func dyes(_ options: FitCommand.DyesOptions, in directory: URL, referenceData: URL, standards: URL) throws -> String {
         let standards = try StandardsTables.load(from: standards)
-        let stock = try DigitizedStock.load(id: options.stock, from: directory, referenceData: referenceData)
-        let report = try NegativeDyeSetReport.making(stock, standards: standards, tool: toolName)
+        let stock = try DigitizedStock.load(id: options.shared.stock, from: directory, referenceData: referenceData)
+        let prior = try options.priorStock.map { id in
+            try CompositeDyeReconstruction.DyePrior(stock: DigitizedStock.load(id: id, from: directory, referenceData: referenceData))
+        }
+        let report = try NegativeDyeSetReport.making(
+            stock, standards: standards, tool: toolName, dyePrior: prior, maxWavelengthShiftNm: options.maxWavelengthShiftNm)
         let summary = NegativeDyeSetSummary.text(report)
-        try createDirectory(options.out)
-        try write(report.reportJSON(), to: options.out.appending(path: "\(stock.id).dye-set.json"))
-        try write(Data(summary.utf8), to: options.out.appending(path: "\(stock.id).dye-set.md"))
-        try write(Data(report.neutralScaleTable().utf8), to: options.out.appending(path: "\(stock.id).neutral-scale.csv"))
-        return summary + "\nWrote \(stock.id).dye-set.json, .dye-set.md, .neutral-scale.csv to \(options.out.path)\n"
+        try createDirectory(options.shared.out)
+        try write(report.reportJSON(), to: options.shared.out.appending(path: "\(stock.id).dye-set.json"))
+        try write(Data(summary.utf8), to: options.shared.out.appending(path: "\(stock.id).dye-set.md"))
+        try write(Data(report.neutralScaleTable().utf8), to: options.shared.out.appending(path: "\(stock.id).neutral-scale.csv"))
+        return summary + "\nWrote \(stock.id).dye-set.json, .dye-set.md, .neutral-scale.csv to \(options.shared.out.path)\n"
+    }
+
+    private static func paper(_ options: FitCommand.PaperOptions, in directory: URL, referenceData: URL, standards: URL) throws
+        -> String
+    {
+        let statusA = try StandardsTables.loadStatusA(from: standards)
+        let tables = try StandardsTables.load(from: standards)
+        let paper = try DigitizedStock.load(id: options.shared.stock, from: directory, referenceData: referenceData)
+        let negative = try DigitizedStock.load(id: options.negative, from: directory, referenceData: referenceData)
+        let report = try PaperPrintReport.making(
+            paper, negative: NegativeDyeSetReport.reconstructing(negative, standards: tables, tool: toolName), statusA: statusA,
+            statusM: tables.statusM, reflection: PaperReflection(surfaceReflectance: options.surfaceReflectance),
+            dyeCurves: options.dyeCurves, tool: toolName)
+        let summary = PaperPrintSummary.text(report)
+        let out = options.shared.out
+        try createDirectory(out)
+        try write(report.reportJSON(), to: out.appending(path: "\(paper.id).paper-print.json"))
+        try write(Data(summary.utf8), to: out.appending(path: "\(paper.id).paper-print.md"))
+        return summary + "\nWrote \(paper.id).paper-print.json, .paper-print.md to \(out.path)\n"
+            + "The JSON report contains traced samples: keep it out of the repository.\n"
+    }
+
+    private static func slide(_ options: FitCommand.SlideOptions, in directory: URL, referenceData: URL, standards: URL) throws
+        -> String
+    {
+        let statusA = try StandardsTables.loadStatusA(from: standards)
+        let film = try DigitizedStock.load(id: options.shared.stock, from: directory, referenceData: referenceData)
+        let report = try SlideFilmReport.making(film, statusA: statusA, midGrayLogExposure: options.midGrayLogExposure, tool: toolName)
+        let summary = SlideFilmSummary.text(report)
+        let out = options.shared.out
+        try createDirectory(out)
+        try write(report.reportJSON(), to: out.appending(path: "\(film.id).slide-film.json"))
+        try write(Data(summary.utf8), to: out.appending(path: "\(film.id).slide-film.md"))
+        try write(report.parameters.reportJSON(), to: out.appending(path: "\(film.id).slide-parameters.json"))
+        return summary + "\nWrote \(film.id).slide-film.json, .slide-film.md, .slide-parameters.json to \(out.path)\n"
+            + "slide-film.json contains traced samples: keep it out of the repository. slide-parameters.json has fitted numbers only.\n"
     }
 
     private static func upsample(out: URL?) throws -> String {
@@ -232,6 +283,100 @@ public enum FitTool {
         try write(Data(summary.utf8), to: out.appending(path: "upsampling-comparison.md"))
         return summary + timingMarkdown
             + "\nWrote upsampling-comparison.json and upsampling-comparison.md to \(out.path)\n"
+    }
+
+    /// The goal set for the grating on simulated captures (MOV-207).
+    private static let maximumGratingSelfCheckError = 0.03
+
+    private static func sensor(out: URL?, cameras: URL?, showHelp: Bool) throws -> (String, Bool) {
+        if showHelp {
+            let help = """
+                Usage:
+                  emulsion-fit sensor [--out <dir>] [--cameras <dir>] [--help]
+
+                Checks the camera spectral sensitivity (CSS) solvers on a synthetic camera (MOV-207). It does not read
+                real captures or DNG files yet.
+                  1. Diffraction grating plus DNG ColorMatrix1/2, which fix the grating's unknown efficiency.
+                  2. DNG ColorMatrix1/2 alone, over a synthetic camera basis.
+
+                --cameras <dir> also scores both on simulated captures of measured cameras: a local folder of JSON files in
+                the layout of AcademySoftwareFoundation/rawtoaces-data, each declaring Apache-2.0. Only error figures are
+                printed. Keep the files and their values out of the repository.
+
+                When --out <dir> is provided, writes deterministic sensor-css-profile.json and sensor-css-summary.md.
+
+                """
+            return (help, true)
+        }
+        let grid = SpectralGrid.standard
+        guard
+            let basis = SensorCSSEstimator.buildBasis(
+                grid: grid, cameras: SensorCSSEstimator.syntheticTrainingEnsemble(grid: grid))
+        else {
+            throw FitError.solverFailed("Failed to build synthetic camera CSS basis.")
+        }
+        let truth = SensorCSSEstimator.syntheticUnevenCamera(grid: grid)
+        let lamp = SensorCSSEstimator.syntheticWhiteLEDAndCFL(grid: grid)
+        let eta = grid.normalizedCoordinates.map { u in 0.85 + 0.15 * cos(Double.pi * u) + 0.08 * sin(2 * Double.pi * u) }
+        let observed = truth.map { ch in zip(zip(lamp, eta), ch).map { $0.0.0 * $0.0.1 * $0.1 } }
+        let matrixObs = [PlanckianIlluminant.cieAKelvin, PlanckianIlluminant.daylightCCT].compactMap { kelvin in
+            SensorCSSEstimator.simulateDNGColorMatrix(camera: truth, grid: grid, illuminantKelvin: kelvin)
+                .map { SensorCSSEstimator.MatrixObservation(illuminantKelvin: kelvin, colorMatrix: $0) }
+        }
+        guard
+            let estimated = SensorCSSEstimator.estimateFromGrating(
+                lampSPD: lamp, observed: observed, matrices: matrixObs, grid: grid, cameraModel: "synthetic-bayer-camera"
+            )
+        else {
+            throw FitError.solverFailed("Grating CSS solver found no solution that agrees with the ColorMatrix tags.")
+        }
+        let gratingRE = SensorCSSEstimator.relativeSpectralError(
+            estimated: [estimated.red, estimated.green, estimated.blue], truth: truth)
+
+        guard
+            let matrixEstimated = SensorCSSEstimator.estimateFromColorMatrices(
+                observations: matrixObs, basis: basis, cameraModel: "synthetic-bayer-camera"
+            )
+        else {
+            throw FitError.solverFailed("DNG ColorMatrix fallback CSS solver failed to converge.")
+        }
+        let matrixRE = SensorCSSEstimator.relativeSpectralError(
+            estimated: [matrixEstimated.red, matrixEstimated.green, matrixEstimated.blue], truth: truth)
+
+        let averageRE = SensorCSSEstimator.averageShapeError(basis: basis, truth: truth)
+        let passed = gratingRE < maximumGratingSelfCheckError && matrixRE < averageRE
+
+        let profile = SensorCSSProfile(
+            cameraModel: estimated.cameraModel,
+            method: estimated.method,
+            wavelengthsNanometers: estimated.wavelengthsNanometers,
+            red: estimated.red,
+            green: estimated.green,
+            blue: estimated.blue,
+            relativeSpectralError: gratingRE,
+            channelRMSResiduals: estimated.channelRMSResiduals,
+            inputSHA256: estimated.inputSHA256,
+            provenance: estimated.provenance
+        )
+        var summary = String(
+            format:
+                "# Sensor CSS Self-Check (MOV-207)\n\nOne fixed synthetic camera: these errors say nothing about other cameras or a real sensor.\n\n"
+                + "- Grating solver (`%@`): relative spectral error %.4f (%.2f%%) · Input SHA-256 `%@`\n"
+                + "- DNG ColorMatrix1/2 fallback (`%@`): relative spectral error %.4f (%.2f%%)\n"
+                + "- Average camera's shapes with ideal channel gains: %.4f (%.2f%%)\n"
+                + "- Result: %@ (grating under %.0f%%, fallback better than the average camera's shapes)\n",
+            profile.method.rawValue, gratingRE, gratingRE * 100, profile.inputSHA256,
+            matrixEstimated.method.rawValue, matrixRE, matrixRE * 100,
+            averageRE, averageRE * 100, passed ? "pass" : "FAIL", maximumGratingSelfCheckError * 100
+        )
+        if let cameras {
+            summary += "\n" + (try SensorCSSValidation(cameras: MeasuredCamera.load(from: cameras))).markdown()
+        }
+        guard let out else { return (summary, passed) }
+        try createDirectory(out)
+        try write(profile.reportJSON(), to: out.appending(path: "sensor-css-profile.json"))
+        try write(Data(summary.utf8), to: out.appending(path: "sensor-css-summary.md"))
+        return (summary + "\nWrote sensor-css-profile.json and sensor-css-summary.md to \(out.path)\n", passed)
     }
 
     private static func createDirectory(_ url: URL) throws(NegativeFitError) {

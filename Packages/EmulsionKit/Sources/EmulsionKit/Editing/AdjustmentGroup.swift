@@ -82,7 +82,7 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
                     keyPath: \.grain, range: Self.amountRange),
                 .init(
                     title: String(localized: "Halation", bundle: .module), digicamTitle: String(localized: "Processing", bundle: .module),
-                    keyPath: \.halation, range: Self.amountRange),
+                    keyPath: \.halation, range: Self.amountRange, offersBacking: process == .film),
             ] + (process == .film ? [lightLeak] : [])
         }
     }
@@ -114,6 +114,8 @@ public struct AdjustmentControl: Identifiable {
     /// VoiceOver's name for the control's Shuffle, which picks another variation of what it adds (the light leak's);
     /// nil when it has none.
     public let shuffleAccessibilityLabel: String?
+    /// Whether the film backing (`Adjustments.hasAntihalationBacking`) is chosen beside the control: it decides how much the control does.
+    public let offersBacking: Bool
 
     /// Unique across groups, which the title isn't (both tints are titled "Tint"), and the same in
     /// every process, so a selection survives switching process.
@@ -126,7 +128,7 @@ public struct AdjustmentControl: Identifiable {
 
     init(
         title: String, accessibilityLabel: String? = nil, digicamTitle: String? = nil, keyPath: WritableKeyPath<Adjustments, Double>,
-        range: ClosedRange<Double>, unit: Unit = .amount, shuffleAccessibilityLabel: String? = nil
+        range: ClosedRange<Double>, unit: Unit = .amount, shuffleAccessibilityLabel: String? = nil, offersBacking: Bool = false
     ) {
         self.filmTitle = title
         self.filmAccessibilityLabel = accessibilityLabel ?? title
@@ -135,6 +137,7 @@ public struct AdjustmentControl: Identifiable {
         self.range = range
         self.unit = unit
         self.shuffleAccessibilityLabel = shuffleAccessibilityLabel
+        self.offersBacking = offersBacking
     }
 
     /// Whether Shuffle would change the picture: the control has one and is away from its resting value.

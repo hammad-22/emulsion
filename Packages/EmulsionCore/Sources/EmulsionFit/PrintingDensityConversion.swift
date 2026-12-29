@@ -76,10 +76,8 @@ struct PrintingDensityConversion: Codable, Sendable, Equatable {
             rows.append(row)
         }
         func residuals(_ points: [Point]) -> Residuals {
-            let perChannel = rows.indices.map { channel in
-                points.map { $0.printingDensity[channel] - rows[channel].dot(model.inputs($0)) }
-            }
-            return Residuals(sampleCount: points.count, rms: perChannel.map(\.rms), maxAbs: perChannel.map(\.maxAbs))
+            Residuals(
+                measured: points.map(\.printingDensity), modeled: points.map { point in rows.map { $0.dot(model.inputs(point)) } })
         }
         return PrintingDensityConversion(
             model: model, fittedOn: fitSet, neutralScaleWeight: neutralScaleWeight,
@@ -92,6 +90,16 @@ struct PrintingDensityConversion: Codable, Sendable, Equatable {
     static func lattice(maxAmounts: [Double]) -> [[Double]] {
         let fractions = (0..<latticeSteps).map { Double($0) / Double(latticeSteps - 1) }
         return fractions.flatMap { c in fractions.flatMap { m in fractions.map { y in zip([c, m, y], maxAmounts).map { $0 * $1 } } } }
+    }
+}
+
+extension PrintingDensityConversion.Residuals {
+    /// Rows of (red, green, blue).
+    init(measured: [[Double]], modeled: [[Double]]) {
+        let perChannel = SpectralResponsivities.Channel.allCases.indices.map { channel in
+            zip(measured, modeled).map { $0[channel] - $1[channel] }
+        }
+        self.init(sampleCount: measured.count, rms: perChannel.map(\.rms), maxAbs: perChannel.map(\.maxAbs))
     }
 }
 

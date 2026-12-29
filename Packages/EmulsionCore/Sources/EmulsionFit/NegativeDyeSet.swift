@@ -1,12 +1,8 @@
 import Foundation
 
-/// A camera negative's dye set: D(λ) = Dmin(λ) + Σ c_k·ε_k(λ) (docs/CONSTANTS.md).
+/// A camera negative's or slide's dye set: D(λ) = Dmin(λ) + Σ c_k·ε_k(λ) (docs/CONSTANTS.md).
 struct NegativeDyeSet: Sendable, Equatable {
     enum Dye: String, CaseIterable, Codable, Sendable { case cyan, magenta, yellow }
-
-    /// Newton tolerance, density, and step limit (it converges in a handful from the last sample).
-    static let convergenceTolerance = 1e-10
-    static let iterationLimit = 50
 
     let wavelengths: [Double]
     let minimumDensity: [Double]
@@ -37,6 +33,13 @@ struct NegativeDyeSet: Sendable, Equatable {
         minimumDensity.indices.map { i in minimumDensity[i] + zip(amounts, dyes).reduce(0) { $0 + $1.0 * $1.1[i] } }
     }
 
+    func resampled(onto grid: [Double]) -> NegativeDyeSet {
+        func sampled(_ values: [Double]) -> [Double] {
+            DigitizedCurve(name: "", x: wavelengths, y: values).resampled(onto: grid, edge: .hold)
+        }
+        return NegativeDyeSet(wavelengths: grid, minimumDensity: sampled(minimumDensity), dyes: dyes.map(sampled))
+    }
+
     func densitometer(_ responsivities: SpectralResponsivities) -> Densitometer {
         Densitometer(dyeSet: self, responsivities: responsivities)
     }
@@ -62,17 +65,9 @@ struct NegativeDyeSet: Sendable, Equatable {
 
         /// Newton's method with the analytic Jacobian (JᵀJ δ = −Jᵀr, exact for a square J).
         func amounts(forDensityAboveMinimum target: [Double], from start: [Double]) throws(DyeSetError) -> [Double] {
-            var amounts = start
-            var steps = 0
-            while true {
+            try DyeAmountSolver.solve(target: target, from: start) { amounts in
                 let density = dyeSet.spectralDensity(amounts)
-                let residual = zip(densityAboveMinimum(spectralDensity: density), target).map { $0 - $1 }
-                if residual.maxAbs <= NegativeDyeSet.convergenceTolerance { return amounts }
-                guard steps < NegativeDyeSet.iterationLimit,
-                    let step = NormalEquations.solveLeastSquares(columns: jacobianColumns(density), rhs: residual.map { -$0 })
-                else { throw .dyeAmountsDidNotConverge(target: target, residual: residual.maxAbs) }
-                amounts = zip(amounts, step).map { $0 + $1 }
-                steps += 1
+                return (densityAboveMinimum(spectralDensity: density), jacobian(spectralDensity: density))
             }
         }
 
@@ -80,13 +75,8 @@ struct NegativeDyeSet: Sendable, Equatable {
             zip(responsivities.densities(of: spectralDensity), minimumDensities).map { $0 - $1 }
         }
 
-        private func jacobianColumns(_ spectralDensity: [Double]) -> [[Double]] {
-            let j = jacobian(spectralDensity: spectralDensity)
-            return dyeSet.dyes.indices.map { k in j.map { $0[k] } }
-        }
-
         private func jacobian(spectralDensity: [Double]) -> [[Double]] {
-            let transmittance = spectralDensity.map { pow(10, -$0) }
+            let transmittance = SpectralResponsivities.transmittance(spectralDensity)
             return responsivities.channels.map { weights in
                 let weighted = zip(weights, transmittance).map { $0 * $1 }
                 let total = weighted.reduce(0, +)

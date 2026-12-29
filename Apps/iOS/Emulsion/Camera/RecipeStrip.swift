@@ -83,7 +83,10 @@ struct RecipeStrip: View {
 
     private var chips: some View {
         ForEach(recipes) { recipe in
-            RecipeChip(recipe: recipe, previewImage: previews[recipe.id], isSelected: recipe.id == selection.id, scrollAxis: axis) {
+            RecipeChip(
+                recipe: recipe, previewImage: previews[recipe.id], isMirrored: model.facesViewer, isSelected: recipe.id == selection.id,
+                scrollAxis: axis
+            ) {
                 select(recipe)
             }
             .id(recipe.id)
@@ -102,26 +105,30 @@ struct RecipeStrip: View {
 private struct RecipeChip: View {
     let recipe: Recipe
     let previewImage: CGImage?
+    let isMirrored: Bool
     let isSelected: Bool
     let scrollAxis: Axis
     let action: () -> Void
 
     @ScaledMetric private var preferredWidth = 92.0
+    private static let maximumWidth = 128.0
 
     var body: some View {
         Button(action: action) {
-            let width = min(preferredWidth, 128)
+            let width = min(preferredWidth, Self.maximumWidth)
             VStack(spacing: FilmLabLayout.hairline) {
                 preview
-                    .frame(width: width, height: width)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(idealWidth: width, maxWidth: width)
                     .clipped()
                     .mask { visiblePreviewMask }
                 Text(recipe.name)
                     .font(.caption.weight(isSelected ? .semibold : .medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                    .frame(width: width)
+                    .frame(idealWidth: width, maxWidth: width)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -139,6 +146,7 @@ private struct RecipeChip: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
+                        .scaleEffect(x: isMirrored ? -1 : 1)
                 }
             }
             .overlay(alignment: .bottomTrailing) {

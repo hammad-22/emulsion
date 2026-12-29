@@ -1,3 +1,4 @@
+import EmulsionUI
 import SwiftUI
 
 struct FocusReticle: View {
@@ -12,12 +13,14 @@ struct FocusReticle: View {
                     .strokeBorder(.white, lineWidth: 1.5)
                     .frame(width: Layout.side, height: Layout.side)
                     .position(x: point.x * proxy.size.width, y: point.y * proxy.size.height)
+                    // A new identity fades in at each point instead of traveling there.
+                    .id(reduceMotion ? point : nil)
                     .transition(reduceMotion ? .opacity : .scale(scale: Layout.appearingScale).combined(with: .opacity))
                     .accessibilityLabel("Focus point")
                     .accessibilityIdentifier(AccessibilityID.focusReticle)
             }
         }
-        .animation(Layout.moveAnimation, value: point)
+        .animation(reduceMotion ? FilmLabLayout.cameraControlFade : Layout.moveAnimation, value: point)
         .allowsHitTesting(false)
     }
 

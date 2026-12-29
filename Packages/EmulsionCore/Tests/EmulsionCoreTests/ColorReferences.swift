@@ -118,9 +118,9 @@ enum ColorReferences {
         }
     }
 
-    /// A JSON file in `References/`.
-    static func reference(_ name: String) throws -> Data {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "References") else {
+    /// A JSON file in `References/` or a folder inside it.
+    static func reference(_ name: String, in folder: String = "References") throws -> Data {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: folder) else {
             throw CocoaError(.fileNoSuchFile)
         }
         return try Data(contentsOf: url)

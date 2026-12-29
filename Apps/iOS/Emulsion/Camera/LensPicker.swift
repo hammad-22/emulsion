@@ -23,7 +23,7 @@ struct LensPicker: View {
     }
 
     private static let glassLinger: Duration = .milliseconds(650)
-    private static let labelShadowRadius: CGFloat = 2
+    static let labelShadowRadius: CGFloat = 2
 
     private var showsGlass: Bool { keepsGlassVisible || dragOffset != nil || requestedLens != nil }
     private var step: CGFloat { buttonSize + FilmLabLayout.hairline }

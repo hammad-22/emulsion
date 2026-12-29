@@ -25,19 +25,10 @@ struct CaptureFormatBar: View {
 
     private func flash(_ capabilities: CameraCapabilities) -> some View {
         let mode = model.flashMode
-        return Button {
-            model.cycleFlashMode()
-        } label: {
-            Image(systemName: mode.symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(mode == .on ? Color.yellow : Color.primary)
-                .frame(minWidth: FilmLabLayout.minimumControlHeight, minHeight: FilmLabLayout.minimumControlHeight)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .disabled(!model.acceptsInput || capabilities.flashModes.count < 2)
-        .accessibilityLabel("Flash")
-        .accessibilityValue(mode.title)
+        return CameraIconButton(symbol: mode.symbol, isOn: mode == .on) { model.cycleFlashMode() }
+            .disabled(!model.acceptsInput || capabilities.flashModes.count < 2)
+            .accessibilityLabel("Flash")
+            .accessibilityValue(mode.title)
     }
 
     private func resolutionHint(supportsFull: Bool, flashMode: CameraFlashMode) -> LocalizedStringKey {
