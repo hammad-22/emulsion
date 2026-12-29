@@ -13,12 +13,13 @@ struct Kernels {
     let mirroredEdges: CIWarpKernel
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
-    private let filmPrint, paperPrint: PrintKernels
+    private let filmPrint, paperPrint, slideFilm: PrintKernels
 
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
-        filmPrint = try PrintKernels(suffix: "", load: load)
-        paperPrint = try PrintKernels(suffix: "Paper", load: load)
+        filmPrint = try PrintKernels(.film, load: load)
+        paperPrint = try PrintKernels(.paper, load: load)
+        slideFilm = try PrintKernels(.slide, load: load)
         negativeToCineon = try load("negativeToCineon")
         inputTransform = try load("inputTransform")
         ycbcrInputTransform = try load("ycbcrInputTransform")
@@ -62,8 +63,14 @@ struct Kernels {
         return try Data(contentsOf: url)
     }
 
-    /// The kernels that print on `model`'s print film or photo paper.
-    func printing(on model: FilmModel) -> PrintKernels { model.paper == nil ? filmPrint : paperPrint }
+    /// The kernels that print on `model`'s print film or photo paper, or show its slide.
+    func printing(on model: FilmModel) -> PrintKernels {
+        switch model.medium {
+        case .film: filmPrint
+        case .paper: paperPrint
+        case .slide: slideFilm
+        }
+    }
 
     func run(_ kernel: CIColorKernel, _ extent: CGRect, _ arguments: [Any]) throws -> CIImage {
         guard let image = kernel.apply(extent: extent, arguments: arguments) else { throw EmulsionError.renderFailed }

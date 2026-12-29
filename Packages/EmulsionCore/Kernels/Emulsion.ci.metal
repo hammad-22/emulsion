@@ -2,12 +2,28 @@
 #include "SeededHash.h"
 using namespace metal;
 
-// ReflectionPrint.ci.metal compiles the printing kernels again from this file with REFLECTION_PRINT defined, so a photo
-// paper never changes the film kernels' compiled math (docs/ENGINE.md, "Reflection print").
-#ifdef REFLECTION_PRINT
+// ReflectionPrint.ci.metal and SlideFilm.ci.metal compile the printing kernels again from this file, with REFLECTION_PRINT
+// or SLIDE_FILM defined, so a photo paper or a slide never changes the film kernels' compiled math (docs/ENGINE.md,
+// "Reflection print" and "Slide film"). PRINT_STAGE_COPY leaves the other kernels out of both copies.
+#if defined(REFLECTION_PRINT)
 #define PRINT_KERNEL(name) name##Paper
+#define PRINT_STAGE_COPY
+#elif defined(SLIDE_FILM)
+#define PRINT_KERNEL(name) name##Slide
+#define PRINT_STAGE_COPY
 #else
 #define PRINT_KERNEL(name) name
+#endif
+
+// What a slide's kernels take after d2: its 16 wavelengths, four at a time (see FilmArgs). Empty for the prints.
+#ifdef SLIDE_FILM
+#define SLIDE_BAND(n) float4 c##n, float4 y##n, float4 z##n, float4 r##n, float4 g##n, float4 b##n
+#define SLIDE_PARAMETERS , SLIDE_BAND(0), SLIDE_BAND(1), SLIDE_BAND(2), SLIDE_BAND(3)
+#define SLIDE_BAND_NAMES(n) c##n, y##n, z##n, r##n, g##n, b##n
+#define SLIDE_ARGUMENTS , SLIDE_BAND_NAMES(0), SLIDE_BAND_NAMES(1), SLIDE_BAND_NAMES(2), SLIDE_BAND_NAMES(3)
+#else
+#define SLIDE_PARAMETERS
+#define SLIDE_ARGUMENTS
 #endif
 
 // Core Image working space: extended-range linear sRGB (D65). Looks are rendered in
@@ -92,6 +108,10 @@ float3 fitP3(float3 rgb) {
 // The reflection-print kernels (FilmModel.paper) read the print's values differently: prt.xyz = gamma/range per dye;
 // (prt.w, misc.x, misc.y) = 1/shape of the cyan, magenta and yellow curves; d0..d2 = single-pass density per full range
 // of each dye, with the paper base's reflectance R, G, B in w; lights.w = the surface's reflectance.
+// The slide kernels (FilmModel.slide) have no negative or print: toe.xyz and sh.xyz = the highlight and shadow bends,
+// toeR and shR = 1/their widths, qt0 and qs0 = gamma · those widths, misc.zw as above, and qt1, qt2, qs1, qs2, prt and
+// d0..d2 are unused. After d2 come four wavelengths at a time: −ln10 · the cyan, magenta and yellow dyes' densities, then
+// the display light R, G, B through the lightest film.
 // Each extern "C" kernel packs these, once, into a FilmArgs (rows as float3) for the functions below.
 // Display-referred kernels add ends = soft ends (kneeHigh, a, kneeLow, b) (see SoftEnds in
 // FilmModel+Display.swift); displayToScene adds i0..i2, the rows of the inverse sensitivity;
@@ -104,6 +124,9 @@ float3 fitP3(float3 rgb) {
 // baseLights) come k = returned light per layer (red, green, blue) and i0..i2 = rows of the inverse sensitivity (both
 // packed by Halation.swift). filmSystemPlain and filmSystemRelativePlain (halation off) take the same arguments
 // without glow, k and i0..i2. Grain is applied after the print (printGrain).
+#ifdef SLIDE_FILM
+struct SlideBand { float4 cyan,magenta,yellow,red,green,blue; };
+#endif
 struct FilmArgs {
     float3 m0,m1,m2;
     float4 toe,toeR,sh,shR;
@@ -114,10 +137,13 @@ struct FilmArgs {
     float3 paperBase,paperInverseShape;
     float paperSurface;
 #endif
+#ifdef SLIDE_FILM
+    SlideBand band0,band1,band2,band3;
+#endif
 };
 FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, float4 sh, float4 shR,
                   float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2, float4 prt, float4 misc,
-                  float4 lights, float4 d0, float4 d1, float4 d2) {
+                  float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS) {
     FilmArgs f;
     f.m0=m0.xyz; f.m1=m1.xyz; f.m2=m2.xyz;
     f.toe=toe; f.toeR=toeR; f.sh=sh; f.shR=shR;
@@ -126,6 +152,9 @@ FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, floa
     f.lights=lights.xyz; f.d0=d0.xyz; f.d1=d1.xyz; f.d2=d2.xyz;
 #ifdef REFLECTION_PRINT
     f.paperBase=float3(d0.w,d1.w,d2.w); f.paperInverseShape=float3(prt.w,misc.x,misc.y); f.paperSurface=lights.w;
+#endif
+#ifdef SLIDE_FILM
+    f.band0={SLIDE_BAND_NAMES(0)}; f.band1={SLIDE_BAND_NAMES(1)}; f.band2={SLIDE_BAND_NAMES(2)}; f.band3={SLIDE_BAND_NAMES(3)};
 #endif
     return f;
 }
@@ -163,6 +192,21 @@ LayerExposure exposeLayers(float3 p, float3 glow, float3 k, float3 i0, float3 i1
     return {q+float3(dot(i0,dE),dot(i1,dE),dot(i2,dE)),logExposure(halated)};
 }
 
+#ifdef SLIDE_FILM
+// ---- Slide film (see FilmModel+Slide.swift) ----
+// The light of four wavelengths through dye amounts `dye`.
+float3 bandLight(float3 dye, SlideBand b) {
+    float4 t=exp(b.cyan*dye.x+b.magenta*dye.y+b.yellow*dye.z);
+    return float3(dot(b.red,t),dot(b.green,t),dot(b.blue,t));
+}
+// Layer log exposure → displayed slide (display-linear P3; FilmModel.Slide.viewed). Each light in f.lights takes the
+// same log exposure away, so more light darkens, as in a print.
+float3 filmRender(float3 logE, FilmArgs f) {
+    float3 x=logE-f.lights;
+    float3 dye=f.qt0*softplus((f.toe.xyz-x)*f.toeR.xyz)-f.qs0*softplus((f.sh.xyz-x)*f.shR.xyz);
+    return bandLight(dye,f.band0)+bandLight(dye,f.band1)+bandLight(dye,f.band2)+bandLight(dye,f.band3);
+}
+#else
 // Layer log exposure → printing density above minimum density (FilmModel.negativePrintingDensity).
 float3 negativeDensity(float3 logE, FilmArgs f) {
     // FilmModel.negativeDyeAmount through printingDensity, with gamma and the widths folded into qt and qs.
@@ -219,6 +263,7 @@ float3 printedLight(float3 dNeg, FilmArgs f) {
 #endif
 // Layer log exposure → displayed print (display-linear P3).
 float3 filmRender(float3 logE, FilmArgs f) { return printedLight(negativeDensity(logE,f),f); }
+#endif // SLIDE_FILM
 
 // Highlight chroma retention rises over retentionOnsetStops; over retentionWhiteStops its target turns to the neutral
 // print's white and its weight to 1 (brightest channel's stops over mid-gray; FilmModel.retentionWeight); artistic.
@@ -249,11 +294,11 @@ float3 filmPrint(float3 q, float3 logE, FilmArgs f) { return retained(filmRender
 extern "C" float4 PRINT_KERNEL(filmSystem)(coreimage::sample_t sample, coreimage::sample_t glow,
                              float4 m0, float4 m1, float4 m2,
                              float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
-                             float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                             float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS,
                              float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 p=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     LayerExposure x=exposeLayers(p,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 o=filmPrint(x.q,x.logE,f);
     return float4(fitP3(fromP3(o))*a,a);
@@ -262,9 +307,9 @@ extern "C" float4 PRINT_KERNEL(filmSystem)(coreimage::sample_t sample, coreimage
 // Matches filmSystem at k = 0 up to float rounding (HalationTests.halationZeroIsTheCleanRender).
 extern "C" float4 PRINT_KERNEL(filmSystemPlain)(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                   float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
-                                  float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2) {
+                                  float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS) {
     float a=sample.a;
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     float3 q=exposedLight(toP3(sample.rgb/max(a,1e-6)),f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 o=filmPrint(q,logE,f);
@@ -278,7 +323,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemPlain)(coreimage::sample_t sample, floa
 constant float maximumLogExposure=6.0;
 constant int densitySearchSteps=24;
 
-#ifndef REFLECTION_PRINT
+#ifndef PRINT_STAGE_COPY
 // Scene light (working space, premultiplied) and the halation glow → the negative's printing density as Cineon
 // signal per channel, opaque. Arguments as filmSystem, plus encoding. Light too bright for the top code is
 // brought down, all layers alike, until it fits (FilmModel.exposure(_:within:)); export only (a bisection per pixel).
@@ -303,6 +348,7 @@ extern "C" float4 negativeToCineon(coreimage::sample_t sample, coreimage::sample
 }
 #endif
 
+#ifndef SLIDE_FILM
 // Cineon signal of a negative → its displayed print (working space), soft-mapped into P3, opaque. The film arguments,
 // then i0..i2 = rows of the inverse sensitivity, p0..p2 = rows of the inverse printing-density matrix, and encoding.
 // Chroma retention needs the light the layers saw: bisection finds each layer's exposure from its dye amount. Export
@@ -325,6 +371,7 @@ extern "C" float4 PRINT_KERNEL(cineonToPrint)(coreimage::sample_t sample, float4
     float3 q=float3(dot(i0.xyz,E),dot(i1.xyz,E),dot(i2.xyz,E));
     return float4(fitP3(fromP3(retained(printedLight(density,f),q,f))),1.0);
 }
+#endif
 
 // ---- Display-referred sources (see FilmModel+Display.swift; equations must match) ----
 // Display white and black are given a finite scene estimate (FilmLook constants, mirrored here
@@ -364,12 +411,12 @@ float3 expandEnds3(float3 v, float4 ends) { return float3(expandEnds(v.x,ends),e
 // equals the soft-ended display value; the layers are then given exactly v (s = sensitivity⁻¹·v).
 extern "C" float4 PRINT_KERNEL(displayToScene)(coreimage::sample_t sample, float4 m0, float4 m1, float4 m2,
                                  float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
-                                 float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                 float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS,
                                  float4 ends, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 x=clamp(toP3(sample.rgb/max(a,1e-6)),0.0,1.0);
     float3 target=compressEnds3(x,ends);
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     float3 lo=float3(displayFloorStops-displaySearchMarginStops), hi=float3(displayCeilingStops+displaySearchMarginStops);
     for(int i=0;i<displaySearchSteps;i++) {
         float3 mid=(lo+hi)*.5;
@@ -381,6 +428,13 @@ extern "C" float4 PRINT_KERNEL(displayToScene)(coreimage::sample_t sample, float
     return float4(fromP3(s)*a,a);
 }
 
+#ifdef SLIDE_FILM
+constant float slideComparisonShare=0.05;
+// A slide as printedRelative compares it (FilmModel.comparable).
+float3 comparable(float3 picture) {
+    return max(picture,slideComparisonShare*max(picture.x,max(picture.y,picture.z)));
+}
+#endif
 // The edited print e (display-linear P3) of scene estimate s0 applied to the photo: the edited
 // print's change from the zero-edit print (calibrated printer lights baseLights) carried onto the
 // original display value (see FilmModel.relative). The ratio g carries the photo's offset from its
@@ -392,7 +446,12 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     // exposed and saturated, so f's exposure and saturation don't enter).
     FilmArgs base=f; base.lights=baseLights;
     float3 E=max(layerExposure(s0,f),float3(layerExposureFloor));
+#ifdef SLIDE_FILM
+    e=comparable(e);
+    float3 bb=max(comparable(filmPrint(s0,logExposure(E),base)),float3(1e-6));
+#else
     float3 bb=max(filmPrint(s0,logExposure(E),base),float3(1e-6));
+#endif
     // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1 (the outer
     // clamp only removes rounding at the ends).
     float lo=compressEnds(0.0,ends), hi=compressEnds(1.0,ends);
@@ -414,11 +473,11 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
 extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t glow,
                                      float4 m0, float4 m1, float4 m2,
                                      float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
-                                     float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                     float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS,
                                      float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
     return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
@@ -426,11 +485,11 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, c
 // filmSystemRelative with halation off (as filmSystemPlain).
 extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
                                           float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
-                                          float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                          float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS,
                                           float4 ends, float4 baseLights) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
@@ -458,11 +517,11 @@ float3 photoShare(LayerExposure x, LayerExposure x0) {
 extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t unleaked,
                                            coreimage::sample_t glow, float4 m0, float4 m1, float4 m2,
                                            float4 toe, float4 toeR, float4 sh, float4 shR, float4 qt0, float4 qt1, float4 qt2, float4 qs0, float4 qs1, float4 qs2,
-                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2,
+                                           float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS,
                                            float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2);
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
     float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
@@ -470,7 +529,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sam
     return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
 }
 
-#ifndef REFLECTION_PRINT
+#ifndef PRINT_STAGE_COPY
 // ---- Input transforms: camera log / display encodings → working-space light ----
 // Code values arrive untouched (the source image is created without color matching). Each curve
 // below takes its formula's own input: 10-bit legal code / 1023 for S-Log3, LogC3 and V-Log, the
@@ -1033,4 +1092,4 @@ extern "C" float4 localTone(coreimage::sample_t s, coreimage::sample_t base,
     float ratio=pow(max(L,0.0)/max(Lp,.02),3.0);
     return float4(rgb*ratio*s.a,s.a);
 }
-#endif // REFLECTION_PRINT
+#endif // PRINT_STAGE_COPY

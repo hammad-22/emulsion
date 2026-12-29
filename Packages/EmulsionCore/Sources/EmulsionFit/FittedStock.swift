@@ -30,6 +30,9 @@ enum FittedStock {
         guard base.print.reflection == nil else {
             throw .fittedStockRejected("the base stock prints on photo paper, whose contrast the print-gamma rebalance can't set.")
         }
+        guard base.slide == nil else {
+            throw .fittedStockRejected("the base stock is slide film, which has no negative to fit.")
+        }
         guard let fit = report.fit(.toeShoulder), fit.layers.count == 3 else {
             throw .fittedStockRejected("the report has no toe-and-shoulder fit.")
         }
