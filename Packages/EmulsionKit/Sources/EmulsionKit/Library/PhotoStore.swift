@@ -8,6 +8,10 @@ public final class PhotoStore {
     public private(set) var photos: [PhotoRecord] = []
     /// A problem no caller could be told about directly; set it to nil once shown.
     public var lastError: EmulsionError?
+    /// The photo open in the editor.
+    private(set) var openPhoto: PhotoRecord.ID?
+    /// Called when a photo is about to fill the editor or the library's preview.
+    @ObservationIgnored var largePreviewWillRender: (() -> Void)?
     package nonisolated let folder: URL
     private let importer: OriginalImporter
     package let renderService: RenderService
@@ -32,6 +36,20 @@ public final class PhotoStore {
 
     public convenience init() {
         self.init(folder: StoredFileName.appFolderURL, renderService: .shared)
+    }
+
+    func open(_ photo: PhotoRecord) {
+        prepareForLargePreview()
+        openPhoto = photo.id
+        renderService.open(url(for: photo))
+    }
+
+    /// Call before showing a photo large outside the editor: background work holding `RenderService` makes way.
+    public func prepareForLargePreview() { largePreviewWillRender?() }
+
+    func close(_ photo: PhotoRecord) {
+        if openPhoto == photo.id { openPhoto = nil }
+        renderService.close(url(for: photo))
     }
 
     init(folder: URL, renderService: RenderService, importer: OriginalImporter = OriginalImporter()) {

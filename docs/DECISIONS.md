@@ -1,5 +1,9 @@
 # Decisions
 
+## 26 December 2026: slide film ships as our own dye curves (owner)
+
+Slide film needs each dye's density over wavelength in its stock file (MOV-221). The owner: "let's go with our own curves but it's based off research from the makers". So only our own fitted curves are published, based on the makers' published datasheets, and traced chart points stay out of the repository, as decided on 12 November 2026. `emulsion-fit slide` fits them and reports how far the colors move (`docs/CONSTANTS.md`, "SlideDyeFit").
+
 ## 25 December 2026: light leaks on JPEG and HEIC print as on RAW (delegated, pending owner review, MOV-191)
 
 Where a leak supplies the light, a JPEG or HEIC now prints it through the film like a RAW, instead of keeping the photo's

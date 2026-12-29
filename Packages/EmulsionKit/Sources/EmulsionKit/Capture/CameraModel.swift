@@ -78,6 +78,7 @@ public final class CameraModel {
     @ObservationIgnored public var recordsViewfinderTiming = false
     /// Told about every stored capture; nil stores nothing beyond the photo itself.
     @ObservationIgnored public var captureRecorder: (@MainActor (PhotoRecord.ID, CaptureInfo) -> Void)?
+    public let autoSaver: CaptureAutoSaver
     public var recipe: Recipe {
         get { settings.recipe }
         set { settings.recipe = newValue }
@@ -85,6 +86,10 @@ public final class CameraModel {
 
     private var lifecycle = Status.idle
     private var interruption: CameraInterruption?
+    /// `start` still waits for the renderer once the source runs, so the session can fail in between.
+    @ObservationIgnored private var hasFailedWhileStarting = false
+    /// Counts starts and stops: a start still in flight after either is outdated.
+    @ObservationIgnored private var latestAttempt = 0
     private let source: any CameraSource
     private let store: PhotoStore
     private let viewfinderRenderer: any CameraViewfinderRendering
@@ -104,11 +109,15 @@ public final class CameraModel {
         self.init(source: source, store: store, settings: settings, viewfinderRenderer: store.renderService)
     }
 
-    init(source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering) {
+    init(
+        source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering,
+        autoSaver: CaptureAutoSaver? = nil
+    ) {
         self.source = source
         self.store = store
         self.settings = settings
         self.viewfinderRenderer = viewfinderRenderer
+        self.autoSaver = autoSaver ?? CaptureAutoSaver(store: store, settings: settings)
         followEvents()
     }
 
@@ -131,15 +140,22 @@ public final class CameraModel {
         case .interruptionEnded: interruption = nil
         case .pressure(let level): if pressure != level { pressure = level }
         case .failed:
-            guard lifecycle == .running else { return }
-            interruption = nil
-            lifecycle = .unavailable
+            switch lifecycle {
+            case .starting: hasFailedWhileStarting = true
+            case .running:
+                interruption = nil
+                lifecycle = .unavailable
+            default: break
+            }
         }
     }
 
     public func start() async {
         guard lifecycle != .starting, lifecycle != .running else { return }
         lifecycle = .starting
+        hasFailedWhileStarting = false
+        latestAttempt += 1
+        let attempt = latestAttempt
         let renderer = viewfinderRenderer
         // A renderer that can't be prepared fails on the first frame instead; the camera still starts.
         async let prepared: Void? = try? renderer.prepareViewfinder()
@@ -150,14 +166,15 @@ public final class CameraModel {
             result = .failure(error)
         }
         _ = await prepared
+        guard attempt == latestAttempt else {
+            let newerStartOwnsSource = lifecycle == .starting || lifecycle == .running
+            if !newerStartOwnsSource { await source.stop() }
+            return
+        }
         do {
-            let started = try result.get()
-            guard lifecycle == .starting else {
-                await source.stop()
-                return
-            }
-            capabilities = started
+            capabilities = try result.get()
             lifecycle = .running
+            if hasFailedWhileStarting { handle(.failed) }
         } catch {
             lifecycle = Status(startFailure: error)
             if lifecycle == .unavailable { self.error = error }
@@ -167,6 +184,7 @@ public final class CameraModel {
     public func stop() async {
         guard lifecycle == .starting || lifecycle == .running || lifecycle == .unavailable else { return }
         lifecycle = .idle
+        latestAttempt += 1
         recipeFrames?.finish()
         recipeFrames = nil
         interruption = nil
@@ -343,6 +361,7 @@ public final class CameraModel {
             results.append(CaptureResult(photo: record, info: photo.info))
             lastCaptures = results
             captureRecorder?(record.id, photo.info)
+            autoSaver.add(record.id)
         }
     }
 

@@ -411,7 +411,12 @@ public actor RenderService {
 
     /// Loads the renderer and samples the viewfinder's preview inverse, so the first frame
     /// doesn't wait for either.
-    public func prepareViewfinder() throws {
+    /// Off the actor once that's done, so returning to the camera doesn't wait for an export.
+    public nonisolated func prepareViewfinder() async throws {
+        if viewfinderRenderer.withLock({ $0 == nil }) { try await makeViewfinderRenderer() }
+    }
+
+    private func makeViewfinderRenderer() throws {
         let renderer = try engine()
         let pixel = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
         _ = renderer.developer.viewfinderNegative(from: pixel)
@@ -450,6 +455,7 @@ public actor RenderService {
         includeLocation: Bool = false
     ) throws -> Data {
         let negative = try fullSizeNegative(url, adjustments)
+        try Task.checkCancellation()
         return try engine().export(
             engine().render(negative, adjustments, intent: .export, tuning: tuning.effective(for: adjustments)),
             format: format, comment: comment,
@@ -469,9 +475,9 @@ public actor RenderService {
     /// The photo developed at full size, with its measured highlights when renders use them.
     private func fullSizeNegative(_ url: URL, _ adjustments: Adjustments) throws -> Negative {
         try Task.checkCancellation()
-        // The full-size decode isn't held beside the editor's own: the next preview develop
-        // makes that decoder again.
-        if openDecoder?.url == url { openDecoder = nil }
+        // The full-size decode isn't held beside the editor's own, whichever photo that is (auto-saved captures develop
+        // while another is open): the next preview develop makes that decoder again.
+        openDecoder = nil
         let full = try develop(url, maxDimension: nil, whiteBalance: adjustments.developWhiteBalance)
         try Task.checkCancellation()
         let map = rendersMeasuredHighlights ? highlightMap(storedFor: url) : nil
