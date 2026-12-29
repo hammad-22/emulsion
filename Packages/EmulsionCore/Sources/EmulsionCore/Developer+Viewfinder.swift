@@ -14,8 +14,14 @@ extension Developer {
     /// from the Swift mirror, with the built-in `CIColorCurves`, and the matrix with
     /// `CIColorMatrix`. No per-pixel iteration.
     public func viewfinderNegative(from image: CIImage) -> Negative {
-        Negative(image: Self.viewfinderEstimate.apply(to: image), contract: .previewEstimate, clipLevel: FilmLook.displayWhiteScene)
+        Negative(
+            image: Self.viewfinderEstimate.apply(to: image), contract: .previewEstimate, clipLevel: FilmLook.displayWhiteScene,
+            photoLongEdge: Self.captureLongEdge)
     }
+
+    /// A 12 MP capture's long edge: the frame shows the grain of the photo it previews. A 48 MP one
+    /// shows nearly the same grain at a frame's size (σ within 5% at 1280 px, `PreviewGrainTests`).
+    static let captureLongEdge: CGFloat = 4032
 
     /// Sampled once per process from the default stock, whatever stock an edit prints with (docs/ENGINE.md).
     private static let viewfinderEstimate = ViewfinderEstimate(model: FilmLook.stock)

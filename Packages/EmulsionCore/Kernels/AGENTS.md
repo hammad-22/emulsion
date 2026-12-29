@@ -14,4 +14,5 @@
 - A color kernel that is nonlinear in brightness and feeds a downscale (the clipped light, `highlightClippedLight`) must be an intermediate: Core Image otherwise moves the scale in front of the kernel, which then sees averaged pixels (MOV-148).
 - Pointwise math belongs in color kernels. Spatial work (blurs, local tone) uses Core Image filters at reduced resolution where it's invisible.
 - Watch the per-pixel cost: no new loops or bisection in the live path without measuring.
+- `printGrainPreview` repeats `printGrain`'s grain math in `printGrainField` (sharing it would change `printGrain`'s float rounding, and so exports): change both, and `PrintGrainReference`, together.
 - Hashes and noise must stay deterministic for a seed and decorrelated across seeds (`LightLeakTests`, `PrintGrainTests`). `lightLeak` places its leak in frame millimetres (from the `frame` argument), so previews and exports get the same leak; its causes are drawn in Swift from the `LightLeak.causes` table and arrive as up to four records of six float4s (`LightLeak.Record.rows`), evaluated in a fixed loop.

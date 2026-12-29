@@ -853,7 +853,7 @@ float printGrainToneBalance(float L, float balance) {
     float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0); \
     return float4(rgb*ratio*a,a);
 // Grain on the printed picture (working space, premultiplied → same). `params` = (amount, cell size in pixels, seed,
-// amplitude correction for sub-pixel cells, so a small preview and the full-size export carry matching grain).
+// amplitude correction for sub-pixel cells, in photos under 2400 px). Previews smaller than their photo: `printGrainPreview`.
 extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
     PRINT_GRAIN_BODY(.5, printGrainCoarseScale, printGrainCoarseWeight, printGrainCoarseKnee, printGrainCoarseNorm,
         printGrainSpeckBase, printGrainSpeckSpread, printGrainSpeckNorm, printGrainColorHint, printGrainStrength, printGrainTone(L))
@@ -870,6 +870,44 @@ extern "C" float4 printGrainLab(coreimage::sample_t sample, float4 params, float
         (printGrainToneShaped(L,tone.z,tone.w)*printGrainToneBalance(L,tone.y)))
 }
 #undef PRINT_GRAIN_BODY
+// The grain (lightness + color) that `printGrain` gives the pixel centered at `e`, before its tone and strength. `params` as
+// there; the shape arguments as in `printGrainLab`.
+float3 printGrainField(float2 e, float4 params, float4 coarseShape, float4 speckShape, float colorHint) {
+    float2 p=e/params.y;
+    float seed=params.z;
+    float fine=grainValueNoise(p,seed,0.0)+speckShape.w*grainValueNoise(p*2.03+17.0,seed,1.7);
+    float coarse=coarseShape.x*grainValueNoise(p*coarseShape.z+53.0,seed,2.9);
+    float h=seededHash(floor(e),seed,5.3)*.5+.5;
+    float speck=(speckShape.x+speckShape.y*h*h)*speckShape.z;
+    float n=(params.x*fine+min(params.x,coarseShape.w)*coarse)*coarseShape.y*speck;
+    float3 m=float3(grainValueNoise(p+41.0,seed,0.0),grainValueNoise(p+83.0,seed,0.0),grainValueNoise(p+127.0,seed,0.0));
+    return (n+(m-(m.x+m.y+m.z)/3.0)*colorHint*params.x)*printGrainNoiseGain;
+}
+// Grain on a preview smaller than its photo (working space, premultiplied → same; Kernels+PreviewGrain.swift, MOV-230):
+// each pixel gets the mean grain of an even grid of the full-size photo's own pixels under it, as shrinking the export would.
+// Every pixel's grid is shifted by up to half a photo pixel, or the two pixel grids beat: patches of sharp and soft grain.
+// `params` = `printGrain`'s at full size; `sampling` = (full size / preview size, grid points per side).
+extern "C" float4 printGrainPreview(coreimage::sample_t sample, float4 params, float2 sampling, float4 coarseShape,
+    float4 speckShape, float4 tone, float colorHint, coreimage::destination dest) {
+    float a=sample.a;
+    float3 rgb=sample.rgb/max(a,1e-6);
+    float Y=max(lumaSRGB(rgb),0.0);
+    float L=pow(Y,1.0/3.0);
+    int side=int(sampling.y);
+    float2 pixel=dest.coord()-0.5;
+    float2 shift=float2(seededHash(pixel,params.z,7.1),seededHash(pixel,params.z,8.9))*0.5;
+    float3 grain=float3(0.0);
+    for(int j=0;j<side;j++)
+        for(int i=0;i<side;i++) {
+            float2 e=(pixel+(float2(float(i),float(j))+0.5)/sampling.y)*sampling.x+shift;
+            grain+=printGrainField(floor(e)+0.5,params,coarseShape,speckShape,colorHint);
+        }
+    grain/=sampling.y*sampling.y;
+    float unit=tone.x*params.w*printGrainToneShaped(L,tone.z,tone.w)*printGrainToneBalance(L,tone.y);
+    float3 Lc=max(L+unit*grain,0.0);
+    float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0);
+    return float4(rgb*ratio*a,a);
+}
 
 // The lab build's isolated-effect view (MOV-179, Renderer+LabViews.swift; mirror `LabIsolatedEffect.view`): `flat` +
 // `gain`·(`effectOn` − `effectOff`), both renders display light in the working space, opaque → opaque. Signed, which

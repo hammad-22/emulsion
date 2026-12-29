@@ -35,7 +35,11 @@ struct RatingTests {
     func ratedHighlightsFollowTheMirror(_ stock: FilmStockChoice, _ warmth: Double) throws {
         let adjustments = RegressionCase.adjust { ($0.stock, $0.warmth, $0.ratingStops) = (stock, warmth, -2.0 / 3.0) }
         let tints: [SIMD3<Double>] = [SIMD3(1, 1, 1), SIMD3(1, 0.85, 0.7), SIMD3(0.75, 0.85, 1)]
-        let colors = stride(from: 0.0, through: 9, by: 0.25).flatMap { stops in tints.map { $0 * 0.18 * pow(2, stops) } }
+        var colors: [SIMD3<Double>] = []
+        for stops in stride(from: 0.0, through: 9, by: 0.25) {
+            let gray: Double = 0.18 * pow(2, stops)
+            for tint in tints { colors.append(tint * gray) }
+        }
         let model = adjustments.model
         let rating = model.ratingPrinterLights(stops: adjustments.ratingStops)
         let printed = try ColorVolumeTests.printed([colors], adjustments)[0]

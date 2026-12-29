@@ -32,12 +32,16 @@ public struct Negative: @unchecked Sendable {
     let whiteBalanceTransform: WhiteBalanceTransform?
     /// The rendered halation glow of a materialized preview (MOV-187); nil never keeps one (exports, viewfinder frames).
     let glowCache: HalationGlowCache?
+    /// The photo's long edge at full size when this is a smaller develop of it, so its grain matches the export's
+    /// (MOV-230); nil at full size.
+    var photoLongEdge: CGFloat?
     public var size: CGSize { image.extent.size }
 
     init(
         image: CIImage, contract: InputContract, exposureAnchorStops: Double = 0, asShotWhiteBalance: CameraWhiteBalance? = nil,
         clipLevel: Double? = nil, clippedHighlights: ClippedHighlights? = nil, highlightEnergy: HighlightEnergyMap? = nil,
-        whiteBalanceTransform: WhiteBalanceTransform? = nil, glowCache: HalationGlowCache? = nil
+        whiteBalanceTransform: WhiteBalanceTransform? = nil, glowCache: HalationGlowCache? = nil,
+        photoLongEdge: CGFloat? = nil
     ) {
         self.image = image
         self.contract = contract
@@ -48,6 +52,7 @@ public struct Negative: @unchecked Sendable {
         self.highlightEnergy = highlightEnergy
         self.whiteBalanceTransform = whiteBalanceTransform
         self.glowCache = glowCache
+        self.photoLongEdge = photoLongEdge
     }
 
     /// This negative with another image of the same light (resized or rendered into a buffer), and its clipped
@@ -56,7 +61,7 @@ public struct Negative: @unchecked Sendable {
         Negative(
             image: image, contract: contract, exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance,
             clipLevel: clipLevel, clippedHighlights: clippedHighlights, highlightEnergy: highlightEnergy,
-            whiteBalanceTransform: whiteBalanceTransform, glowCache: glowCache)
+            whiteBalanceTransform: whiteBalanceTransform, glowCache: glowCache, photoLongEdge: photoLongEdge)
     }
 
     /// Scaled down (Lanczos) to `longestEdge` on its long side; unchanged when it already fits.
@@ -64,7 +69,9 @@ public struct Negative: @unchecked Sendable {
         let scale = min(1, longestEdge / max(size.width, size.height))
         guard scale < 1 else { return self }
         let fitted = CGRect(x: 0, y: 0, width: floor(size.width * scale), height: floor(size.height * scale))
-        return with(image: image.lanczosScaled(by: scale).cropped(to: fitted), clippedHighlights: nil)
+        var smaller = with(image: image.lanczosScaled(by: scale).cropped(to: fitted), clippedHighlights: nil)
+        smaller.photoLongEdge = photoLongEdge ?? max(size.width, size.height)
+        return smaller
     }
 }
 
@@ -74,7 +81,7 @@ public struct Negative: @unchecked Sendable {
 /// film curve: the camera's rendering can't be undone.
 public struct Developer {
     let kernels: Kernels
-    /// The renderer's caching context (MOV-147), for the exposure anchor and each `RAWDecoder`.
+    /// The renderer's caching context (MOV-147), for preview-size RAW develops; a full-size one makes its own.
     private let context: CIContext
 
     init(kernels: Kernels, context: CIContext) {
@@ -123,21 +130,22 @@ public struct Developer {
     func develop(
         _ data: Data, maxDimension: CGFloat?, whiteBalance: CameraWhiteBalance? = nil, anchor: ExposureAnchor.Choice
     ) throws -> Negative {
-        if let decoder = try rawDecoder(data, maxDimension: maxDimension, anchor: anchor) {
-            return try decoder.negative(whiteBalance: whiteBalance)
+        // The pool frees a full-size decode's context here, not after the caller has rendered the look (MOV-228).
+        let raw = try autoreleasepool {
+            try rawDecoder(data, maxDimension: maxDimension, anchor: anchor)?.negative(whiteBalance: whiteBalance)
         }
+        if let raw { return raw }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
         // PQ/HLG stills are tone-mapped by Core Image), so HDR headroom is discarded until MOV-49.
         guard var image = CIImage(data: data, options: Self.displayReferredDecodeOptions), !image.extent.isEmpty,
             !image.extent.isInfinite
         else { throw EmulsionError.unsupportedPhoto }
-        if let maxDimension {
-            let scale = min(1, maxDimension / max(image.extent.width, image.extent.height))
-            if scale < 1 {
-                image = image.lanczosScaled(by: scale)
-            }
-        }
-        return try sceneFromDisplay(Self.normalized(image))
+        let longEdge = max(image.extent.width, image.extent.height)
+        guard let maxDimension, maxDimension < longEdge else { return try sceneFromDisplay(Self.normalized(image)) }
+        image = image.lanczosScaled(by: maxDimension / longEdge)
+        var preview = try sceneFromDisplay(Self.normalized(image))
+        preview.photoLongEdge = longEdge
+        return preview
     }
 
     /// How display-referred stills decode: EXIF orientation applied, HDR stills as their SDR rendition.
@@ -161,6 +169,8 @@ public struct Developer {
 
     func rawDecoder(_ data: Data, maxDimension: CGFloat?, anchor: ExposureAnchor.Choice) throws -> RAWDecoder? {
         guard let raw = Self.rawFilter(data) else { return nil }
+        // Core Image keeps part of a full-size decode allocated for as long as its context lives (MOV-165).
+        let context = maxDimension == nil ? CIContext(options: Renderer.fullSizeDecodeContextOptions) : context
         Self.bypassAppleRendering(raw)
         var anchorStops = 0.0
         var measuresAnchor = false

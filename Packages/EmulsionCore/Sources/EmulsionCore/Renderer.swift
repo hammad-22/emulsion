@@ -21,8 +21,8 @@ public final class Renderer: @unchecked Sendable {
     /// `Halation.maxReturn` of renders with a measured highlight energy map: `Halation.measuredMaxReturn`, another value
     /// only to sweep it in tests (MOV-158).
     let measuredMaxReturn: Double
-    /// For every render but viewfinder frames, and the developer's, which renders each RAW decode into a buffer here:
-    /// a full-size decode comes back with corrupted tiles from a context that doesn't cache intermediates (MOV-147,
+    /// For every render but viewfinder frames and full-size RAW decodes (`fullSizeDecodeContextOptions`). It caches
+    /// intermediates because a RAW decode comes back with corrupted tiles from a context that doesn't (MOV-147,
     /// docs/ENGINE.md). Each render clears the caches after itself.
     let context: CIContext
     /// Viewfinder frames only (`viewfinderImage`), which hold no RAW decode, so they skip the
@@ -33,6 +33,11 @@ public final class Renderer: @unchecked Sendable {
             .workingColorSpace: workingSpace, .workingFormat: CIFormat.RGBAh, .outputColorSpace: outputSpace,
             .cacheIntermediates: true,
         ]
+    }
+    /// A full-size RAW decode's own context. The memory target is in megabytes; iOS's default is 256 (WWDC26, session
+    /// 305). 128 was chosen on a Mac, not yet measured on an iPhone (MOV-228).
+    static var fullSizeDecodeContextOptions: [CIContextOption: Any] {
+        contextOptions.merging([.memoryTarget: 128]) { $1 }
     }
 
     public convenience init() throws { try self.init(measuredMaxReturn: Halation.measuredMaxReturn) }
@@ -50,8 +55,9 @@ public final class Renderer: @unchecked Sendable {
     /// Scene light → display light (in the working space), look applied. Display-referred
     /// negatives are printed relative to the photo they were developed from. The digicam process
     /// crops to 4:3, caps the size at its sensor's and compresses exports (`renderDigicam`); the film
-    /// process renders previews and exports alike. `tuning` is the lab build's (MOV-179), for the film process only; at
-    /// `LabTuning.approved` the render is the same.
+    /// process renders previews and exports alike, but for the grain of a preview smaller than its photo
+    /// (`Negative.photoLongEdge`). `tuning` is the lab build's (MOV-179), for the film process only; at `LabTuning.approved`
+    /// the render is the same.
     public func render(
         _ negative: Negative, _ adjustments: Adjustments, intent: RenderIntent = .preview, tuning: LabTuning = .approved
     ) throws -> CIImage {
@@ -72,7 +78,10 @@ public final class Renderer: @unchecked Sendable {
         if a.highlights != 0 || a.shadows != 0 {
             image = try kernels.applyLocalTone(image, shadows: a.shadows, highlights: a.highlights)
         }
-        if a.grain > 0 { image = try kernels.printGrain(image, amount: a.grain, seed: a.seed, tuning: tuning.grain) }
+        if a.grain > 0 {
+            image = try kernels.printGrain(
+                image, photoLongEdge: negative.photoLongEdge, amount: a.grain, seed: a.seed, tuning: tuning.grain)
+        }
         return image.cropped(to: extent)
     }
 

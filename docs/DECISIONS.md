@@ -1,5 +1,9 @@
 # Decisions
 
+## 29 December 2026: every pull request can merge without asking the owner (owner)
+
+Asked whether `AGENTS.md` should let the parent session merge every pull request without asking, critical ones included, the owner said yes. This replaces the rule of 27 November 2026 that medium, high and critical changes each needed the owner's approval. The checks, review, proof and merge gate in `AGENTS.md` are unchanged, and a `do-not-merge` or `manual-review` label still stops a merge.
+
 ## 29 December 2026: the night tungsten look is named Cinema (owner, MOV-92)
 
 "Tungsten 800" becomes "Cinema", because one film maker lists "800 TUNGSTEN" as infringing its marks. Only the name people see
