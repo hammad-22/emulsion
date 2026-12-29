@@ -120,6 +120,24 @@ struct FullSizeRenderTests {
     #expect(throws: EmulsionError.renderFailed) { try renderer.viewfinderImage(raw, look) }
 }
 
+/// A full-size decode has a caching context of its own, freed with the decoder, so what it leaves allocated isn't there
+/// while the look renders (MOV-228). Preview decoders share the renderer's.
+@Test func aFullSizeDecodeFreesItsOwnContext() throws {
+    let renderer = EmulsionTestCase.sharedRenderer
+    let dng = RAWDevelopChart.dng(.bayerRGGB, chart: RAWDevelopTests.chart)
+    #expect(try #require(try renderer.developer.rawDecoder(dng, maxDimension: 64)).context === renderer.context)
+    weak var context: CIContext?
+    let negative = try autoreleasepool {
+        let decoder = try #require(try renderer.developer.rawDecoder(dng))
+        #expect(decoder.context !== renderer.context)
+        context = decoder.context
+        return try decoder.negative()
+    }
+    #expect(context == nil)
+    #expect(negative.image.pixelBuffer != nil)
+    #expect(Renderer.fullSizeDecodeContextOptions[.cacheIntermediates] as? Bool == true)
+}
+
 /// At contrast exactly 0 Apple's decode corrupts whole render tiles (MOV-147, docs/ENGINE.md).
 @Test func developNeverSetsContrastToZero() throws {
     let raw = try RAWDevelopSupport.filter(RAWDevelopChart.dng(.bayerRGGB, chart: RAWDevelopTests.chart))
