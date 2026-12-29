@@ -17,7 +17,7 @@ struct MetallibPathTests {
         for url in metallibs {
             let data = try Data(contentsOf: url)
             for text in ["/Users/", "/Packages/EmulsionCore/Kernels/"] {
-                #expect(data.firstRange(of: Data(text.utf8)) == nil, "\(url.lastPathComponent) contains \(text)")
+                #expect(data.range(of: Data(text.utf8)) == nil, "\(url.lastPathComponent) contains \(text)")
             }
         }
     }
