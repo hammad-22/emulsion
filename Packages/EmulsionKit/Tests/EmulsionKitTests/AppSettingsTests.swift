@@ -16,6 +16,19 @@ struct AppSettingsTests {
         #expect(library.reopenedSettings().recipe == saved)
     }
 
+    /// Tungsten 800 became Cine (MOV-92).
+    @Test func cameraRecipeSavedUnderACuratedLooksOldNameShowsTheNewOne() throws {
+        let library = TestLibrary()
+        let cine = try #require(CuratedLooks.recipes.first { $0.name == "Cine" })
+        var tuned = cine.adjustments
+        tuned.grain = 0.1
+        library.settings.recipe = try Recipe(id: cine.id, name: "Tungsten 800", summary: cine.summary, adjustments: tuned)
+
+        let reopened = library.reopenedSettings().recipe
+
+        #expect(reopened.id == cine.id && reopened.name == "Cine" && reopened.adjustments == tuned)
+    }
+
     @Test func unreadableCameraRecipeFallsBackToEveryday() throws {
         let library = TestLibrary()
         library.settingsDefaults.set(Data("not a recipe".utf8), forKey: "cameraRecipe")

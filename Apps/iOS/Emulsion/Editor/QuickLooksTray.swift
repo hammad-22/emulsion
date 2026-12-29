@@ -9,7 +9,7 @@ struct QuickLooksTray: View {
     @Environment(RecipeStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric private var preferredSwatchHeight = 92.0
-    /// Fits the longest word in a bundled look's name ("Tungsten") at every text size, so names wrap between words.
+    /// Fits the longest word in a bundled look's name at every text size, so names wrap between words.
     @ScaledMetric(relativeTo: .caption) private var longestNameWord = 54.0
     @State private var frames: [Int: CGRect] = [:]
     @GestureState private var finger: CGPoint?
