@@ -9,6 +9,7 @@ struct CameraScreen: View {
     @State private var model: CameraModel?
     @State private var showsLibrary = false
     @State private var openedFileCount = 0
+    @State private var openedFileImport: Task<Void, Never>?
     @State private var importError: String?
     @State private var showsErrorAlert = false
     @Namespace private var libraryTransition
@@ -70,19 +71,20 @@ struct CameraScreen: View {
             openedFileCount += 1
             // iOS drops a screen asked for while an alert shows, which would leave the camera paused behind nothing.
             if model?.error == nil && store.lastError == nil { showsLibrary = true }
-            Task { await importFile(url) }
+            importOpenedFile(url)
         }
         .fullScreenCover(isPresented: $showsLibrary) {
-            LibraryScreen(openedFileCount: openedFileCount)
+            LibraryScreen(openedFileCount: openedFileCount, importError: $importError)
                 .libraryErrorAlert(store)
                 .navigationTransition(.zoom(sourceID: LibraryButton.transitionID, in: libraryTransition))
         }
     }
 
-    /// Runs here, not in the library, which can close before the file has downloaded or failed.
-    private func importFile(_ url: URL) async {
-        do { try await store.add(contentsOf: [url]) } catch {
-            importError = [importError, error.localizedDescription].compactMap(\.self).joined(separator: "\n")
+    /// One at a time: iOS passes each opened file separately, and several RAW files at once would fill memory.
+    private func importOpenedFile(_ url: URL) {
+        openedFileImport = Task { [previous = openedFileImport] in
+            await previous?.value
+            do { try await store.add(contentsOf: [url]) } catch { importError.append(error) }
         }
     }
 

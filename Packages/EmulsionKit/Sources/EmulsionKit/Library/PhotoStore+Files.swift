@@ -1,7 +1,8 @@
+import EmulsionCore
 import Foundation
 
 /// The files that couldn't be imported; the others were.
-public struct FileImportError: LocalizedError {
+struct FileImportError: LocalizedError {
     struct Failure {
         let fileName: String
         let reason: String
@@ -9,7 +10,7 @@ public struct FileImportError: LocalizedError {
 
     let failures: [Failure]
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         failures.map { "\($0.fileName): \($0.reason)" }.joined(separator: "\n")
     }
 }
@@ -25,20 +26,23 @@ extension PhotoStore {
     }
 
     /// iOS hands over some shared files, such as from AirDrop, as a copy in the app's `inbox` and never removes it.
-    /// The user can't reach that folder, so a copy that failed goes too; the sender still has the file.
+    /// A copy that couldn't be read or saved stays: it may be the only one the user has.
     /// Nil on the Mac, where that folder would be the user's own.
     func add(contentsOf files: [URL], inbox: URL?) async throws {
+        func removeInboxCopy(_ file: URL) {
+            guard let inbox, file.deletingLastPathComponent().resolvingSymlinksInPath() == inbox.resolvingSymlinksInPath() else { return }
+            try? FileManager.default.removeItem(at: file)
+        }
         var failures: [FileImportError.Failure] = []
         for file in files {
             do {
                 try await add(Self.read(file))
+                removeInboxCopy(file)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 failures.append(.init(fileName: file.lastPathComponent, reason: error.localizedDescription))
-            }
-            if let inbox, file.deletingLastPathComponent().resolvingSymlinksInPath() == inbox.resolvingSymlinksInPath() {
-                try? FileManager.default.removeItem(at: file)
+                if error as? EmulsionError == .unsupportedPhoto { removeInboxCopy(file) }
             }
         }
         if !failures.isEmpty { throw FileImportError(failures: failures) }

@@ -40,4 +40,17 @@ struct FileImportTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path(percentEncoded: false)) == [])
         #expect(FileManager.default.fileExists(atPath: outside.path(percentEncoded: false)))
     }
+
+    @Test func anInboxCopyThatCannotBeReadStays() async throws {
+        let library = TestLibrary()
+        let inbox = URL.temporaryDirectory.appending(path: "Inbox-\(UUID().uuidString)", directoryHint: .isDirectory)
+        // A folder: reading it as a photo fails, but not because of its format.
+        let unreadable = inbox.appending(path: "photo.jpg", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: inbox) }
+
+        await #expect(throws: FileImportError.self) { try await library.store.add(contentsOf: [unreadable], inbox: inbox) }
+
+        #expect(FileManager.default.fileExists(atPath: unreadable.path(percentEncoded: false)))
+    }
 }

@@ -24,6 +24,13 @@ extension View {
     }
 }
 
+extension String? {
+    /// Adds a line, so an error waiting to be shown isn't replaced.
+    mutating func append(_ error: any Error) {
+        self = [self, error.localizedDescription].compactMap(\.self).joined(separator: "\n")
+    }
+}
+
 extension UIWindow {
     /// Waits for the alert before it to close.
     fileprivate static func showAlert(
