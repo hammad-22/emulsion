@@ -114,7 +114,7 @@ struct ColorVolumeTests {
     static let largestClampedStep = 21.0
 
     /// Small changes of saturation or hue make small changes in the print, except where a nearly pure color drives a layer's
-    /// exposure below zero (docs/ENGINE.md, "Retention fade", open defects).
+    /// exposure below zero (docs/ENGINE.md, "Retention fade", open defect).
     @Test(arguments: edits + [tungsten800])
     func saturationAndHueChangeThePrintSmoothly(_ edit: Edit) throws {
         for (axis, ramps) in [("saturation", Self.saturationRamps), ("hue", Self.hueRamps)] {
