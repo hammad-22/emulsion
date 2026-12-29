@@ -74,7 +74,7 @@ public struct Negative: @unchecked Sendable {
 /// film curve: the camera's rendering can't be undone.
 public struct Developer {
     let kernels: Kernels
-    /// The renderer's caching context (MOV-147), for the exposure anchor and each `RAWDecoder`.
+    /// The renderer's caching context (MOV-147), for preview-size RAW develops; a full-size one makes its own.
     private let context: CIContext
 
     init(kernels: Kernels, context: CIContext) {
@@ -123,9 +123,11 @@ public struct Developer {
     func develop(
         _ data: Data, maxDimension: CGFloat?, whiteBalance: CameraWhiteBalance? = nil, anchor: ExposureAnchor.Choice
     ) throws -> Negative {
-        if let decoder = try rawDecoder(data, maxDimension: maxDimension, anchor: anchor) {
-            return try decoder.negative(whiteBalance: whiteBalance)
+        // The pool frees a full-size decode's context here, not after the caller has rendered the look (MOV-228).
+        let raw = try autoreleasepool {
+            try rawDecoder(data, maxDimension: maxDimension, anchor: anchor)?.negative(whiteBalance: whiteBalance)
         }
+        if let raw { return raw }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
         // PQ/HLG stills are tone-mapped by Core Image), so HDR headroom is discarded until MOV-49.
         guard var image = CIImage(data: data, options: Self.displayReferredDecodeOptions), !image.extent.isEmpty,
@@ -161,6 +163,8 @@ public struct Developer {
 
     func rawDecoder(_ data: Data, maxDimension: CGFloat?, anchor: ExposureAnchor.Choice) throws -> RAWDecoder? {
         guard let raw = Self.rawFilter(data) else { return nil }
+        // Core Image keeps part of a full-size decode allocated for as long as its context lives (MOV-165).
+        let context = maxDimension == nil ? CIContext(options: Renderer.fullSizeDecodeContextOptions) : context
         Self.bypassAppleRendering(raw)
         var anchorStops = 0.0
         var measuresAnchor = false
