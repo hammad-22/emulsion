@@ -1,5 +1,9 @@
 # Decisions
 
+## 29 December 2026: every pull request can merge without asking the owner (owner)
+
+Asked whether `AGENTS.md` should let the parent session merge every pull request without asking, critical ones included, the owner said yes. This replaces the rule of 27 November 2026 that medium, high and critical changes each needed the owner's approval. The checks, review, proof and merge gate in `AGENTS.md` are unchanged, and a `do-not-merge` or `manual-review` label still stops a merge.
+
 ## 26 December 2026: slide film ships as our own dye curves (owner)
 
 Slide film needs each dye's density over wavelength in its stock file (MOV-221). The owner: "let's go with our own curves but it's based off research from the makers". So only our own fitted curves are published, based on the makers' published datasheets, and traced chart points stay out of the repository, as decided on 12 November 2026. `emulsion-fit slide` fits them and reports how far the colors move (`docs/CONSTANTS.md`, "SlideDyeFit").
