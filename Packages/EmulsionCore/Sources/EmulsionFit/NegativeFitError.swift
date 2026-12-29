@@ -9,6 +9,7 @@ enum NegativeFitError: LocalizedError, Equatable {
     case invalidBaseStock(path: String, reason: String)
     case fittedStockRejected(String)
     case notTheDefaultSource(String, expected: String)
+    case failsLibraryChecks(String, [String])
     case encodingFailed(String)
     case writeFailed(path: String, reason: String)
 
@@ -28,6 +29,8 @@ enum NegativeFitError: LocalizedError, Equatable {
             return "The fitted stock fails the engine's validation: \(reason)"
         case .notTheDefaultSource(let id, let expected):
             return "--bundled-default is made from \(expected) only, not \(id)."
+        case .failsLibraryChecks(let id, let checks):
+            return "\(id) can't become a library stock; its fitting report fails: \(checks.joined(separator: "; "))."
         case .encodingFailed(let reason):
             return "Couldn't encode the fit report: \(reason)"
         case .writeFailed(let path, let reason):
