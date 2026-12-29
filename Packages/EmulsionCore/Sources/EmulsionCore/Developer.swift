@@ -93,7 +93,7 @@ public struct Developer {
 
     /// Whether `data` is a camera RAW file, other than a DNG, that Apple's decoder can't read: at most its small camera-made
     /// preview opens, so imports refuse it. `develop` still opens that preview, so photos imported before this check keep
-    /// working. ImageIO types some of these files as RAW and others as plain TIFF.
+    /// working.
     public static func isUnreadableCameraRAW(_ data: Data) -> Bool {
         guard let type = rawTypeIdentifier(of: data) else { return TIFFSensorData.isPresent(in: data) }
         return type != dngTypeIdentifier && !decoderReads(data, as: type)

@@ -1,10 +1,9 @@
 import Foundation
 
-/// Finds undemosaiced or unrendered sensor data in a TIFF-based file from its directories, without decoding pixels.
+/// Finds a sensor image (CFA or LinearRaw) in any directory of a TIFF-based file, which an ordinary TIFF never has.
 /// ImageIO reports only the first picture of a file it types as TIFF, so a RAW image behind a preview needs this (MOV-223).
 enum TIFFSensorData {
-    /// Whether any directory of `data`, the SubIFDs included, is a CFA or LinearRaw image. An ordinary TIFF has neither,
-    /// however many pages or reduced-size copies it holds. False for files that aren't TIFF or can't be followed.
+    /// False for files that aren't TIFF or can't be followed.
     static func isPresent(in data: Data) -> Bool {
         guard let file = TIFFFile(data), let first = file.uint32(at: 4) else { return false }
         var pending = [Int(first)]
@@ -59,12 +58,15 @@ private struct TIFFFile {
             }
             switch tag {
             case Self.photometricInterpretation:
-                directory.isSensorData = uint16(at: entry + 8).flatMap(DNGColorMetadata.Photometric.init) != nil
-            case Self.subdirectories where valueCount == 1:
-                directory.subdirectories = [Int(value)]
+                switch uint16(at: entry + 8).flatMap(DNGColorMetadata.Photometric.init) {
+                case .cfa, .linearRaw: directory.isSensorData = true
+                case nil: break
+                }
             case Self.subdirectories:
+                // A single offset is stored in the entry itself (TIFF 6.0, "Value/Offset").
+                let list = valueCount == 1 ? entry + 8 : Int(value)
                 let listed = min(Int(valueCount), Self.maxSubdirectories)
-                directory.subdirectories = (0..<listed).compactMap { uint32(at: Int(value) + 4 * $0).map(Int.init) }
+                directory.subdirectories = (0..<listed).compactMap { uint32(at: list + 4 * $0).map(Int.init) }
             default: break
             }
         }
@@ -76,13 +78,8 @@ private struct TIFFFile {
 
     private func uint16(at offset: Int) -> UInt16? { integer(at: offset) }
 
-    private func integer<Value: FixedWidthInteger>(at offset: Int) -> Value? {
-        let size = MemoryLayout<Value>.size
-        guard offset >= 0, offset <= data.count - size else { return nil }
-        let start = data.startIndex + offset
-        let bytes = data[start..<(start + size)]
-        return isBigEndian
-            ? bytes.reduce(0) { $0 << 8 | Value($1) }
-            : bytes.reversed().reduce(0) { $0 << 8 | Value($1) }
+    private func integer<Value: FixedWidthInteger & BitwiseCopyable>(at offset: Int) -> Value? {
+        guard offset >= 0, offset <= data.count - MemoryLayout<Value>.size else { return nil }
+        return data.withUnsafeBytes { $0.integer(Value.self, at: offset, isBigEndian: isBigEndian) }
     }
 }

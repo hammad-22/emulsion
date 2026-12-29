@@ -2,7 +2,7 @@ import Foundation
 
 public enum EmulsionError: LocalizedError, Equatable {
     case unsupportedPhoto, unsupportedVideoFormat, renderFailed, kernelsMissing
-    /// A camera RAW file, other than a DNG, that Apple's decoder can't read (MOV-223).
+    /// `Developer.isUnreadableCameraRAW` (MOV-223).
     case unreadableCameraRAW
     /// A stock the engine can't print with; the reason (developer English) is `failureReason`.
     case invalidStock(String)

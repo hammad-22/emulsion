@@ -52,7 +52,7 @@ public struct SyntheticCameraRAW: Sendable {
         let preview = [UInt8](repeating: 128, count: Self.previewSize.width * Self.previewSize.height * 3)
         let full = [UInt8](repeating: 32, count: Self.fullSize.width * Self.fullSize.height * 2)
         let pictures = image(Self.previewSize, photometric: 2, samples: 3, bits: 8, pixels: Self.previewPixels)
-        let subdirectories = Field(tag: 330, isLong: true, values: [UInt32(Self.copyDirectory), UInt32(Self.fullDirectory)])
+        let subdirectories = Field(tag: .subIFDs, isLong: true, values: [UInt32(Self.copyDirectory), UInt32(Self.fullDirectory)])
 
         var file: [UInt8] = Array((byteOrder == .littleEndian ? "II" : "MM").utf8) + bytes(UInt16(42)) + bytes(UInt32(Self.firstDirectory))
         if hasCR2Signature { file += Array("CR".utf8) + [2, 0] + bytes(UInt32(Self.fullDirectory)) }
@@ -70,7 +70,7 @@ public struct SyntheticCameraRAW: Sendable {
     }
 
     private struct Field {
-        let tag: UInt16
+        let tag: TIFFTag
         var isLong = false
         let values: [UInt32]
     }
@@ -78,15 +78,15 @@ public struct SyntheticCameraRAW: Sendable {
     /// TIFF 6.0 baseline fields of one uncompressed strip.
     private func image(_ size: (width: Int, height: Int), photometric: UInt32, samples: Int, bits: Int, pixels: Int) -> [Field] {
         [
-            Field(tag: 256, isLong: true, values: [UInt32(size.width)]),
-            Field(tag: 257, isLong: true, values: [UInt32(size.height)]),
-            Field(tag: 258, values: Array(repeating: UInt32(bits), count: samples)),
-            Field(tag: 259, values: [1]),
-            Field(tag: 262, values: [photometric]),
-            Field(tag: 273, isLong: true, values: [UInt32(pixels)]),
-            Field(tag: 277, values: [UInt32(samples)]),
-            Field(tag: 278, isLong: true, values: [UInt32(size.height)]),
-            Field(tag: 279, isLong: true, values: [UInt32(size.width * size.height * samples * bits / 8)]),
+            Field(tag: .imageWidth, isLong: true, values: [UInt32(size.width)]),
+            Field(tag: .imageLength, isLong: true, values: [UInt32(size.height)]),
+            Field(tag: .bitsPerSample, values: Array(repeating: UInt32(bits), count: samples)),
+            Field(tag: .compression, values: [1]),
+            Field(tag: .photometricInterpretation, values: [photometric]),
+            Field(tag: .stripOffsets, isLong: true, values: [UInt32(pixels)]),
+            Field(tag: .samplesPerPixel, values: [UInt32(samples)]),
+            Field(tag: .rowsPerStrip, isLong: true, values: [UInt32(size.height)]),
+            Field(tag: .stripByteCounts, isLong: true, values: [UInt32(size.width * size.height * samples * bits / 8)]),
         ]
     }
 
@@ -97,7 +97,8 @@ public struct SyntheticCameraRAW: Sendable {
         let overflowStart = offset + 2 + 12 * fields.count + 4
         for field in fields {
             let payload = field.values.flatMap { field.isLong ? bytes($0) : bytes(UInt16($0)) }
-            entries += bytes(field.tag) + bytes(UInt16(field.isLong ? 4 : 3)) + bytes(UInt32(field.values.count))
+            entries +=
+                bytes(field.tag.rawValue) + bytes((field.isLong ? TIFFFieldType.long : .short).rawValue) + bytes(UInt32(field.values.count))
             if payload.count <= 4 {
                 entries += payload + Array(repeating: 0, count: 4 - payload.count)
             } else {

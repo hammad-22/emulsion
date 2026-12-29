@@ -14,6 +14,7 @@ enum TIFFTag: UInt16 {
     case samplesPerPixel = 277
     case rowsPerStrip = 278
     case stripByteCounts = 279
+    case subIFDs = 330
     case cfaRepeatPatternDim = 33421
     case cfaPattern = 33422
     case dngVersion = 50706
