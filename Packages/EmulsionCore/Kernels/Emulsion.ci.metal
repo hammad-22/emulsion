@@ -431,11 +431,11 @@ constant float displayFloorStops=-6.0;  // where the fitted toe still gives the 
 constant float displaySearchMarginStops=0.5;
 constant int displaySearchSteps=22;
 
-// F_n: display-linear green of the calibrated print of a neutral scene `linear`, at zero edits, as it is looked at
+// F_n: display-linear green of the calibrated print of a neutral scene `linear`, at zero edits, before its viewing
 // (filmRender takes log exposure, so f's exposure and saturation don't enter; f.lights are the
 // printer lights used).
 float neutralPrint(float linear, FilmArgs f) {
-    return VIEWED(filmRender(logExposure(layerExposure(float3(linear),f)),f),f).y;
+    return filmRender(logExposure(layerExposure(float3(linear),f)),f).y;
 }
 // F_n of each component: three neutral scenes, one per channel.
 float3 neutralPrint3(float3 v, FilmArgs f) {

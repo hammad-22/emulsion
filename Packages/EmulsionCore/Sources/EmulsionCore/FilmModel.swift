@@ -199,7 +199,7 @@ public struct FilmModel: Sendable, Equatable {
     }
 
     /// The light of the print or slide itself, which its timing is set on: `render` before `viewed`.
-    func printLight(
+    package func printLight(
         _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double> = .zero,
         layerReturn k: SIMD3<Double> = .zero, rating: SIMD3<Double> = .zero
     ) -> SIMD3<Double> {
@@ -458,8 +458,7 @@ extension FilmModel {
             "a slide's lightest film must pass red, green and blue light.")
     }
 
-    /// Far past any room or theater (docs/FILM-THEORY.md, 5.2 and 5.3), and within what a finished photo can be printed
-    /// relative to.
+    /// Far past any room or theater (docs/FILM-THEORY.md, 5.2 and 5.3).
     private static func validate(_ viewing: FilmStock.Viewing) throws(EmulsionError) {
         try require((0..<0.25).contains(viewing.flareAmbient), "ambient flare must be from 0 to below 0.25.")
         try require((0..<0.5).contains(viewing.flareSceneMean), "scene-mean flare must be from 0 to below 0.5.")
@@ -549,7 +548,7 @@ extension FilmModel {
             timed,
             "the printer lights can't time mid-gray to \(middleGrayOut) (mid-gray prints at \(midGray), lights \(printerLights)).")
         // These print a finished photo relative to itself, against the print's own white; plain print film always reaches it.
-        if medium == .paper || medium == .slide || (medium == .film && !viewing.changesNothing) {
+        if medium == .paper || medium == .slide {
             let white = neutralPrint(0.18 * pow(2, FilmLook.displayCeilingStops))
             try Self.require(
                 white > FilmLook.displayShoulderKnee,

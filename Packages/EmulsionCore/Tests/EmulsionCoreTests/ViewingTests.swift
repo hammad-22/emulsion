@@ -72,28 +72,51 @@ struct ViewingTests {
         #expect(simd_abs(gray - b.viewed(SIMD3(repeating: b.middleGrayOut))).max() < 1e-5)
     }
 
-    @Test(arguments: [0, 0.0016, 0.005, 0.01, 0.03], [0.5, 0.8, 1, 1.3])
-    func photosMapInOrderAtAnyFlare(_ flare: Double, _ gamma: Double) {
-        let ends = Self.film(FilmStock.Viewing(flareAmbient: flare, surroundGamma: gamma)).softEnds
-        let values = stride(from: 0.0, through: 1, by: 0.0005).map { $0 }
-        let mapped = values.map(ends.compress)
-        #expect(mapped[0] > 0)
-        #expect(zip(mapped, mapped.dropFirst()).allSatisfy { $0 < $1 })
-        #expect(zip(values, mapped).allSatisfy { abs(ends.expand($1) - $0) < 1e-9 })
+    /// A photo's scene estimate is the default print's, which the default stock's own viewing must not change: a paper
+    /// print or a viewfinder frame would undo a viewing they never add.
+    @Test(arguments: [cinema, FilmStock.Viewing(flareAmbient: 0.01), FilmStock.Viewing(flareAmbient: 0.03, surroundGamma: 1.3)])
+    func aPhotosSceneEstimateIgnoresTheViewing(_ viewing: FilmStock.Viewing) {
+        for value in PrintStageChecks.display + [.zero, .one] {
+            let display = SIMD3<Double>(value)
+            #expect(Self.film(viewing).sceneEstimate(fromDisplay: display) == FilmLook.stock.sceneEstimate(fromDisplay: display))
+        }
     }
 
     @Test(arguments: [cinema, scattering])
     func anUneditedPhotoComesBack(_ viewing: FilmStock.Viewing) throws {
-        let model = Self.film(viewing)
         let photo = Fixtures.row(PrintStageChecks.display, space: SceneFixtures.linearP3)
-        let kernels = EmulsionTestCase.kernels
-        let estimate = try kernels.run(
-            kernels.printing(on: model).displayToScene, photo.extent, [photo] + model.displayToSceneArguments())
-        let negative = Negative(image: estimate, contract: .displayReferred)
-        let shown = Self.linearP3(try Self.renderer.renderFilm(negative, .neutral, model: model))
+        let negative = try Self.renderer.developer.sceneFromDisplay(photo)
+        let shown = Self.linearP3(try Self.renderer.renderFilm(negative, .neutral, model: Self.film(viewing)))
         for (value, result) in zip(PrintStageChecks.display, shown) {
             #expect(simd_abs(result - SIMD3<Double>(value)).max() < 1e-3, "\(value): \(result)")
         }
+    }
+
+    /// Codes in order, and darker with less light, up to far more flare than any room has. Measured: a surround gamma of
+    /// 0.8 turns codes 14 to 23 back by up to 3.6e-5 (0.12 codes) at −3 EV, which can't be seen.
+    @Test(arguments: [cinema, FilmStock.Viewing(flareAmbient: 0.01), FilmStock.Viewing(flareAmbient: 0.03, surroundGamma: 1.3)])
+    func editedPhotosKeepTheirTonesInOrder(_ viewing: FilmStock.Viewing) throws {
+        let ramp = Fixtures.row(
+            (0..<256).map { SIMD3(repeating: Float(InputColorSpace.displayP3.decode(signal: Double($0) / 255))) },
+            space: SceneFixtures.linearP3)
+        let negative = try Self.renderer.developer.sceneFromDisplay(ramp)
+        var previous: [Double]?
+        for stops in [2.0, 1, 0, -1, -2, -3] {
+            let edit = RegressionCase.adjust { $0.exposure = stops }
+            let shown = Self.linearP3(try Self.renderer.renderFilm(negative, edit, model: Self.film(viewing))).map(\.y)
+            #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 <= $1 + 5e-5 }, "\(stops) stops")
+            if let previous { #expect(zip(shown, previous).allSatisfy { $0 <= $1 + 1e-6 }, "\(stops) stops") }
+            previous = shown
+        }
+    }
+
+    /// The viewfinder shows a gray as bright as the photo it previews.
+    @Test func aViewfinderFrameGetsTheViewingOnce() throws {
+        let model = Self.film(Self.cinema)
+        let frame = Fixtures.row([SIMD3(repeating: Float(model.middleGrayOut))], space: SceneFixtures.linearP3)
+        let shown = Self.linearP3(
+            try Self.renderer.renderFilm(Self.renderer.developer.viewfinderNegative(from: frame), .neutral, model: model))[0]
+        #expect(simd_abs(shown - model.render(SIMD3(repeating: 0.18))).max() < 2e-3)
     }
 
     @Test func displayInversionMatchesSwift() throws {
@@ -155,6 +178,20 @@ struct ViewingTests {
         }
         #expect(means[0] > 0.02 && means[0] < 0.9)
         for mean in means { #expect(abs(mean / means[0] - 1) < 0.01, "\(means)") }
+    }
+
+    /// Lamps far over white print as small white dots; averaged before the print, they would count as large ones.
+    @Test func lampsCountAsThePrintShowsThem() throws {
+        let scene = Fixtures.image(width: 1200, height: 900, space: Fixtures.linearSRGB) { x, y in
+            SIMD3(repeating: x % 300 < 8 && y % 300 < 8 ? 60 : 0.02)
+        }
+        let model = Self.film(Self.scattering)
+        let print = Self.linearP3(
+            try Self.renderer.renderFilm(
+                Negative(image: scene, contract: .sceneReferred), .neutral, model: model.viewed(under: FilmStock.Viewing())))
+        let expected = EmulsionTestCase.mean(print.map(EmulsionTestCase.luma))
+        let mean = try Self.renderer.printedFrameMean(of: scene, .neutral, on: model)
+        #expect(abs(mean / expected - 1) < 0.01, "\(mean) against \(expected)")
     }
 
     @Test(arguments: ViewedMedium.allCases)
