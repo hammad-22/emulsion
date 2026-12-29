@@ -25,24 +25,29 @@ struct SlideViewing: Codable, Sendable, Equatable {
     let maxDeltaE76: Double
 
     static func comparing(_ dyeSet: NegativeDyeSet, over amounts: [[Double]]) -> [SlideViewing] {
-        let reference = SpectralGrid.standard
-        func transmittances(_ grid: SpectralGrid) -> [[Double]] {
-            let sampled = dyeSet.resampled(onto: grid.wavelengths)
-            return amounts.map { SpectralResponsivities.transmittance(sampled.spectralDensity($0)) }
-        }
-        let (fine, coarse) = (transmittances(reference), transmittances(bins))
-        return Light.allCases.map { light in
-            let fineContext = SpectralContext(grid: reference, illuminantKelvin: light.kelvin)
-            let binContext = SpectralContext(grid: bins, illuminantKelvin: light.kelvin)
-            let differences = zip(fine, coarse).map { fine, coarse in
-                let expected = fineContext.cieLab(fromXYZ: fineContext.integrate(reflectance: fine))
-                let binned = binContext.cieLab(fromXYZ: binContext.integrate(reflectance: coarse))
-                let difference = expected - binned
-                return (difference * difference).sum().squareRoot()
-            }
+        Light.allCases.map { light in
+            let differences = deltaE76(
+                colors(dyeSet, amounts, on: .standard, light: light), colors(dyeSet, amounts, on: bins, light: light))
             return SlideViewing(
-                light: light, kelvin: light.kelvin, weights: binContext.weights.map { [$0.x, $0.y, $0.z] }, rmsDeltaE76: differences.rms,
-                maxDeltaE76: differences.maxAbs)
+                light: light, kelvin: light.kelvin,
+                weights: SpectralContext(grid: bins, illuminantKelvin: light.kelvin).weights.map { [$0.x, $0.y, $0.z] },
+                rmsDeltaE76: differences.rms, maxDeltaE76: differences.maxAbs)
+        }
+    }
+
+    /// CIE L*a*b* of each set of dye amounts, relative to the bare light.
+    static func colors(_ dyeSet: NegativeDyeSet, _ amounts: [[Double]], on grid: SpectralGrid, light: Light) -> [SIMD3<Double>] {
+        let sampled = dyeSet.resampled(onto: grid.wavelengths)
+        let context = SpectralContext(grid: grid, illuminantKelvin: light.kelvin)
+        return amounts.map {
+            context.cieLab(fromXYZ: context.integrate(reflectance: SpectralResponsivities.transmittance(sampled.spectralDensity($0))))
+        }
+    }
+
+    static func deltaE76(_ expected: [SIMD3<Double>], _ colors: [SIMD3<Double>]) -> [Double] {
+        zip(expected, colors).map { expected, color in
+            let difference = expected - color
+            return (difference * difference).sum().squareRoot()
         }
     }
 }

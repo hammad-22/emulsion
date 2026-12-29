@@ -191,6 +191,7 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
 - `start` prepares the renderer and the viewfinder's tables while the camera starts, so the first
   frame doesn't wait. A renderer that can't be prepared fails on the first frame instead; the
   camera still starts. Denied or restricted access is shown by the screen, without an alert.
+  A session that fails before `start` finishes ends it as unavailable, so Try Again shows (MOV-226).
 - `stop` also stops a camera that failed while running, so a later recovery can't restart it behind
   the app. It forgets an interruption: a camera that's still taken reports it again on the next
   start.
@@ -325,6 +326,14 @@ warmer, the way Warmth does.
   today's render. One effect alone is never cached nor written as a thumbnail, and applies to film edits only: a digicam
   edit renders whole.
 
+## ScopeMeter
+Waveform, RGB parade, vectorscope and false color for the Mac app (MOV-69), measured from the frame the viewer shows and never fed back into a render.
+
+- **What the numbers are.** The frame is converted to 8-bit sRGB, as `RGBHistogram` does, and every pixel is counted. The waveform is Rec. 709 luma of the code values, the parade is the codes themselves, and the vectorscope is Rec. 709 Cb and Cr (128 is neutral). False color uses linear luminance in stops from 18% gray *as displayed*, after the print; it is not scene exposure. Display white is 2.47 stops above 18%.
+- **How it counts.** Core Image writes each pixel's cell number (column × 256 + level, or Cb × 256 + Cr) into a 32-bit float texture, and Apple's `MPSImageHistogram` counts all 65,536 cells in one pass, so there is no kernel of our own. Cell numbers carry an extra ½ because whole numbers sat on bin edges and two bins miscounted. Use one channel per pass: with 65,536 entries a four-channel texture counts all channels into the first (measured on an M4 Max, macOS 27.2).
+- **False color** adds one `CIColorThreshold` step per zone, in linear light, so zone edges don't follow a table's spacing. It reads the 8-bit sRGB texture, not the `CGImage`: Core Image linearized code 13 of a `CGImage` 3% too dark, which moved it a zone down.
+- **Timings:** `EMULSION_PERF=1 swift test -c release -Xswiftc -enable-testing --filter ScopeProbe`. At the largest preview (2560 × 1920) on an M4 Max each took 3 to 8 ms, depending on what else the Mac was doing.
+
 ## ThumbnailFiles
 
 - Rendered thumbnails (up to 512 px) are kept as JPEG files in Caches/Emulsion/Thumbnails, so a
@@ -354,6 +363,34 @@ The camera's recipe is kept as a snapshot (its encoded JSON), like a photo's edi
 the recipe being deleted from the saved looks; missing or unreadable reads as the first curated look.
 `CuratedLooks` is a constant, non-empty list (EmulsionCore's `RecipeTests`), so the precondition on
 it can't fail.
+
+`capturesToSave` is `CaptureAutoSaver`'s line, not a preference; it is here so it is stored with the setting it serves.
+
+## CaptureAutoSaver
+
+- Camera captures are developed at full size and added to Photos one at a time, as Save to Photos does, after the
+  library has stored them; the shutter never waits. Exports hold `RenderService`'s actor, but viewfinder frames run
+  beside it, so the camera stays live. Imports are never auto-saved.
+- iOS refuses GPU work in the background, so `pause()` puts the photo being developed back in line and its render is
+  discarded; `resume()` develops it again, also after a relaunch (`AppSettings.capturesToSave`).
+- A photo leaves the stored line before it is developed: if a full-size develop ends the app (memory), the next launch
+  skips it instead of failing the same way. That photo is then only in Emulsion's library. Once developed it goes back in
+  line until Photos has it, so an app ended in between adds it at the next launch; ended just after, Photos can get it twice.
+- An export holds up the editor's preview, so the line waits while a photo is open there (`PhotoStore.openPhoto`), and
+  opening one cancels the export under way and puts its photo back in line. The export stops at its next step, not at once.
+  A new photo in the unfolded Duo's library preview does the same, but the line goes on once it has rendered.
+- Exports run at the thumbnails' priority after a short head start, so new photos appear in the library first.
+- Turning the setting off drops the captures still waiting. A photo deleted while it develops is not added.
+- Photos dates each one by when it was taken (`PhotoRecord.created`), however late it develops.
+- Refused access turns the setting off, so it reports once rather than at every shot.
+- **Unverified on a device:** the viewfinder's frame rate while a 48 MP capture develops, and memory with the camera running.
+
+## PhotoExport
+
+- The file is developed when the share sheet asks for it, not when it opens, so opening the sheet costs nothing and the
+  file has the latest edit. Save to Files is the share sheet's own action.
+- The iPhone share sheet is a popover underneath, so its `ShareLink` must sit in a menu or button of ours, not in the
+  toolbar's `.secondaryAction` overflow, which crashed it.
 
 ## Lab
 

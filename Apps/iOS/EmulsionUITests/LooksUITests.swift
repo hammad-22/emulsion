@@ -45,9 +45,6 @@ final class LooksUITests: XCTestCase {
 
     // Enough steps to reach the end of the bundled looks at the largest text size on the smallest screen.
     private static let mostLooksPages = 40
-    // WCAG 2.2 success criterion 1.4.6 (AAA): look names, descriptions and headings use the primary
-    // color and must keep at least 7:1. The system's secondary color measures 4.72:1 here.
-    private static let enhancedTextContrast = 7.0
     // WCAG 2.2 success criterion 1.4.3 (AA), for the section footer, which keeps the system footer style.
     private static let minimumTextContrast = 4.5
     private static let lastHeading = "Your Looks"
@@ -111,7 +108,7 @@ final class LooksUITests: XCTestCase {
             guard visible.height >= min(text.frame.height / 2, readable.height) else { continue }
             let region = visible.offsetBy(dx: -origin.x, dy: -origin.y)
             let contrast = try XCTUnwrap(screenshot.textContrast(in: region), "No pixels for \(text.label)")
-            let required = text.isFooter ? Self.minimumTextContrast : Self.enhancedTextContrast
+            let required = text.isFooter ? Self.minimumTextContrast : XCUIScreenshot.enhancedTextContrast
             XCTAssertGreaterThanOrEqual(contrast, required, "\(text.label) measures \(contrast):1")
             print("Measured contrast \(contrast):1 (needs \(required):1) for \"\(text.label)\"")
             measured.insert(text.label)
