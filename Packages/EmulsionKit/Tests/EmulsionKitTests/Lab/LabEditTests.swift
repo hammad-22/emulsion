@@ -149,6 +149,56 @@ struct LabComparisonTests {
         for curated in LabLooks.recipes.dropLast() { #expect(CuratedLooks.recipes.contains(curated)) }
     }
 
+    @Test func originalSeedIsReplacedInMemoryWithoutChangingSavedLooks() throws {
+        let library = TestLibrary()
+        let provisional = try #require(LabLooks.recipes.first(where: LabLooks.isProvisional))
+        let oldStore = RecipeStore(folder: library.folder)
+        let original = try #require(LabLooks.originalWarmPortrait)
+        var paper = original.adjustments
+        paper.printMaterial = .paper
+        let custom = try oldStore.save(name: original.name, adjustments: paper)
+        let seed = try oldStore.save(name: original.name, adjustments: original.adjustments)
+        let index = library.folder.appending(path: StoredFileName.recipes)
+        let before = try Data(contentsOf: index)
+        func reopen() -> RecipeStore {
+            let store = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+            LabLooks.offerProvisionalLooks(in: store)
+            return store
+        }
+        let upgraded = reopen()
+        LabLooks.offerProvisionalLooks(in: upgraded)
+        #expect(upgraded.recipes == [provisional, custom])
+        try upgraded.delete(provisional)
+        #expect(reopen().recipes == [custom])
+        #expect(try Data(contentsOf: index) == before)
+        #expect(RecipeStore(folder: library.folder).recipes == [custom, seed])
+    }
+
+    @Test func deletionInAnOlderLabSurvivesUpgrade() throws {
+        let library = TestLibrary()
+        let oldStore = RecipeStore(folder: library.folder)
+        let original = try #require(LabLooks.originalWarmPortrait)
+        let seed = try oldStore.save(name: original.name, adjustments: original.adjustments)
+        try oldStore.delete(seed)
+
+        let upgraded = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+        LabLooks.offerProvisionalLooks(in: upgraded)
+        #expect(upgraded.recipes.isEmpty)
+    }
+
+    @Test func savingAnIdenticalCopyAfterUpgradeKeepsItIndependent() throws {
+        let library = TestLibrary()
+        let store = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+        LabLooks.offerProvisionalLooks(in: store)
+        let provisional = try #require(store.recipes.first)
+        let copy = try store.save(name: provisional.name, adjustments: provisional.adjustments)
+        try store.delete(provisional)
+
+        let reopened = RecipeStore(folder: library.folder, defaults: library.settingsDefaults)
+        LabLooks.offerProvisionalLooks(in: reopened)
+        #expect(reopened.recipes == [copy])
+    }
+
     @Test func theProvisionalLookIsNeverCuratedOrSaved() {
         let library = TestLibrary()
         let store = RecipeStore(folder: library.folder)

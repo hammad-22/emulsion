@@ -90,8 +90,7 @@ public final class LabSession {
         editor.appliedLook.map(known) ?? Self.looks.first { $0.matches(editor.adjustments) } ?? rememberedLook
     }
 
-    /// The lab's own copy of `recipe` when it is one of `looks` saved again under a new ID (as the lab seeds the
-    /// provisional look into the recipe store): same name, same values. Else `recipe`.
+    /// Copies saved by earlier Lab builds have new IDs but the same name and values.
     private func known(_ recipe: Recipe) -> Recipe {
         let current = editor.adjustments
         return Self.looks.first { $0.id == recipe.id }
