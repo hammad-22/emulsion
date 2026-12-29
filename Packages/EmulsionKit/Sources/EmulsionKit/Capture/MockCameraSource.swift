@@ -218,11 +218,10 @@ public actor MockCameraSource: CameraSource {
         let info = CaptureInfo(
             format: format, requestedResolution: resolution, flashMode: flashMode, flashFired: Self.flashFires(flashMode),
             rawPixelSize: Self.rawPixelSize(resolution), lens: lens, exposure: Self.infoExposure, capturedAt: .now)
-        let timestamp = ProcessInfo.processInfo.systemUptime
         let main = Self.exposure(Self.mainExposure, timestampSeconds: 0)
         func photo(darkFrames: [CapturedDarkFrame] = [], report: HighlightCaptureReport? = nil) -> CapturedPhoto {
             CapturedPhoto(
-                data: data, fileExtension: fileExtension, info: info, timestampSeconds: timestamp, exposure: main,
+                data: data, fileExtension: fileExtension, info: info, timestampSeconds: nil, exposure: main,
                 darkFrames: darkFrames, highlightReport: report)
         }
         guard highlightBracket.isOn else { return photo() }
