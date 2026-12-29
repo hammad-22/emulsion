@@ -20,10 +20,10 @@ struct PhotoImportError: LocalizedError {
             if !lines.contains(line) { lines.append(line) }
         }
         let hidden = lines.count - Self.mostLines
-        if hidden > 0 { lines = lines.prefix(Self.mostLines) + [String(localized: "And \(hidden) more.")] }
+        if hidden > 0 { lines = lines.prefix(Self.mostLines) + [String(localized: "And \(hidden) more.", bundle: .module)] }
         let namesTheOnlyFailure = failures.count == 1 && failures[0].fileName != nil
         if total > 1, !namesTheOnlyFailure {
-            lines.insert(String(localized: "\(failures.count) of \(total) photos couldn't be imported."), at: 0)
+            lines.insert(String(localized: "\(failures.count) of \(total) photos couldn't be imported.", bundle: .module), at: 0)
         }
         return lines.joined(separator: "\n")
     }

@@ -106,6 +106,7 @@ struct LibraryScreen: View {
                 }
             }
         }
+        .importAnnouncements(store.imports)
         .tint(LibraryPalette.amber)
         .frame(minWidth: 960, minHeight: 600)
         .onDisappear {

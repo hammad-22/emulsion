@@ -41,6 +41,22 @@ struct FileImportTests {
         #expect(FileManager.default.fileExists(atPath: outside.path(percentEncoded: false)))
     }
 
+    @Test func aCanceledImportKeepsItsInboxCopy() async throws {
+        let library = TestLibrary()
+        let inbox = URL.temporaryDirectory.appending(path: "Inbox-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: inbox) }
+        let copy = inbox.appending(path: "photo.jpg")
+        try TestPhoto.jpeg.write(to: copy)
+
+        let task = Task { try await library.store.add(contentsOf: [copy], inbox: inbox) }
+        task.cancel()
+        try await task.value
+
+        #expect(library.store.photos.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+    }
+
     @Test func anInboxCopyThatCannotBeReadStays() async throws {
         let library = TestLibrary()
         let inbox = URL.temporaryDirectory.appending(path: "Inbox-\(UUID().uuidString)", directoryHint: .isDirectory)

@@ -66,6 +66,7 @@ struct LibraryScreen: View {
                 showsSettings = false
             }
         }
+        .importAnnouncements(store.imports)
     }
 
     private var libraryContent: some View {

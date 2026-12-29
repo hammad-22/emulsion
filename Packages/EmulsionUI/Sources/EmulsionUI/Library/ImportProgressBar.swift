@@ -2,47 +2,44 @@ import EmulsionKit
 import SwiftUI
 
 extension View {
-    /// Shows the imports under way at the bottom, with a count and Cancel, once they take a moment.
+    /// Shows imports that take a while at the bottom, with a count and Cancel.
     public func importProgress(_ activity: ImportActivity) -> some View {
-        modifier(ImportProgressBar(activity: activity))
+        safeAreaInset(edge: .bottom) {
+            if activity.isSlow {
+                ImportProgressBar(activity: activity).transition(.opacity)
+            }
+        }
+        .animation(.default, value: activity.isSlow)
+    }
+
+    /// Tells VoiceOver when an import that takes a while starts and ends.
+    public func importAnnouncements(_ activity: ImportActivity) -> some View {
+        onChange(of: activity.isSlow) { _, isSlow in
+            let words = isSlow ? AttributedString(localized: "Importing photos") : importedAnnouncement(count: activity.imported)
+            AccessibilityNotification.Announcement(words).post()
+        }
     }
 }
 
-private struct ImportProgressBar: ViewModifier {
+func importedAnnouncement(count: Int) -> AttributedString {
+    AttributedString(localized: "Imported ^[\(count) photo](inflect: true)")
+}
+
+private struct ImportProgressBar: View {
     let activity: ImportActivity
-    @State private var isShown = false
-    private static let delay = Duration.seconds(0.5)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let widestBar: CGFloat = 360
 
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom) {
-                if isShown, activity.isActive {
-                    bar.transition(.opacity)
-                }
-            }
-            .animation(.default, value: isShown && activity.isActive)
-            .task(id: activity.isActive) {
-                if activity.isActive {
-                    do { try await Task.sleep(for: Self.delay) } catch { return }
-                    isShown = true
-                    AccessibilityNotification.Announcement(String(localized: "Importing photos")).post()
-                } else if isShown {
-                    isShown = false
-                    AccessibilityNotification.Announcement(String(localized: "Imported ^[\(activity.imported) photo](inflect: true)"))
-                        .post()
-                }
-            }
-    }
-
-    private var bar: some View {
-        HStack(spacing: FilmLabLayout.space) {
-            Group {
-                if activity.total > 1 {
-                    ProgressView(value: Double(activity.finished), total: Double(activity.total)) { title }
-                } else {
-                    ProgressView { title }.progressViewStyle(.linear)
-                }
+    var body: some View {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: FilmLabLayout.gap))
+            : AnyLayout(HStackLayout(spacing: FilmLabLayout.space))
+        layout {
+            if activity.total > 1 {
+                ProgressView(value: Double(activity.finished), total: Double(activity.total)) { title }
+            } else {
+                ProgressView { title }.progressViewStyle(.linear)
             }
             Button("Cancel") { activity.cancel() }
                 .disabled(activity.isCanceling)

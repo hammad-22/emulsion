@@ -113,7 +113,8 @@ final class LibraryToEditorUITests: XCTestCase {
         XCTAssertTrue(app.photos.firstMatch.waitForExistence(timeout: 20))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 3))
-        sleep(5)
+        // Past the time the third photo would have arrived.
+        sleep(10)
         XCTAssertEqual(app.photos.count, 1)
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
