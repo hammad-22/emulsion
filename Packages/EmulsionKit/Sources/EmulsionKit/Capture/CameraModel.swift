@@ -86,6 +86,8 @@ public final class CameraModel {
 
     private var lifecycle = Status.idle
     private var interruption: CameraInterruption?
+    /// `start` still waits for the renderer once the source runs, so the session can fail in between.
+    @ObservationIgnored private var hasFailedWhileStarting = false
     private let source: any CameraSource
     private let store: PhotoStore
     private let viewfinderRenderer: any CameraViewfinderRendering
@@ -136,15 +138,20 @@ public final class CameraModel {
         case .interruptionEnded: interruption = nil
         case .pressure(let level): if pressure != level { pressure = level }
         case .failed:
-            guard lifecycle == .running else { return }
-            interruption = nil
-            lifecycle = .unavailable
+            switch lifecycle {
+            case .starting: hasFailedWhileStarting = true
+            case .running:
+                interruption = nil
+                lifecycle = .unavailable
+            default: break
+            }
         }
     }
 
     public func start() async {
         guard lifecycle != .starting, lifecycle != .running else { return }
         lifecycle = .starting
+        hasFailedWhileStarting = false
         let renderer = viewfinderRenderer
         // A renderer that can't be prepared fails on the first frame instead; the camera still starts.
         async let prepared: Void? = try? renderer.prepareViewfinder()
@@ -163,6 +170,7 @@ public final class CameraModel {
             }
             capabilities = started
             lifecycle = .running
+            if hasFailedWhileStarting { handle(.failed) }
         } catch {
             lifecycle = Status(startFailure: error)
             if lifecycle == .unavailable { self.error = error }
