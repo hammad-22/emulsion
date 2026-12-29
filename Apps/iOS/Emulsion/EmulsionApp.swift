@@ -37,6 +37,15 @@ struct EmulsionApp: App {
                         let sets = LaunchArgument.isPresent(LaunchArgument.sampleGrid) ? 7 : 1
                         for _ in 0..<sets { try? await store.addSamples() }
                     }
+                    .task {
+                        guard LaunchArgument.isPresent(LaunchArgument.slowImport), store.photos.isEmpty else { return }
+                        do {
+                            try await store.add(PhotoStore.sampleURLs) { url in
+                                try await Task.sleep(for: .seconds(4))
+                                return url == PhotoStore.sampleURLs[1] ? Data() : try Data(contentsOf: url)
+                            }
+                        } catch { importError.append(error) }
+                    }
             } else {
                 CameraScreen()
             }
