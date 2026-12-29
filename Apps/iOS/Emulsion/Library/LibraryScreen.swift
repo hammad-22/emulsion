@@ -30,6 +30,7 @@ struct LibraryScreen: View {
                     libraryContent
                 }
             }
+            .importProgress(store.imports)
             .navigationTitle(selection.isActive ? selection.title : Text("Library"))
             .navigationSubtitle(photoCount)
             .navigationDestination(for: PhotoRecord.ID.self) { id in

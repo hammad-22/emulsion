@@ -9,7 +9,6 @@ struct CameraScreen: View {
     @State private var model: CameraModel?
     @State private var showsLibrary = false
     @State private var openedFileCount = 0
-    @State private var openedFileImport: Task<Void, Never>?
     @State private var importError: String?
     @State private var showsErrorAlert = false
     @Namespace private var libraryTransition
@@ -80,10 +79,8 @@ struct CameraScreen: View {
         }
     }
 
-    /// One at a time: iOS passes each opened file separately, and several RAW files at once would fill memory.
     private func importOpenedFile(_ url: URL) {
-        openedFileImport = Task { [previous = openedFileImport] in
-            await previous?.value
+        Task {
             do { try await store.add(contentsOf: [url]) } catch { importError.append(error) }
         }
     }
