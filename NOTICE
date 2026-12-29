@@ -12,6 +12,8 @@ Version 2.0, and remain available under that licence.
 "Emulsion", its icon and its look names identify this project; the licence does not
 grant permission to use them for a modified version.
 
+Outside code, data and tools, with their licenses, are listed in THIRD_PARTY_NOTICES.md.
+
 Film stock names (e.g. Kodak, Vision, Fujifilm, Eterna) mentioned in the
 documentation are trademarks of their respective owners and are used only to
 describe research sources. The apps use descriptive look names.
