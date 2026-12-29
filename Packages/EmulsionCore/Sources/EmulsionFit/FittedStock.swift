@@ -90,7 +90,7 @@ enum FittedStock {
                     + "contrasts of the negatives it prints (SMPTE RP 180-1999 Introduction); without it the gray scale "
                     + "turns green/magenta away from mid-gray. The overall level, the product of print and negative "
                     + "contrast, is carried over from \"\(base.name)\" and is artistic (MOV-5).",
-                "Hand-tuned, from \"\(base.name)\": sensitivity, the print's minimum density, density range, shape and dyes, "
+                "Hand-tuned, from \"\(base.name)\": sensitivity, the print's density range, shape and dyes, "
                     + "and the rendering choices.",
                 "fitResiduals: measured − fitted Status M density and dye amount per layer over the traced samples, and the "
                     + "printing-density matrix's residuals; they exclude the digitizing error.",

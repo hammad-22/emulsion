@@ -7,7 +7,7 @@ import simd
 ///               ─▶ printing density (dye amounts through the printing-density matrix)
 ///               ─▶ print exposure through the negative (printer lights)
 ///               ─▶ print H&D curves → print dye density (approximate dye crosstalk)
-///               ─▶ viewing: light = 10^−(density − paper white), then the stock's surround and flare (`viewed`)
+///               ─▶ viewing: light = 10^−density, paper white at 1, then the stock's surround and flare (`viewed`)
 ///
 /// A stock with a `reflection` block prints on photo paper instead of print film (`Paper`): the last two steps become
 /// its dye curves and the light it reflects. A stock with a `slide` block has no negative and no print (`Slide`): the
@@ -41,10 +41,8 @@ public struct FilmModel: Sendable, Equatable {
     /// unwanted absorptions net of the masking couplers, as the print stock sees them.
     public let printingDensity: simd_double3x3
 
-    /// Print stock: high contrast, deep blacks, paper white at dmin.
+    /// Print stock: high contrast, deep blacks. Its densities are above paper white, which is display white.
     public let printGamma: SIMD3<Double>
-    /// Paper-white density. Cancels in the render today; kept for the density-referred work, MOV-101.
-    public let printDmin: Double
     public let printRange: Double
     /// Richards shape of the print curve (1 = symmetric logistic). Below 1 the highlight toe
     /// is shorter and sharper: whites arrive cleanly and bright colors keep their chroma
@@ -113,7 +111,6 @@ public struct FilmModel: Sendable, Equatable {
             negativeShoulderWidth = SIMD3(repeating: film.shoulderWidth)
             printingDensity = matrix_identity_double3x3
             printGamma = SIMD3(repeating: Self.printGamma(of: film.paper))
-            printDmin = 0
             printRange = film.paper.densityRange
             printShape = film.paper.shape
             printDyes = matrix_identity_double3x3
@@ -128,7 +125,6 @@ public struct FilmModel: Sendable, Equatable {
             negativeShoulderWidth = stock.negative.shoulderWidth
             printingDensity = stock.negative.printingDensity
             printGamma = stock.print.gamma
-            printDmin = stock.print.minimumDensity
             printRange = stock.print.densityRange
             printShape = stock.print.shape
             printDyes = stock.print.dyes
@@ -175,10 +171,10 @@ public struct FilmModel: Sendable, Equatable {
     /// log10 scene exposure (per layer, relative to mid-gray) → printing density above minimum density.
     func negativePrintingDensity(_ logE: SIMD3<Double>) -> SIMD3<Double> { printingDensity * negativeDyeAmount(logE) }
 
-    /// log10 print exposure → print density (before dye cross-absorption).
+    /// log10 print exposure → print density above paper white (before dye cross-absorption).
     public func printDensity(_ logP: SIMD3<Double>) -> SIMD3<Double> {
         let k = 4 * printGamma / printRange
-        return SIMD3((0..<3).map { printDmin + printRange * pow(Self.logistic(k[$0] * logP[$0]), 1 / printShape) })
+        return SIMD3((0..<3).map { printRange * pow(Self.logistic(k[$0] * logP[$0]), 1 / printShape) })
     }
 
     /// Scene-linear Display P3 → display-linear Display P3 (before gamut mapping).
@@ -315,8 +311,7 @@ public struct FilmModel: Sendable, Equatable {
         let logP = printerLights + lights - dNeg
         if let paper { return paper.printed(logExposure: logP) }
         let dPrint = printDyes * printDensity(logP)
-        let white = printDyes * SIMD3(repeating: printDmin)
-        return SIMD3((0..<3).map { pow(10, -(dPrint[$0] - white[$0])) })
+        return SIMD3((0..<3).map { pow(10, -dPrint[$0]) })
     }
 
     /// The printer lights (log10, added to the calibrated ones) that print a negative rated `stops` from box speed
@@ -383,7 +378,7 @@ extension FilmModel {
                 print.gamma,
             ])
             .flatMap { [$0.x, $0.y, $0.z] }
-            + [print.minimumDensity, print.densityRange, print.shape, rendering.highlightChromaRetention, rendering.middleGrayOut]
+            + [print.densityRange, print.shape, rendering.highlightChromaRetention, rendering.middleGrayOut]
         try require(numbers.allSatisfy(\.isFinite), "every parameter must be a finite number.")
         try require(negative.gamma.min() > 0, "negative gamma must be above 0.")
         try require(negative.toeWidth.min() > 0, "negative toe width must be above 0.")
@@ -399,7 +394,6 @@ extension FilmModel {
         try require(print.gamma.min() > 0, "print gamma must be above 0.")
         try require(print.densityRange > 0, "print density range must be above 0.")
         try require(print.shape > 0, "print shape must be above 0.")
-        try require(print.minimumDensity >= 0, "print minimum density can't be negative.")
         try require(rendering.middleGrayOut > 0 && rendering.middleGrayOut < 1, "middle gray out must be between 0 and 1.")
         try require(
             (0...1).contains(rendering.highlightChromaRetention), "highlight chroma retention must be between 0 and 1.")

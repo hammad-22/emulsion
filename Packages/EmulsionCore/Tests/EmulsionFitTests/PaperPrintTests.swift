@@ -158,7 +158,7 @@ struct PaperPrintTests {
                 dye: .cyan, gamma: film.printGamma[channel], range: film.printRange, center: 0.25, shape: film.printShape, rms: 0,
                 maxAbs: 0, anyParameterAtBound: false, termination: .exactFit)
             for x in stride(from: -2.0, through: 2, by: 0.25) {
-                let engine = film.printDensity(SIMD3(repeating: x - 0.25))[channel] - film.printDmin
+                let engine = film.printDensity(SIMD3(repeating: x - 0.25))[channel]
                 #expect(abs(curve.amount(at: x) - engine) < 1e-12)
             }
         }
