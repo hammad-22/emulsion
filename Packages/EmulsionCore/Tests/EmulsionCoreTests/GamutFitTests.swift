@@ -40,7 +40,7 @@ struct GamutFitTests {
 }
 
 /// `fitP3` in double precision, always searching the boundary. Linear Display P3 in and out.
-private enum ReferenceFit {
+enum ReferenceFit {
     static func fit(_ p3: SIMD3<Double>) -> SIMD3<Double> {
         let lms = lmsFromP3 * p3
         let lab = labFromRootLMS * SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))

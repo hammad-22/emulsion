@@ -78,7 +78,7 @@ public final class AppSettings {
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic
         showsOuterDisplayPreview = defaults.object(forKey: Key.showsOuterDisplayPreview) as? Bool ?? true
         includeLocationOnExport = defaults.bool(forKey: Key.includeLocationOnExport)
-        recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
+        recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) }.map(Self.withCurrentName) ?? Self.defaultRecipe
         renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
     }
 
@@ -99,6 +99,12 @@ public final class AppSettings {
     public func turnOffAutoSave() {
         autoSave = false
         capturesToSave = []
+    }
+
+    /// A curated look saved before it was renamed shows its new name; its settings stay as saved.
+    private static func withCurrentName(_ saved: Recipe) -> Recipe {
+        guard let curated = CuratedLooks.recipes.first(where: { $0.id == saved.id }) else { return saved }
+        return (try? Recipe(id: saved.id, name: curated.name, summary: curated.summary, adjustments: saved.adjustments)) ?? saved
     }
 
     static var defaultRecipe: Recipe {

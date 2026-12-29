@@ -33,7 +33,7 @@ extension XCUIApplication {
             XCTAssertTrue(app.photos.firstMatch.exists, "An empty library offers Import")
             throw XCTSkip("Needs an empty library; uninstall the isolated proof app first.")
         }
-        for _ in 0..<3 where !importButton.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !importButton.isHittable { app.windows.firstMatch.swipeUp() }
         return app
     }
 

@@ -1,0 +1,32 @@
+{
+  "adjustments" : {
+    "backing" : "remJet",
+    "color" : 0,
+    "colorMixer" : {
+      "blue" : {
+        "hue" : 0.3,
+        "luminance" : -0.4,
+        "saturation" : 0.5
+      }
+    },
+    "exposure" : 0.5,
+    "grain" : 0.75,
+    "halation" : 0.4,
+    "highlightEnergyStops" : 0,
+    "highlights" : 0,
+    "lightLeak" : 0,
+    "lightLeakVariation" : 0,
+    "printMaterial" : "film",
+    "ratingStops" : 0,
+    "scanToning" : 0,
+    "shadows" : 0,
+    "stock" : "standard",
+    "tint" : 0,
+    "warmth" : 0.2
+  },
+  "engineModel" : "emulsion-digicam-v1",
+  "formatVersion" : 6,
+  "id" : "E92A4F36-7C15-4D8B-B0E3-6F48D1A7C206",
+  "name" : "Mixed Party",
+  "summary" : ""
+}

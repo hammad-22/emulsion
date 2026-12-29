@@ -10,6 +10,10 @@ extension FilmModel {
     /// `relativeArguments` (the relative kernels only) and `Halation.kernelArguments(for: self, …)`.
     func kernelArguments(lights: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1) -> [CIVector] {
         let total = printerLights + lights
+        if let slide {
+            return CIVector.rows(of: sensitivity)
+                + slide.kernelArguments(lights: total, exposure: exposure, saturation: saturation, retention: highlightChromaRetention)
+        }
         let toeRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeToeWidth)
         let shoulderRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeShoulderWidth)
         let toeRate = 1 / negativeToeWidth
@@ -19,11 +23,13 @@ extension FilmModel {
             CIVector(toeRate, w: 0),
             CIVector(negativeShoulderExposure, w: 0),
             CIVector(shoulderRate, w: 0),
-        ] + CIVector.rows(of: toeRows) + CIVector.rows(of: shoulderRows) + [
-            CIVector(printGamma, w: printRange),
-            CIVector(x: printDmin, y: printShape, z: saturation, w: highlightChromaRetention),
-            CIVector(total, w: 0),
-        ] + CIVector.rows(of: printDyes)
+        ] + CIVector.rows(of: toeRows) + CIVector.rows(of: shoulderRows)
+            + (paper?.kernelArguments(lights: total, saturation: saturation, retention: highlightChromaRetention)
+                ?? [
+                    CIVector(printGamma, w: printRange),
+                    CIVector(x: printDmin, y: printShape, z: saturation, w: highlightChromaRetention),
+                    CIVector(total, w: 0),
+                ] + CIVector.rows(of: printDyes))
     }
 
     /// Kernel arguments for `displayToScene`: the zero-edit film, the soft ends and the rows of
@@ -38,6 +44,39 @@ extension FilmModel {
     /// The arguments the relative kernels take after `kernelArguments`: the soft ends and the
     /// calibrated printer lights the zero-edit print is made with.
     var relativeArguments: [CIVector] { [softEnds.vector, CIVector(printerLights, w: 0)] }
+}
+
+extension FilmModel.Paper {
+    /// The print's kernel arguments (`prt`, `misc`, `lights`, `d0`…`d2`) for the `<kernel>Paper` kernels.
+    fileprivate func kernelArguments(lights: SIMD3<Double>, saturation: Double, retention: Double) -> [CIVector] {
+        [
+            CIVector(slope, w: inverseShape.x),
+            CIVector(x: inverseShape.y, y: inverseShape.z, z: saturation, w: retention),
+            CIVector(lights, w: surfaceReflectance),
+        ] + CIVector.rows(of: density, w: baseReflectance)
+    }
+}
+
+extension FilmModel.Slide {
+    /// The arguments of the `<kernel>Slide` kernels from `toe` on, then the wavelengths, four at a time.
+    fileprivate func kernelArguments(lights: SIMD3<Double>, exposure: Double, saturation: Double, retention: Double) -> [CIVector] {
+        let unused = CIVector(SIMD3<Double>.zero, w: 0)
+        let film = [
+            CIVector(highlightExposure, w: exposure), CIVector(1 / highlightWidth, w: 0),
+            CIVector(shadowExposure, w: 0), CIVector(1 / shadowWidth, w: 0),
+            CIVector(gamma * highlightWidth, w: 0), unused, unused,
+            CIVector(gamma * shadowWidth, w: 0), unused, unused,
+            unused, CIVector(x: 0, y: 0, z: saturation, w: retention),
+            CIVector(lights, w: 0), unused, unused, unused,
+        ]
+        let exponents = dyeDensity.map { -M_LN10 * $0 }
+        let bands = stride(from: 0, to: light.count, by: 4).flatMap { first in
+            [exponents, light].flatMap { values in
+                (0..<3).map { c in CIVector(SIMD4((0..<4).map { values[first + $0][c] })) }
+            }
+        }
+        return film + bands
+    }
 }
 
 extension Adjustments {

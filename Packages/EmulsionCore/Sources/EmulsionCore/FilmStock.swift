@@ -21,9 +21,13 @@ public struct FilmStock: Codable, Sendable, Equatable {
     /// The light the negative is balanced for, in kelvin (a tungsten stock: 3200), or nil for a stock developed at the
     /// photo's own white balance. Optional in the file: absent means as shot.
     public var colorBalanceKelvin: Double?
+    /// A slide looked at directly, instead of the negative and its print, whose values must still be valid; only
+    /// `negative.sensitivity` is used. nil, or absent in the file, means a negative.
+    public var slide: Slide?
 
     public init(
-        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil
+        name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil,
+        slide: Slide? = nil
     ) {
         self.formatVersion = Self.supportedFormatVersion
         self.name = name
@@ -32,6 +36,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         self.print = print
         self.rendering = rendering
         self.colorBalanceKelvin = colorBalanceKelvin
+        self.slide = slide
     }
 
     /// Where the parameters came from: hand-tuned or fitted, from what, by which tool.
@@ -132,16 +137,23 @@ public struct FilmStock: Codable, Sendable, Equatable {
         public var shape: Double
         /// Hand-tuned stand-in for the print dyes' unwanted absorptions (`FilmModel.printDyes`); each row sums to 1.
         public var dyes: simd_double3x3
+        /// A photo paper seen by reflected light, printed on instead of the film above, whose values must still be valid;
+        /// nil, or absent in the file, means the film, seen by transmitted light.
+        public var reflection: Reflection?
 
-        public init(gamma: SIMD3<Double>, minimumDensity: Double, densityRange: Double, shape: Double, dyes: simd_double3x3) {
+        public init(
+            gamma: SIMD3<Double>, minimumDensity: Double, densityRange: Double, shape: Double, dyes: simd_double3x3,
+            reflection: Reflection? = nil
+        ) {
             self.gamma = gamma
             self.minimumDensity = minimumDensity
             self.densityRange = densityRange
             self.shape = shape
             self.dyes = dyes
+            self.reflection = reflection
         }
 
-        private enum CodingKeys: String, CodingKey { case gamma, minimumDensity, densityRange, shape, dyes }
+        private enum CodingKeys: String, CodingKey { case gamma, minimumDensity, densityRange, shape, dyes, reflection }
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,6 +162,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
             densityRange = try c.decode(Double.self, forKey: .densityRange)
             shape = try c.decode(Double.self, forKey: .shape)
             dyes = try c.decodeMatrix(forKey: .dyes)
+            reflection = try c.decodeIfPresent(Reflection.self, forKey: .reflection)
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -159,6 +172,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
             try c.encode(densityRange, forKey: .densityRange)
             try c.encode(shape, forKey: .shape)
             try c.encodeMatrix(dyes, forKey: .dyes)
+            try c.encodeIfPresent(reflection, forKey: .reflection)
         }
     }
 
@@ -182,7 +196,9 @@ public struct FilmStock: Codable, Sendable, Equatable {
 
     // MARK: Files
 
-    private enum CodingKeys: String, CodingKey { case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin }
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, slide
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -198,6 +214,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         print = try c.decode(Print.self, forKey: .print)
         rendering = try c.decode(Rendering.self, forKey: .rendering)
         colorBalanceKelvin = try c.decodeIfPresent(Double.self, forKey: .colorBalanceKelvin)
+        slide = try c.decodeIfPresent(Slide.self, forKey: .slide)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.
@@ -253,7 +270,7 @@ extension FilmStock {
 }
 
 extension KeyedDecodingContainer {
-    fileprivate func decodeMatrix(forKey key: Key) throws -> simd_double3x3 {
+    func decodeMatrix(forKey key: Key) throws -> simd_double3x3 {
         let rows = try decode([SIMD3<Double>].self, forKey: key)
         guard rows.count == 3 else {
             throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Expected 3 rows, found \(rows.count).")
@@ -263,7 +280,7 @@ extension KeyedDecodingContainer {
 }
 
 extension KeyedEncodingContainer {
-    fileprivate mutating func encodeMatrix(_ m: simd_double3x3, forKey key: Key) throws {
+    mutating func encodeMatrix(_ m: simd_double3x3, forKey key: Key) throws {
         try encode(m.rows, forKey: key)
     }
 }

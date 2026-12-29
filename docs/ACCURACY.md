@@ -171,7 +171,7 @@ These tests check the software against its own design or against published stand
 | Whole looks exported as LUTs (65 points) equal the direct render: test chart, skin tones, grays from −6 to +4 stops | average ΔE00 0.02 to 0.24, largest 1.1 | `LookPackageTests` |
 | The same LUTs with bright colored light, up to +7 stops | average ΔE00 0.01 to 0.68, largest 9.0 | `LookPackageTests` |
 
-The negative and print export figures leave out Grain, Highlights and Shadows, which the two files don't carry. The look LUTs also leave out the glow and light leaks, and we have no result yet from opening any of these files in a grading application.
+The negative and print export figures leave out Grain, Highlights and Shadows, which the two files don't carry. The look LUTs also leave out the glow and light leaks. DaVinci Resolve Studio (21.0 and 21.2.2) applied all 80 look LUTs to a synthetic chart as written: to within 16-bit rounding at 4,913 of each file's points, and within 0.1 ΔE00 of trilinear interpolation between them. We haven't tried them there on camera footage, and have no result yet from opening the negative and print files in a grading application.
 
 ## Keeping this page honest
 
