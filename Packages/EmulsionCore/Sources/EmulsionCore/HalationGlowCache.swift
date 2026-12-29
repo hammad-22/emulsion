@@ -71,6 +71,7 @@ extension Adjustments {
         a.ratingStops = defaults.ratingStops
         a.scanToning = defaults.scanToning
         a.printMaterial = defaults.printMaterial
+        a.framing = defaults.framing
         return a
     }
 }

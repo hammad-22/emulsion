@@ -1,7 +1,7 @@
 import Foundation
 
 /// An artistic adjustment snapshot for one of the built-in render processes. A photo owns its grain
-/// seed and its RAW white balance, which describes the light it was shot under.
+/// seed, its framing and its RAW white balance, which describes the light it was shot under.
 public struct Recipe: Codable, Equatable, Identifiable, Sendable {
     /// The format written. Format 2 added the required `backing` (MOV-32); format 3 the required `stock`, `ratingStops`,
     /// `highlightEnergyStops` and `scanToning` (MOV-148); format 4 the required `lightLeak` and `lightLeakVariation`
@@ -27,6 +27,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         var settings = adjustments
         settings.seed = 0
         settings.whiteBalance = nil
+        settings.framing = Framing()
         guard !name.isEmpty, name.count <= Self.maximumNameLength, summary.count <= Self.maximumSummaryLength,
             name.utf8.count + summary.utf8.count <= Self.maximumMetadataSize,
             !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
@@ -44,6 +45,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
         var result = adjustments
         result.seed = current.seed
         result.whiteBalance = current.whiteBalance
+        result.framing = current.framing
         return result
     }
 

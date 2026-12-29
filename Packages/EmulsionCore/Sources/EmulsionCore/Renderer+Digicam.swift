@@ -4,7 +4,7 @@ import Foundation
 /// The digicam process: a mid-2000s compact camera's in-camera JPEG (docs/DIGICAM.md).
 extension Renderer {
     func renderDigicam(_ negative: Negative, _ a: Adjustments, intent: RenderIntent) throws -> CIImage {
-        var scene = try kernels.colorMixed(Self.sensorFrame(negative.image), a.colorMixer)
+        var scene = try kernels.colorMixed(Self.sensorFrame(negative.image, keepsWholePhoto: a.framing.crop != nil), a.colorMixer)
         let extent = scene.extent
         let pixelsPerSensorPixel = max(extent.width, extent.height) / DigicamLook.sensorLongEdge
         let model = DigicamModel(a, asShotTemperature: negative.asShotWhiteBalance?.temperature)
@@ -47,14 +47,18 @@ extension Renderer {
         return image.cropped(to: extent)
     }
 
-    /// Centre-cropped to 4:3, moved to the origin, and downscaled to the sensor size.
-    static func sensorFrame(_ image: CIImage) -> CIImage {
+    /// Centre-cropped to 4:3 (unless the photo has its own crop, `Framing.crop`), moved to the origin, and downscaled to
+    /// the sensor size.
+    static func sensorFrame(_ image: CIImage, keepsWholePhoto: Bool = false) -> CIImage {
         let source = image.extent
         let long = max(source.width, source.height)
         let short = min(source.width, source.height)
         let aspect = DigicamLook.aspectRatio
-        let (cropLong, cropShort) =
-            long / short > aspect ? ((short * aspect).rounded(.down), short) : (long, (long / aspect).rounded(.down))
+        var (cropLong, cropShort) = (long, short)
+        if !keepsWholePhoto {
+            (cropLong, cropShort) =
+                long / short > aspect ? ((short * aspect).rounded(.down), short) : (long, (long / aspect).rounded(.down))
+        }
         let size = source.width >= source.height ? CGSize(width: cropLong, height: cropShort) : CGSize(width: cropShort, height: cropLong)
         let origin = CGPoint(
             x: source.minX + ((source.width - size.width) / 2).rounded(.down),

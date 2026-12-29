@@ -57,7 +57,7 @@ struct RecipeFormatFixtureTests {
     /// `adjustments` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
     @Test func everySettingHasAFrozenValue() {
         #expect(
-            Mirror(reflecting: Adjustments()).children.count == 20,
+            Mirror(reflecting: Adjustments()).children.count == 21,
             "a new setting needs a line in `adjustments`, at the value that prints as before it existed")
     }
 
@@ -100,6 +100,7 @@ struct RecipeFormatFixtureTests {
         (a.process, a.backing, a.stock, a.seed, a.whiteBalance) = (.film, .remJet, .standard, 0, nil)
         (a.ratingStops, a.highlightEnergyStops, a.scanToning) = (0, 0, 0)
         (a.lightLeak, a.lightLeakVariation, a.colorMixer, a.printMaterial) = (0, 0, ColorMixer(), .film)
+        a.framing = Framing()
         return a
     }
 

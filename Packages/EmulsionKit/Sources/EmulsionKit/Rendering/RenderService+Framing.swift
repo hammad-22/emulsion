@@ -1,0 +1,28 @@
+import CoreGraphics
+import EmulsionCore
+import Foundation
+import ImageIO
+
+extension RenderService {
+    /// The long edge to develop the whole photo at, so its framed picture comes out `requested` long. `maxPreviewDimension`
+    /// still caps the develop, so a tight crop fills a large screen with fewer pixels than the whole photo would.
+    nonisolated func frameDimension(for requested: CGFloat, of url: URL, _ framing: Framing) -> CGFloat {
+        guard framing.crop != nil || framing.straightenDegrees != 0, let size = photoSize(url) else { return requested }
+        return requested * framing.enlargement(of: size)
+    }
+
+    /// The upright photo's size, from its file's header without decoding it; nil when it has none.
+    private nonisolated func photoSize(_ url: URL) -> CGSize? {
+        if let known = photoSizes.withLock({ $0[url] }) { return known }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+            let height = properties[kCGImagePropertyPixelHeight] as? CGFloat, width > 0, height > 0
+        else { return nil }
+        let orientation = (properties[kCGImagePropertyOrientation] as? UInt32).flatMap(CGImagePropertyOrientation.init)
+        let isSideways = orientation.map { [.left, .leftMirrored, .right, .rightMirrored].contains($0) } ?? false
+        let size = isSideways ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        photoSizes.withLock { $0[url] = size }
+        return size
+    }
+}

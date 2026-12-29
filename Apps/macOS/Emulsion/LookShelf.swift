@@ -33,6 +33,7 @@ struct LookShelf: View {
     private func print(_ recipe: Recipe) -> Adjustments {
         var print = recipe.adjustments
         print.seed = session.adjustments.seed
+        print.framing = session.adjustments.framing
         print.highlightEnergyStops = 0
         return print
     }
