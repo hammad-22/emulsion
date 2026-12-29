@@ -91,8 +91,9 @@ public struct Developer {
 
     public static func isRAW(_ data: Data) -> Bool { rawTypeIdentifier(of: data) != nil }
 
-    /// Whether `data` is a camera RAW file, other than a DNG, that Apple's decoder can't read. At most its small camera-made
-    /// preview would open, so `develop` throws for it. ImageIO types some of these files as RAW and others as plain TIFF.
+    /// Whether `data` is a camera RAW file, other than a DNG, that Apple's decoder can't read: at most its small camera-made
+    /// preview opens, so imports refuse it. `develop` still opens that preview, so photos imported before this check keep
+    /// working. ImageIO types some of these files as RAW and others as plain TIFF.
     public static func isUnreadableCameraRAW(_ data: Data) -> Bool {
         guard let type = rawTypeIdentifier(of: data) else { return TIFFSensorData.isPresent(in: data) }
         return type != dngTypeIdentifier && !decoderReads(data, as: type)
@@ -145,7 +146,6 @@ public struct Developer {
             try rawDecoder(data, maxDimension: maxDimension, anchor: anchor)?.negative(whiteBalance: whiteBalance)
         }
         if let raw { return raw }
-        guard !TIFFSensorData.isPresent(in: data) else { throw EmulsionError.unreadableCameraRAW }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
         // PQ/HLG stills are tone-mapped by Core Image), so HDR headroom is discarded until MOV-49.
         guard var image = CIImage(data: data, options: Self.displayReferredDecodeOptions), !image.extent.isEmpty,

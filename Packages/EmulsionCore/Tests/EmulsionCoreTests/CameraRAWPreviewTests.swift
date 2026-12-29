@@ -5,17 +5,18 @@ import Testing
 
 @testable import EmulsionCore
 
-/// Camera RAW files that aren't DNGs and that Apple's decoder can't read (MOV-223): never opened as their small preview.
+/// Camera RAW files that aren't DNGs and that Apple's decoder can't read (MOV-223): at most their small preview opens.
 /// Synthetic layouts only; no real camera file was available.
 struct CameraRAWPreviewTests {
     static var developer: Developer { EmulsionTestCase.sharedRenderer.developer }
+    static let previewSize = CGSize(width: SyntheticCameraRAW.previewSize.width, height: SyntheticCameraRAW.previewSize.height)
 
     @Test(arguments: SyntheticCameraRAW.Layout.allCases, SyntheticCameraRAW.ByteOrder.allCases)
-    func anUnreadableCameraRAWIsNotOpenedAsItsPreview(_ layout: SyntheticCameraRAW.Layout, _ order: SyntheticCameraRAW.ByteOrder) {
+    func aCameraRAWThatOpensAsItsPreviewIsUnreadable(_ layout: SyntheticCameraRAW.Layout, _ order: SyntheticCameraRAW.ByteOrder) throws {
         let file = SyntheticCameraRAW(byteOrder: order, layout: layout).data()
         #expect(Developer.isUnreadableCameraRAW(file))
-        #expect(throws: EmulsionError.unreadableCameraRAW) { try Self.developer.develop(file) }
-        #expect(throws: EmulsionError.unreadableCameraRAW) { try Self.developer.develop(file, maxDimension: 64) }
+        // Photos imported before the check must keep opening.
+        #expect(try Self.developer.develop(file).size == Self.previewSize)
     }
 
     /// ImageIO types this one as RAW by its signature, unlike the others.
@@ -31,7 +32,7 @@ struct CameraRAWPreviewTests {
         #expect(!Developer.isUnreadableCameraRAW(file))
         let developed = try Self.developer.develop(file)
         #expect(developed.contract == .displayReferred)
-        #expect(developed.size == CGSize(width: SyntheticCameraRAW.previewSize.width, height: SyntheticCameraRAW.previewSize.height))
+        #expect(developed.size == Self.previewSize)
     }
 
     @Test(arguments: SyntheticDNG.Mosaic.allCases) func aDNGIsReadable(_ mosaic: SyntheticDNG.Mosaic) {
