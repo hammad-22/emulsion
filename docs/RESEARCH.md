@@ -19,7 +19,7 @@
 - **Known input-correctness gaps (found in review, to fix first):**
   - RAW decoding clipped highlights near 1.0. Measured cause: Apple's gamut mapping, not `extendedDynamicRangeAmount`. Fixed in MOV-79, which also found that most iPhone ProRAW files read from memory never reached the RAW decoder.
   - Video legal/full signal range wasn't handled. Fixed in MOV-80.
-  - Apple Log 2 (iPhone 17 Pro) is missing.
+  - Apple Log 2 (iPhone 17 Pro) was missing. The engine reads it since MOV-81; no app imports video yet.
   - JPEG/HEIC highlights posterized when re-printed. Fixed in MOV-82.
   - Integer grain seeds all produced the same grain. Fixed (see §3).
 
@@ -33,7 +33,7 @@
 7. **The market is more crowded than first assumed.** Dehancer already ships a native iOS 26 app (iPhone and iPad) with log profiles and video editing. The physically based spektrafilm simulator now ships free in darktable, vkdt and a Resolve plugin. "Physically modeled" alone is not a moat. Our differentiation has to be proven through quality, ease and workflow, with a teardown of competitors on device and with interviews. To win colorists we must speak their language: printer points, standard color spaces, LUT export.
 
 **Recommended next steps** (details in §5; revised after review):
-1. Fix input correctness first: RAW highlight headroom, video signal range, Apple Log 2, JPEG inversion, the grain seed bug. (All but Apple Log 2 are fixed, see §3.)
+1. Fix input correctness first: RAW highlight headroom, video signal range, Apple Log 2, JPEG inversion, the grain seed bug. (All are fixed, see §3.)
 2. Measure on an iPhone and bake the color path into a lookup table now.
 3. Run a competitor teardown on device and talk to users and colorists.
 4. Do a combined tone-reproduction refit (negative + print + flare) and add display outputs.
@@ -61,7 +61,7 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 
 | Stage | Today | Plain-language effect |
 | --- | --- | --- |
-| Input | RAW (Apple's processing turned off), Apple Log, S-Log3, ARRI LogC3/LogC4, V-Log, DaVinci Intermediate, ACEScct, HLG, JPEG/HEIC | Every source becomes "the light the camera saw" |
+| Input | RAW (Apple's processing turned off), Apple Log, Apple Log 2, S-Log3, ARRI LogC3/LogC4, V-Log, DaVinci Intermediate, ACEScct, HLG, JPEG/HEIC | Every source becomes "the light the camera saw" |
 | Film | Parametric 3-layer negative → print model, calibrated so gray stays neutral | Film-like color and tone |
 | Bright neon | One deliberate exception keeps bright saturated lights from flattening | Neon signs don't turn into flat blobs |
 | Texture | Halation, grain, halo-free highlights/shadows | Organic texture without digital artifacts |
@@ -81,7 +81,7 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 **Bugs and risks found by the review:**
 - **Fixed** (MOV-79, #41): RAW highlight headroom was clipped by Apple's gamut mapping.
 - **Fixed** (MOV-80, #10): video legal/full range wasn't handled. Inputs now declare it (`SignalRange`, `VideoSignal.swift`).
-- **Still true** (MOV-81): Apple Log 2 isn't supported (no case in `InputColorSpace`).
+- **Fixed in the engine** (MOV-81): Apple Log 2 decodes. Its curve and primaries match Apple's white paper (September 2025, version 1.1); not yet checked on a real clip.
 - **Fixed** (MOV-82, #25): JPEG/HEIC highlights posterized and saturated colors shifted after the inversion. Photos are now printed relative to themselves: with no edits on the default stock, only colors near the P3 boundary lose a little chroma (`docs/ENGINE.md`, "Input contracts").
 - **Fixed** (in the first public snapshot, `cadf2d0`; extended to all seeds below 2^23 in #74): integer grain seeds gave identical grain (`SeededHash.h`; test `neighbouringSeedsGiveIndependentGrain`).
 - **Fixed** (MOV-230): preview and export grain differed (up to about ±27% when this was written). A preview now averages the export's own grain under each pixel (`docs/ENGINE.md`, "Preview grain"; test `PreviewGrainTests`).
@@ -234,7 +234,7 @@ Each finding is laid out as: **What we learned** → **Evidence** → **What we'
 - **Evidence.** Manufacturer white papers, cross-checked against the open-source colour-science library; our automated tests.
 - **Gaps (review).**
   - No legal/full signal-range handling for video. S-Log3, LogC3 and V-Log expect legal-range code values; getting the range wrong costs about −0.9 to +1.05 stops.
-  - Apple Log 2 / Apple Wide Gamut (iPhone 17 Pro) isn't supported.
+  - Apple Log 2 / Apple Wide Gamut (iPhone 17 Pro) wasn't supported (added in MOV-81).
   - iPhone HLG is a camera-rendered signal, not true scene light.
   - The mid-gray tests are partly circular: they check our formulas against themselves.
 - **What we'll do.** Fix range handling and add Apple Log 2 first. Then add RED, Canon, Blackmagic, Fujifilm, DJI, Nikon and Samsung logs, each tested against independent reference values (colour-science-generated tables).
@@ -399,7 +399,7 @@ The full report is in `docs/REVIEW-2026-10-28.md`. Verdict: **adjust strongly, a
 
 **New findings (now reflected above):**
 - **Market:** Dehancer iOS and free spektrafilm undercut the original market claim.
-- **Inputs:** RAW highlight clipping is likely (confirmed and fixed in MOV-79: the clip came from Apple's gamut mapping); video range handling and Apple Log 2 are missing; the JPEG inversion posterizes highlights.
+- **Inputs:** RAW highlight clipping is likely (confirmed and fixed in MOV-79: the clip came from Apple's gamut mapping); video range handling and Apple Log 2 were missing (both added since); the JPEG inversion posterizes highlights.
 - **Grain:** integer seeds give identical grain.
 - **Tone:** a naive 2383 refit over-contrasts.
 - **Legal:** the 2023 grain method is patented, and spektrafilm's license terms are stricter than first reported.

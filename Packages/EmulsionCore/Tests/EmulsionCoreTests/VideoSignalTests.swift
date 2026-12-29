@@ -21,17 +21,27 @@ struct VideoFixtureCase: CustomTestStringConvertible, Sendable {
 
     var testDescription: String { "\(space.title) \(codec) \(range)" }
 
-    static let spaces: [InputColorSpace] = [.sLog3SGamut3Cine, .arriLogC3, .vLog, .appleLog, .hlgRec2020]
+    static let spaces: [InputColorSpace] = [.sLog3SGamut3Cine, .arriLogC3, .vLog, .appleLog, .appleLog2, .hlgRec2020]
     /// ProRes has no full-range coding.
     static let all = spaces.flatMap { space in
         [(VideoFixtures.Codec.hevcMain10, SignalRange.legal), (.hevcMain10, .full), (.proRes422HQ, .legal)]
             .map { VideoFixtureCase(space: space, codec: $0, range: $1) }
     }
 
+    /// The makers' other logs have no tag.
+    var logTag: String? {
+        switch space {
+        case .appleLog: kCVImageBufferLogTransferFunction_AppleLog as String
+        case .appleLog2: kCVImageBufferLogTransferFunction_AppleLog2 as String
+        default: nil
+        }
+    }
+
     func movieFrame() async throws -> CVPixelBuffer {
         let tag = references[0].signal.matrix == .bt2020 ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2
         return try await VideoFixtures.roundTrip(
-            references.map { SIMD3(truncatingIfNeeded: $0.code) }, codec: codec, fullRange: range == .full, matrixTag: tag)
+            references.map { SIMD3(truncatingIfNeeded: $0.code) }, codec: codec, fullRange: range == .full, matrixTag: tag,
+            logTag: logTag)
     }
 }
 
@@ -71,6 +81,7 @@ struct VideoSignalTests {
         let layout = try #require(YCbCrLayout(frame))
         let signal = VideoSignal(frame: frame, layout: layout, fallbackMatrix: fixture.references[0].signal.matrix.other)
         #expect(signal == fixture.references[0].signal)
+        #expect(InputColorSpace(taggedIn: frame) == (fixture.logTag == nil ? nil : fixture.space))
         for (decoded, reference) in zip(try Self.decodedPatches(frame, as: fixture.space), fixture.references) {
             ColorReferences.expectMatch(decoded, reference.working, ColorReferences.kernelTolerance, reference.testDescription)
         }

@@ -17,20 +17,30 @@ the linear sRGB / D65 working space; `contract` says what that light means. Curv
 follow each manufacturer's published white paper, cross-checked against the colour-science library
 (`Tools/color-references/`).
 
+- **Apple Log 2** (MOV-81) is the Apple Log curve with Apple Wide Gamut primaries: R (0.725, 0.301),
+  G (0.221, 0.814), B (0.068, −0.076), white D65. Curve, primaries, white and the BT.2020
+  Y′CbCr matrix are **sourced**: Apple, *Apple Log 2 White Paper*, September 2025, version 1.1 (pp. 4–7;
+  developer.apple.com/download/all, needs a developer sign-in), checked value by value on 29 Dec 2026.
+  OpenColorIO's `AppleCameras.cpp` and colour-science's development branch (both BSD-3-Clause) agree.
+  **Not yet checked on a clip from a phone.**
+- **Log tag** (`InputColorSpace(taggedIn:)`): Apple's two logs are told apart by CoreVideo's
+  `LogTransferFunction` tag alone. Apple Log 2 frames carry no primaries or transfer function tag
+  (`CVImageBuffer.h`), and the two share a curve, so an untagged frame is never guessed.
+
 - **Contracts.** Display-referred sources (Rec.709, Display P3) get a scene estimate and are printed
   relative to themselves; HLG is nominally scene-referred; everything else is decoded as scene light
   by its curve.
 - **Code values or E′** (`formulaTakesCodeValues`). Sony (S-Log3 18 % = code 420), ARRI LogC3 (400)
   and Panasonic (V-Log 433) publish their formulas on 10-bit legal-range code values ÷ 1023; BT.2100
-  HLG, Apple Log and ARRI LogC4 (whose spec plots E′ over the whole integer range) take the normalized
-  signal E′.
+  HLG, Apple Log (both) and ARRI LogC4 (whose spec plots E′ over the whole integer range) take the
+  normalized signal E′.
 - **Formula range** (`formulaRange`): the range in which a code value is its formula's own input:
   legal for code-value curves (S-Log3 gray = 420 / 1023), full for the rest (HLG gray = 0.38).
 - **Signal → formula input** (`curveInputFromSignal`): code / 1023 = (64 + 876·E′) / 1023 for
   code-value curves (BT.2100 narrow range), E′ itself otherwise.
-- **Default Y′CbCr matrix** for an untagged frame: BT.2100 specifies BT.2020 for HLG, and Apple Log
-  is recorded in BT.2020; for the other inputs BT.709 is the common tag, an assumption rather than a
-  camera specification.
+- **Default Y′CbCr matrix** for an untagged frame: BT.2100 specifies BT.2020 for HLG, and Apple
+  Log and Apple Log 2 are recorded with it; for the other inputs BT.709 is the common tag, an
+  assumption rather than a camera specification.
 - **Working space** (`toWorking`): source RGB → linear sRGB (D65), with Bradford adaptation for
   white points other than D65 (ACES AP1).
 - **D65**: x 0.3127, y 0.3290, as the colour standards round it (sRGB, Rec. 709/2020, Display P3).
