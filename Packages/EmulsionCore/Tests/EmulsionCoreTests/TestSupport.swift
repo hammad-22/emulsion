@@ -51,11 +51,11 @@ class EmulsionTestCase: XCTestCase {
 }
 
 extension CuratedLooks {
-    /// The curated "Cine" look's adjustments (MOV-148; named Tungsten 800 before MOV-92): the curated recipe on the tungsten stock. Stops the
-    /// test run if there is none, rather than testing another look by mistake.
+    /// The curated "Cinema" look's adjustments (MOV-148; named Tungsten 800 before MOV-92): the curated recipe on the
+    /// tungsten stock. Stops the test run if there is none, rather than testing another look by mistake.
     static var tungsten800: Adjustments {
         guard let look = recipes.first(where: { $0.adjustments.stock == .tungsten }) else {
-            fatalError("the curated looks have no Cine (no recipe on the tungsten stock)")
+            fatalError("the curated looks have no Cinema (no recipe on the tungsten stock)")
         }
         return look.adjustments
     }

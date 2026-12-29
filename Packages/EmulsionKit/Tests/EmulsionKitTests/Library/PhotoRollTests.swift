@@ -39,7 +39,7 @@ struct PhotoRollTests {
     }
 
     @Test func filmsShotInTurnsStayOnTheirOwnRolls() throws {
-        let tungsten = try look("Cine").adjustments
+        let tungsten = try look("Cinema").adjustments
         let digicam = try look("Digicam 2004").adjustments
         let photos = [photo(at: 0), photo(at: 1, tungsten), photo(at: 2), photo(at: 3, digicam), photo(at: 4, tungsten)]
         #expect(

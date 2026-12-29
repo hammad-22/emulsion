@@ -48,7 +48,7 @@ public enum CuratedLooks {
         },
         // Artistic, pending owner approval (MOV-148); see docs/ENGINE.md, "Night film".
         make(
-            "00000000-0000-0000-0000-000000000006", String(localized: "Cine", bundle: .module),
+            "00000000-0000-0000-0000-000000000006", String(localized: "Cinema", bundle: .module),
             String(localized: "Tungsten-balanced night film: red halation, visible grain.", bundle: .module)
         ) {
             $0.stock = .tungsten

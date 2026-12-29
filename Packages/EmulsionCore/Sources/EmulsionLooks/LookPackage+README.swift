@@ -56,7 +56,7 @@ extension LookPackage {
 
         ABOUT THE LOOKS
         The looks are artistic. They aren't measured matches to any film stock.
-        Emulsion develops a RAW photo with Cine at 3200 K. A LUT can't: set the clip's white balance to 3200 K
+        Emulsion develops a RAW photo with Cinema at 3200 K. A LUT can't: set the clip's white balance to 3200 K
         for the same rendering, where tungsten light is near neutral and daylight is blue.
         """ + "\n"
     }

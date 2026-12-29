@@ -1,12 +1,12 @@
 # Decisions
 
-## 29 December 2026: the night tungsten look is named Cine (owner, MOV-92)
+## 29 December 2026: the night tungsten look is named Cinema (owner, MOV-92)
 
-"Tungsten 800" becomes "Cine", because one film maker lists "800 TUNGSTEN" as infringing its marks. Only the name people see
+"Tungsten 800" becomes "Cinema", because one film maker lists "800 TUNGSTEN" as infringing its marks. Only the name people see
 changes: the look's ID, settings and pictures stay the same, so saved photos and recipes are unaffected, and tests and goldens
-keep the internal name `tungsten800`. A look someone saved under their own copy keeps the name it was saved with. The same
-film maker's original policy also says "CINE" has "acquired secondary meaning" as a nickname for its film, without a
-registration that we found, so counsel review of the name stays open.
+keep the internal name `tungsten800`. A look someone saved under their own copy keeps the name it was saved with. "Cine" was
+considered first; the owner chose "Cinema" because the same film maker's original policy claims "CINE" as a nickname for its
+film, while its statement says others may use "cinema". Counsel review of the name stays open.
 
 ## 26 December 2026: slide film ships as our own dye curves (owner)
 
@@ -94,7 +94,7 @@ grain defaults below.
 
 ## 14 November 2026: the night tungsten look is named Tungsten 800 (owner)
 
-The night tungsten look is named Tungsten 800 (MOV-148); renamed Cine on 29 December 2026 (above). Counsel review of the name is still open (MOV-92).
+The night tungsten look is named Tungsten 800 (MOV-148); renamed Cinema on 29 December 2026 (above). Counsel review of the name is still open (MOV-92).
 
 ## Superseded 15 Nov 2026 (see above): 14 November 2026: subtler halation for Tungsten 800 (owner)
 

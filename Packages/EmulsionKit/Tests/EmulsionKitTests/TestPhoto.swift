@@ -138,7 +138,7 @@ enum TestPixels {
 }
 
 /// Emulsion's curated looks by position: 0 Everyday (the default adjustments), 1 Warm Light,
-/// 2 Quiet Color, 3 Night Glow, 4 Cine.
+/// 2 Quiet Color, 3 Night Glow, 4 Cinema.
 enum TestLooks {
     static func curated(_ index: Int) throws -> Recipe {
         try #require(CuratedLooks.recipes.dropFirst(index).first)

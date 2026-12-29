@@ -138,7 +138,7 @@ struct LabComparisonTests {
 @MainActor struct LabLooksTests {
     @Test func theLabLooksAreThreeCuratedAndOneProvisional() throws {
         let names = LabLooks.recipes.map(\.name)
-        #expect(names == ["Everyday", "Night Glow", "Cine", "Warm Portrait · provisional"])
+        #expect(names == ["Everyday", "Night Glow", "Cinema", "Warm Portrait · provisional"])
         let provisional = try #require(LabLooks.recipes.last)
         #expect(LabLooks.isProvisional(provisional))
         #expect(LabLooks.recipes.dropLast().allSatisfy { !LabLooks.isProvisional($0) })
