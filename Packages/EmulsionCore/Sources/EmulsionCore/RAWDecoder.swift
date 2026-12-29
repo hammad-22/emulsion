@@ -7,7 +7,7 @@ import Foundation
 /// being edited. Not thread-safe: use it from one actor.
 public final class RAWDecoder {
     private let raw: CIRAWFilter
-    private let context: CIContext
+    let context: CIContext
     /// The develop's size limit: a draft decode may come back larger than asked.
     private let longestEdge: CGFloat?
     /// The neutral as the filter reported it before anything set it.
@@ -30,7 +30,7 @@ public final class RAWDecoder {
     }
 
     /// The file developed at `whiteBalance` (clamped to Apple's ranges; nil is as shot), fitted to `longestEdge` when
-    /// that is smaller than the decoder's own size. Apple's decode is rendered here, once, alone, through the caching
+    /// that is smaller than the decoder's own size. Apple's decode is rendered here, once, alone, through a caching
     /// context into a half-float buffer, so no look or export render ever reads it (MOV-147, docs/ENGINE.md).
     public func negative(whiteBalance: CameraWhiteBalance? = nil, longestEdge: CGFloat? = nil) throws -> Negative {
         var decoded = try decode(whiteBalance: whiteBalance)
