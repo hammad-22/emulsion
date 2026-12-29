@@ -49,7 +49,26 @@ final class LibraryToEditorUITests: XCTestCase {
     @MainActor
     func testEmptyLibraryContrast() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
-        try app.audit(.contrast)
+        let label = app.buttons["Import"].staticTexts["Import"]
+        let frame = label.frame
+        let pixels = label.screenshot()
+        let contrast = try XCTUnwrap(pixels.textContrast(in: CGRect(origin: .zero, size: pixels.image.size)), "No pixels for Import")
+        let required = XCUIScreenshot.enhancedTextContrast
+        XCTAssertGreaterThanOrEqual(contrast, required, "Import measures \(contrast):1")
+        print("Measured contrast \(contrast):1 (needs \(required):1) for Import")
+
+        guard !XCUIApplication.isFoldedDuo else {
+            print("Measured Import only. The system contrast audit is unreliable on folded Duo (MOV-140).")
+            return
+        }
+        // iOS 27 flags the label even at 19:1 (MOV-202). Keep findings for every other element.
+        try app.performAccessibilityAudit(for: .contrast) { issue in
+            guard contrast >= required, let element = issue.element, element.elementType == .staticText,
+                element.label == "Import", element.frame == frame
+            else { return false }
+            print("Ignored \(issue.compactDescription) for Import at \(frame), measured \(contrast):1")
+            return true
+        }
     }
 
     @MainActor

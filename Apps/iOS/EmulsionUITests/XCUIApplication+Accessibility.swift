@@ -81,7 +81,7 @@ extension XCUIApplication {
 
     /// The outer screen comes first; folded, the inner one is off.
     @MainActor
-    private static var isFoldedDuo: Bool {
+    static var isFoldedDuo: Bool {
         XCUIScreen.screens.dropFirst().contains { $0.screenshot().isBlank }
     }
 }
