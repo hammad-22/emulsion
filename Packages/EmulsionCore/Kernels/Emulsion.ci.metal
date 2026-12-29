@@ -110,7 +110,7 @@ float3 fitP3(float3 rgb) {
 // qt0..qt2, qs0..qs2: rows of printingDensity · diag(gamma · toeWidth) and printingDensity · diag(gamma ·
 // shoulderWidth); the Swift packing folds gamma and the widths in, so the kernel needs no division.
 // prt = (gammaR, gammaG, gammaB, range).
-// misc = (paper dmin, Richards shape, saturation, highlight chroma retention).
+// misc = (unused, Richards shape, saturation, highlight chroma retention).
 // lights = printer lights (log10): calibrated + user + rating (FilmModel.ratingPrinterLights).
 // d0..d2: print dye cross-absorption rows.
 // The reflection-print kernels (FilmModel.paper) read the print's values differently: prt.xyz = gamma/range per dye;
@@ -286,10 +286,8 @@ float3 printedLight(float3 dNeg, FilmArgs f) {
 float3 printedLight(float3 dNeg, FilmArgs f) {
     float3 logP=f.lights-dNeg;
     float3 kp=4.0*f.prt.xyz/f.prt.w;
-    float3 dP=f.misc.x+f.prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/f.misc.y));
-    float3 dPrint=float3(dot(f.d0,dP),dot(f.d1,dP),dot(f.d2,dP));
-    float3 paper=float3(dot(f.d0,float3(f.misc.x)),dot(f.d1,float3(f.misc.x)),dot(f.d2,float3(f.misc.x)));
-    return exp10(-(dPrint-paper));
+    float3 dP=f.prt.w*pow(float3(logistic(kp.x*logP.x),logistic(kp.y*logP.y),logistic(kp.z*logP.z)),float3(1.0/f.misc.y));
+    return exp10(-float3(dot(f.d0,dP),dot(f.d1,dP),dot(f.d2,dP)));
 }
 #endif
 // Layer log exposure → displayed print (display-linear P3).
@@ -625,6 +623,8 @@ extern "C" float4 PRINT_KERNEL(monochromeSystemPlain)(coreimage::sample_t sample
 // below takes its formula's own input: 10-bit legal code / 1023 for S-Log3, LogC3 and V-Log, the
 // BT.2100 signal E′ for the rest (see InputColorSpace.formulaTakesCodeValues).
 // Constants: manufacturers' white papers (see ColorSpaces.swift, which mirrors this).
+// Largest half float. Caps decoded light, which a color brighter than its alpha allows would take to infinity.
+constant float halfFloatMax=65504.0;
 float decodeCurve(float v, int curve) {
     switch (curve) {
     case 1: { // Apple Log
@@ -646,7 +646,7 @@ float decodeCurve(float v, int curve) {
     case 6: // DaVinci Intermediate
         return v>0.02740668 ? exp2(v/0.07329248-7.0)-0.0075 : v/10.44426855;
     case 7: // ACEScct
-        return v<=0.155251141552511 ? (v-0.0729055341958355)/10.5402377416545 : min(exp2(v*17.52-9.72),65504.0);
+        return v<=0.155251141552511 ? (v-0.0729055341958355)/10.5402377416545 : min(exp2(v*17.52-9.72),halfFloatMax);
     case 8: { // BT.2100 HLG inverse OETF, scaled so 38% signal = 18% gray (BT.2408);
               // sub-black signals mirror (odd extension) so the curve stays monotonic
         float a=0.17883277, b=0.28466892, c=0.55991073, sceneScale=0.18/(0.38*0.38/3.0);
@@ -663,12 +663,16 @@ float decodeCurve(float v, int curve) {
 float3 samplesToWorking(float4 p, float4 r0, float4 r1, float4 r2, float curve, float4 m0, float4 m1, float4 m2) {
     int c=int(curve+0.5);
     float3 v=float3(decodeCurve(dot(r0,p),c),decodeCurve(dot(r1,p),c),decodeCurve(dot(r2,p),c));
-    return float3(dot(m0.xyz,v),dot(m1.xyz,v),dot(m2.xyz,v));
+    v=clamp(v,-halfFloatMax,halfFloatMax);
+    return clamp(float3(dot(m0.xyz,v),dot(m1.xyz,v),dot(m2.xyz,v)),-halfFloatMax,halfFloatMax);
 }
-// R′G′B′ code values (no color matching, alpha ignored) → working-space scene light, opaque.
+// R′G′B′ code values (no color matching, premultiplied) → working-space scene light, premultiplied. No alpha is
+// no light.
 extern "C" float4 inputTransform(coreimage::sample_t s, float4 r0, float4 r1, float4 r2, float curve,
                                  float4 m0, float4 m1, float4 m2) {
-    return float4(samplesToWorking(float4(s.rgb,1.0),r0,r1,r2,curve,m0,m1,m2),1.0);
+    float a=s.a;
+    if(a<1e-6) { return float4(0.0); }
+    return float4(samplesToWorking(float4(s.rgb/a,1.0),r0,r1,r2,curve,m0,m1,m2)*a,a);
 }
 // Y′ and CbCr planes (chroma already upsampled onto the luma grid) → working-space scene light, opaque.
 extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sample_t chroma, float4 r0, float4 r1, float4 r2,

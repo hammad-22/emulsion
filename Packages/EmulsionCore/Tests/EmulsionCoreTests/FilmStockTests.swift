@@ -39,6 +39,17 @@ struct FilmStockTests {
         _ = try FilmModel(stock: FilmStock.bundledDefault())
     }
 
+    /// Stock files once held the print's paper-white density, which canceled out of every render (MOV-101).
+    @Test func olderFileWithAPrintMinimumDensityRendersTheSame() throws {
+        let current = try FilmStock.bundledDefault()
+        var json = try #require(try JSONSerialization.jsonObject(with: current.encoded()) as? [String: Any])
+        var print = try #require(json["print"] as? [String: Any])
+        #expect(print["minimumDensity"] == nil)
+        print["minimumDensity"] = 0.5
+        json["print"] = print
+        #expect(try FilmStock(data: JSONSerialization.data(withJSONObject: json)) == current)
+    }
+
     @Test func stockRoundTripsThroughJSON() throws {
         var stock = try FilmStock.bundledDefault()
         stock.provenance = .init(
@@ -144,7 +155,7 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
     case notANumber, infinity, zeroNegativeGamma, zeroPrintGamma, zeroToeWidth, zeroShoulderWidth, shoulderBelowToe
     case negativeCurveFalls
     case printingDensityNotFinite, printingDensityDiagonalNotPositive, printingDensitySingular, printingDensityGammaNotPositive
-    case zeroPrintRange, zeroPrintShape, negativeMinimumDensity, middleGrayOutOfRange, retentionOutOfRange
+    case zeroPrintRange, zeroPrintShape, middleGrayOutOfRange, retentionOutOfRange
     case sensitivityRowNotOne, dyeRowNotOne, calibrationCannotConverge
     case balanceBelowTheDecoderRange, balanceAboveTheDecoderRange, balanceNotANumber
     case greenShareBelowZero, greenShareAboveOne, greenShareNotANumber
@@ -179,7 +190,6 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
             ])
         case .zeroPrintRange: s.print.densityRange = 0
         case .zeroPrintShape: s.print.shape = 0
-        case .negativeMinimumDensity: s.print.minimumDensity = -0.01
         case .middleGrayOutOfRange: s.rendering.middleGrayOut = 1
         case .retentionOutOfRange: s.rendering.highlightChromaRetention = 1.2
         case .sensitivityRowNotOne: s.negative.sensitivity[0, 1] += 0.01
@@ -211,7 +221,6 @@ enum InvalidStock: CaseIterable, CustomTestStringConvertible {
         case .printingDensityGammaNotPositive: "rise with neutral exposure"
         case .zeroPrintRange: "density range"
         case .zeroPrintShape: "shape"
-        case .negativeMinimumDensity: "minimum density"
         case .middleGrayOutOfRange: "middle gray"
         case .retentionOutOfRange: "retention"
         case .sensitivityRowNotOne: "sensitivity"
@@ -239,7 +248,7 @@ enum InvalidStockFile: CaseIterable, CustomTestStringConvertible {
         case .twoMatrixRows: negative["sensitivity"] = (negative["sensitivity"] as? [[Double]]).map { Array($0.dropFirst()) }
         case .longMatrixRow:
             negative["printingDensity"] = (negative["printingDensity"] as? [[Double]]).map { [$0[0] + [0]] + $0.dropFirst() }
-        case .missingKey: print["minimumDensity"] = nil
+        case .missingKey: print["densityRange"] = nil
         }
         json["negative"] = negative
         json["print"] = print

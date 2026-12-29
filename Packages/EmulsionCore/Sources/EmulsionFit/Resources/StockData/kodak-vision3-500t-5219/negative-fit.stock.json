@@ -86,7 +86,6 @@
       2.3639875679450113,
       2.57007674097157
     ],
-    "minimumDensity" : 0.06,
     "shape" : 0.5
   },
   "provenance" : {
@@ -115,7 +114,7 @@
       "shoulderExposure lies -0.93, -0.39, -0.89 stops from the last traced sample (at +8.25 stops; negative = inside the traced range). The curve beyond the last traced sample, its flat top, is extrapolated.",
       "Exposures are relative to mid-gray at log10 exposure -1.485 lux-seconds on the chart, an approximate anchor (see the fit report).",
       "Print gamma rebalanced per channel to 1.3300 / (printingDensity · gamma): a print stock's layer contrasts are matched to the printing-density contrasts of the negatives it prints (SMPTE RP 180-1999 Introduction); without it the gray scale turns green/magenta away from mid-gray. The overall level, the product of print and negative contrast, is carried over from \"Emulsion Default\" and is artistic (MOV-5).",
-      "Hand-tuned, from \"Emulsion Default\": sensitivity, the print's minimum density, density range, shape and dyes, and the rendering choices.",
+      "Hand-tuned, from \"Emulsion Default\": sensitivity, the print's density range, shape and dyes, and the rendering choices.",
       "fitResiduals: measured − fitted Status M density and dye amount per layer over the traced samples, and the printing-density matrix's residuals; they exclude the digitizing error."
     ],
     "source" : "Eastman Kodak Company H-1-5219, \"KODAK VISION3 500T Color Negative Film 5219 / 7219\", March 2026 (as printed in the PDF: 'MARCH 2026', footer 'Revised 3-26'). https://www.kodak.com/content/products-brochures/motion-picture/KODAK-VISION3-5219-7219-technical-information.pdf",
