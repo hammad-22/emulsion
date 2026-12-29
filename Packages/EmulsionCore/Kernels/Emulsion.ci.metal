@@ -842,7 +842,7 @@ float printGrainToneBalance(float L, float balance) {
     float3 ratio=Y>1e-7 ? pow(Lc/max(L,1e-4),float3(3.0)) : float3(1.0); \
     return float4(rgb*ratio*a,a);
 // Grain on the printed picture (working space, premultiplied → same). `params` = (amount, cell size in pixels, seed,
-// amplitude correction for sub-pixel cells, so a small preview and the full-size export carry matching grain).
+// amplitude correction for sub-pixel cells, in photos under 2400 px). Previews smaller than their photo: `printGrainPreview`.
 extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimage::destination dest) {
     PRINT_GRAIN_BODY(.5, printGrainCoarseScale, printGrainCoarseWeight, printGrainCoarseKnee, printGrainCoarseNorm,
         printGrainSpeckBase, printGrainSpeckSpread, printGrainSpeckNorm, printGrainColorHint, printGrainStrength, printGrainTone(L))

@@ -119,8 +119,9 @@ struct PrintGrainTests {
         let gpu = Fixtures.linear(
             try EmulsionTestCase.kernels.printGrain(
                 image, photoLongEdge: reduction * longEdge, amount: amount, seed: seed, tuning: tuning))
-        let cell = max(FilmLook.printGrainCell * tuning.cellScale * reduction * longEdge, 1) / reduction
-        let samples = reduction > 1 ? Kernels.previewGrainSamples(cell: cell) : 1
+        let params = Kernels.printGrainParameters(
+            longEdge: reduction * longEdge, amount: amount, seed: seed, cellScale: tuning.cellScale)
+        let samples = Kernels.previewGrainSamples(cell: params.y, reduction: reduction)
         var (errors, gpuGrain, cpuGrain): ([Double], [Double], [Double]) = ([], [], [])
         for y in 0..<height {
             for x in 0..<width {

@@ -13,18 +13,34 @@ struct PreviewGrainTests {
     private struct Grain {
         let luma: [Double]
         let sigma: Double
-        /// Of red minus green: the color hint.
-        let colorSigma: Double
-        /// Fine over coarse noise power.
-        let highToLowPower: Double
+        private let width: Int
+        private let redMinusGreen: [Double]
 
         init(_ image: CIImage) {
             let codes = EmulsionTestCase.codes(image)
             luma = codes.map(EmulsionTestCase.luma)
             sigma = EmulsionTestCase.sd(luma)
-            colorSigma = EmulsionTestCase.sd(codes.map { $0.x - $0.y })
-            highToLowPower =
-                GrainStatistics.Patch(densities: luma, width: Int(image.extent.width), height: Int(image.extent.height)).highToLowPower
+            redMinusGreen = codes.map { $0.x - $0.y }
+            width = Int(image.extent.width)
+        }
+
+        /// The color hint.
+        var colorSigma: Double { EmulsionTestCase.sd(redMinusGreen) }
+
+        /// Fine over coarse noise power.
+        var highToLowPower: Double {
+            GrainStatistics.Patch(densities: luma, width: width, height: luma.count / width).highToLowPower
+        }
+
+        /// How much the strength varies from one 32 px tile to the next, relative to their mean.
+        var unevenness: Double {
+            let side = 32
+            let tiles = stride(from: 0, through: luma.count / width - side, by: side).flatMap { y in
+                stride(from: 0, through: width - side, by: side).map { x in
+                    EmulsionTestCase.sd((0..<side).flatMap { luma[((y + $0) * width + x)..<((y + $0) * width + x + side)] })
+                }
+            }
+            return EmulsionTestCase.sd(tiles) / EmulsionTestCase.mean(tiles)
         }
     }
 
@@ -78,6 +94,15 @@ struct PreviewGrainTests {
         #expect(GrainMeasurement.correlation(grain.preview.luma, grain.export.luma) > 0.8)
     }
 
+    /// Near a whole ratio a grid finer than the photo's pixels beats against them: patches of sharp and soft grain.
+    @Test(arguments: [(1792.0, 1800.0), (2560, 2592), (896, 1800), (598, 1800), (2560, 4032)])
+    func grainIsAsEvenAsTheExports(size: (preview: Double, photo: Double)) throws {
+        let grain = try Self.compare(preview: size.preview, photo: size.photo, amount: 0.35)
+        let (preview, export) = (grain.preview.unevenness, grain.export.unevenness)
+        print(String(format: "PREVIEW GRAIN unevenness, %.0f of %.0f px: %.3f, export %.3f", size.preview, size.photo, preview, export))
+        #expect(preview < 1.25 * export)
+    }
+
     /// A photo that isn't shrunk previews with the export's own grain, bit for bit.
     @Test(arguments: [1800.0, 2400])
     func aPhotoThatFitsIsItsExport(longEdge: Double) throws {
@@ -107,5 +132,13 @@ struct PreviewGrainTests {
     @Test func aViewfinderFrameHasTheCapturesSize() {
         let frame = Self.renderer.developer.viewfinderNegative(from: SceneFixtures.flat(0.18, width: 1280, height: 320))
         #expect(frame.photoLongEdge == Developer.captureLongEdge)
+    }
+
+    /// So the viewfinder can assume a 12 MP capture.
+    @Test func a48MPCaptureShowsNearlyTheSameGrain() throws {
+        var preview = Negative(image: SceneFixtures.flat(0.18, width: 1280, height: 320), contract: .sceneReferred, photoLongEdge: 4032)
+        let small = Grain(try Self.renderer.render(preview, Self.grained(0.35))).sigma
+        preview.photoLongEdge = 8064
+        #expect(abs(Grain(try Self.renderer.render(preview, Self.grained(0.35))).sigma / small - 1) < 0.05)
     }
 }

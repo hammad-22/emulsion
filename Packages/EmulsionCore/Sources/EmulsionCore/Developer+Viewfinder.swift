@@ -19,8 +19,8 @@ extension Developer {
             photoLongEdge: Self.captureLongEdge)
     }
 
-    /// A 12 MP capture's long edge: the frame shows the grain of the photo it previews. The grain at a frame's size is
-    /// nearly the same for a 48 MP one (`PreviewGrainTests`).
+    /// A 12 MP capture's long edge: the frame shows the grain of the photo it previews. A 48 MP one
+    /// shows nearly the same grain at a frame's size (σ within 5% at 1280 px, `PreviewGrainTests`).
     static let captureLongEdge: CGFloat = 4032
 
     /// Sampled once per process from the default stock, whatever stock an edit prints with (docs/ENGINE.md).

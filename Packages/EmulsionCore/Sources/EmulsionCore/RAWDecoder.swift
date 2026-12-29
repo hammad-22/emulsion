@@ -35,10 +35,8 @@ public final class RAWDecoder {
     public func negative(whiteBalance: CameraWhiteBalance? = nil, longestEdge: CGFloat? = nil) throws -> Negative {
         var decoded = try decode(whiteBalance: whiteBalance)
         if let fit = [longestEdge, self.longestEdge].compactMap(\.self).min() { decoded = decoded.resized(longestEdge: fit) }
-        return Negative(
-            image: try context.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace), contract: decoded.contract,
-            exposureAnchorStops: exposureAnchorStops, asShotWhiteBalance: asShotWhiteBalance, clipLevel: decoded.clipLevel,
-            photoLongEdge: decoded.photoLongEdge)
+        return decoded.with(
+            image: try context.renderedToBuffer(decoded.image, colorSpace: Renderer.workingSpace), clippedHighlights: nil)
     }
 
     /// Apple's lazy decode at `whiteBalance`, for `negative` only; tests read it to measure the decoder in float.
