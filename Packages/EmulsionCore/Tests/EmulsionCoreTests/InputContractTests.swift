@@ -7,6 +7,7 @@ import Testing
 struct InputContractTests {
     private static let expected: [InputColorSpace: InputContract] = [
         .appleLog: .sceneReferred,
+        .appleLog2: .sceneReferred,
         .sLog3SGamut3Cine: .sceneReferred,
         .arriLogC3: .sceneReferred,
         .arriLogC4: .sceneReferred,

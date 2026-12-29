@@ -45,6 +45,13 @@ WORKING.use_derived_transformation_matrices(True)
 HLG_SCENE_SCALE = 0.18 / (0.38 * 0.38 / 3)
 m = colour.models
 
+# Apple Wide Gamut, missing from the pinned colour-science. Primaries as OpenColorIO and colour-science's
+# development branch (both BSD-3-Clause) credit them to the Apple Log 2 white paper; not yet checked against
+# the paper itself (MOV-81).
+APPLE_WIDE_GAMUT = colour.RGB_Colourspace(
+    "Apple Wide Gamut", np.array([[0.725, 0.301], [0.221, 0.814], [0.068, -0.076]]), WORKING.whitepoint, "D65",
+    use_derived_matrix_RGB_to_XYZ=True, use_derived_matrix_XYZ_to_RGB=True)
+
 
 def hlg_decode(v):
     return m.oetf_inverse_BT2100_HLG(v) * HLG_SCENE_SCALE
@@ -86,6 +93,8 @@ APPLE_LOG_CUT = APPLE.sigma * (APPLE.R_t - APPLE.R_0) ** 2
 SPACES = {
     "appleLog": ("Apple Log Profile, Rec.2020 primaries", m.log_decoding_AppleLogProfile,
                  m.log_encoding_AppleLogProfile, "ITU-R BT.2020", [APPLE_LOG_CUT, 0.0], True),
+    "appleLog2": ("Apple Log Profile curve, Apple Wide Gamut primaries", m.log_decoding_AppleLogProfile,
+                  m.log_encoding_AppleLogProfile, APPLE_WIDE_GAMUT, [APPLE_LOG_CUT, 0.0], True),
     "sLog3SGamut3Cine": ("Sony S-Log3, S-Gamut3.Cine", m.log_decoding_SLog3, m.log_encoding_SLog3,
                          "S-Gamut3.Cine", [171.2102946929 / 1023], True),
     "arriLogC3": ("ARRI LogC3 SUP 3.x EI 800, ARRI Wide Gamut 3", logc3_decode, logc3_encode,
@@ -166,6 +175,8 @@ def legal_code(signal):
 
 
 # rawValue: (Y'CbCr matrix the fixture is tagged with, [(patch, legal-range Y' code, source)])
+APPLE_LOG_PATCHES = [("gray", legal_code(m.log_encoding_AppleLogProfile(0.18)), "colour-science encoding of 18%"),
+                     ("white", legal_code(m.log_encoding_AppleLogProfile(0.9)), "colour-science encoding of 90%")]
 VIDEO = {
     "sLog3SGamut3Cine": ("bt709", [("gray", 420, "Sony S-Log3 technical summary: 18% = 420"),
                                    ("white", 598, "Sony S-Log3 technical summary: 90% = 598")]),
@@ -173,8 +184,8 @@ VIDEO = {
                             ("white", int(round(1023 * float(logc3_encode(0.9)))), "colour-science encoding of 90%")]),
     "vLog": ("bt709", [("gray", 433, "Panasonic V-Log reference manual: 18% = 433"),
                        ("white", 602, "Panasonic V-Log reference manual: 90% = 602")]),
-    "appleLog": ("bt2020", [("gray", legal_code(m.log_encoding_AppleLogProfile(0.18)), "colour-science encoding of 18%"),
-                            ("white", legal_code(m.log_encoding_AppleLogProfile(0.9)), "colour-science encoding of 90%")]),
+    "appleLog": ("bt2020", APPLE_LOG_PATCHES),
+    "appleLog2": ("bt2020", APPLE_LOG_PATCHES),
     "hlgRec2020": ("bt2020", [("gray", legal_code(0.38), "ITU-R BT.2408: 18% gray at 38% signal"),
                               ("white", legal_code(0.75), "ITU-R BT.2408: reference white at 75% signal")]),
 }

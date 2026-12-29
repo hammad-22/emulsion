@@ -1,15 +1,17 @@
+import CoreVideo
 import Foundation
 import simd
 
 /// Camera and display encodings Emulsion reads, decoded to linear sRGB (docs/CONSTANTS.md).
 public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendable {
-    case appleLog, sLog3SGamut3Cine, arriLogC3, arriLogC4, vLog, davinciIntermediate, acescct
+    case appleLog, appleLog2, sLog3SGamut3Cine, arriLogC3, arriLogC4, vLog, davinciIntermediate, acescct
     case hlgRec2020, rec709, displayP3, linearP3
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .appleLog: return "Apple Log"
+        case .appleLog2: return "Apple Log 2"
         case .sLog3SGamut3Cine: return "Sony S-Log3 / S-Gamut3.Cine"
         case .arriLogC3: return "ARRI LogC3 / AWG3 (EI 800)"
         case .arriLogC4: return "ARRI LogC4 / AWG4"
@@ -28,7 +30,7 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
         switch self {
         case .rec709, .displayP3: return .displayReferred
         case .hlgRec2020: return .nominalScene
-        case .appleLog, .sLog3SGamut3Cine, .arriLogC3, .arriLogC4, .vLog, .davinciIntermediate, .acescct, .linearP3:
+        case .appleLog, .appleLog2, .sLog3SGamut3Cine, .arriLogC3, .arriLogC4, .vLog, .davinciIntermediate, .acescct, .linearP3:
             return .sceneReferred
         }
     }
@@ -37,7 +39,7 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
 
     var transferCurve: TransferCurve {
         switch self {
-        case .appleLog: .appleLog
+        case .appleLog, .appleLog2: .appleLog
         case .sLog3SGamut3Cine: .sLog3
         case .arriLogC3: .arriLogC3
         case .arriLogC4: .arriLogC4
@@ -62,7 +64,7 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
     /// Y′CbCr matrix for an untagged frame: BT.2020 per BT.2100 and Apple Log, else BT.709 (assumed).
     var defaultYCbCrMatrix: YCbCrMatrix {
         switch self {
-        case .appleLog, .hlgRec2020: return .bt2020
+        case .appleLog, .appleLog2, .hlgRec2020: return .bt2020
         default: return .bt709
         }
     }
@@ -96,6 +98,7 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
     package var primaries: Primaries {
         switch self {
         case .appleLog, .hlgRec2020: return ([0.708, 0.292], [0.170, 0.797], [0.131, 0.046], Self.d65)
+        case .appleLog2: return ([0.725, 0.301], [0.221, 0.814], [0.068, -0.076], Self.d65)
         case .sLog3SGamut3Cine: return ([0.766, 0.275], [0.225, 0.800], [0.089, -0.087], Self.d65)
         case .arriLogC3: return ([0.6840, 0.3130], [0.2210, 0.8480], [0.0861, -0.1020], Self.d65)
         case .arriLogC4: return ([0.7347, 0.2653], [0.1424, 0.8576], [0.0991, -0.0308], Self.d65)
@@ -113,6 +116,24 @@ public enum InputColorSpace: String, CaseIterable, Identifiable, Codable, Sendab
         let toXYZ = ColorMath.rgbToXYZ(p.r, p.g, p.b, white: p.white)
         let adapt = ColorMath.bradford(from: p.white, to: Self.d65)
         return ColorMath.xyzToLinearSRGB * adapt * toXYZ
+    }
+}
+
+extension InputColorSpace {
+    /// The log a frame is tagged with. Untagged stays nil: Apple Log and Apple Log 2 share a curve, so pixels can't tell them apart.
+    init?(taggedIn frame: CVPixelBuffer) {
+        guard let tag = CVBufferCopyAttachment(frame, kCVImageBufferLogTransferFunctionKey, nil) as? String else { return nil }
+        self.init(logTag: tag)
+    }
+
+    init?(logTag: String) {
+        if logTag == kCVImageBufferLogTransferFunction_AppleLog as String {
+            self = .appleLog
+        } else if logTag == kCVImageBufferLogTransferFunction_AppleLog2 as String {
+            self = .appleLog2
+        } else {
+            return nil
+        }
     }
 }
 
