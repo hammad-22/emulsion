@@ -102,6 +102,20 @@ enum NegativeDyeSetSummary {
                 }
             }
         }
+        if let composite = report.compositeReconstruction {
+            lines += [
+                "",
+                "## Composite C-41 dye reconstruction (MOV-220)",
+                "",
+                composite.provenanceNote,
+                "",
+                "| Prior stock | Δλ cyan (nm) | Δλ magenta (nm) | Δλ yellow (nm) | Shift limit (nm) |",
+                "| --- | ---: | ---: | ---: | ---: |",
+                "| \(composite.priorStock) | "
+                    + composite.wavelengthShiftsNm.map { format($0, 2, signed: true) }.joined(separator: " | ")
+                    + " | ±\(format(composite.maxAllowedShiftNm, 1)) |",
+            ]
+        }
         let edge = report.dyeEdgeDiagnostic
         lines += [
             "",

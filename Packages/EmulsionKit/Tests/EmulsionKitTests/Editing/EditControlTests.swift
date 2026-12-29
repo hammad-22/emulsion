@@ -3,7 +3,7 @@ import Testing
 
 @testable import EmulsionKit
 
-@MainActor struct EditControlTests {
+struct EditControlTests {
     @Test(arguments: RenderProcess.allCases) func adjustmentControlsConformWithTheirOwnValues(process: RenderProcess) {
         var adjustments = Adjustments.defaults(for: process)
         adjustments.warmth = 0.3

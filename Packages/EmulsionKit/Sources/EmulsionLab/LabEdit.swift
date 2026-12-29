@@ -17,15 +17,19 @@ public struct LabEdit: Codable, Hashable, Sendable {
         LabEdit(adjustments: adjustments.clamped(), tuning: tuning.clamped())
     }
 
-    /// The group's controls back to `reference` (the look's values) with the approved tuning, and for grain the seed
-    /// offset too.
+    /// The group's controls back to `reference` (the look's values) with the approved tuning, and what the group has no
+    /// ruler for: grain's seed offset, halation's film backing (the editor's menu, MOV-143).
     public mutating func resetToApproved(_ group: LabControlGroup, reference: Adjustments) {
         var restAdjustments = reference
         // On this edit's stock, so a green share at the stock's own rests at nil.
         restAdjustments.stock = adjustments.stock
         let rest = LabEdit(adjustments: restAdjustments, tuning: .approved)
         for control in group.allControls { self[keyPath: control.keyPath] = rest[keyPath: control.keyPath] }
-        if group == .grain { tuning.grain.seedOffset = rest.tuning.grain.seedOffset }
+        switch group {
+        case .grain: tuning.grain.seedOffset = rest.tuning.grain.seedOffset
+        case .halation: adjustments.backing = rest.adjustments.backing
+        case .lightLeak: break
+        }
     }
 
     /// Another grain pattern: the next seed offset, wrapping within `PrintGrainTuning.seedOffsetRange`. The photo's own

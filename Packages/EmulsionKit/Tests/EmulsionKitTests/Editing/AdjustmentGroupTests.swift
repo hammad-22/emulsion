@@ -236,3 +236,32 @@ extension AdjustmentGroupTests {
         #expect((applied.lightLeak, applied.lightLeakVariation, applied.seed) == (0.4, 31, 5))
     }
 }
+
+// MARK: Film backing (MOV-143)
+
+extension AdjustmentGroupTests {
+    @Test func onlyFilmHalationOffersTheBacking() {
+        func offering(_ process: RenderProcess) -> [String] {
+            AdjustmentGroup.allCases.flatMap { $0.controls(whiteBalanceAsShot: nil, process: process) }.filter(\.offersBacking).map(\.id)
+        }
+        #expect(offering(.film) == ["Halation"])
+        #expect(offering(.digicam).isEmpty)
+    }
+
+    /// Reset Adjustment returns the ruler only; the backing has its own menu.
+    @Test func resettingHalationKeepsTheBacking() throws {
+        let halation = try #require(AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil).first { $0.offersBacking })
+        var edit = Adjustments()
+        (edit.hasAntihalationBacking, edit.halation) = (false, 1)
+        edit[keyPath: halation.keyPath] = halation.neutral(in: edit)
+        #expect(edit.halation == Adjustments().halation && !edit.hasAntihalationBacking)
+    }
+
+    @Test(arguments: [true, false])
+    func aRecipeCarriesItsBacking(hasBacking: Bool) throws {
+        var look = Adjustments()
+        look.hasAntihalationBacking = hasBacking
+        let shared = try Recipe.decode(Recipe(name: "Shared", adjustments: look).encoded())
+        #expect(shared.applying(to: Adjustments()) == look)
+    }
+}

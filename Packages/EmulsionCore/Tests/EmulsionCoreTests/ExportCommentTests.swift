@@ -4,7 +4,7 @@ import Testing
 
 @testable import EmulsionCore
 
-/// The lab build's settings comment (MOV-179): the only metadata an export may carry.
+/// The lab build's settings comment (MOV-179): adds only `ExifUserComment` on top of the export's metadata.
 @Suite struct ExportCommentTests {
     static let comment = #"{"lab":"settings","grain":0.25}"#
 

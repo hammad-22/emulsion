@@ -34,6 +34,8 @@ struct MeasuredHighlights {
     /// A preview's full-size clipped light, which `light` was averaged down from: the measured light is added at that
     /// size (`Kernels.addedLight(of:measuredLight:)`). Nil at full size or without one.
     var fullSizeLight: CIImage? = nil
+    /// The edit's mixer, applied to the light made here (`Kernels.trueLight`), never to what decides where it clipped.
+    var colorMixer = ColorMixer()
 }
 
 extension Kernels {
@@ -106,11 +108,11 @@ extension Kernels {
     }
 
     /// `measured`'s clipped scene with the light `measuredLight` (relative to the clip level, made over a given extent)
-    /// put in where it clipped, capped at `Halation.maxTrueLight`.
+    /// put in where it clipped, capped at `Halation.maxTrueLight`, then color-mixed.
     func trueLight(of measured: MeasuredHighlights, measuredLight: (CGRect) -> CIImage) throws -> CIImage {
         let scene = measured.clippedScene
         let added = try addedLight(of: measured, measuredLight: measuredLight)
-        return try run(highlightTrueLight, scene.extent, [scene, added, Halation.maxTrueLight])
+        return try colorMixed(run(highlightTrueLight, scene.extent, [scene, added, Halation.maxTrueLight]), measured.colorMixer)
     }
 
     /// The light the true light adds over `measured`'s clipped scene, w·max(L·q − S′, 0) (`highlightAddedLight`). With a
@@ -130,13 +132,21 @@ extension Kernels {
         return try fitted(added(full, over: full.extent), to: scene.extent)
     }
 
-    /// The halation source of `trueLight` (`trueLight(_:)` of `measured`); where the map is only a lower bound and the
-    /// look has an `estimate` (of the clipped scene), the larger of it and the estimated source (`halationSourceLowerBound`).
+    /// `trueLight` (`trueLight(_:)` of `measured`, maybe with a light leak) with the light the darkest frame missed where
+    /// it saturated too (`HighlightEnergyMap.saturatedLiftImage(over:)`): what halation reads, never the film's exposure.
+    func halationLight(of trueLight: CIImage, _ measured: MeasuredHighlights) throws -> CIImage {
+        guard measured.map.liftsSaturatedLight else { return trueLight }
+        let missed = try addedLight(of: measured, measuredLight: measured.map.saturatedLiftImage(over:))
+        return try run(highlightTrueLight, trueLight.extent, [trueLight, missed, Halation.maxTrueLight])
+    }
+
+    /// The halation source of `trueLight`'s `halationLight`; where the map is only a lower bound and the look has an
+    /// `estimate` (of the clipped scene), the larger of it and the estimated source (`halationSourceLowerBound`).
     func measuredHalationSource(
         of trueLight: CIImage, _ measured: MeasuredHighlights, exposure: [Any],
         estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?, lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
-        let source = try run(halationSource, trueLight.extent, [trueLight] + exposure)
+        let source = try run(halationSource, trueLight.extent, [halationLight(of: trueLight, measured)] + exposure)
         guard measured.map.hasLowerBounds, let estimate else { return source }
         let estimated = try lowerBoundEstimate(measured, estimate, exposure: exposure, lit: lit)
         return try run(halationSourceLowerBound, trueLight.extent, [source, estimated, measured.map.image(over: trueLight.extent)])
@@ -149,32 +159,26 @@ extension Kernels {
         _ measured: MeasuredHighlights, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any],
         lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
-        let (scene, map, scale) = (measured.clippedScene, measured.map, measured.estimateScale)
+        let (map, scale) = (measured.map, measured.estimateScale)
+        let scene = try colorMixed(measured.clippedScene, measured.colorMixer)
         let unscaled = try estimatedHalationSource(of: scene, estimate, exposure: exposure, lit: lit)
-        let estimated =
-            scale == 1
-            ? unscaled
-            : unscaled.applyingFilter(
-                "CIColorMatrix",
-                parameters: [
-                    "inputRVector": CIVector(x: scale, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: scale, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: scale, w: 0),
-                ])
+        let estimated = scale == 1 ? unscaled : unscaled.lightScaled(by: scale)
         guard map.lowerBoundCeilingStops != nil else { return estimated }
         let ceiling = try trueLight(of: measured) { map.lowerBoundCeilingImage(over: $0) ?? .empty() }
         let capped = try run(halationSource, scene.extent, [ceiling] + exposure)
         return estimated.applyingFilter("CIMinimumCompositing", parameters: [kCIInputBackgroundImageKey: capped])
     }
 
-    /// The halation source of `scene` boosted by the clipped-highlight estimate (kernel `halationSourceClipped`, with
-    /// `lit`).
+    /// The halation source of `scene` (color-mixed) boosted by the clipped-highlight estimate (kernel
+    /// `halationSourceClipped`, with `lit`).
     func estimatedHalationSource(
         of scene: CIImage, _ estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights), exposure: [Any],
         lit: SIMD4<Double> = Halation.litArgument
     ) throws -> CIImage {
-        try run(
+        let light = try colorMixed(clippedLight: estimate.highlights.light, estimate.highlights.colorMixer)
+        return try run(
             halationSourceClipped, scene.extent,
-            [scene, estimate.highlights.light, estimate.highlights.surround] + exposure
+            [scene, light, estimate.highlights.surround] + exposure
                 + [CIVector(estimate.energy), CIVector(lit)])
     }
 

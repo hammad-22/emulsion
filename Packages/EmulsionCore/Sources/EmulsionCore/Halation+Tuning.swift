@@ -87,18 +87,18 @@ extension Halation {
 }
 
 extension Kernels {
-    /// `halationGlow` under the lab's `tuning`: the same graph, with a `measured` map too, with the tuned
+    /// `halationGlowGrid` under the lab's `tuning`: the same graph, with a `measured` map too, with the tuned
     /// clipped-highlight evidence, frame width, working grid and kernel.
-    func tunedHalationGlow(
+    func tunedHalationGlowGrid(
         of scene: CIImage, model: FilmModel, saturation: Double, estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)?,
         measured: MeasuredHighlights?, pitch: Double, tuning: HalationTuning
-    ) throws -> CIImage {
+    ) throws -> HalationGlow {
         let tuned = try estimate.map {
             (
                 energy: Halation.tunedHighlightEnergy($0.energy, tuning: tuning),
                 highlights: ClippedHighlights(
                     light: try tunedClippedLight($0.highlights.light, tuning: tuning), surround: $0.highlights.surround,
-                    fullSizeLight: $0.highlights.fullSizeLight)
+                    fullSizeLight: $0.highlights.fullSizeLight, colorMixer: $0.highlights.colorMixer)
             )
         }
         let source = try glowSource(
@@ -116,7 +116,7 @@ extension Kernels {
     /// The clipped light `light` with its soft-clip share (alpha, `highlightClippedLight`) taken again under the tuned
     /// soft-clip stops and hard-clip range; `light` itself at the approved ones. The approved kernel reads its colour
     /// whole (`Halation.wholeClippedLight`). A preview's measured light is resized, so there the share is taken from
-    /// each resized pixel's mixed colour, not per full-size pixel as the approved share is: an approximation, lab only.
+    /// each resized pixel's mixed colour, not per full-size pixel as the approved share is: an approximation, lab only (MOV-196).
     func tunedClippedLight(_ light: CIImage, tuning: HalationTuning) throws -> CIImage {
         let soft = Halation.tunedSoftClipArgument(tuning)
         guard soft != Halation.softClipArgument else { return light }

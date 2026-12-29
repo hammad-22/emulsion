@@ -37,6 +37,16 @@ struct LabReadoutTests {
         #expect(text.contains("halation.amount: 35\n"))
     }
 
+    @Test func theReadoutListsTheMixersMovedBands() {
+        var (edit, reference) = (LabEdit(), LabEdit())
+        edit.adjustments.colorMixer[.blue].luminance = -0.7
+        reference.adjustments.colorMixer[.green].hue = 0.2
+        let text = LabReadout.text(edit: edit, reference: reference)
+        #expect(text.contains("mixer.blue.luminance: -70 * (reference 0)") || text.contains("mixer.blue.luminance: −70 * (reference 0)"))
+        #expect(text.contains("mixer.green.hue: 0 * (reference +20)"))
+        #expect(!text.contains("mixer.red"))
+    }
+
     @Test func changedTuningListsOnlyTheTuning() {
         #expect(LabReadout.changedTuning(LabEdit()).isEmpty)
         var edit = LabEdit()

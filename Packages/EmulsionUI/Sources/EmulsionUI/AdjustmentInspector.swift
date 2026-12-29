@@ -32,6 +32,7 @@ public struct AdjustmentInspector: View {
                             .accessibilityAddTraits(.isHeader)
                         ForEach(section.controls(whiteBalanceAsShot: whiteBalanceAsShot, process: adjustments.process)) { control in
                             AdjustmentRuler(control: control, adjustments: $adjustments, isCompact: true)
+                            if control.offersBacking { BackingPicker(adjustments: $adjustments) }
                             if control.shuffleAccessibilityLabel != nil {
                                 ShuffleButton(control: control, adjustments: $adjustments)
                                     .font(.subheadline.weight(.medium))

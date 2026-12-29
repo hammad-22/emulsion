@@ -32,7 +32,20 @@ in the manifests is of the PNG written by poppler 26.08.0; another poppler may e
 writes each chart at 3x with the traced centreline (curve colour = measured, orange =
 interpolated) and the resampled grid values (circles); look at them after any config change.
 `--traces` writes the raw per-pixel traces. `--only <stock id>` limits a run to one stock. Each stock in `charts.json` states its `filmType`
-(`cameraNegative` or `printFilm`), copied to the manifest with each chart's `gridStep`.
+(`cameraNegative`, `printFilm`, `reflectionPaper` or `slideFilm`), copied to the manifest with each chart's `gridStep`.
+
+## Vector charts
+
+Some sheets (E-4070) draw their charts as vector paths, which `pdfimages` can't see. A chart with
+`"vector": true` is read by `vector_charts.py` from the PDF's own path coordinates: `ticks` are places in
+points from the page's top left, and each curve's `path` is its position among the page's stroked paths
+(from 0). There is no line following, so nothing is smoothed, bridged or shared. A path number says
+nothing about which curve it is: check the overlay against the chart's labels. Run with poppler 26.08.0;
+one built on an old cairo writes strokes as CSS, which the reader refuses. Tests:
+`python -I Tools/stock-digitizing/test_vector_charts.py`.
+
+The paper's manifest is not in `StockData` (`"bundled": false`, so `--manifests` skips it): it has no second tracing for `compare_tracings.py`. It is kept
+beside its CSVs; for `emulsion-fit paper --manifests`, put it in one folder with the negative's.
 
 ## Cross-check and proof plots
 
@@ -82,6 +95,22 @@ manifests pin. Its PNGs are proof material, not repo content.
 - **Uncertainty.** Per point, 1 sigma = half the drawn line width plus the axis's largest tick-fit
   residual, in data units, with the steep-flank y figure in the note. It does not cover how
   accurately the publisher drew the chart.
+
+## Manufacturer datasheet errata and validation guards (MOV-218)
+
+Before adding a new stock to `charts.json`, run the errata guards (`errata_guards.py`, tested by
+`python3 -m unittest Tools/stock-digitizing/test_errata_guards.py`). Known printing bugs and traps
+from `docs/STOCK-DATA.md`:
+
+1. **`H-1-5203` (VISION3 50D):** Spectral Sensitivity Y-axis labels `3.0..0.0` sit ~0.75–0.8 units below their gridlines (`4.0` is right). Anchor to the 5 horizontal gridlines (`4.0..0.0`), not printed text.
+2. **`H-1-5213` (VISION3 200T):** `Magenta` dye label sits near the 410–465 nm tail rather than the 540 nm peak.
+3. **`H-1-5219` (VISION3 500T):** Char prints `Densitometry: ECN-2` (confirmed); MTF `TI2647B` `R, G, B` order is reversed vs siblings (suspected, unconfirmed).
+4. **`H-1-2383` & `H-1-5294`:** Page footnote says `"peak-normalized"`, contradicting the chart title (visual-neutral density 1.0 under xenon-arc / 5000 K). Checked by `validate_dye_normalization`.
+5. **`E-4040` (Portra 800, Jan 2025) & `E-4051` (Portra 160):** Portra 800 EI 800 Char X-axis swaps `-2.0` and `-3.0`; Portra 160 SS prints `20` for `2.0`. Checked by `validate_axis_ticks`.
+6. **`F-4017` (Tri-X 400, p. 7) & `F-4001` (T-Max P3200, Mar 2018):** Tri-X SS legend swaps `D=0.3` and `D=1.0` (inference); Mar 2018 `F-4001` reused T-Max 100's MTF & SS (figure codes `F002_0542AC`/`0547AC`); P3200's own charts are in the Jul 2018 and Apr 2019 revisions (`validate_source_document` accepts only those).
+7. **`E-4071` (Endura Premier Metallic) & `E-4000` (Ektachrome E100):** `E-4071` swaps SS & Dye chart titles (checked on the Mar 2013 Eastman Kodak copy; later revisions not checked); `E-4000` copied 2005 E100GX `F009_0524AC`.
+8. **Fujifilm 2018–2025 Crystal Archive RC PIBs (checked: `AF3-0250U2` Type CA, `AF3-0254U` Supreme, `AF3-0252E7` Maxima):** the SS chart uses a `0–1` "relative sensitivity" axis that doesn't say whether it is linear or log (rejected by `validate_source_document`). Legacy `AF3-198E` implies a log axis (a `1.0` scale bar over ~3 units) but doesn't print it, and the copy checked is a reseller's. `AF3-0198E6` and `AF3-0212E3`/`E5` were not found, so they are not blocked.
+9. **Fujifilm `KB-505E` / `KB-0707E` (ETERNA-CP 3513DI):** Deliberately shifts G `-1.0 log H` and B `-2.0 log H` from R to avoid overlapping. `digitize.py` doesn't undo chart shifts yet (the CSV, the manifest's spans and the overlay would all need the same offset), so `validate_source_document` refuses these characteristic charts. A print film's R/G/B curves aren't aligned in log H anyway (2383's are about 0.3 log H apart at D = 2.0), so alignment can't stand in for a shift check. The sharpness plot is a square-wave CTF, not a sinusoidal MTF.
 
 ## Limits
 

@@ -26,6 +26,17 @@ public enum LabReadout {
         }
         func stops(_ v: Double) -> String { LabControl.number(v, fractionDigits: 2, signed: true) + " stops" }
 
+        // Only the bands moved here or in the reference: 24 zeros would hide the rest.
+        let mixerLines = ColorMixer.Band.allCases.filter {
+            a.colorMixer[$0] != .init() || base.colorMixer[$0] != .init()
+        }.flatMap { band in
+            [
+                amount("mixer.\(band.rawValue).hue", \.colorMixer[band].hue, signed: true),
+                amount("mixer.\(band.rawValue).saturation", \.colorMixer[band].saturation, signed: true),
+                amount("mixer.\(band.rawValue).luminance", \.colorMixer[band].luminance, signed: true),
+            ]
+        }
+
         lines += section(
             "Look",
             [
@@ -46,7 +57,7 @@ public enum LabReadout {
                 line("whiteBalance", whiteBalance(a), whiteBalance(base)), amount("warmth", \.warmth, signed: true),
                 amount("tint", \.tint, signed: true), amount("color", \.color, signed: true),
                 amount("scanToning", \.scanToning, signed: false),
-            ])
+            ] + mixerLines)
         if a.process != .film { lines.append("(digicam process: the lab tuning below isn't used)") }
         for group in LabControlGroup.allCases {
             var groupLines = group.allControls.map { control in

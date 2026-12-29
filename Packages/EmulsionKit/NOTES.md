@@ -54,6 +54,13 @@ named after the type that points to it.
   artistic judgement to roughly halve the film render's cost again. From `shutdown` the system
   interrupts the session itself. The throttled rate is kept per device, since a lens keeps its rate
   while another one runs; `.invalid` frame durations restore the format's default rate.
+- **Beside another app (MOV-142):** multitasking camera access is turned on before every start, recovery
+  included (it reverts whenever support drops), where the session supports it; setting it elsewhere raises.
+  AVCaptureSession.h grants it to VoIP apps only, which Emulsion isn't and must not claim to be, so an
+  ordinary iPhone still pauses with `multipleForegroundApps`. An Apple engineer was told iPhone Duo supports
+  it for every app but hadn't tried it (developer.apple.com/forums/thread/855269). Apple advises against it
+  for ProRAW apps, for heat and dropped frames; the system pressure throttle above is the safeguard.
+  Unverified on a device: Duo support, RAW capture and pressure in Split View.
 - **Session notifications** are registered before the session starts, since `startRunning` itself
   may interrupt it (a camera another app holds). The session restarts itself after an interruption
   (AVCaptureSession.h). After a media services reset the session is restarted, as Apple's AVCam
@@ -65,6 +72,28 @@ named after the type that points to it.
   nothing for the user to do.
 - **Lens magnification** comes from the 35 mm equivalent focal lengths (AVCaptureDevice.h, iOS 26),
   or the field of view if one is unknown.
+
+## CameraDirections
+
+- An iPhone Duo has a camera above each display, so which way a camera points depends on the display
+  showing its picture. `CameraDirectionObserver` wraps `AVCaptureDeviceDirectionCoordinator` for one
+  view; an app with a picture on both displays keeps one per view. Follows Apple's
+  [Choosing a camera by the direction it faces](https://developer.apple.com/documentation/avkit/choosing-a-camera-by-the-direction-it-faces).
+- The source uses Duo's two physical front cameras, not the virtual one, which has only what both
+  share. iPhones with one display use their one front camera; before iOS 27.1 position decides.
+- A view that lists any front camera treats an unlisted one as not facing the viewer: a closed Duo
+  leaves out its covered inner camera. Where no front camera is listed, position decides.
+- If no usable camera points the other way, Switch Camera goes from a front camera to the rear lenses,
+  so they always stay in reach.
+- When a fold turns the active front camera away from the viewer, the best camera that points at them
+  takes over, rear lenses first. The rear lenses are never swapped out by a fold, and a camera the
+  user chose stays until its direction changes. `CameraModel` decides, once a photo in flight is done; a
+  source only lists its cameras and uses the one it is given.
+- Whether a front camera offers RAW is known only once it is connected. One that doesn't is reported
+  once, the previous camera returns, and it is never offered again.
+- `CaptureInfo.lens` records a Duo front camera as `ultraWide`, its device type; nothing says yet that
+  it was a front camera. RAW from Duo's front cameras, the time a switch takes and the outer display's
+  picture orientation are unverified: they need a Duo.
 
 ## CameraSource
 
@@ -90,8 +119,8 @@ Dark frames for measuring clipped highlights (MOV-158; docs/ENGINE.md, "Measured
 until the measured path is calibrated on a device). Nothing here has run on a phone: every capability is checked at
 runtime, every failure ends in "no map" with the reason in `HighlightCaptureReport`, and the main photo is kept.
 
-- **Main shot unchanged.** Its settings come from `PhotoRequest.main`, which never sees the bracket; dark frames are a
-  second request after the main photo is delivered, so they never delay or alter it.
+- **Main shot unchanged.** `AVCameraSource.capture` sets it up without reading the bracket; dark frames are a second
+  request after the main photo is delivered, so they never delay or alter it.
 - **Frames.** Bayer RAW (listed beside ProRAW once ProRAW is enabled, AVCapturePhotoOutput.h), `.speed` (required for
   Bayer), about 12 MP (the measurement develops at 2048 px), zoom 1 (required for Bayer). `DarkFramePlan` shortens the
   exposure first, then lowers ISO, within the active format's limits; it never changes the aperture, so dark frames see
@@ -139,9 +168,9 @@ runtime, every failure ends in "no map" with the reason in `HighlightCaptureRepo
 Events happen to a running camera on its own, not at the app's request. `interrupted` resumes by
 itself (`interruptionEnded`); `failed` is an error the camera couldn't recover from, and starting it
 again may work. Interruption reasons map `AVCaptureSession.InterruptionReason`:
-`multipleForegroundApps` is another app on screen beside this one (Stage Manager, iPhone Duo's split
-screen); `other` covers the rest (the app moved to the background, a call took the audio). Pressure
-levels map `AVCaptureDevice.SystemPressureState.Level`.
+`multipleForegroundApps` is another app on screen beside this one, where the session lacks multitasking
+camera access ("AVCameraSource", MOV-142); `other` covers the rest (the app moved to the background, a
+call took the audio). Pressure levels map `AVCaptureDevice.SystemPressureState.Level`.
 
 ## CameraFrame
 
@@ -165,6 +194,12 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
 - `stop` also stops a camera that failed while running, so a later recovery can't restart it behind
   the app. It forgets an interruption: a camera that's still taken reports it again on the next
   start.
+- **Hardware shutter (MOV-61):** `handlesHardwareShutter` decides when the camera screen takes over Camera Control and
+  the volume buttons (`onCameraCaptureEvent`). While it is false the system gets the buttons back, as Apple asks of an app
+  that can't respond. It ignores the waits in `acceptsInput`. A press during a lens or exposure change is taken when the
+  change ends; one while an exposure ruler is dragged applies the stop shown first (`dialedExposure`); one during a
+  capture (seconds, with dark frames on) is dropped, as on the on-screen shutter. AirPods stem presses are capture events too
+  (AVCaptureEvent.h). The system sends events only to an app using a real camera; no button is checked on a phone yet.
 - Lens switches are ignored while a photo is in flight, so the capture finishes on its lens.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);
@@ -236,6 +271,10 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
+A failed measurement is an error and is never saved (MOV-224). Before that it was saved as 0, which
+is also a real value (files without a gain table), so a saved 0 without `failuresAreErrors` is
+measured once more and saved again.
+
 ## Adjustments defaults
 
 Grain seeds are whole numbers below 1024: small whole numbers keep float precision exact in the grain
@@ -286,15 +325,23 @@ warmer, the way Warmth does.
   today's render. One effect alone is never cached nor written as a thumbnail, and applies to film edits only: a digicam
   edit renders whole.
 
+## ScopeMeter
+Waveform, RGB parade, vectorscope and false color for the Mac app (MOV-69), measured from the frame the viewer shows and never fed back into a render.
+
+- **What the numbers are.** The frame is converted to 8-bit sRGB, as `RGBHistogram` does, and every pixel is counted. The waveform is Rec. 709 luma of the code values, the parade is the codes themselves, and the vectorscope is Rec. 709 Cb and Cr (128 is neutral). False color uses linear luminance in stops from 18% gray *as displayed*, after the print; it is not scene exposure. Display white is 2.47 stops above 18%.
+- **How it counts.** Core Image writes each pixel's cell number (column × 256 + level, or Cb × 256 + Cr) into a 32-bit float texture, and Apple's `MPSImageHistogram` counts all 65,536 cells in one pass, so there is no kernel of our own. Cell numbers carry an extra ½ because whole numbers sat on bin edges and two bins miscounted. Use one channel per pass: with 65,536 entries a four-channel texture counts all channels into the first (measured on an M4 Max, macOS 27.2).
+- **False color** adds one `CIColorThreshold` step per zone, in linear light, so zone edges don't follow a table's spacing. It reads the 8-bit sRGB texture, not the `CGImage`: Core Image linearized code 13 of a `CGImage` 3% too dark, which moved it a zone down.
+- **Timings:** `EMULSION_PERF=1 swift test -c release -Xswiftc -enable-testing --filter ScopeProbe`. At the largest preview (2560 × 1920) on an M4 Max each took 3 to 8 ms, depending on what else the Mac was doing.
+
 ## ThumbnailFiles
 
 - Rendered thumbnails (up to 512 px) are kept as JPEG files in Caches/Emulsion/Thumbnails, so a
   relaunched library shows them without developing every visible photo again; the system may
   delete the folder when space is short.
 - A file's name covers the photo (its URL) and, hashed, its file's size and modification date, the
-  whole edit and the size, so any change misses instead of showing a stale thumbnail. A folder per
-  build (app version and executable), so a new engine never shows an old build's renders; other
-  builds' folders are removed on the first write.
+  whole edit and the rendered size (`RenderService.previewDimension`), so any change misses instead
+  of showing a stale thumbnail. A folder per build (app version and executable), so a new engine
+  never shows an old build's renders; other builds' folders are removed on the first write.
 - Bounded at `byteLimit`: past it, the least recently shown files (by modification date, touched on
   every read) are deleted down to three quarters of it.
 - JPEG at quality 0.9 is a deliberate, artistic trade: a stored thumbnail is not bit-identical to a
@@ -315,6 +362,34 @@ The camera's recipe is kept as a snapshot (its encoded JSON), like a photo's edi
 the recipe being deleted from the saved looks; missing or unreadable reads as the first curated look.
 `CuratedLooks` is a constant, non-empty list (EmulsionCore's `RecipeTests`), so the precondition on
 it can't fail.
+
+`capturesToSave` is `CaptureAutoSaver`'s line, not a preference; it is here so it is stored with the setting it serves.
+
+## CaptureAutoSaver
+
+- Camera captures are developed at full size and added to Photos one at a time, as Save to Photos does, after the
+  library has stored them; the shutter never waits. Exports hold `RenderService`'s actor, but viewfinder frames run
+  beside it, so the camera stays live. Imports are never auto-saved.
+- iOS refuses GPU work in the background, so `pause()` puts the photo being developed back in line and its render is
+  discarded; `resume()` develops it again, also after a relaunch (`AppSettings.capturesToSave`).
+- A photo leaves the stored line before it is developed: if a full-size develop ends the app (memory), the next launch
+  skips it instead of failing the same way. That photo is then only in Emulsion's library. Once developed it goes back in
+  line until Photos has it, so an app ended in between adds it at the next launch; ended just after, Photos can get it twice.
+- An export holds up the editor's preview, so the line waits while a photo is open there (`PhotoStore.openPhoto`), and
+  opening one cancels the export under way and puts its photo back in line. The export stops at its next step, not at once.
+  A new photo in the unfolded Duo's library preview does the same, but the line goes on once it has rendered.
+- Exports run at the thumbnails' priority after a short head start, so new photos appear in the library first.
+- Turning the setting off drops the captures still waiting. A photo deleted while it develops is not added.
+- Photos dates each one by when it was taken (`PhotoRecord.created`), however late it develops.
+- Refused access turns the setting off, so it reports once rather than at every shot.
+- **Unverified on a device:** the viewfinder's frame rate while a 48 MP capture develops, and memory with the camera running.
+
+## PhotoExport
+
+- The file is developed when the share sheet asks for it, not when it opens, so opening the sheet costs nothing and the
+  file has the latest edit. Save to Files is the share sheet's own action.
+- The iPhone share sheet is a popover underneath, so its `ShareLink` must sit in a menu or button of ours, not in the
+  toolbar's `.secondaryAction` overflow, which crashed it.
 
 ## Lab
 
@@ -365,15 +440,16 @@ have no format stability or migration.
   tuning, image), replaced by each new tuned render, matched exactly, cleared by `remove`. `latestRender(_:_:tuning:)`
   takes the edit, so its tuning is keyed by the same rule as the stored render (a digicam edit's is approved);
   `latestRender(_:)` is the main app's. Develops (`previews`) don't depend on the tuning and are shared.
-  `export(..., comment:)` writes the comment as the Exif user comment, the only metadata (`Renderer.export`).
+  `export(..., comment:)` writes the comment as the Exif user comment, beside the original's capture date and
+  camera data (`ExportMetadata`, MOV-91).
 - **What the screens bind to:** `LabSession`, one open photo. It wraps an `EditSession`, so ordinary edits still reach
   the library. `init(editor:store:sidecar:measurements:)` shares the editor screen's own session, so both edit the
   same photo and `close()` leaves it open; `init(photo:...)` makes its own, which `close()` closes. `capture` and
   `pairMates` are read once at init. The session: `edit`, `groups`, `controls(for:)`, `resetToApproved`, `reseed`, `shuffleLeak`, `apply` (`LabLooks`),
-  `save(to:)` and `toggleSlot`, `holdMode`, `render` (a `LabRender`: the tuning, the comparison edit for the hold mode,
-  the view mode), `readoutText` and `copyableReadout()`, `settingsFile()` and `exportWithSettings`. `look` is one rule,
-  observed: the look last applied in the editor (`EditSession.appliedLook`, set by `apply`, cleared by `reset()`, so the
-  editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
+  `save(to:)` and `toggleSlot`, `holdMode`, `render` (a `RenderVariant`: the tuning, the comparison edit for the hold
+  mode, the isolated effect and gain), `readoutText` and `copyableReadout()`, `settingsFile()` and
+  `exportWithSettings`. `look` is one rule, observed: the look last applied in the editor (`EditSession.appliedLook`,
+  set by `apply`, cleared by `reset()`, so the editor's own Looks picker counts), else the first lab or curated look the edit matches, else the look this photo was
   left on (the sidecar's `lookID`, written by `apply` and `close()`). `reference` is that look's values.
   `settingsFile().exifComment()` is always whole JSON within `maximumCommentLength`: past it, only the tuning that
   differs from approved with the look and device, and past that a pointer to the settings file.
@@ -383,14 +459,15 @@ have no format stability or migration.
   newest 80%, so a full log isn't rewritten each append; `fileURL` to share). Lab JSON shares `LabCoding`.
 - **Shared photo views:** `RenderVariant` (EmulsionKit, engine types only: tuning, comparison edit and tuning, the
   effect isolated and its gain) is what `RenderedPhoto` renders besides the plain edit, so EmulsionUI never imports the
-  lab; `LabRender.variant` builds it (the hold mode's comparison, the view mode's effect). `RenderService.image` and
+  lab; `LabSession.render` builds it directly (MOV-196). `RenderService.image` and
   `refinableImage(_:_:maxDimension:variant:)` with nothing isolated are exactly the `tuning:` calls, so `.standard` is
-  the main app's render and cache path; with an effect, the uncached one-effect path below. The `render:` calls are thin
-  wrappers over them.
+  the main app's render and cache path; with an effect, the uncached one-effect path below.
+  `RenderVariant.rendersWholeEdit(of:)` is the one rule for which applies; `RenderedPhoto` asks it before showing a
+  cached render.
 - **Owned by the UI session (MOV-189):** the SwiftUI environment key carrying the variant, and `RenderedPhoto` rendering
   it and showing `comparison` in place of the original. Nothing in EmulsionUI changed here.
-- **One effect alone:** `LabViewMode` (normal, halation, grain or light leak only) travels in `LabRender.view`
-  (`RenderVariant.isolating`); `RenderService.image(_:_:maxDimension:variant:)` renders the ordinary image or, for a film
+- **One effect alone:** `LabViewMode` (normal, halation, grain or light leak only) maps directly to
+  `RenderVariant.isolating`; `RenderService.image(_:_:maxDimension:variant:)` renders the ordinary image or, for a film
   edit, `refinableIsolatedImage` (internal: two renders through `Renderer.render(_:_:isolating:...)`, never cached, on
   the same preview develop as `render`). The digicam process has no one-effect views (the renderer throws for it), so a
   digicam edit renders whole, and `LabSession.render` shows the normal view for it (its `viewMode` is kept).

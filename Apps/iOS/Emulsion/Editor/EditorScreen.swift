@@ -20,6 +20,8 @@ struct EditorScreen: View {
             }
         }
         .task {
+            // Left before it started: `onDisappear` is past, so nothing would close the session.
+            guard !Task.isCancelled else { return }
             if session == nil, let photo = store.photo(photoID) { session = EditSession(photo: photo, store: store) }
         }
         .onDisappear { session?.close() }

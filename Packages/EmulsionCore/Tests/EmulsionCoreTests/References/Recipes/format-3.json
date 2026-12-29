@@ -1,0 +1,22 @@
+{
+  "adjustments" : {
+    "backing" : "none",
+    "color" : -0.1,
+    "exposure" : 0.25,
+    "grain" : 0.45,
+    "halation" : 0.5,
+    "highlightEnergyStops" : 6,
+    "highlights" : 0.3,
+    "ratingStops" : -0.5,
+    "scanToning" : 0.75,
+    "shadows" : 0.2,
+    "stock" : "tungsten",
+    "tint" : -0.05,
+    "warmth" : 0.1
+  },
+  "engineModel" : "emulsion-default-v1",
+  "formatVersion" : 3,
+  "id" : "5D0C6A1E-2B7F-4C55-8E0A-7B1F3D9A6C03",
+  "name" : "Night Street",
+  "summary" : "Tungsten light."
+}

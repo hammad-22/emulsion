@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 
 /// What `emulsion-fit dyes` computes for a camera negative (docs/CONSTANTS.md).
@@ -5,8 +6,7 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     /// Midscale check: 10 nm steps over 400–700 nm, where the image dyes dominate.
     static let midscaleWavelengths = 400.0...700.0
     static let midscaleWavelengthStep = 10.0
-    /// ADX k for red, green, blue. Sourced: ST 2065-3:2020 Eqs. 1–2.
-    static let adxChannelFactors = [1.00, 0.92, 0.95]
+    static let adxChannelFactors = (0..<3).map { ADXEncoding.channelGains[$0] }
 
     let tool: String
     let stock: String
@@ -26,6 +26,8 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
     let rp180Conversions: ConversionSet
     let dyeEdgeDiagnostic: EdgeDiagnostic
     let neutralScale: [NeutralScale.Sample]
+    /// Present only for composite-only still C-41 stocks reconstructed from a dye prior (MOV-220); nil for separated-dye stocks.
+    let compositeReconstruction: CompositeDyeReconstruction.Summary?
 
     struct Midscale: Codable, Sendable, Equatable {
         let wavelengths: [Double]
@@ -72,17 +74,52 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
         let engineConversion: PrintingDensityConversion
     }
 
-    static func making(_ stock: DigitizedStock, standards: StandardsTables, tool: String) throws(DyeSetError) -> Self {
-        try reconstructing(stock, standards: standards, tool: tool).report
+    static func making(
+        _ stock: DigitizedStock,
+        standards: StandardsTables,
+        tool: String,
+        dyePrior: CompositeDyeReconstruction.DyePrior? = nil,
+        maxWavelengthShiftNm: Double? = nil
+    ) throws(DyeSetError) -> Self {
+        try reconstructing(
+            stock, standards: standards, tool: tool, dyePrior: dyePrior, maxWavelengthShiftNm: maxWavelengthShiftNm
+        ).report
     }
 
-    static func reconstructing(_ stock: DigitizedStock, standards: StandardsTables, tool: String) throws(DyeSetError)
+    static func reconstructing(
+        _ stock: DigitizedStock,
+        standards: StandardsTables,
+        tool: String,
+        dyePrior: CompositeDyeReconstruction.DyePrior? = nil,
+        maxWavelengthShiftNm: Double? = nil
+    ) throws(DyeSetError)
         -> (report: Self, reconstruction: Reconstruction)
     {
         guard stock.manifest.filmType == .cameraNegative else { throw .notACameraNegative(stock.id) }
         let chart = stock.spectralDyeDensity
-        let dyeSet = try NegativeDyeSet(chart: chart, stock: stock.id)
-        let midscale = try midscale(chart, stock: stock.id)
+        let dyeSet: NegativeDyeSet
+        let zeroFilled: NegativeDyeSet
+        let midscale: Midscale
+        let compositeSummary: CompositeDyeReconstruction.Summary?
+        let reportNotes: [String]
+        if CompositeDyeReconstruction.hasSeparatedDyes(chart) {
+            if dyePrior != nil || maxWavelengthShiftNm != nil { throw .unexpectedDyePrior(stock: stock.id) }
+            dyeSet = try NegativeDyeSet(chart: chart, stock: stock.id)
+            zeroFilled = try NegativeDyeSet(chart: chart, stock: stock.id, dyeEdge: .zero)
+            midscale = try Self.midscale(chart, stock: stock.id)
+            compositeSummary = nil
+            reportNotes = Self.notes
+        } else {
+            guard let dyePrior else { throw .missingDyePrior(stock: stock.id) }
+            let result = try CompositeDyeReconstruction.reconstruct(
+                chart: chart, stock: stock.id, prior: dyePrior,
+                maxWavelengthShiftNm: maxWavelengthShiftNm ?? CompositeDyeReconstruction.defaultMaxWavelengthShiftNm)
+            dyeSet = result.dyeSet
+            zeroFilled = result.zeroEdgeDyeSet
+            midscale = result.midscale
+            compositeSummary = result.summary
+            reportNotes = Self.notes(dyeCurves: result.summary.provenanceNote)
+        }
 
         let layers = SpectralResponsivities.Channel.allCases.map(\.rawValue)
         guard let characteristic = stock.characteristic.aligned(layers) else {
@@ -111,7 +148,6 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
             throw .singularFit(PrintingDensityConversion.Model.dyeAmountsWithOffset.formula)
         }
 
-        let zeroFilled = try NegativeDyeSet(chart: chart, stock: stock.id, dyeEdge: .zero)
         let zeroScale = try NeutralScale.solve(
             logExposure: characteristic.x, densities: characteristic.columns, dyeSet: zeroFilled, standards: standards)
         let zeroAcademy = try conversionSet(
@@ -130,9 +166,9 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
         let report = NegativeDyeSetReport(
             tool: tool, stock: stock.id, source: stock.manifest.source, spectralDyeDensitySHA256: chart.sha256,
             characteristicSHA256: stock.characteristic.sha256, standards: standards.provenance, wavelengthGrid: dyeSet.wavelengths,
-            notes: notes, midscale: midscale, mask: mask, gammas: gammas.rows(), latticeMaxAmounts: maxAmounts,
+            notes: reportNotes, midscale: midscale, mask: mask, gammas: gammas.rows(), latticeMaxAmounts: maxAmounts,
             latticeSteps: PrintingDensityConversion.latticeSteps, academyConversions: academy, rp180Conversions: rp180,
-            dyeEdgeDiagnostic: edge, neutralScale: scale.samples)
+            dyeEdgeDiagnostic: edge, neutralScale: scale.samples, compositeReconstruction: compositeSummary)
         return (
             report,
             Reconstruction(
@@ -140,25 +176,31 @@ struct NegativeDyeSetReport: Codable, Sendable, Equatable {
         )
     }
 
-    static let notes = [
-        "Every number is computed from the digitized datasheet spectra and curves through the standards' responsivities; "
-            + "none is a measurement of film.",
-        "Dye curves are the sheet's \"D-mins subtracted\", peak-normalized spectra: net density per unit dye, including the "
-            + "masking coupler consumed. Minimum density is base + fog + unused masking couplers.",
-        "Spectral density D(λ) = Dmin(λ) + Σ c_k ε_k(λ); integral density D_c = −log10(Σ Π_c 10^−D / Σ Π_c) on a 5 nm grid, "
-            + "360–800 nm. Outside a curve's traced span its end value is held (assumption; dyeEdgeDiagnostic gives the effect "
-            + "of zero-filling the dyes instead).",
-        "Neutral scale: at each characteristic sample, the dye amounts whose Status M density above Dmin equals the chart "
-            + "density above its lowest traced density (Newton, |error| ≤ 1e-10 D).",
-        "Conversions are fitted by linear least squares on the neutral-scale samples plus a 9×9×9 lattice of dye amounts "
-            + "from 0 to each dye's neutral-scale maximum (fittedOn neutralScaleAndLattice); the Status M fits are repeated on "
-            + "the neutral scale alone (fittedOn neutralScale). Residual = printing density − fitted, per channel, reported "
-            + "unweighted on both sample sets.",
-        "The engine's matrix is PD ≈ P·c + b with each neutral-scale row weighted by its neutralScaleWeight, "
-            + "\(Int(PrintingDensityConversion.engineNeutralScaleWeight)) (lattice rows by 1): the neutral scale sets tone and gray balance, and the calibrated printer lights absorb the offset b. "
-            + "The same fit at the other neutralScaleWeight values is reported for comparison.",
-        "Gammas are least-squares slopes over the middle third of each curve's span, per log10 lux-second.",
-    ]
+    static let notes = notes(
+        dyeCurves: "Dye curves are the sheet's \"D-mins subtracted\", peak-normalized spectra: net density per unit dye, including the "
+            + "masking coupler consumed. Minimum density is base + fog + unused masking couplers.")
+
+    /// - Parameter dyeCurves: where the dye curves come from: drawn on the sheet, or reconstructed from a prior.
+    private static func notes(dyeCurves: String) -> [String] {
+        [
+            "Every number is computed from the digitized datasheet spectra and curves through the standards' responsivities; "
+                + "none is a measurement of film.",
+            dyeCurves,
+            "Spectral density D(λ) = Dmin(λ) + Σ c_k ε_k(λ); integral density D_c = −log10(Σ Π_c 10^−D / Σ Π_c) on a 5 nm grid, "
+                + "360–800 nm. Outside a curve's traced span its end value is held (assumption; dyeEdgeDiagnostic gives the effect "
+                + "of zero-filling the dyes instead).",
+            "Neutral scale: at each characteristic sample, the dye amounts whose Status M density above Dmin equals the chart "
+                + "density above its lowest traced density (Newton, |error| ≤ 1e-10 D).",
+            "Conversions are fitted by linear least squares on the neutral-scale samples plus a 9×9×9 lattice of dye amounts "
+                + "from 0 to each dye's neutral-scale maximum (fittedOn neutralScaleAndLattice); the Status M fits are repeated on "
+                + "the neutral scale alone (fittedOn neutralScale). Residual = printing density − fitted, per channel, reported "
+                + "unweighted on both sample sets.",
+            "The engine's matrix is PD ≈ P·c + b with each neutral-scale row weighted by its neutralScaleWeight, "
+                + "\(Int(PrintingDensityConversion.engineNeutralScaleWeight)) (lattice rows by 1): the neutral scale sets tone and gray balance, and the calibrated printer lights absorb the offset b. "
+                + "The same fit at the other neutralScaleWeight values is reported for comparison.",
+            "Gammas are least-squares slopes over the middle third of each curve's span, per log10 lux-second.",
+        ]
+    }
 
     private static func midscale(_ chart: DigitizedChart, stock: String) throws(DyeSetError) -> Midscale {
         let comparison = DyeSumCheck.Comparison(

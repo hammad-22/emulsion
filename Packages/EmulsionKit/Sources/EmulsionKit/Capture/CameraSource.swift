@@ -8,6 +8,8 @@ public protocol CameraSource: Sendable {
     func start(lens: CameraLens) async throws(CameraError) -> CameraCapabilities
     func stop() async
     func select(_ lens: CameraLens, zoomFactor: Double) async throws(CameraError) -> CameraCapabilities
+    /// Switches to one of `CameraCapabilities.cameras`, at its 1× lens.
+    func use(_ camera: CameraIdentity) async throws(CameraError) -> CameraCapabilities
     func readExposure() async -> CameraExposure?
     func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities
     /// `framePoint` is 0…1 of the upright frame as displayed, top-left origin.

@@ -25,11 +25,11 @@ public final class LabMeasurements {
     public struct Preview: Hashable, Sendable {
         public let url: URL
         public let adjustments: Adjustments
-        public let render: LabRender
+        public let variant: RenderVariant
         public let maxDimension: CGFloat
 
-        /// The edit it rendered: the adjustments with the render's tuning.
-        public var edit: LabEdit { LabEdit(adjustments: adjustments, tuning: render.tuning) }
+        /// The edit it rendered: the adjustments with the variant's tuning.
+        public var edit: LabEdit { LabEdit(adjustments: adjustments, tuning: variant.tuning) }
     }
 
     /// Preview renders the rolling numbers cover.
@@ -57,15 +57,15 @@ public final class LabMeasurements {
     }
     public var worstPreviewMilliseconds: Double? { previewMilliseconds.max() }
 
-    /// The preview a lab screen shows for `render` (`RenderService.image(_:_:maxDimension:render:)`), timed, so a
+    /// The preview a lab screen shows for `variant` (`RenderService.image(_:_:maxDimension:variant:)`), timed, so a
     /// one-effect view times that view. A cancelled render isn't counted; one of another photo, edit, view or size
     /// starts the numbers again.
     public func measurePreview(
-        _ service: RenderService, url: URL, adjustments: Adjustments, maxDimension: CGFloat, render: LabRender
+        _ service: RenderService, url: URL, adjustments: Adjustments, maxDimension: CGFloat, variant: RenderVariant
     ) async throws -> CGImage {
-        let preview = Preview(url: url, adjustments: adjustments, render: render, maxDimension: maxDimension)
+        let preview = Preview(url: url, adjustments: adjustments, variant: variant, maxDimension: maxDimension)
         let start = ContinuousClock.now
-        let image = try await service.image(url, adjustments, maxDimension: maxDimension, render: render)
+        let image = try await service.image(url, adjustments, maxDimension: maxDimension, variant: variant)
         let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
         if measuredPreview != preview {
             measuredPreview = preview

@@ -14,13 +14,13 @@
 
         func configure() throws(CameraError) {
             guard !isConfigured else { return }
-            let discovery = AVCaptureDevice.DiscoverySession(
-                deviceTypes: [.builtInUltraWideCamera, .builtInWideAngleCamera, .builtInTelephotoCamera], mediaType: .video,
-                position: .back)
-            for device in discovery.devices {
-                if let lens = CameraLens(device.deviceType) { devices[lens] = device }
+            let rear = AVCaptureDevice.devices(AVCaptureDevice.DeviceType.rearLenses, at: .back)
+            deviceGroups = ([rear] + AVCaptureDevice.frontCameras.map { [$0] }).compactMap { group in
+                let lenses = group.compactMap { device in CameraLens(device.deviceType).map { ($0, device) } }
+                return lenses.isEmpty ? nil : Dictionary(lenses, uniquingKeysWith: { first, _ in first })
             }
-            guard !devices.isEmpty else { throw .unavailable }
+            guard let preferred = deviceGroups.first else { throw .unavailable }
+            devices = preferred
 
             session.beginConfiguration()
             defer { session.commitConfiguration() }
@@ -39,7 +39,7 @@
         }
 
         func use(_ requested: CameraLens, zoomFactor: Double = 1) throws(CameraError) {
-            let lens = devices[requested] == nil ? .wide : requested
+            let lens = devices[requested] == nil ? Self.defaultLens(of: devices) : requested
             guard let device = devices[lens] else { throw .unavailable }
             if input?.device == device {
                 try setZoom(zoomFactor, on: device)
@@ -60,6 +60,11 @@
             }
             self.lens = lens
             follow(device)
+        }
+
+        /// Wide, or a front camera's only lens.
+        static func defaultLens(of group: [CameraLens: AVCaptureDevice]) -> CameraLens {
+            group[.wide] == nil ? group.keys.first ?? .wide : .wide
         }
 
         private func setZoom(_ zoomFactor: Double, on device: AVCaptureDevice) throws(CameraError) {
@@ -97,6 +102,12 @@
             if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(0) {
                 connection.videoRotationAngle = 0
             }
+            // The viewfinder mirrors by direction, not by the camera's position (`CameraDirections`).
+            for output in [videoOutput, photoOutput] {
+                guard let connection = output.connection(with: .video), connection.isVideoMirroringSupported else { continue }
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = false
+            }
             input = new
             return true
         }
@@ -114,6 +125,14 @@
             if let largest = PhotoDimensions.choose(.full, from: photoDimensions) {
                 photoOutput.maxPhotoDimensions = CMVideoDimensions(width: largest.width, height: largest.height)
             }
+        }
+    }
+
+    extension AVCaptureSession {
+        /// Multitasking access only takes effect if set before the start. See Packages/EmulsionKit/NOTES.md, "AVCameraSource".
+        func startRunningBesideOtherApps() {
+            if isMultitaskingCameraAccessSupported { isMultitaskingCameraAccessEnabled = true }
+            startRunning()
         }
     }
 #endif

@@ -7,6 +7,7 @@
         @State private var adjustments = Adjustments()
         @State private var isComparing = false
         @State private var group = AdjustmentGroup.light
+        @State private var scope = ScopeDisplay.Panel.waveform
         @State private var selection: [AdjustmentGroup: String] = [:]
         private let whiteBalanceAsShot = CameraWhiteBalance(temperature: 5200, tint: 8)
         private let inspectorHeight: CGFloat = 480
@@ -36,6 +37,8 @@
                             adjustments: $adjustments, group: $group, selection: $selection, whiteBalanceAsShot: whiteBalanceAsShot
                         )
                         .frame(height: inspectorHeight)
+                        ScopePanel(panel: $scope)
+                        FalseColorKey()
                     }
                     .padding(FilmLabLayout.inset)
                 }

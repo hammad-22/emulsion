@@ -19,7 +19,7 @@ struct MeasuredHalationProbe {
             }
             .samplingLinear().transformed(by: CGAffineTransform(scaleX: CGFloat(w) / 64, y: CGFloat(h) / 48))
             .cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
-            let negative = try r.materialize(Negative(image: scene, contract: .sceneReferred, clipLevel: 2))
+            let negative = try r.materialize(Negative(image: scene, contract: .sceneReferred, clipLevel: 2)).withoutGlowCache
             let trueLight = negative.image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 3])
             func map(saturated: Bool) throws -> HighlightEnergyMap {
                 let mask = CIImage(color: saturated ? .white : .black).cropped(to: negative.image.extent)

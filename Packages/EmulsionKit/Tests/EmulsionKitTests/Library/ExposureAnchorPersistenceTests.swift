@@ -59,6 +59,42 @@ struct ExposureAnchorPersistenceTests {
         #expect(library.reopened().photo(photo.id)?.exposureAnchor == stored)
     }
 
+    /// Before MOV-224 a failed measurement was saved as 0.
+    @Test func aSavedZeroThatMayBeAFailureIsMeasuredAgain() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng")
+        let url = library.store.url(for: photo)
+        _ = try await library.renderService.image(url, .init(), maxDimension: 256)
+        let measured = await Self.storedAnchor(of: photo.id, in: library.store)
+        try Self.saveOlderZeroAnchor(for: photo, in: library.store)
+
+        let repaired = library.reopened()
+        #expect(repaired.photo(photo.id)?.exposureAnchor?.stops == 0)
+        // Larger than a thumbnail: a new build never reads another's thumbnails, but here it's the same build.
+        _ = try await repaired.renderService.image(url, .init(), maxDimension: 600)
+        try #require(await repaired.renderService.exposureAnchorMeasurements == 1)
+
+        #expect(await Self.storedAnchor(of: photo.id, in: repaired) { $0.stops != 0 } == measured)
+    }
+
+    @Test func aRealZeroIsMeasuredOnlyOnceMore() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(Self.rawWithoutAGainTable, fileExtension: "dng")
+        let url = library.store.url(for: photo)
+        _ = try await library.renderService.image(url, .init(), maxDimension: 256)
+        #expect(await Self.storedAnchor(of: photo.id, in: library.store).stops == 0)
+        try Self.saveOlderZeroAnchor(for: photo, in: library.store)
+
+        let checked = library.reopened()
+        _ = try await checked.renderService.image(url, .init(), maxDimension: 600)
+        try #require(await checked.renderService.exposureAnchorMeasurements == 1)
+        _ = await Self.storedAnchor(of: photo.id, in: checked) { $0.isReliable }
+
+        let reopened = library.reopened()
+        _ = try await reopened.renderService.image(url, .init(), maxDimension: 600)
+        #expect(await reopened.renderService.exposureAnchorMeasurements == 0)
+    }
+
     @Test func aChangedOriginalIsMeasuredAgain() async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng")
@@ -140,6 +176,19 @@ struct ExposureAnchorPersistenceTests {
     /// A different file at the same path: the anchor fixture with a stronger gain table.
     private static let brighterRAW = RAWDevelopChart.dng(
         .bayerRGGB, chart: RAWDevelopChart.chart(), baselineStops: 0.5, profile: SyntheticDNG.Profile(gainTableGain: 8))
+
+    /// Its anchor really is 0.
+    private static let rawWithoutAGainTable = RAWDevelopChart.dng(.bayerRGGB, chart: RAWDevelopChart.chart())
+
+    /// The index as an app before MOV-224 wrote it, with an anchor of 0.
+    private static func saveOlderZeroAnchor(for photo: PhotoRecord, in store: PhotoStore) throws {
+        let source = try #require(FileIdentity(store.url(for: photo)))
+        try store.commit { photos in
+            for i in photos.indices where photos[i].id == photo.id {
+                photos[i].exposureAnchor = StoredExposureAnchor(stops: 0, source: source, failuresAreErrors: nil)
+            }
+        }
+    }
 
     private static func storedAnchor(
         of id: UUID, in store: PhotoStore, where accepted: (StoredExposureAnchor) -> Bool = { _ in true }

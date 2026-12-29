@@ -19,6 +19,22 @@
       "sha256": "0342d9ec39f23b41354c167b4821560710e29ade998cb9cbb443a8c8557f5aca"
     },
     {
+      "file": "iso5-3-1995-status-a.csv",
+      "standard": "ISO 5-3",
+      "edition": "1995",
+      "table": "Table 3, Status A log10 spectral products (normalized to 5.000 at the peak), transcribed from ANSI/ISO 5-3-1995, ANSI/NAPM IT2.18-1996",
+      "source": "https://law.resource.org/pub/us/cfr/ibr/001/aimm.it2.18.1996.pdf",
+      "sha256": "0f05395b583e73d10afb3748de9f3c43074ca6858b657cfe4802bc43742c0093"
+    },
+    {
+      "file": "iso5-3-1995-status-a.slopes.json",
+      "standard": "ISO 5-3",
+      "edition": "1995",
+      "table": "Table 3, log10 slopes per nm below and above each channel's tabulated span",
+      "source": "https://law.resource.org/pub/us/cfr/ibr/001/aimm.it2.18.1996.pdf",
+      "sha256": "90006ecfb1b229fa51e46646c5ce292c3a2912cfe999ed3c5f8e442d1c9de104"
+    },
+    {
       "file": "st2065-2a-2020.csv",
       "standard": "SMPTE ST 2065-2",
       "edition": "2020",

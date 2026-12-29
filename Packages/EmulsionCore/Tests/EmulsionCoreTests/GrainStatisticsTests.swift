@@ -13,7 +13,7 @@ struct GrainStatisticsTests {
 
     /// Uniform noise of standard deviation `sigma` around density 1.
     private static func whiteNoise(width: Int, height: Int, sigma: Double, seed: UInt64) -> [Double] {
-        var generator = SplitMix(state: seed)
+        var generator = SplitMix64(seed: seed)
         let halfWidth = sigma * 3.0.squareRoot()
         return (0..<width * height).map { _ in 1 + Double.random(in: -halfWidth...halfWidth, using: &generator) }
     }

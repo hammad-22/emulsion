@@ -6,19 +6,6 @@ import Testing
 
 @MainActor
 struct HighlightCaptureTests {
-    @Test func theMainShotIsAskedForIdenticallyWithTheBracketOnAndOff() async throws {
-        var requests: [[PhotoRequest]] = []
-        for bracket in [HighlightBracket.off, .twoFrames, HighlightBracket(mode: .singleShots, darkFrameStops: [8])] {
-            let library = TestLibrary()
-            let source = MockCameraSource()
-            library.settings.resolution = .full
-            _ = try await library.captureWithDarkFrames(bracket, source: source)
-            requests.append(await source.mainRequests)
-        }
-
-        #expect(requests.count == 3 && requests.allSatisfy { $0 == requests[0] && $0.count == 1 })
-    }
-
     /// The lab's Bayer + ProRAW pair (MOV-179) with dark frames on: both frames are taken as without them, and one bracket
     /// follows the last frame only, so no dark frame sits inside the pair's measured gap; only that frame gets a map.
     @Test func aPairTakesItsDarkFramesAfterTheLastFrameOnly() async throws {

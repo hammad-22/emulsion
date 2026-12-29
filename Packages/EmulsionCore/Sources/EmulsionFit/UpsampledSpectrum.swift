@@ -6,8 +6,6 @@ import simd
 /// those need an explicit illuminant spectrum.
 struct UpsampledSpectrum: Sendable {
     let reflectance: [Double]
-    /// Fitted polynomial coefficients (Jakob–Hanika) or Lagrange multipliers (Peters MESE), not raw Fourier moments.
-    let coefficients: SIMD3<Double>
     let luminanceScale: Double
     let iterations: Int
     /// Whether the round-trip RGB error met the solver's convergence threshold (false on boundary-clipped targets).

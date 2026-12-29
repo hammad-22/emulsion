@@ -24,6 +24,15 @@ extension CIImage {
         transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)).insertingIntermediate(cache: true)
     }
 
+    /// Scaled bilinearly to fill `target`, its edges held; for images already smooth at the target's pixels.
+    func stretched(to target: CGRect) -> CIImage {
+        clampedToExtent().transformed(
+            by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+                .concatenating(CGAffineTransform(scaleX: target.width / extent.width, y: target.height / extent.height))
+                .concatenating(CGAffineTransform(translationX: target.minX, y: target.minY))
+        ).cropped(to: target)
+    }
+
     func lanczosScaled(by scale: CGFloat) -> CIImage {
         applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
     }
@@ -45,6 +54,21 @@ extension CIContext {
         // Attached rather than passed as an option, which would hide the buffer from `CIImage.pixelBuffer`.
         CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, colorSpace, .shouldPropagate)
         return CIImage(cvPixelBuffer: buffer)
+    }
+
+    /// `image`'s pixels in `rect`, top row first.
+    func floats(of image: CIImage, in rect: CGRect, colorSpace: CGColorSpace) throws -> [SIMD4<Float>] {
+        let (width, height) = (Int(rect.width), Int(rect.height))
+        var pixels = [SIMD4<Float>](repeating: .zero, count: width * height)
+        try pixels.withUnsafeMutableBytes { bytes in
+            guard let base = bytes.baseAddress else { throw EmulsionError.renderFailed }
+            let destination = CIRenderDestination(
+                bitmapData: base, width: width, height: height, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, format: .RGBAf)
+            destination.colorSpace = colorSpace
+            // A render task reports a failed render, which `render(_:toBitmap:…)` doesn't.
+            try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
+        }
+        return pixels
     }
 }
 

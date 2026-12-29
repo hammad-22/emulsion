@@ -2,18 +2,29 @@ import CoreImage
 import Foundation
 
 extension Kernels {
-    /// The halation glow over `scene` (with a `measured` highlight energy map, the true light `trueLight(_:)` gives): its
-    /// layer exposure, else boosted by the clipped-highlight `estimate`, convolved with the profile
-    /// (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (the image's own pixels when they are coarser) and
-    /// returned bilinearly (docs/FILM-THEORY.md §6.1, docs/ENGINE.md "Halation"). With a map, the estimate only raises the
-    /// map's lower bounds. `tuning`: the lab build's (`Halation+Tuning`).
+    /// `halationGlowGrid` scaled up over `scene`.
     func halationGlow(
         of scene: CIImage, model: FilmModel, saturation: Double,
         estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil, measured: MeasuredHighlights? = nil,
         pitch: Double = Halation.workingPitchMillimetres, tuning: HalationTuning = .approved
     ) throws -> CIImage {
+        try halationGlowGrid(
+            of: scene, model: model, saturation: saturation, estimate: estimate, measured: measured, pitch: pitch, tuning: tuning
+        ).overImage
+    }
+
+    /// The halation glow over `scene` (with a `measured` highlight energy map, the true light `trueLight(_:)` gives): its
+    /// layer exposure, else boosted by the clipped-highlight `estimate`, convolved with the profile
+    /// (`Halation.kernelWeights`) on a grid of `pitch` mm on the film (docs/FILM-THEORY.md §6.1, docs/ENGINE.md
+    /// "Halation"). With a map, the estimate only raises the map's lower bounds. `tuning`: the lab build's
+    /// (`Halation+Tuning`).
+    func halationGlowGrid(
+        of scene: CIImage, model: FilmModel, saturation: Double,
+        estimate: (energy: SIMD4<Double>, highlights: ClippedHighlights)? = nil, measured: MeasuredHighlights? = nil,
+        pitch: Double = Halation.workingPitchMillimetres, tuning: HalationTuning = .approved
+    ) throws -> HalationGlow {
         guard tuning == .approved else {
-            return try tunedHalationGlow(
+            return try tunedHalationGlowGrid(
                 of: scene, model: model, saturation: saturation, estimate: estimate, measured: measured, pitch: pitch,
                 tuning: tuning)
         }
@@ -40,20 +51,13 @@ extension Kernels {
     }
 
     /// `source` (pixels of `pixelPitch` mm on the film) convolved with `weights` (of the grid's pitch) on a grid of
-    /// `workingPitch` mm, or its own pixels when they are coarser, and returned bilinearly over its extent.
+    /// `workingPitch` mm, or its own pixels when they are coarser.
     func convolvedOnFilm(
         _ source: CIImage, pixelPitch: Double, workingPitch: Double, weights: (Double) -> Halation.KernelWeights
-    ) throws -> CIImage {
-        let extent = source.extent
+    ) throws -> HalationGlow {
         let factor = max(1, workingPitch / pixelPitch)
         let grid = factor > 1 ? try tentAveraged(source, factor: factor) : source
-        let glow = try convolved(grid, weights(pixelPitch * factor))
-        guard factor > 1 else { return glow }
-        return glow.clampedToExtent()
-            .transformed(
-                by: CGAffineTransform(scaleX: factor, y: factor).concatenating(
-                    CGAffineTransform(translationX: extent.minX, y: extent.minY))
-            ).cropped(to: extent)
+        return HalationGlow(cells: try convolved(grid, weights(pixelPitch * factor)), factor: factor, extent: source.extent)
     }
 
     /// Clipped light resized to fill `extent`, keeping its energy: smaller by a tent-weighted average (positive weights,
@@ -118,19 +122,17 @@ extension Kernels {
         .insertingIntermediate(cache: true)
     }
 
-    /// The clipped highlights of `scene`: `light` if given, else its own; `keep` may render the tiny parts into buffers.
-    func clippedHighlights(
-        of scene: CIImage, clipLevel: Double, light: CIImage? = nil, keep: (CIImage) throws -> CIImage = { $0 }
-    ) throws -> ClippedHighlights {
-        let clipped = try keep(light ?? clippedLight(of: scene, clipLevel: clipLevel))
-        return ClippedHighlights(
-            light: clipped, surround: try surround(of: clipped, scene: scene, clipLevel: clipLevel, keep: keep))
+    /// The clipped highlights of `scene`; `light` is its own clipped light, never resized, if already taken.
+    func clippedHighlights(of scene: CIImage, clipLevel: Double, light: CIImage? = nil) throws -> ClippedHighlights {
+        let clipped = try light ?? clippedLight(of: scene, clipLevel: clipLevel)
+        return ClippedHighlights(light: clipped, surround: try surround(of: clipped, scene: scene, clipLevel: clipLevel))
     }
 
-    /// The surround over `scene`'s extent, blurred at reduced scale: r = the clipped share (from the clipped light, the
-    /// full-size one in a preview), g = how lit the rest is.
-    private func surround(
-        of light: CIImage, scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage
+    /// The surround over `scene`'s extent, blurred at reduced scale: r = the clipped share, g = how lit the rest is.
+    /// `keep` may render the small blurred image into a buffer. Resize the surround, not what it is taken from: the kernel
+    /// clamps each pixel at the clip (MOV-190, ENGINE.md).
+    func surround(
+        of light: CIImage, scene: CIImage, clipLevel: Double, keep: (CIImage) throws -> CIImage = { $0 }
     ) throws -> CIImage {
         let extent = scene.extent
         let sigma =
