@@ -261,7 +261,8 @@ public final class PhotoStore {
             let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
             let isRAW = (try? Data(contentsOf: file, options: .mappedIfSafe)).map(Developer.isRAW) ?? false
             var record = PhotoRecord(
-                id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
+                id: id, created: created, captureDate: ExportMetadata(contentsOf: file, includingLocation: false).captureDate(),
+                fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
             let map = StoredFileName.highlightMap(forOriginal: record.fileName)
             if FileManager.default.fileExists(atPath: folder.appending(path: map).path(percentEncoded: false)) {
                 record.highlightMapFileName = map
