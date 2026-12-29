@@ -10,7 +10,7 @@ The apps link only Apple's system frameworks. There are no third-party packages,
 
 | What | Where | Source | Terms |
 | --- | --- | --- | --- |
-| "Hash without Sine" (`hash12`, `hash32`), changed: our own seeding, output scaled to −1…1 | `Packages/EmulsionCore/Kernels/SeededHash.h`, `digicamHash3` in `Digicam.ci.metal` | David Hoskins, [shadertoy.com/view/4djSRW](https://www.shadertoy.com/view/4djSRW) | MIT, [text below](#mit-hash-without-sine) |
+| "Hash without Sine" (`hash12`, `hash32`), changed: our own seeding, `hash32`'s three multipliers in both, output scaled to −1…1 | `Packages/EmulsionCore/Kernels/SeededHash.h`, `digicamHash3` in `Digicam.ci.metal` | David Hoskins, [shadertoy.com/view/4djSRW](https://www.shadertoy.com/view/4djSRW) | MIT, [text below](#mit-hash-without-sine) |
 | OKLab conversion | `toLab` and `fromLab` in `Emulsion.ci.metal`, `OKLab.swift` | Björn Ottosson, [A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/) | Public domain; the author also offers MIT |
 | Reference Gamut Compression curve, changed: applied to OKLab chroma relative to the Display P3 boundary, with our own threshold and limit | `compressDistance` in `Emulsion.ci.metal`, `OutputGamut.swift` | Academy Color Encoding System, [Reference Gamut Compression specification](https://docs.acescentral.com/rgc/specification/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `pcg4d` integer hash | `Emulsion.ci.metal`, `LightLeak.swift` | Mark Jarzynski and Marc Olano, [Hash Functions for GPU Rendering](https://www.jcgt.org/published/0009/03/02/), JCGT 9(3), 2020 | The paper is CC BY-ND 3.0; no separate license for the code was found |
@@ -18,7 +18,7 @@ The apps link only Apple's system frameworks. There are no third-party packages,
 
 ## Film and camera data
 
-- **Film and paper.** The bundled stocks and photo paper hold model parameters fitted to this project's own readings of Eastman Kodak and Kodak Alaris data sheets (H-1-5207, H-1-5219, H-1-2383, E-4070). The data sheets and the traced curves are not in the current files. See [NOTICE](NOTICE) and [docs/STOCK-DATA.md](docs/STOCK-DATA.md).
+- **Film and paper.** The bundled negatives and photo paper hold model parameters fitted to this project's own readings of Eastman Kodak and Kodak Alaris data sheets (H-1-5207, H-1-5219, E-4070). The cinema print's shape and dyes are hand-tuned. The black-and-white test film and paper (`MonochromeFilmTests.swift`) are fitted the same way to Kodak Alaris F-4043 and Ilford's Multigrade RC sheet. `StockData` also describes our tracing of H-1-2383. The data sheets and the traced curves are not in the current files. See [NOTICE](NOTICE) and [docs/STOCK-DATA.md](docs/STOCK-DATA.md).
 - **Standards tables** (ISO 5-3, SMPTE ST 2065-2, SMPTE RP 180) are not included. `standards-manifest.json` only names them and gives their SHA-256.
 - **Camera log curves and gamuts** are formulas and constants from each maker's published documents: Apple, Sony, ARRI, Panasonic, Blackmagic Design, the Academy and the ITU. Sources: [docs/CONSTANTS.md](docs/CONSTANTS.md).
 - **CIE observer.** The engine uses the analytic fit of Wyman, Sloan and Shirley (JCGT 2(2), 2013), so no CIE table is included.
@@ -28,7 +28,7 @@ The apps link only Apple's system frameworks. There are no third-party packages,
 | What | Source | Terms |
 | --- | --- | --- |
 | `Tests/EmulsionCoreTests/Scenes/*.tiff` and the goldens rendered from them | [raw.pixls.us](https://raw.pixls.us), ids 4264 and 7751; see `Scenes/PROVENANCE.md` | CC0 |
-| The other goldens and test fixtures | Synthetic, made by this repository | This project's |
+| The other goldens and test fixtures | Synthetic, made by this repository; the `chart24*` and `skin-like*` goldens use the chart values under "Test references" | This project's |
 | The sample photos in `EmulsionKit` | Synthetic, made by `Tools/make-sample-photos.swift` | This project's |
 
 The figures in `Tools/highlight-truth` were measured on [Poly Haven](https://polyhaven.com/license) HDRIs (CC0). The HDRIs are not included.
@@ -37,7 +37,7 @@ The figures in `Tools/highlight-truth` were measured on [Poly Haven](https://pol
 
 | What | Source | Terms |
 | --- | --- | --- |
-| `delta-e.json`, `input-transforms.json`, `video-signal.json`, and the chart patches in `SceneFixtures.swift` | Computed with colour-science 0.4.7, including its "ColorChecker 2005" dataset | BSD-3-Clause, [text below](#bsd-3-clause-colour-science) |
+| `delta-e.json`, `input-transforms.json`, `video-signal.json`, the chart patches in `SceneFixtures.swift`, and the expected values credited to it in `LookMatchingTests.swift` and `DNGColorMetadataTests.swift` | Computed with colour-science 0.4.7, including its "ColorChecker 2005" dataset | BSD-3-Clause, [text below](#bsd-3-clause-colour-science) |
 | The 34 CIEDE2000 test pairs | Sharma, Wu and Dalal, Color Research & Application 30(1), 2005 | Published test data, cited |
 | `ssim.json` | Computed with scikit-image 0.26.0 on formulas from this repository | BSD-3-Clause tool; its code is not included |
 
@@ -48,7 +48,7 @@ Installed or run separately. None of them is included in this repository or the 
 | Tool | Used by | License |
 | --- | --- | --- |
 | colour-science 0.4.7 | `Tools/color-references` | BSD-3-Clause |
-| NumPy 2.5.4 | all Python tools | BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0 |
+| NumPy 2.5.4 | all the Python tools with a `requirements.txt` | BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0 |
 | SciPy 1.18.1 | `Tools/color-references`, `Tools/stock-digitizing` | BSD-3-Clause |
 | scikit-image 0.26.0 | `Tools/color-references` | BSD-3-Clause |
 | Pillow 13.0.0 | `Tools/stock-digitizing` | MIT-CMU |
@@ -60,7 +60,7 @@ The code review instructions in `.agents/skills/swift-review` credit two MIT-lic
 
 ## Papers
 
-The engine's methods are written from papers and standards, cited where they are used and listed in [docs/FILM-THEORY.md](docs/FILM-THEORY.md), [docs/CONSTANTS.md](docs/CONSTANTS.md) and [docs/RESEARCH.md](docs/RESEARCH.md).
+The engine's methods are written from papers and standards, cited in the code where they are used. The main ones are listed in [docs/FILM-THEORY.md](docs/FILM-THEORY.md), [docs/CONSTANTS.md](docs/CONSTANTS.md) and [docs/RESEARCH.md](docs/RESEARCH.md).
 
 The code of two GPL projects in the same field, spektrafilm (formerly agx-emulsion) and the IPOL film grain code by Newson and others, is off limits to contributors: it is not to be read, copied or ported.
 
