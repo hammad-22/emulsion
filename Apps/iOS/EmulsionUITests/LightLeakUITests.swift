@@ -14,7 +14,7 @@ final class LightLeakUITests: XCTestCase {
         app.buttons["Looks"].tap()
         let look = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tungsten 800'")).firstMatch
         XCTAssertTrue(app.navigationBars["Looks"].waitForExistence(timeout: 5))
-        for _ in 0..<4 where !look.exists || !look.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !look.exists || !look.isHittable { app.windows.firstMatch.swipeUp() }
         look.tap()
 
         app.showAdjustments()
