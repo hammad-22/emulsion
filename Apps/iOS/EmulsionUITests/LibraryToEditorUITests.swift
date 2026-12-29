@@ -94,6 +94,7 @@ final class LibraryToEditorUITests: XCTestCase {
         let bar = app.navigationBars["Library"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         defer { removeSamples(app) }
+        sleep(1)
         XCTAssertGreaterThan(try XCTUnwrap(bar.screenshot().averageBrightness), 0.5, "The library opens light")
 
         app.openFirstPhoto()
