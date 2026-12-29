@@ -31,11 +31,13 @@ struct TranslucentPixelTests {
     }
 
     /// Straight-alpha codes, or a padding byte that isn't quite 0: brighter than their alpha allows.
-    @Test(arguments: InputColorSpace.allCases, [1e-5, 1 / 255, 0.05] as [Float])
-    func colorBeyondItsAlphaStaysFinite(space: InputColorSpace, alpha: Float) throws {
+    @Test(arguments: InputColorSpace.allCases, [1e-5, 1 / 255, 0.05, 0.6] as [Float])
+    func colorBeyondItsAlphaFitsHalfFloat(space: InputColorSpace, alpha: Float) throws {
         let light = try EmulsionTestCase.sharedRenderer.developer.workingLight(
-            fromEncoded: Self.row(Self.codes.map { SIMD4($0, alpha) }), as: space, range: .full)
-        for pixel in Self.rgba(light) { #expect((0..<4).allSatisfy { pixel[$0].isFinite }, "\(pixel)") }
+            fromEncoded: Self.row((Self.codes.dropLast() + [[1, 0, 0]]).map { SIMD4($0, alpha) }), as: space, range: .full)
+        for pixel in Self.rgba(light) {
+            #expect((0..<4).allSatisfy { abs(pixel[$0]) <= Float(Float16.greatestFiniteMagnitude) }, "\(pixel)")
+        }
     }
 
     @Test(arguments: [InputColorSpace.appleLog, .sLog3SGamut3Cine, .displayP3], Look.allCases)

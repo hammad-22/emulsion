@@ -664,7 +664,7 @@ float3 samplesToWorking(float4 p, float4 r0, float4 r1, float4 r2, float curve, 
     int c=int(curve+0.5);
     float3 v=float3(decodeCurve(dot(r0,p),c),decodeCurve(dot(r1,p),c),decodeCurve(dot(r2,p),c));
     v=clamp(v,-halfFloatMax,halfFloatMax);
-    return float3(dot(m0.xyz,v),dot(m1.xyz,v),dot(m2.xyz,v));
+    return clamp(float3(dot(m0.xyz,v),dot(m1.xyz,v),dot(m2.xyz,v)),-halfFloatMax,halfFloatMax);
 }
 // R′G′B′ code values (no color matching, premultiplied) → working-space scene light, premultiplied. No alpha is
 // no light.
