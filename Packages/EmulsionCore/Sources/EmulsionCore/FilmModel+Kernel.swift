@@ -8,9 +8,11 @@ extension FilmModel {
     /// reciprocals, so the kernel computes printingDensity · negativeDyeAmount without dividing. The
     /// film kernels take the scene and glow samplers before these and, after them,
     /// `relativeArguments` (the relative kernels only) and `Halation.kernelArguments(for: self, …)`.
+    /// Black-and-white film has its own kernels and arguments (`monochromeKernelArguments`).
     func kernelArguments(
         lights: SIMD3<Double> = .zero, rating: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1
     ) -> [CIVector] {
+        precondition(!isMonochrome, "black-and-white film prints with Kernels.monochromePrint")
         let untimed = printerLights + rating
         let total = untimed + lights
         if let slide {
@@ -87,9 +89,9 @@ extension FilmModel.Slide {
 }
 
 extension Adjustments {
-    /// The film kernels' arguments for this edit, clamped: its stock, with the rating folded into the exposure and
+    /// The film kernels' arguments for this edit, clamped, on `model`, with the rating folded into the exposure and
     /// printer lights.
-    var filmArguments: [CIVector] {
+    func filmArguments(on model: FilmModel) -> [CIVector] {
         model.kernelArguments(
             lights: printerLights, rating: model.ratingPrinterLights(stops: ratingStops), exposure: exposure + ratingStops,
             saturation: printSaturation)

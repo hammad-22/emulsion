@@ -24,10 +24,13 @@ public struct FilmStock: Codable, Sendable, Equatable {
     /// A slide looked at directly, instead of the negative and its print, whose values must still be valid; only
     /// `negative.sensitivity` is used. nil, or absent in the file, means a negative.
     public var slide: Slide?
+    /// Black-and-white film and its paper, instead of the color negative and print, whose values must still be valid but are
+    /// unused. nil, or absent in the file, means color.
+    public var monochrome: Monochrome?
 
     public init(
         name: String, provenance: Provenance, negative: Negative, print: Print, rendering: Rendering, colorBalanceKelvin: Double? = nil,
-        slide: Slide? = nil
+        slide: Slide? = nil, monochrome: Monochrome? = nil
     ) {
         self.formatVersion = Self.supportedFormatVersion
         self.name = name
@@ -37,6 +40,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         self.rendering = rendering
         self.colorBalanceKelvin = colorBalanceKelvin
         self.slide = slide
+        self.monochrome = monochrome
     }
 
     /// Where the parameters came from: hand-tuned or fitted, from what, by which tool.
@@ -197,7 +201,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
     // MARK: Files
 
     private enum CodingKeys: String, CodingKey {
-        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, slide
+        case formatVersion, name, provenance, negative, print, rendering, colorBalanceKelvin, slide, monochrome
     }
 
     public init(from decoder: any Decoder) throws {
@@ -215,6 +219,7 @@ public struct FilmStock: Codable, Sendable, Equatable {
         rendering = try c.decode(Rendering.self, forKey: .rendering)
         colorBalanceKelvin = try c.decodeIfPresent(Double.self, forKey: .colorBalanceKelvin)
         slide = try c.decodeIfPresent(Slide.self, forKey: .slide)
+        monochrome = try c.decodeIfPresent(Monochrome.self, forKey: .monochrome)
     }
 
     /// Reads a stock file. Throws `EmulsionError.invalidStock` for malformed or unsupported files.

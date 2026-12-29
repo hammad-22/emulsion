@@ -1,4 +1,5 @@
 import CoreImage
+import EmulsionFixtures
 import Testing
 import simd
 
@@ -10,6 +11,15 @@ enum PrintStageChecks {
         SyntheticPaper.tints.map { $0 * Float(0.18 * pow(2, stops)) }
     }
     static let display: [SIMD3<Float>] = [[0.18, 0.18, 0.18], [0.45, 0.3, 0.22], [0.15, 0.25, 0.4], [0.7, 0.7, 0.7]]
+
+    /// Gray and three tints, −8 to +5 stops from mid-gray, for proof renders.
+    static func wedge() -> CIImage {
+        let (width, rowHeight) = (1080, 60)
+        let tints = SyntheticPaper.tints
+        return Fixtures.image(width: width, height: rowHeight * tints.count, space: SceneFixtures.linearP3) { x, y in
+            tints[y / rowHeight] * Float(0.18 * exp2(-8 + 13 * Double(x) / Double(width - 1)))
+        }
+    }
 
     /// Display-linear P3, over the colors the kernels' gamut fit leaves alone, which must be more than `minimumShare`.
     static func expectGPUMatchesSwift(

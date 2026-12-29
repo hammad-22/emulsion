@@ -15,11 +15,17 @@ enum LightLeak {
     /// Layer shares (red, green, blue) of each side's light, faint and strong; between them they follow the leak's own
     /// log exposure over `shareOnsetStops`. Artistic, calibrated: faint leaks expose red only (h 35°), strong ones
     /// reach yellow-cream (docs/ENGINE.md, "Light leak").
-    static let shares: [Side: (faint: SIMD3<Double>, strong: SIMD3<Double>)] = [
+    static let shares: SideShares = [
         .back: (SIMD3(1, 0.04, 0.001), SIMD3(1, 0.45, 0.05)),
         .front: (SIMD3(1, 0.9, 0.75), SIMD3(1, 0.9, 0.75)),
         .piped: (SIMD3(1, 0.02, 0.001), SIMD3(1, 0.05, 0.001)),
     ]
+    typealias SideShares = [Side: (faint: SIMD3<Double>, strong: SIMD3<Double>)]
+    /// Black-and-white film has one layer, exposed the same from every side.
+    private static let singleLayerShares = SideShares(uniqueKeysWithValues: Side.allCases.map { ($0, (.one, .one)) })
+
+    static func shares(on model: FilmModel) -> SideShares { model.isMonochrome ? singleLayerShares : shares }
+
     /// Stops over mid-gray of a side's own exposure over which its shares go from faint to strong. Artistic, calibrated
     /// against the owner's film (the leak colours' progression, docs/ENGINE.md).
     static let shareOnsetStops = 1.0...4.0
@@ -122,7 +128,7 @@ enum LightLeak {
 
     /// Layer exposure of each side's field `f` at `amount`: red the field's share of the peak, green and blue its
     /// shares, which follow the side's own log exposure (kernel `leakLayerExposure`).
-    static func layerExposure(_ f: SIMD3<Double>, amount: Double) -> SIMD3<Double> {
+    static func layerExposure(_ f: SIMD3<Double>, amount: Double, shares: SideShares = Self.shares) -> SIMD3<Double> {
         let peak = peakExposure(amount: amount)
         return Side.allCases.reduce(SIMD3<Double>.zero) { total, side in
             let exposure = peak * f[Int(side.rawValue)]
@@ -134,7 +140,7 @@ enum LightLeak {
 
     /// Linear P3 light that exposes the layers by `layerExposure`, through `model`'s inverse sensitivity.
     static func light(_ f: SIMD3<Double>, for model: FilmModel, amount: Double) -> SIMD3<Double> {
-        model.inverseSensitivity * layerExposure(f, amount: amount)
+        model.inverseSensitivity * layerExposure(f, amount: amount, shares: shares(on: model))
     }
 
     /// Frame point in mm (long axis first) of normalized image point `u` (0…1 over x and y).
@@ -194,6 +200,7 @@ enum LightLeak {
         let inverse = (0..<3).map {
             SIMD3(model.inverseSensitivity[0][$0], model.inverseSensitivity[1][$0], model.inverseSensitivity[2][$0])
         }
+        let shares = shares(on: model)
         let shareRows = Side.allCases.flatMap { side -> [CIVector] in
             let pair = shares[side] ?? (.zero, .zero)
             return [CIVector(pair.faint, w: 0), CIVector(pair.strong, w: 0)]

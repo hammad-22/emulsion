@@ -162,6 +162,7 @@ FilmArgs filmArgs(float4 m0, float4 m1, float4 m2, float4 toe, float4 toeR, floa
 float logistic(float x) { return 1.0/(1.0+exp(-x)); }
 // log(1 + e^x) without overflow (see FilmModel.softplus).
 float3 softplus(float3 x) { return max(x,0.0)+log(1.0+exp(-abs(x))); }
+float softplus(float x) { return max(x,0.0)+log(1.0+exp(-abs(x))); }
 
 // Layer exposure (rgb = red, green, blue layer) of linear P3 light p, unclamped.
 float3 layerExposure(float3 p, float3 m0, float3 m1, float3 m2) { return float3(dot(m0,p),dot(m1,p),dot(m2,p)); }
@@ -172,8 +173,10 @@ float3 saturated(float3 p, float s) { float Y=lumaP3(p); return Y+(p-Y)*s; }
 constant float layerExposureFloor=1e-7;
 // log10 of layer exposure E relative to mid-gray, E clamped to layerExposureFloor.
 float3 logExposure(float3 E) { return log10(max(E,float3(layerExposureFloor))/0.18); }
+float logExposure(float E) { return log10(max(E,layerExposureFloor)/0.18); }
 // Layer exposure with its halation: E′ = (E + k·glow)/(1 + k) (Halation.exposureWithHalation).
 float3 exposureWithHalation(float3 E, float3 glow, float3 k) { return (E+k*glow)/(1.0+k); }
+float exposureWithHalation(float E, float glow, float k) { return (E+k*glow)/(1.0+k); }
 
 // What the layers receive from scene light p (linear P3): logE, their log exposure with halation,
 // and q, the light they see (after the exposure control and saturation) with the halation's change
@@ -549,6 +552,33 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sam
 }
 
 #ifndef PRINT_STAGE_COPY
+// ---- Black-and-white film (FilmModel+Monochrome.swift; equations must match) ----
+// weights = (exposure per unit of linear P3 red, green, blue; 2^(exposure EV + rating stops)).
+// curve = (toeExposure, 1/toeWidth, shoulderExposure, 1/shoulderWidth), log10 relative to mid-gray.
+// slopes = (gamma · toeWidth, gamma · shoulderWidth, printer light (calibrated + rating), 4 · paper gamma / paper range).
+// paper = (paper density range, 1/Richards shape).
+// The layer's exposure E → display-linear light off the print, paper white at 1.
+float monochromePrint(float E, float4 curve, float4 slopes, float2 paper) {
+    float logE=logExposure(E);
+    float density=slopes.x*softplus((logE-curve.x)*curve.y)-slopes.y*softplus((logE-curve.z)*curve.w);
+    return exp10(-paper.x*pow(logistic(slopes.w*(slopes.z-density)),paper.y));
+}
+// Scene light (working space, premultiplied) and the halation glow (halationConvolution, the one layer in every channel,
+// before the exposure control) → displayed print (working space), R = G = B. k = returned light per unit of exposure.
+extern "C" float4 monochromeSystem(coreimage::sample_t sample, coreimage::sample_t glow, float4 weights, float4 curve,
+                                   float4 slopes, float2 paper, float k) {
+    float a=sample.a;
+    float E=max(dot(weights.xyz,toP3(sample.rgb/max(a,1e-6))),0.0);
+    E=exposureWithHalation(E,max(glow.r,0.0),k)*weights.w;
+    return float4(float3(monochromePrint(E,curve,slopes,paper))*a,a);
+}
+// monochromeSystem with halation off.
+extern "C" float4 monochromeSystemPlain(coreimage::sample_t sample, float4 weights, float4 curve, float4 slopes, float2 paper) {
+    float a=sample.a;
+    float E=dot(weights.xyz,toP3(sample.rgb/max(a,1e-6)))*weights.w;
+    return float4(float3(monochromePrint(E,curve,slopes,paper))*a,a);
+}
+
 // ---- Input transforms: camera log / display encodings → working-space light ----
 // Code values arrive untouched (the source image is created without color matching). Each curve
 // below takes its formula's own input: 10-bit legal code / 1023 for S-Log3, LogC3 and V-Log, the

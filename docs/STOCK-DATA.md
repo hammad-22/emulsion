@@ -121,6 +121,13 @@ Fujifilm ended motion-picture film production around 2013 and no longer hosts th
 | Fomapan 100 / 200 / 400 | Foma Bohemia | `FOMA 05/22`, `04/23` | 2022–2023 | Y (Microphen) | Unlabeled wedge (100/200: 2850 K; 400: rel. sens., conditions `[Unverified]`) | N | RMS 13.5 / 14.0 / 17.5 | Unspecified `Density`, aperture & resolving-power TOC unstated (`110/110/90 lpmm`); 200 uses T-crystals; severe Schwarzschild (`100 s`: `16×/18×/8×`). | https://www.foma.cz/en/fomapan-100 · `/fomapan-200` · `/fomapan-400` |
 | ORWO UN 54 / N 74+ / DN 21 / DP 31 | FilmoTec | `TI-UN54` etc. | 2010–2014 | Y (D-96) | Y (equal-energy) | `m30` scalar | RMS 12 / ≤16 / <9 `[Unverified beyond UN 54]` | Grouped non-`UN 54` figures `[Unverified]`. Reported sources of Lomography Potsdam / Berlin / Babylon / Fantôme Kino. | https://orwo.shop/wp-content/uploads/2026/11/doc-datasheet-un54.pdf |
 
+### Black-and-white fits (MOV-222)
+
+Parameters only, fitted offline from the publishers' vector charts; the traced curves are not in the repo. The fit was not rerun when the engine path was built. A fit follows a datasheet; it is not a measurement of film, and none is checked against real scans.
+
+- **T-Max 400**, `F-4043` (Feb 2016), D-76, 8 minutes: gamma 0.7439, toe exposure −0.7333, toe width 0.4479, shoulder exposure 2.2163, shoulder width 0.2575 (log10 relative to mid-gray); RMS 0.0072 D. Weights on linear P3 red, green and blue 0.174, 0.408, 0.418, fitted to the equal-energy sensitivity over the ISO 17321-1 reflectances under D65.
+- **Paper**, Ilford Multigrade V RC Deluxe (*Multigrade RC Papers*, 2020): density range 2.024 above the paper, Richards shape 0.72. Published ISO ranges for filters 00 to 5: 160, 130, 110, 90, 70, 60, 50.
+
 ## Discontinued widely-imitated still films (verified Dec 2026, MOV-216)
 
 | Stock | Maker | Document | Revision | Curves & notes | URL |
