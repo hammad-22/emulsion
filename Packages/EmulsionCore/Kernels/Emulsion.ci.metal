@@ -539,12 +539,13 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sam
                                            float4 ends, float4 baseLights, float4 k, float4 i0, float4 i1, float4 i2) {
     float a=sample.a;
     float3 s0=toP3(sample.rgb/max(a,1e-6));
-    FilmArgs f=grayRetention(filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS));
+    FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
+    FilmArgs photo=grayRetention(f);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    float3 e=filmPrint(x.q,x.logE,f);
-    float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
+    float3 o=filmRender(x.logE,f);
+    float3 relative=printedRelative(retained(o,x.q,photo),toP3(original.rgb/max(original.a,1e-6)),photo,ends,baseLights.xyz);
     LayerExposure x0=exposeLayers(toP3(unleaked.rgb/max(unleaked.a,1e-6)),glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
-    return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
+    return float4(fitP3(fromP3(mix(retained(o,x.q,f),relative,photoShare(x,x0))))*a,a);
 }
 
 #ifndef PRINT_STAGE_COPY

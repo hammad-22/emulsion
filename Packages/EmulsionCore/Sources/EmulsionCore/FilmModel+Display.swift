@@ -104,7 +104,8 @@ extension FilmModel {
         let share = photoShare(
             leaked: exposeLayers(edited, saturation: saturation, glow: glow, layerReturn: k),
             unleaked: exposeLayers(unleaked, saturation: saturation, glow: glow, layerReturn: k))
-        return print + (relative - print) * share
+        let film = render(edited, lights: lights, saturation: saturation, glow: glow, layerReturn: k)
+        return film + (relative - film) * share
     }
 
     /// The least a slide's channel counts as in `renderRelative`, as a share of its brightest. A saturated slide color can
