@@ -17,6 +17,14 @@ struct EmulsionApp: App {
                 .environment(recipes)
         }
         .defaultSize(width: initialSize.width, height: initialSize.height)
-        .commands { LibraryCommands() }
+        .commands {
+            LibraryCommands()
+            AcknowledgmentsCommand()
+        }
+        Window("Acknowledgments", id: AcknowledgmentsCommand.windowID) {
+            AcknowledgmentsView()
+        }
+        .defaultSize(width: 520, height: 600)
+        .commandsRemoved()
     }
 }

@@ -31,6 +31,9 @@ struct SettingsScreen: View {
                         "HEIC keeps 10-bit color in a smaller file. JPEG is 8-bit and opens almost everywhere. Location is where the photo was taken, if the original has it."
                     )
                 }
+                Section {
+                    NavigationLink("Acknowledgments") { AcknowledgmentsView() }
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
