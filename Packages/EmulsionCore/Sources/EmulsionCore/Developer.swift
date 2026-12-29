@@ -91,6 +91,17 @@ public struct Developer {
 
     public static func isRAW(_ data: Data) -> Bool { rawTypeIdentifier(of: data) != nil }
 
+    /// Whether `data` is a camera RAW file, other than a DNG, that Apple's decoder can't read. At most its small camera-made
+    /// preview would open, so `develop` throws for it. ImageIO types some of these files as RAW and others as plain TIFF.
+    public static func isUnreadableCameraRAW(_ data: Data) -> Bool {
+        guard let type = rawTypeIdentifier(of: data) else { return TIFFSensorData.isPresent(in: data) }
+        return type != dngTypeIdentifier && !decoderReads(data, as: type)
+    }
+
+    private static func decoderReads(_ data: Data, as type: String) -> Bool {
+        CIRAWFilter(imageData: data, identifierHint: type).map { $0.nativeSize != .zero } ?? false
+    }
+
     static let dngTypeIdentifier = "com.adobe.raw-image"
 
     /// The RAW type of `data`, or nil when it isn't RAW. Read from memory, ImageIO types many
@@ -111,8 +122,7 @@ public struct Developer {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let dng = properties?[kCGImagePropertyDNGDictionary] as? [CFString: Any]
         if dng?[kCGImagePropertyDNGVersion] != nil { return type }
-        guard let decoder = CIRAWFilter(imageData: data, identifierHint: type), decoder.nativeSize != .zero else { return nil }
-        return type
+        return decoderReads(data, as: type) ? type : nil
     }
 
     /// `maxDimension` develops a smaller image for fast previews. RAW files whose DNG profile
@@ -135,6 +145,7 @@ public struct Developer {
             try rawDecoder(data, maxDimension: maxDimension, anchor: anchor)?.negative(whiteBalance: whiteBalance)
         }
         if let raw { return raw }
+        guard !TIFFSensorData.isPresent(in: data) else { throw EmulsionError.unreadableCameraRAW }
         // Known limitation: HDR stills are read as their SDR rendition (a gain map is ignored,
         // PQ/HLG stills are tone-mapped by Core Image), so HDR headroom is discarded until MOV-49.
         guard var image = CIImage(data: data, options: Self.displayReferredDecodeOptions), !image.extent.isEmpty,
