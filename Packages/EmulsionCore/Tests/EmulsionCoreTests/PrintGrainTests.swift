@@ -272,11 +272,13 @@ enum PrintGrainReference {
         let luma = max(dot(rgb, SIMD3(0.2126, 0.7152, 0.0722)), 0)
         let l = pow(luma, 1 / 3)
         let pixel = SIMD2(Float(x), Float(y))
-        let shift = samples > 1 ? SIMD2(hash(pixel, seed, 7.1), hash(pixel, seed, 8.9)) * 0.5 : .zero
+        var shift = SIMD2<Float>.zero
+        if samples > 1 { shift = SIMD2<Float>(hash(pixel, seed, 7.1), hash(pixel, seed, 8.9)) * 0.5 }
         var field = SIMD3<Float>.zero
         for j in 0..<samples {
             for i in 0..<samples {
-                let point = (pixel + (SIMD2(Float(i), Float(j)) + 0.5) / Float(samples)) * reduction + shift
+                let cell = (SIMD2<Float>(Float(i), Float(j)) + 0.5) / Float(samples)
+                let point: SIMD2<Float> = (pixel + cell) * reduction + shift
                 field += grainField(point.rounded(.down) + 0.5, cell: max(cellPixels, 1), amount: amount, seed: seed, tuning: tuning)
             }
         }

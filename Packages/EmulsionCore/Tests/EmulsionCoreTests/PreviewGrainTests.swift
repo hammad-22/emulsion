@@ -35,9 +35,15 @@ struct PreviewGrainTests {
         /// How much the strength varies from one 32 px tile to the next, relative to their mean.
         var unevenness: Double {
             let side = 32
-            let tiles = stride(from: 0, through: luma.count / width - side, by: side).flatMap { y in
-                stride(from: 0, through: width - side, by: side).map { x in
-                    EmulsionTestCase.sd((0..<side).flatMap { luma[((y + $0) * width + x)..<((y + $0) * width + x + side)] })
+            var tiles: [Double] = []
+            for y in stride(from: 0, through: luma.count / width - side, by: side) {
+                for x in stride(from: 0, through: width - side, by: side) {
+                    var tile: [Double] = []
+                    for row in y..<(y + side) {
+                        let start = row * width + x
+                        tile += luma[start..<(start + side)]
+                    }
+                    tiles.append(EmulsionTestCase.sd(tile))
                 }
             }
             return EmulsionTestCase.sd(tiles) / EmulsionTestCase.mean(tiles)
