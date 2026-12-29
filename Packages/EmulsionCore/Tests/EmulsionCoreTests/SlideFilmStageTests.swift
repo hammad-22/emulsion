@@ -161,7 +161,7 @@ struct SlideFilmStageTests {
     /// The kernels with halation and a light leak take the same wavelengths; at zero both are the plain slide.
     @Test func everyKernelVariantShowsTheSameSlide() throws {
         let model = try SyntheticSlide.model()
-        let slide = kernels.printing(on: model)
+        let slide = try kernels.printing(on: model)
         let film = model.kernelArguments()
         let halation = Halation.kernelArguments(for: model, amount: 0, backing: .unbacked, maxReturn: Halation.maxReturn, tuning: .approved)
         let none = CIImage(color: .clear)

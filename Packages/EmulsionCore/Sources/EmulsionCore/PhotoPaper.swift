@@ -26,11 +26,12 @@ struct PhotoPaper: Codable, Sendable, Equatable {
 }
 
 extension FilmStock {
-    /// This stock's negative printed on `paper` instead of its print film.
+    /// This stock's negative printed on `paper` instead of its print film, whose viewing (a projection's) goes with it.
     func printed(on paper: PhotoPaper) -> FilmStock {
         var stock = self
         stock.print.reflection = paper.reflection
         stock.print.reflection?.gamma *= paper.layerContrast
+        stock.viewing = nil
         return stock
     }
 }

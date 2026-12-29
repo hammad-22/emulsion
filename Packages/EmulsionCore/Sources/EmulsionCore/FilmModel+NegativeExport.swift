@@ -21,7 +21,7 @@ extension FilmModel {
     func print(density: SIMD3<Double>) -> SIMD3<Double> {
         let logExposure = layerLogExposure(dyeAmount: printingDensity.inverse * density)
         let exposure = SIMD3((0..<3).map { 0.18 * pow(10, logExposure[$0]) })
-        return retained(printed(density: density, lights: .zero), light: inverseSensitivity * exposure, lights: .zero)
+        return viewed(retained(printed(density: density, lights: .zero), light: inverseSensitivity * exposure, lights: .zero))
     }
 
     /// The inverse of `negativeDyeAmount`, by bisection over the exposures the engine reaches; amounts the curve

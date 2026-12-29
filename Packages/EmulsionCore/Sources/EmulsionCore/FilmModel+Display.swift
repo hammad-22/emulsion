@@ -12,7 +12,8 @@ extension FilmModel {
     /// Bisection steps of the Swift reference; the kernel takes 22 (3e-6 stops, below float precision).
     private static let referenceSearchSteps = 60
 
-    /// F_n: display-linear green of the calibrated print of a neutral scene `linear`, at zero edits.
+    /// F_n: display-linear green of the calibrated print of a neutral scene `linear`, at zero edits. The print itself, before
+    /// `viewed`, so a photo's scene estimate is the same however a stock is looked at.
     func neutralPrint(_ linear: Double) -> Double { system(logExposure: layerLogExposure(SIMD3(repeating: linear)), lights: .zero).y }
 
     /// K, per channel: identity between the knees; above `kneeHigh` display values bend down so

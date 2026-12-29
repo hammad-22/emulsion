@@ -7,7 +7,7 @@ struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
     let negativeToCineon, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
-    let monochromeSystem, monochromeSystemPlain: CIColorKernel
+    let monochromePrint: (halated: CIColorKernel, plain: CIColorKernel)
     let printGrain, printGrainLab, printGrainPreview, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
         localTone: CIColorKernel
     let highlightMeasureWeights, highlightEnergyCells, highlightAddedLight, highlightTrueLight, halationSourceLowerBound: CIColorKernel
@@ -15,6 +15,7 @@ struct Kernels {
     let gaussianPass, halationTentAverage, halationConvolution, highlightCellTent: CIKernel
 
     private let filmPrint, paperPrint, slideFilm: PrintKernels
+    let viewed = ViewedPrintKernels()
 
     init(library data: Data) throws {
         func load(_ name: String) throws -> CIColorKernel { try CIColorKernel(functionName: name, fromMetalLibraryData: data) }
@@ -28,8 +29,7 @@ struct Kernels {
         highlightClippedLight = try load("highlightClippedLight")
         highlightSurroundSource = try load("highlightSurroundSource")
         halationSourceClipped = try load("halationSourceClipped")
-        monochromeSystem = try load("monochromeSystem")
-        monochromeSystemPlain = try load("monochromeSystemPlain")
+        monochromePrint = (try load("monochromeSystem"), try load("monochromeSystemPlain"))
         printGrain = try load("printGrain")
         printGrainLab = try load("printGrainLab")
         printGrainPreview = try load("printGrainPreview")
@@ -52,8 +52,8 @@ struct Kernels {
         highlightCellTent = try CIKernel(functionName: "highlightCellTent", fromMetalLibraryData: data)
     }
 
-    /// The metallib holding every process's kernels, for this platform.
-    static func library() throws -> Data {
+    /// A metallib for this platform: `Emulsion` holds every process's kernels, `EmulsionViewed` those of `ViewedPrintKernels`.
+    static func library(named name: String = "Emulsion") throws -> Data {
         #if os(macOS)
             let platform = "macosx"
         #elseif targetEnvironment(simulator)
@@ -61,21 +61,24 @@ struct Kernels {
         #else
             let platform = "iphoneos"
         #endif
-        guard let url = Bundle.module.url(forResource: "Emulsion-\(platform)", withExtension: "metallib") else {
+        guard let url = Bundle.module.url(forResource: "\(name)-\(platform)", withExtension: "metallib") else {
             throw EmulsionError.kernelsMissing
         }
         return try Data(contentsOf: url)
     }
 
-    /// The kernels that print on `model`'s print film or photo paper, or show its slide. Black-and-white film prints with
+    /// The kernels that print on `model`'s print film or photo paper, or show its slide: the `Viewed` copies only where its
+    /// viewing changes the picture, so every other render stays bit-identical. Black-and-white film prints with
     /// `monochromePrint` instead.
-    func printing(on model: FilmModel) -> PrintKernels {
-        switch model.medium {
-        case .film: filmPrint
-        case .paper: paperPrint
-        case .slide: slideFilm
-        case .silverPaper: preconditionFailure("black-and-white film prints with Kernels.monochromePrint")
-        }
+    func printing(on model: FilmModel) throws -> PrintKernels {
+        let kernels =
+            switch model.medium {
+            case .film: filmPrint
+            case .paper: paperPrint
+            case .slide: slideFilm
+            case .silverPaper: preconditionFailure("black-and-white film prints with Kernels.monochromePrint")
+            }
+        return model.viewing.changesNothing ? kernels : try viewed.printing(on: model.medium, viewing: kernels)
     }
 
     func run(_ kernel: CIColorKernel, _ extent: CGRect, _ arguments: [Any]) throws -> CIImage {

@@ -229,4 +229,12 @@ struct FittingReportTests {
         #expect(problems == ["its sensitivities, print or rendering aren't the reported ones.", "its gray scale isn't the reported one."])
         #expect(try GrayScale(FilmModel(stock: stock)).largestSpread >= FittingReport.maximumGraySpread)
     }
+
+    /// The gray scale is the timed print's: how a stock is looked at (MOV-214) doesn't untime it.
+    @Test func aViewingDoesNotChangeTheGrayScale() throws {
+        var stock = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let plain = GrayScale(try FilmModel(stock: stock))
+        stock.viewing = FilmStock.Viewing(flareAmbient: 0.0016, surroundGamma: 0.8)
+        #expect(GrayScale(try FilmModel(stock: stock)) == plain)
+    }
 }

@@ -15,8 +15,9 @@ extension FilmModel {
         precondition(!isMonochrome, "black-and-white film prints with Kernels.monochromePrint")
         let untimed = printerLights + rating
         let total = untimed + lights
+        let layers = CIVector.rows(of: sensitivity, w: SIMD3(viewing.flare(), viewing.surroundGamma, 0))
         if let slide {
-            return CIVector.rows(of: sensitivity)
+            return layers
                 + slide.kernelArguments(
                     lights: total, untimed: untimed, exposure: exposure, saturation: saturation,
                     retention: highlightChromaRetention)
@@ -25,7 +26,7 @@ extension FilmModel {
         let shoulderRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeShoulderWidth)
         let toeRate = 1 / negativeToeWidth
         let shoulderRate = 1 / negativeShoulderWidth
-        return CIVector.rows(of: sensitivity) + [
+        return layers + [
             CIVector(negativeToeExposure, w: exposure),
             CIVector(toeRate, w: untimed.x),
             CIVector(negativeShoulderExposure, w: untimed.y),
