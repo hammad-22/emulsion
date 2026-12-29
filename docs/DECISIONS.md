@@ -1,5 +1,17 @@
 # Decisions
 
+## 29 December 2026: the night tungsten look is named Cinema (owner, MOV-92)
+
+"Tungsten 800" becomes "Cinema", because one film maker lists "800 TUNGSTEN" as infringing its marks. Only the name people see
+changes: the look's ID, settings and pictures stay the same, so saved photos and recipes are unaffected, and tests and goldens
+keep the internal name `tungsten800`. A look someone saved under their own copy keeps the name it was saved with. "Cine" was
+considered first; the owner chose "Cinema" because the same film maker's original policy claims "CINE" as a nickname for its
+film, while its statement says others may use "cinema". Counsel review of the name stays open.
+
+## 26 December 2026: slide film ships as our own dye curves (owner)
+
+Slide film needs each dye's density over wavelength in its stock file (MOV-221). The owner: "let's go with our own curves but it's based off research from the makers". So only our own fitted curves are published, based on the makers' published datasheets, and traced chart points stay out of the repository, as decided on 12 November 2026. `emulsion-fit slide` fits them and reports how far the colors move (`docs/CONSTANTS.md`, "SlideDyeFit").
+
 ## 25 December 2026: light leaks on JPEG and HEIC print as on RAW (delegated, pending owner review, MOV-191)
 
 Where a leak supplies the light, a JPEG or HEIC now prints it through the film like a RAW, instead of keeping the photo's
@@ -82,7 +94,7 @@ grain defaults below.
 
 ## 14 November 2026: the night tungsten look is named Tungsten 800 (owner)
 
-The night tungsten look is named Tungsten 800 (MOV-148). Counsel review of the name is still open (MOV-92).
+The night tungsten look is named Tungsten 800 (MOV-148); renamed Cinema on 29 December 2026 (above). Counsel review of the name is still open (MOV-92).
 
 ## Superseded 15 Nov 2026 (see above): 14 November 2026: subtler halation for Tungsten 800 (owner)
 
@@ -161,3 +173,7 @@ Under the owner's delegated continuation, use an immersive aspect-fit photo on a
 The Xcode 27.2 SDK declares ArrangementView, ReservedRegion, split layout sizing and toolbar axis behavior available from 27.1. Keep the iOS 26 deployment minimum and ordinary-iPhone layout behind justified availability guards, an exception to the general no-back-deployment-fallback rule. Use size classes and reserved regions, never model-name/size detection or hinge angles. Keep edit sessions, group/ruler selection and library preview selection above layout branches. Native folded/unfolded proof is required before calling MOV-62/63 acceptance complete.
 
 Sources: [ArrangementView](https://developer.apple.com/documentation/swiftui/arrangementview), [ReservedRegion](https://developer.apple.com/documentation/swiftui/reservedregion), [adaptive layouts](https://developer.apple.com/videos/play/tech-talks/111463/), [system vertical bars](https://developer.apple.com/videos/play/tech-talks/111462/). Checked against installed arm64 Simulator and device Swift interfaces, Xcode 27.2 (27B52).
+
+## 26 Dec 2026: photo paper prints are a setting, off by default (MOV-213)
+
+Owner: "let's have it as a setting so we can toggle it". Off is the default, so existing photos and looks don't change. The bundled paper holds our fitted parameters only: no traced points, no brand names. It is not checked against real prints and its colors are not settled (the datasheet's dye chart can be read two ways), so it stays labeled that way, and its values stay in one replaceable file, until a side-by-side with real prints.

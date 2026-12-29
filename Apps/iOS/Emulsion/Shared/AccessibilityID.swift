@@ -5,6 +5,8 @@ enum AccessibilityID {
     static let cameraPaused = "camera-paused"
     static let outerDisplayViewfinder = "outer-display-viewfinder"
     static let outerDisplayShutter = "outer-display-shutter"
+    static let foldRegion = "fold-region"
+    static let cutoutRegion = "cutout-region"
     static let exposureScale = "camera-exposure-scale"
     static let labBadge = "lab-badge"
     static let labCaptureFormat = "lab-capture-format"

@@ -5,11 +5,14 @@ enum FitCommand: Equatable {
     case help
     case list(manifests: URL?, data: URL?)
     case check(manifests: URL?, data: URL?)
+    /// Whether every stock the engine ships has a passing fitting report (`StockLibraryGate`).
+    case library(manifests: URL?)
     case negative(NegativeOptions)
     case dyes(DyesOptions)
     case paper(PaperOptions)
     case slide(SlideOptions)
     case upsample(out: URL?)
+    case sensor(out: URL?, cameras: URL?, showHelp: Bool)
 
     /// What `negative`, `dyes`, `paper` and `slide` share: the stock, where to write, and where its data and the standards tables are.
     struct StockOptions: Equatable {
@@ -59,8 +62,8 @@ enum FitCommand: Equatable {
     /// `--manifests`, when the command takes it.
     var manifestsDirectory: URL? {
         switch self {
-        case .help, .upsample: nil
-        case .list(let manifests, _), .check(let manifests, _): manifests
+        case .help, .upsample, .sensor: nil
+        case .list(let manifests, _), .check(let manifests, _), .library(let manifests): manifests
         case .negative(let options): options.shared.manifests
         case .dyes(let options): options.shared.manifests
         case .paper(let options): options.shared.manifests
@@ -71,7 +74,7 @@ enum FitCommand: Equatable {
     /// `--data`, when the command takes it: the local reference data (traced CSVs).
     var dataDirectory: URL? {
         switch self {
-        case .help, .upsample: nil
+        case .help, .library, .upsample, .sensor: nil
         case .list(_, let data), .check(_, let data): data
         case .negative(let options): options.shared.data
         case .dyes(let options): options.shared.data
@@ -84,6 +87,7 @@ enum FitCommand: Equatable {
         Usage:
           emulsion-fit list [--data <dir>] [--manifests <dir>]
           emulsion-fit check [--data <dir>] [--manifests <dir>]
+          emulsion-fit library [--manifests <dir>]
           emulsion-fit negative --stock <id> --out <dir> [--standards <dir>] [--data <dir>] [--manifests <dir>]
                                 [--base <stock.json>]
                                 [--mid-gray-log-exposure <log10 lux-s>] [--fit-date YYYY-MM-DD] [--name <text>]
@@ -96,12 +100,13 @@ enum FitCommand: Equatable {
           emulsion-fit slide --stock <id> --out <dir> [--mid-gray-log-exposure <log10 lux-s>] [--standards <dir>] [--data <dir>]
                              [--manifests <dir>]
           emulsion-fit upsample [--out <dir>]
+          emulsion-fit sensor [--out <dir>] [--cameras <dir>] [--help]
 
         --data       reference data: the traced curve CSVs, <dir>/<stock>/<chart>.csv. They are not published:
                      re-trace them with Tools/stock-digitizing/digitize.py. Default: $\(DigitizedStock.referenceDataEnvironmentVariable),
                      else ~/\(DigitizedStock.defaultReferenceDataPath). check, negative, dyes, paper and slide need it;
                      list shows sample counts when it exists.
-        --manifests  stock manifests (default: the bundled ones).
+        --manifests  stock manifests, and for library the fitting reports beside them (default: the bundled ones).
         --standards  standards tables (negative, dyes, paper and slide; not published). Default: $\(StandardsTables.environmentVariable),
                      else \(StandardsTables.siblingFolderName)/ beside the reference data.
         --mid-gray-log-exposure  negative and slide: where mid-gray sits on the chart (default: its camera stop 0).
@@ -120,20 +125,32 @@ enum FitCommand: Equatable {
             switch command {
             case "help", "--help", "-h": []
             case "list", "check": ["--data", "--manifests"]
+            case "library": ["--manifests"]
             case "negative": StockOptions.names.union(["--base", "--mid-gray-log-exposure", "--fit-date", "--name", "--bundled-default"])
             case "dyes": StockOptions.names.union(["--prior-stock", "--max-shift-nm"])
             case "paper": StockOptions.names.union(["--negative", "--surface-reflectance", "--dye-curves"])
             case "slide": StockOptions.names.union(["--mid-gray-log-exposure"])
             case "upsample": ["--out"]
+            case "sensor": ["--out", "--cameras"]
             default: throw .unknownCommand(command)
             }
+        if command == "sensor",
+            arguments.dropFirst().elementsEqual(["--help"]) || arguments.dropFirst().elementsEqual(["-h"])
+        {
+            self = .sensor(out: nil, cameras: nil, showHelp: true)
+            return
+        }
         let options = try Self.options(Array(arguments.dropFirst()), allowed: allowed, command: command)
         let manifests = options["--manifests"].map(Self.directory)
         let data = options["--data"].map(Self.directory)
         switch command {
         case "list": self = .list(manifests: manifests, data: data)
         case "check": self = .check(manifests: manifests, data: data)
+        case "library": self = .library(manifests: manifests)
         case "upsample": self = .upsample(out: options["--out"].map(Self.directory))
+        case "sensor":
+            self = .sensor(
+                out: options["--out"].map(Self.directory), cameras: options["--cameras"].map(Self.directory), showHelp: false)
         case "dyes":
             self = .dyes(
                 DyesOptions(

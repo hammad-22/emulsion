@@ -300,7 +300,7 @@ struct LabTuningTests {
 
     /// The tuning lives only in the lab build: edits and recipes keep their stored form.
     @Test func editsAndRecipesStoreNoLabTuning() throws {
-        #expect(Mirror(reflecting: Adjustments()).children.count == 19)
+        #expect(Mirror(reflecting: Adjustments()).children.count == 20)
         func keys(_ value: Any) -> [String] {
             if let object = value as? [String: Any] { return object.keys + object.values.flatMap(keys) }
             if let array = value as? [Any] { return array.flatMap(keys) }

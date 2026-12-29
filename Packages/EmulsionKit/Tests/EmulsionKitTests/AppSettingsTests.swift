@@ -16,6 +16,19 @@ struct AppSettingsTests {
         #expect(library.reopenedSettings().recipe == saved)
     }
 
+    /// Tungsten 800 became Cinema (MOV-92).
+    @Test func cameraRecipeSavedUnderACuratedLooksOldNameShowsTheNewOne() throws {
+        let library = TestLibrary()
+        let cinema = try #require(CuratedLooks.recipes.first { $0.name == "Cinema" })
+        var tuned = cinema.adjustments
+        tuned.grain = 0.1
+        library.settings.recipe = try Recipe(id: cinema.id, name: "Tungsten 800", summary: cinema.summary, adjustments: tuned)
+
+        let reopened = library.reopenedSettings().recipe
+
+        #expect(reopened.id == cinema.id && reopened.name == "Cinema" && reopened.adjustments == tuned)
+    }
+
     @Test func unreadableCameraRecipeFallsBackToEveryday() throws {
         let library = TestLibrary()
         library.settingsDefaults.set(Data("not a recipe".utf8), forKey: "cameraRecipe")
@@ -47,6 +60,21 @@ struct AppSettingsTests {
         library.settingsDefaults.set("film", forKey: "captureFormat")
 
         #expect(library.reopenedSettings().captureFormat == .automatic)
+    }
+
+    @Test func autoSaveStaysOnOnlyWithAccessToPhotos() async throws {
+        let library = TestLibrary()
+        #expect(!library.settings.autoSave)
+
+        await #expect(throws: PhotoLibrarySaver.Failure.denied) {
+            try await library.settings.turnOnAutoSave { throw PhotoLibrarySaver.Failure.denied }
+        }
+        #expect(!library.reopenedSettings().autoSave)
+
+        try await library.settings.turnOnAutoSave {}
+        #expect(library.reopenedSettings().autoSave)
+        library.settings.turnOffAutoSave()
+        #expect(!library.reopenedSettings().autoSave)
     }
 
     @Test func includeLocationOnExportIsOffByDefaultAndPersists() {

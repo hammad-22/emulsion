@@ -46,20 +46,33 @@ struct EditorToolbar: ToolbarContent {
             .alert(exportResult?.message ?? "", isPresented: Binding(isPresenting: $exportResult)) {}
             .sensoryFeedback(trigger: exportResult) { _, result in result?.feedback }
         }
-        ToolbarItemGroup(placement: .secondaryAction) {
-            @Bindable var settings = settings
+        ToolbarItem(placement: .topBarTrailing) {
+            moreMenu
+        }
+    }
+
+    /// Not `.secondaryAction`: the share sheet opens as a popover, and from the system overflow it has no source view and traps.
+    private var moreMenu: some View {
+        @Bindable var settings = settings
+        return Menu("More", systemImage: "ellipsis") {
+            ShareLink(
+                item: PhotoExport(session: session, format: settings.format, includeLocation: settings.includeLocationOnExport),
+                preview: SharePreview("Photo")
+            ) {
+                Label("Share…", systemImage: "square.and.arrow.up")
+            }
             Toggle("Include Location", systemImage: "location", isOn: $settings.includeLocationOnExport)
             Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
-                .confirmationDialog("Delete this photo?", isPresented: $isConfirmingDelete) {
-                    Button("Delete Photo", role: .destructive) {
-                        Task {
-                            await store.delete(session.photo.id)
-                            dismiss()
-                        }
-                    }
-                } message: {
-                    Text("The original file and its edits are removed from Emulsion.")
+        }
+        .confirmationDialog("Delete this photo?", isPresented: $isConfirmingDelete) {
+            Button("Delete Photo", role: .destructive) {
+                Task {
+                    await store.delete(session.photo.id)
+                    dismiss()
                 }
+            }
+        } message: {
+            Text("The original file and its edits are removed from Emulsion.")
         }
     }
 

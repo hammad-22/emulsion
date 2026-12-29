@@ -33,6 +33,10 @@ public enum AdjustmentGroup: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether the paper print switch (`Adjustments.printMaterial`) shows with the group: Color holds the printer lights and
+    /// the print's color. The digicam process makes no print.
+    public func offersPaperPrint(process: RenderProcess) -> Bool { self == .color && process == .film }
+
     /// The one control whose value differs between two edits, or nil when none or several
     /// do (Reset Edits): a ruler move changes exactly one.
     public static func changedControl(

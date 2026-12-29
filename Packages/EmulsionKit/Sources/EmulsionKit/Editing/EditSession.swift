@@ -30,7 +30,7 @@ public final class EditSession {
         self.photo = photo
         self.store = store
         adjustments = photo.adjustments
-        store.renderService.open(store.url(for: photo))
+        store.open(photo)
         store.measureGainMapHighlightsIfNeeded(of: photo.id)
     }
 
@@ -42,7 +42,7 @@ public final class EditSession {
         // A `.task` cancelled before it ran (the editor left at once) still runs: it mustn't
         // mark a photo open after its editor closed it.
         guard !Task.isCancelled else { return }
-        store.renderService.open(url)
+        store.open(photo)
         guard asShotWhiteBalance == nil else { return }
         asShotWhiteBalance = await store.renderService.asShotWhiteBalance(url)
     }
@@ -75,7 +75,7 @@ public final class EditSession {
     /// Saves and lets go of the photo's RAW decoder. Call when the editor goes away.
     public func close() {
         save()
-        store.renderService.close(url)
+        store.close(photo)
     }
 
     /// Develops at full resolution with the current edit and adds the result to Photos.

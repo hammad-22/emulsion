@@ -21,10 +21,11 @@ public final class AppSettings {
         static let autoSave = "autoSave", format = "format", resolution = "resolution", recipe = "cameraRecipe"
         static let highlightBracket = "highlightBracket", rendersMeasuredHighlights = "rendersMeasuredHighlights"
         static let captureFormat = "captureFormat", showsOuterDisplayPreview = "showsOuterDisplayPreview"
-        static let includeLocationOnExport = "includeLocationOnExport"
+        static let includeLocationOnExport = "includeLocationOnExport", capturesToSave = "capturesToSave"
     }
 
-    public var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
+    /// Captures are also added to Photos (`CaptureAutoSaver`). Turn it on with `turnOnAutoSave()`, which asks for access.
+    public internal(set) var autoSave: Bool { didSet { defaults.set(autoSave, forKey: Key.autoSave) } }
     /// The library as a contact sheet of rolls (`PhotoRoll`) instead of one grid.
     public var showsContactSheet: Bool { didSet { defaults.set(showsContactSheet, forKey: Key.showsContactSheet) } }
     public var format: Renderer.ExportFormat { didSet { defaults.set(format.rawValue, forKey: Key.format) } }
@@ -54,6 +55,11 @@ public final class AppSettings {
         }
     }
 
+    /// Captures `CaptureAutoSaver` hasn't developed yet, oldest first, kept so leaving the app doesn't lose them.
+    var capturesToSave: [PhotoRecord.ID] {
+        didSet { defaults.set(capturesToSave.map(\.uuidString), forKey: Key.capturesToSave) }
+    }
+
     private let defaults: UserDefaults
     private let renderService: RenderService
 
@@ -65,14 +71,40 @@ public final class AppSettings {
             defaults.data(forKey: Key.highlightBracket).flatMap { try? JSONDecoder().decode(HighlightBracket.self, from: $0) } ?? .off
         rendersMeasuredHighlights = defaults.bool(forKey: Key.rendersMeasuredHighlights)
         autoSave = defaults.bool(forKey: Key.autoSave)
+        capturesToSave = (defaults.stringArray(forKey: Key.capturesToSave) ?? []).compactMap(UUID.init)
         showsContactSheet = defaults.bool(forKey: Key.showsContactSheet)
         format = Renderer.ExportFormat(rawValue: defaults.string(forKey: Key.format) ?? "") ?? .heic
         resolution = Resolution(rawValue: defaults.string(forKey: Key.resolution) ?? "") ?? .standard
         captureFormat = CaptureFormatChoice(rawValue: defaults.string(forKey: Key.captureFormat) ?? "") ?? .automatic
         showsOuterDisplayPreview = defaults.object(forKey: Key.showsOuterDisplayPreview) as? Bool ?? true
         includeLocationOnExport = defaults.bool(forKey: Key.includeLocationOnExport)
-        recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) } ?? Self.defaultRecipe
+        recipe = defaults.data(forKey: Key.recipe).flatMap { try? Recipe.decode($0) }.map(Self.withCurrentName) ?? Self.defaultRecipe
         renderService.rendersMeasuredHighlights = rendersMeasuredHighlights
+    }
+
+    /// Asks for add-only Photos access now rather than at the first capture; without it auto-save stays off.
+    public func turnOnAutoSave() async throws {
+        try await turnOnAutoSave(requestingAccess: PhotoLibrarySaver.requestAccess)
+    }
+
+    func turnOnAutoSave(requestingAccess: () async throws -> Void) async throws {
+        autoSave = true
+        do { try await requestingAccess() } catch {
+            autoSave = false
+            throw error
+        }
+    }
+
+    /// Also drops the captures still waiting.
+    public func turnOffAutoSave() {
+        autoSave = false
+        capturesToSave = []
+    }
+
+    /// A curated look saved before it was renamed shows its new name; its settings stay as saved.
+    private static func withCurrentName(_ saved: Recipe) -> Recipe {
+        guard let curated = CuratedLooks.recipes.first(where: { $0.id == saved.id }) else { return saved }
+        return (try? Recipe(id: saved.id, name: curated.name, summary: curated.summary, adjustments: saved.adjustments)) ?? saved
     }
 
     static var defaultRecipe: Recipe {

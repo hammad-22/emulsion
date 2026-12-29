@@ -248,6 +248,11 @@ extension AdjustmentGroupTests {
         #expect(offering(.digicam).isEmpty)
     }
 
+    @Test func onlyFilmColorOffersThePaperPrint() {
+        #expect(AdjustmentGroup.allCases.filter { $0.offersPaperPrint(process: .film) } == [.color])
+        #expect(!AdjustmentGroup.allCases.contains { $0.offersPaperPrint(process: .digicam) })
+    }
+
     /// Reset Adjustment returns the ruler only; the backing has its own menu.
     @Test func resettingHalationKeepsTheBacking() throws {
         let halation = try #require(AdjustmentGroup.texture.controls(whiteBalanceAsShot: nil).first { $0.offersBacking })

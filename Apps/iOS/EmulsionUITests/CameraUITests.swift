@@ -249,8 +249,18 @@ final class CameraUITests: XCTestCase {
 
     @MainActor
     func testFailedCameraCanBeRetried() {
+        checkFailedCameraCanBeRetried(scenario: "failed")
+    }
+
+    @MainActor
+    func testCameraThatStartsSlowlyThenFailsCanBeRetried() {
+        checkFailedCameraCanBeRetried(scenario: "slow-failed")
+    }
+
+    @MainActor
+    private func checkFailedCameraCanBeRetried(scenario: String) {
         let app = XCUIApplication()
-        app.launchArguments = LaunchArgument.cameraScenarioArguments("failed")
+        app.launchArguments = LaunchArgument.cameraScenarioArguments(scenario)
         app.launch()
 
         let retry = app.buttons["Try Again"]
