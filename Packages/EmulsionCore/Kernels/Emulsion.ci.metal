@@ -446,13 +446,23 @@ float3 comparable(float3 picture) {
     return max(picture,slideComparisonShare*max(picture.x,max(picture.y,picture.z)));
 }
 #endif
+// Display white has no room for a tint: over this band of luminance the user's printer timing leaves a display-referred
+// photo's print, or fitP3 drops all of it within a code of white (FilmModel.timingFadedToWhite).
+constant float2 timingFadeLuminance=float2(0.85,0.98);
+float3 timingFadedToWhite(float3 picture, float3 q, FilmArgs f) {
+    float share=smoothstep(timingFadeLuminance.x,timingFadeLuminance.y,lumaP3(picture));
+    if(share<=0.0 || all(f.lights==f.untimedLights)) { return picture; }
+    float3 neutral=timedNeutral(max(max(q.x,q.y),max(q.z,layerExposureFloor)),f);
+    return picture*pow(neutral.y/neutral,float3(share));
+}
 // The edited print e (display-linear P3) of scene estimate s0 applied to the photo: the edited
 // print's change from the zero-edit print (calibrated printer lights baseLights) carried onto the
 // original display value (see FilmModel.relative). The ratio g carries the photo's offset from its
 // print. Where g < 1 a lift lets a zero channel rise (desaturation): (1−g)²·d when brightening,
 // (1−g)²·t·d·e/b when darkening, t = min(1, g/(1−g)²), so the slope through zero edits is
 // continuous for g ≥ 0.382 and the result never falls below zero.
-float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 baseLights) {
+// q: the light e prints (what the layers saw).
+float3 printedRelative(float3 e, float3 q, float3 s0, FilmArgs f, float4 ends, float3 baseLights) {
     // The zero-edit print: the calibrated printer lights alone (filmPrint takes the light already
     // exposed and saturated, so f's exposure and saturation don't enter).
     FilmArgs base=f; base.lights=base.untimedLights=baseLights;
@@ -472,7 +482,7 @@ float3 printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 base
     float3 d=e-bb;
     float3 t=select(float3(1.0),g/max(shortfall,float3(1e-12)),shortfall>g);
     float3 lift=select(shortfall*t*d*e/bb,shortfall*d,d>=0.0);
-    return e*g+select(float3(0.0),lift,g<1.0);
+    return timingFadedToWhite(e*g+select(float3(0.0),lift,g<1.0),q,f);
 }
 
 // Scene estimate of a display-referred photo as exposed (linear working space, premultiplied: with a light leak, if
@@ -491,7 +501,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, c
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
-    return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
+    return float4(fitP3(fromP3(printedRelative(e,x.q,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 // filmSystemRelative with halation off (as filmSystemPlain).
 extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
@@ -504,7 +514,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t samp
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
-    return float4(fitP3(fromP3(printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
+    return float4(fitP3(fromP3(printedRelative(e,q,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)))*a,a);
 }
 
 // Share of the photo's own offset from its print that stays under a light leak, per channel: the part of the layer's
@@ -535,7 +545,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativeLeaked)(coreimage::sample_t sam
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
-    float3 relative=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
+    float3 relative=printedRelative(e,x.q,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
     LayerExposure x0=exposeLayers(toP3(unleaked.rgb/max(unleaked.a,1e-6)),glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     return float4(fitP3(fromP3(mix(e,relative,photoShare(x,x0))))*a,a);
 }

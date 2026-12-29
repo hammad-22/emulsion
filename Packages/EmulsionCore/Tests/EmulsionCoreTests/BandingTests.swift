@@ -89,6 +89,11 @@ struct BandingTests {
         ("exposure +2, shadows +1", RegressionCase.adjust { ($0.exposure, $0.shadows) = (2, 1) }),
         ("highlights −1", RegressionCase.adjust { $0.highlights = -1 }), ("color +0.7", RegressionCase.adjust { $0.color = 0.7 }),
         ("tungsten rated −2/3", RegressionCase.adjust { ($0.stock, $0.ratingStops) = (.tungsten, -2.0 / 3.0) }),
+        ("tint −1", RegressionCase.adjust { $0.tint = -1 }),
+        ("warmth +1, tint −1", RegressionCase.adjust { ($0.warmth, $0.tint) = (1, -1) }),
+        ("warmth −1, tint −1", RegressionCase.adjust { ($0.warmth, $0.tint) = (-1, -1) }),
+        ("exposure +0.5, warmth +1, tint −1", RegressionCase.adjust { ($0.exposure, $0.warmth, $0.tint) = (0.5, 1, -1) }),
+        ("exposure +0.5, tint +1", RegressionCase.adjust { ($0.exposure, $0.tint) = (0.5, 1) }),
         (
             "tungsten rated −2/3, scan toning",
             RegressionCase.adjust { ($0.stock, $0.ratingStops, $0.scanToning) = (.tungsten, -2.0 / 3.0, 1) }
