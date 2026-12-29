@@ -338,9 +338,9 @@ The test limits on the largest are 1.2 and 10 at 65 points, 2.5 and 14 at 33. Th
 
 ### Preview grain (MOV-230)
 - **Why:** grain cells are 1/2400 of the photo's long edge, so a preview up to 2400 px has cells of a pixel or less. `printGrain` can only put one noise value in a pixel, which made a preview's grain weaker than its export's at the same size (σ ratio 0.72 at 1179 px, 0.80 at 1600), stronger near full size (1.15 at 2560), and a different pattern.
-- **What:** kernel `printGrainPreview` (`Kernels+PreviewGrain.swift`) gives each preview pixel the mean grain of an even N × N grid of the full-size photo's own pixels under it, as shrinking the export would. Grid points sit at most 0.8 cells apart, so small previews don't alias, but N never exceeds the photo's pixels under a preview pixel by more than rounding: a finer grid beats against them near whole ratios (at 1792 of 1800 px the strength of 32 px tiles varied 3 times as much as the export's). N is 1 below a 1.25× reduction, 2 or 3 at editor sizes, at most 16. It takes the lab kernel's shape arguments, so it serves the approved and the lab grain.
+- **What:** kernel `printGrainPreview` (`Kernels+PreviewGrain.swift`) gives each preview pixel the mean grain of an even N × N grid of the full-size photo's own pixels under it, as shrinking the export would. Grid points sit at most 0.8 cells apart, so small previews don't alias (N is 2 or 3 at editor sizes, at most 16). Each preview pixel's grid is shifted by up to half a photo pixel, seeded, because a fixed grid beats against the photo's pixels near simple ratios: at 1792 of 1800 px, and near 1.5×, the strength of 32 px tiles varied up to 3 times as much as the export's. It takes the lab kernel's shape arguments, so it serves the approved and the lab grain.
 - **When:** `Negative.photoLongEdge` is set by every develop or resize smaller than the photo; the viewfinder assumes a 12 MP capture (`Developer.captureLongEdge`). It never depends on `RenderIntent`. At full size it is nil and `printGrain` runs unchanged, so exports are bit-identical (72 full-size renders compared with the base by SHA-256: 240 to 4032 px, three looks, two seeds, both input contracts), and a photo that isn't shrunk previews exactly as it exports.
-- **Measured** on flat mid-gray against the Lanczos-shrunk export of 4032 and 8064 px photos (`PreviewGrainTests`): σ ratio 0.94 to 1.07 for previews of 1179 to 2560 px, and the same pattern (correlation 0.86 to 0.96). Within 15% for thumbnails, 1800 px photos and previews nearly as large as their photo, where a few whole pixels stand in for Lanczos weights. The strength is as even across the frame as the export's.
+- **Measured** on flat mid-gray against the Lanczos-shrunk export of 4032 and 8064 px photos (`PreviewGrainTests`): σ ratio 0.94 to 1.07 for previews of 1179 to 2560 px, and the same pattern (correlation 0.84 to 0.95). Within 15% for thumbnails, 1800 px photos and previews nearly as large as their photo, where a few whole pixels stand in for Lanczos weights. The strength varies across the frame at most 1.25 times as much as the export's (`grainIsAsEvenAsTheExports`).
 
 ### Lab tuning (MOV-179)
 - **What:** `LabTuning`, an experimental per-render value for the internal lab build only: `Renderer.render(_:_:intent:tuning:)`. It is never stored in `Adjustments`, a `Recipe` or the library, and the digicam process ignores it. Its files (`LabTuning`, `PrintGrainTuning`, `HalationTuning`, `Halation+Tuning`, `Kernels+LabGrain`, `Renderer+LabViews`, `Adjustments+Lab`, kernels `printGrainLab` and `labDifference`) are separate so the lab can be removed whole.
@@ -462,10 +462,10 @@ Preview grain (MOV-230; `PerformanceProbe.testPreviewGrainTimings`, Mac only, 29
 
 | Preview long edge | Editor | Viewfinder |
 | --- | ---: | ---: |
-| 1280 px | 1.02 → 1.89 | 0.84 → 1.70 |
-| 1536 px | 1.28 → 1.80 | 1.09 → 1.59 |
-| 1920 px | 1.84 → 2.49 | 1.63 → 2.27 |
-| 2560 px | 2.90 → 4.16 | 2.67 → 3.82 |
+| 1280 px | 1.01 → 1.90 | 0.83 → 1.70 |
+| 1536 px | 1.26 → 1.79 | 1.08 → 1.58 |
+| 1920 px | 1.81 → 2.49 | 1.61 → 2.27 |
+| 2560 px | 2.77 → 4.10 | 2.57 → 3.81 |
 
 **Device numbers are still needed.**
 

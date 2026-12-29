@@ -874,6 +874,7 @@ float3 printGrainField(float2 e, float4 params, float4 coarseShape, float4 speck
 }
 // Grain on a preview smaller than its photo (working space, premultiplied → same; Kernels+PreviewGrain.swift, MOV-230):
 // each pixel gets the mean grain of an even grid of the full-size photo's own pixels under it, as shrinking the export would.
+// Every pixel's grid is shifted by up to half a photo pixel, or the two pixel grids beat: patches of sharp and soft grain.
 // `params` = `printGrain`'s at full size; `sampling` = (full size / preview size, grid points per side).
 extern "C" float4 printGrainPreview(coreimage::sample_t sample, float4 params, float2 sampling, float4 coarseShape,
     float4 speckShape, float4 tone, float colorHint, coreimage::destination dest) {
@@ -882,11 +883,12 @@ extern "C" float4 printGrainPreview(coreimage::sample_t sample, float4 params, f
     float Y=max(lumaSRGB(rgb),0.0);
     float L=pow(Y,1.0/3.0);
     int side=int(sampling.y);
-    float2 corner=dest.coord()-0.5;
+    float2 pixel=dest.coord()-0.5;
+    float2 shift=float2(seededHash(pixel,params.z,7.1),seededHash(pixel,params.z,8.9))*0.5;
     float3 grain=float3(0.0);
     for(int j=0;j<side;j++)
         for(int i=0;i<side;i++) {
-            float2 e=(corner+(float2(float(i),float(j))+0.5)/sampling.y)*sampling.x;
+            float2 e=(pixel+(float2(float(i),float(j))+0.5)/sampling.y)*sampling.x+shift;
             grain+=printGrainField(floor(e)+0.5,params,coarseShape,speckShape,colorHint);
         }
     grain/=sampling.y*sampling.y;

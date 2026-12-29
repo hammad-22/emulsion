@@ -121,7 +121,7 @@ struct PrintGrainTests {
                 image, photoLongEdge: reduction * longEdge, amount: amount, seed: seed, tuning: tuning))
         let params = Kernels.printGrainParameters(
             longEdge: reduction * longEdge, amount: amount, seed: seed, cellScale: tuning.cellScale)
-        let samples = Kernels.previewGrainSamples(cell: params.y, reduction: reduction)
+        let samples = reduction > 1 ? Kernels.previewGrainSamples(cell: params.y / reduction) : 1
         var (errors, gpuGrain, cpuGrain): ([Double], [Double], [Double]) = ([], [], [])
         for y in 0..<height {
             for x in 0..<width {
@@ -271,10 +271,12 @@ enum PrintGrainReference {
         let seed = Float(tuning.seed(for: Double(photoSeed)))
         let luma = max(dot(rgb, SIMD3(0.2126, 0.7152, 0.0722)), 0)
         let l = pow(luma, 1 / 3)
+        let pixel = SIMD2(Float(x), Float(y))
+        let shift = samples > 1 ? SIMD2(hash(pixel, seed, 7.1), hash(pixel, seed, 8.9)) * 0.5 : .zero
         var field = SIMD3<Float>.zero
         for j in 0..<samples {
             for i in 0..<samples {
-                let point = (SIMD2(Float(x), Float(y)) + (SIMD2(Float(i), Float(j)) + 0.5) / Float(samples)) * reduction
+                let point = (pixel + (SIMD2(Float(i), Float(j)) + 0.5) / Float(samples)) * reduction + shift
                 field += grainField(point.rounded(.down) + 0.5, cell: max(cellPixels, 1), amount: amount, seed: seed, tuning: tuning)
             }
         }

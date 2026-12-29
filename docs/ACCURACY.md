@@ -142,7 +142,7 @@ A test shoot on real film, developed and scanned under known conditions, is plan
 | Warmth and Tint on very bright grays | Part of the tint is lost from 1.5 stops over mid-gray, and all of it from 9 stops. At full strength the loss reaches ΔE00 1.85 near +3.3 stops, compared with the same print without the hold-back in the row above (`ColorVolumeTests`). A known defect | Measured | MOV-99 |
 | Bright, nearly pure colors | A tiny change in color can make a visible jump in the print: up to ΔE00 15, or 19.5 in the tungsten night look (`ColorVolumeTests`). The largest are about 5 to 8.5 stops over mid-gray. Smaller ones start lower, and turning Color up affects less pure colors too. A known defect | Measured | MOV-99 |
 | Color mixer | A grading tool, off by default. Its color bands and strengths are choices, not film behavior | Artistic | MOV-67 |
-| Grain in previews | Within 7% of the export's strength viewed at the same size, for 1179 to 2560-pixel previews of 12 and 48 MP photos on flat mid-gray (`PreviewGrainTests` allows 10%; thumbnails and small photos 15%) | Measured | MOV-230 |
+| Grain in previews | Within 8% of the export's strength viewed at the same size, for 1179 to 2560-pixel previews of 12 and 48 MP photos on flat mid-gray (`PreviewGrainTests` allows 10%; thumbnails and small photos 15%) | Measured | MOV-230 |
 | Scan toning (the tungsten night look) | Cool shadows and warm highlights, by eye. No scanner is modeled | Artistic | MOV-148 |
 | Light leaks: shape, position and how often | Drawn from a list of plausible causes | Artistic | MOV-150 |
 | Light leaks: color | Fitted to leak colors on the maintainer's own film. How the color shifts with strength is partly by eye | Calibrated | MOV-150 |
