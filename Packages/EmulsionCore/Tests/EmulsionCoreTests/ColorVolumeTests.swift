@@ -155,27 +155,28 @@ struct ColorVolumeTests {
 
     // MARK: Print timing
 
-    /// The most timing lost today, with a margin: measured ΔE00 1.5 to 1.85.
-    static let largestTimingLost = 2.0
+    static let bundled = FilmStockChoice.allCases.map { choice in
+        Edit(testDescription: "\(choice)", adjustments: RegressionCase.adjust { $0.stock = choice })
+    }
 
-    /// Printer lights color a bright neutral as the film's own print does (docs/ENGINE.md, "Retention fade", open defects).
-    @Test(arguments: timings, [FilmStockChoice.standard, .tungsten])
-    func brightNeutralsKeepTheirPrintTiming(_ edit: Edit, _ stock: FilmStockChoice) {
-        var adjustments = edit.adjustments
-        adjustments.stock = stock
-        let (model, lights) = (adjustments.model, adjustments.printerLights)
-        func timingLost(at stops: Double) -> Double {
-            let gray = SIMD3(repeating: 0.18 * pow(2, stops))
-            let film = model.system(logExposure: model.layerLogExposure(gray), lights: lights)
-            return ColorDifference.deltaE2000(displayP3: Self.encoded(film), Self.encoded(model.render(gray, lights: lights)))
-        }
-        let ramp = Self.samples(Self.stops, count: 321)
-        let onset = FilmModel.retentionOnsetStops.lowerBound
-        #expect(ramp.filter { $0 <= onset }.allSatisfy { timingLost(at: $0) == 0 })
-        let worst = ramp.map(timingLost).max() ?? 0
-        #expect(worst < Self.largestTimingLost)
-        withKnownIssue("MOV-99: retention undoes print timing on bright neutrals") {
-            #expect(worst < 0.05)
+    /// Printer lights change a neutral's print by the ratio they change the film's own print by, at every brightness, on
+    /// print film, photo paper and a slide.
+    @Test(arguments: timings)
+    func brightNeutralsKeepTheirPrintTiming(_ edit: Edit) throws {
+        var models = Self.bundled.map { ($0.testDescription, $0.adjustments.model) }
+        models.append(("photo paper", try SyntheticPaper.model(surface: SyntheticPaper.glossySurface)))
+        models.append(("slide", try SyntheticSlide.model()))
+        let lights = edit.adjustments.printerLights
+        for (name, model) in models {
+            let worst = Self.samples(Self.stops, count: 321).map { stops in
+                let gray = SIMD3(repeating: 0.18 * pow(2, stops))
+                func film(_ lights: SIMD3<Double>) -> SIMD3<Double> {
+                    model.system(logExposure: model.layerLogExposure(gray), lights: lights)
+                }
+                let expected = model.render(gray) * film(lights) / film(.zero)
+                return ColorDifference.deltaE2000(displayP3: Self.encoded(expected), Self.encoded(model.render(gray, lights: lights)))
+            }.max()
+            #expect(try #require(worst) < 0.001, "\(name)")
         }
     }
 }

@@ -159,26 +159,40 @@ public struct FilmModel: Sendable, Equatable {
 
     /// `render` with halation, as the film kernels apply it. `glow` is the halation glow at the exposure of `scene`
     /// (the kernels' G·2^EV) and `k` the light returned per layer: each layer is exposed to
-    /// `Halation.exposureWithHalation`, and highlight chroma retention sees the light with that change.
+    /// `Halation.exposureWithHalation`, and highlight chroma retention sees the light with that change. `rating` is the
+    /// rating's `ratingPrinterLights`.
     func render(
         _ scene: SIMD3<Double>, lights: SIMD3<Double> = .zero, saturation: Double = 1, glow: SIMD3<Double>,
-        layerReturn k: SIMD3<Double>
+        layerReturn k: SIMD3<Double>, rating: SIMD3<Double> = .zero
     ) -> SIMD3<Double> {
         let (light, halated) = exposeLayers(scene, saturation: saturation, glow: glow, layerReturn: k)
-        return retained(system(logExposure: Self.logExposure(halated), lights: lights), light: light, lights: lights)
+        let print = system(logExposure: Self.logExposure(halated), lights: lights + rating)
+        return retained(print, light: light, lights: lights, rating: rating)
     }
 
     /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention.
-    func retained(_ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>) -> SIMD3<Double> {
+    func retained(
+        _ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>, rating: SIMD3<Double> = .zero
+    ) -> SIMD3<Double> {
         let m = max(s.max(), Self.layerExposureFloor)
         let stops = log2(m / 0.18)
         let white = Self.retentionWhiteShare(stops: stops)
         let w = Self.retentionWeight(amount: highlightChromaRetention, stops: stops)
         guard w > 0 else { return perLayer }
-        let neutral = system(logExposure: layerLogExposure(SIMD3(repeating: m)), lights: lights)
-        let ratioPreserving = s * (neutral.y / m)
-        let target = ratioPreserving + (SIMD3(repeating: neutral.y) - ratioPreserving) * white
+        let neutral = timedNeutral(m, lights: lights, rating: rating)
+        let ratioPreserving = s / m * neutral
+        let target = ratioPreserving + (neutral - ratioPreserving) * white
         return perLayer + (target - perLayer) * w
+    }
+
+    /// Retention's neutral for light `m`: gray without the user's printer `lights`, and with them colored by the ratio
+    /// they change the film's own print of `m` by, so retention leaves the timing of bright neutrals alone.
+    private func timedNeutral(_ m: Double, lights: SIMD3<Double>, rating: SIMD3<Double>) -> SIMD3<Double> {
+        let logExposure = layerLogExposure(SIMD3(repeating: m))
+        let timed = system(logExposure: logExposure, lights: lights + rating)
+        guard lights != .zero else { return SIMD3(repeating: timed.y) }
+        let untimed = system(logExposure: logExposure, lights: rating)
+        return timed * untimed.y / untimed
     }
 
     /// What the layers receive from `scene` (kernel `exposeLayers`): their exposure with halation, and the light they see

@@ -2,17 +2,22 @@ import CoreImage
 import simd
 
 extension FilmModel {
-    /// Kernel arguments for `filmSystem`, with user printer lights (log10), exposure (stops) and
+    /// Kernel arguments for `filmSystem`, with user printer lights and the rating's (log10), exposure (stops) and
     /// saturation folded in (the ABI is documented above `filmRender` in Emulsion.ci.metal). Gamma
     /// and the widths are folded into the printing-density rows and the widths passed as
     /// reciprocals, so the kernel computes printingDensity · negativeDyeAmount without dividing. The
     /// film kernels take the scene and glow samplers before these and, after them,
     /// `relativeArguments` (the relative kernels only) and `Halation.kernelArguments(for: self, …)`.
-    func kernelArguments(lights: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1) -> [CIVector] {
-        let total = printerLights + lights
+    func kernelArguments(
+        lights: SIMD3<Double> = .zero, rating: SIMD3<Double> = .zero, exposure: Double = 0, saturation: Double = 1
+    ) -> [CIVector] {
+        let untimed = printerLights + rating
+        let total = untimed + lights
         if let slide {
             return CIVector.rows(of: sensitivity)
-                + slide.kernelArguments(lights: total, exposure: exposure, saturation: saturation, retention: highlightChromaRetention)
+                + slide.kernelArguments(
+                    lights: total, untimed: untimed, exposure: exposure, saturation: saturation,
+                    retention: highlightChromaRetention)
         }
         let toeRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeToeWidth)
         let shoulderRows = printingDensity * simd_double3x3(diagonal: negativeGamma * negativeShoulderWidth)
@@ -20,9 +25,9 @@ extension FilmModel {
         let shoulderRate = 1 / negativeShoulderWidth
         return CIVector.rows(of: sensitivity) + [
             CIVector(negativeToeExposure, w: exposure),
-            CIVector(toeRate, w: 0),
-            CIVector(negativeShoulderExposure, w: 0),
-            CIVector(shoulderRate, w: 0),
+            CIVector(toeRate, w: untimed.x),
+            CIVector(negativeShoulderExposure, w: untimed.y),
+            CIVector(shoulderRate, w: untimed.z),
         ] + CIVector.rows(of: toeRows) + CIVector.rows(of: shoulderRows)
             + (paper?.kernelArguments(lights: total, saturation: saturation, retention: highlightChromaRetention)
                 ?? [
@@ -59,11 +64,13 @@ extension FilmModel.Paper {
 
 extension FilmModel.Slide {
     /// The arguments of the `<kernel>Slide` kernels from `toe` on, then the wavelengths, four at a time.
-    fileprivate func kernelArguments(lights: SIMD3<Double>, exposure: Double, saturation: Double, retention: Double) -> [CIVector] {
+    fileprivate func kernelArguments(
+        lights: SIMD3<Double>, untimed: SIMD3<Double>, exposure: Double, saturation: Double, retention: Double
+    ) -> [CIVector] {
         let unused = CIVector(SIMD3<Double>.zero, w: 0)
         let film = [
-            CIVector(highlightExposure, w: exposure), CIVector(1 / highlightWidth, w: 0),
-            CIVector(shadowExposure, w: 0), CIVector(1 / shadowWidth, w: 0),
+            CIVector(highlightExposure, w: exposure), CIVector(1 / highlightWidth, w: untimed.x),
+            CIVector(shadowExposure, w: untimed.y), CIVector(1 / shadowWidth, w: untimed.z),
             CIVector(gamma * highlightWidth, w: 0), unused, unused,
             CIVector(gamma * shadowWidth, w: 0), unused, unused,
             unused, CIVector(x: 0, y: 0, z: saturation, w: retention),
@@ -84,7 +91,7 @@ extension Adjustments {
     /// printer lights.
     var filmArguments: [CIVector] {
         model.kernelArguments(
-            lights: printerLights + model.ratingPrinterLights(stops: ratingStops), exposure: exposure + ratingStops,
+            lights: printerLights, rating: model.ratingPrinterLights(stops: ratingStops), exposure: exposure + ratingStops,
             saturation: printSaturation)
     }
 }

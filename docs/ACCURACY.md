@@ -139,7 +139,6 @@ A test shoot on real film, developed and scanned under known conditions, is plan
 | Grain | Drawn on the finished picture, not in the negative. Two versions based on film data were tried and looked worse | Artistic | MOV-162 |
 | Overall contrast and mid-gray brightness | Set for screens | Artistic | MOV-5 |
 | Color in very bright light | From 1.5 stops over mid-gray, bright colors are held back from washing out. From 6 to 9 stops they turn to white. This stands in for physics we don't model | Artistic | MOV-99, MOV-23 |
-| Warmth and Tint on very bright grays | Part of the tint is lost from 1.5 stops over mid-gray, and all of it from 9 stops. At full strength the loss reaches ΔE00 1.85 near +3.3 stops, compared with the same print without the hold-back in the row above (`ColorVolumeTests`). A known defect | Measured | MOV-99 |
 | Bright, nearly pure colors | A tiny change in color can make a visible jump in the print: up to ΔE00 15, or 19.5 in the tungsten night look (`ColorVolumeTests`). The largest are about 5 to 8.5 stops over mid-gray. Smaller ones start lower, and turning Color up affects less pure colors too. A known defect | Measured | MOV-99 |
 | Color mixer | A grading tool, off by default. Its color bands and strengths are choices, not film behavior | Artistic | MOV-67 |
 | Grain in previews | About 20% weaker in a 1600-pixel preview than in the 4000-pixel export viewed at the same size, on flat mid-gray (`PrintGrainTests` allows 35%) | Measured | MOV-162 |

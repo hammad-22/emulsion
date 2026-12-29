@@ -16,7 +16,8 @@ struct RatingTests {
     @Test(arguments: FilmStockChoice.allCases, ratings)
     func midGrayPrintsTheSame(_ stock: FilmStockChoice, _ rating: Double) {
         let model = stock.model
-        let rated = model.render(SIMD3(repeating: 0.18 * pow(2, rating)), lights: model.ratingPrinterLights(stops: rating))
+        let rated = model.render(
+            SIMD3(repeating: 0.18 * pow(2, rating)), glow: .zero, layerReturn: .zero, rating: model.ratingPrinterLights(stops: rating))
         let boxSpeed = model.render(SIMD3(repeating: 0.18))
         #expect(simd_reduce_max(simd_abs(rated - boxSpeed)) < 1e-9, "\(rated) vs \(boxSpeed)")
     }

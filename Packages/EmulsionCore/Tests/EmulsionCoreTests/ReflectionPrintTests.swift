@@ -80,6 +80,12 @@ struct ReflectionPrintTests {
         try PrintStageChecks.expectGPUMatchesSwift(SyntheticPaper.model(surface: surface), minimumShare: 0.75)
     }
 
+    @Test func gpuMatchesSwiftUnderEdits() throws {
+        try PrintStageChecks.expectGPUMatchesSwift(
+            SyntheticPaper.model(surface: SyntheticPaper.glossySurface), lights: SIMD3(0.05, -0.03, 0.02), exposure: 0.5,
+            saturation: 0.8, minimumShare: 0.75)
+    }
+
     /// Finding a photo's scene inverts the print, so the paper must be in that kernel too.
     @Test func displayInversionPrintsBackOnPaper() throws {
         try PrintStageChecks.expectDisplayInversionMatchesSwift(SyntheticPaper.model(surface: SyntheticPaper.glossySurface))
