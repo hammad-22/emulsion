@@ -3,6 +3,8 @@ import EmulsionUI
 import SwiftUI
 
 struct LibraryScreen: View {
+    /// Returns to the grid when it changes, to show a photo opened from another app.
+    var openedFileCount = 0
     @Environment(PhotoStore.self) private var store
     @Environment(AppSettings.self) private var settings
     @Environment(\.isPresented) private var isPresented
@@ -59,6 +61,10 @@ struct LibraryScreen: View {
             }
             .onChange(of: store.photos.isEmpty) { _, isEmpty in
                 if isEmpty { selection = LibrarySelection() }
+            }
+            .onChange(of: openedFileCount) {
+                path = []
+                showsSettings = false
             }
         }
     }
@@ -141,7 +147,7 @@ private struct LibraryToolbar: ToolbarContent {
                 Button("Delete", systemImage: "trash", role: .destructive) { selection.pendingDeletion = selection.photos }
                     .disabled(selection.photos.isEmpty)
             } else {
-                PhotoImportButton(onError: onImportError)
+                PhotoImportButton(offersFiles: true, onError: onImportError)
             }
         }
     }
