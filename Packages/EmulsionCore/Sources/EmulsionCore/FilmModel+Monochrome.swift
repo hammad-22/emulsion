@@ -8,8 +8,8 @@ extension FilmModel {
     /// …to this share of the paper's density range.
     static let isoRangeHighShare = 0.9
 
-    /// The slope at the print curve's center that gives `paper` its ISO range: the Richards curve solved for the log
-    /// exposure of both ends.
+    /// The Richards curve's gamma (its center slope at shape 1) that gives `paper` its ISO range: the curve solved for the
+    /// log exposure of both ends.
     static func printGamma(of paper: FilmStock.Monochrome.Paper) -> Double {
         func logit(_ share: Double) -> Double {
             let power = pow(share, paper.shape)

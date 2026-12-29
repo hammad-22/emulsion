@@ -194,6 +194,47 @@ struct MonochromeFilmTests {
         }
     }
 
+    /// The render lays the leak with this film's shares: color film's would make most leaks a fifth as strong.
+    @Test func aRenderedLeakIsAsStrongAsItsMirror() throws {
+        let model = try MonochromeFixture.model()
+        let (width, height, amount, variation) = (160, 120, 0.8, 3)
+        let measured = try LightLeakTests.leakLight(
+            width: width, height: height, amount: amount, variation: variation, model: model)
+        let records = LightLeak.records(variation: variation, aspect: 0.75)
+        let peak = LightLeak.peakExposure(amount: amount)
+        for (index, light) in measured.enumerated() {
+            let u = SIMD2((Double(index % width) + 0.5) / Double(width), (Double(index / width) + 0.5) / Double(height))
+            let point = LightLeak.framePoint(u, width: Double(width), height: Double(height))
+            let field = LightLeak.field(at: point, records: records, variation: variation, peak: peak)
+            let expected = LightLeak.light(field, for: model, amount: amount).x
+            #expect(abs(light.x - expected) <= 2e-3 * (expected + 1e-3 * peak))
+        }
+        var a = Adjustments.neutral
+        (a.lightLeak, a.lightLeakVariation) = (amount, variation)
+        let black = SceneFixtures.flat(0, width: width, height: height)
+        let leaked = try Self.renderer.kernels.lightLeaked(black, model: model, amount: amount, variation: variation)
+        let shown = Fixtures.linear(try Self.print(black, on: model, a))
+        let expected = Fixtures.linear(try Self.print(leaked, on: model))
+        #expect(zip(shown, expected).allSatisfy { simd_abs($0 - $1).max() < 1e-3 })
+        #expect(try #require(shown.map(\.x).max()) > 0.1, "the leak shows")
+    }
+
+    @Test func measuredHighlightsAndLabTuningsStayNeutral() throws {
+        let (estimated, measured) = MeasuredCoreTests.negatives(HighlightTruthScenes.nightLamps())
+        let model = try MonochromeFixture.model()
+        let a = CuratedLooks.nightGlow
+        var tuning = LabTuning.approved
+        tuning.grain.colorHint = 1
+        tuning.grain.strength *= 2
+        tuning.halation.returnGainStops = 1
+        let plain = Fixtures.linear(try Self.renderer.renderFilm(estimated, a, model: model))
+        for (negative, tuning) in [(measured, LabTuning.approved), (estimated, tuning), (measured, tuning)] {
+            let render = Fixtures.linear(try Self.renderer.renderFilm(negative, a, model: model, tuning: tuning))
+            #expect(render.allSatisfy { $0.x == $0.y && $0.y == $0.z })
+            #expect(render != plain)
+        }
+    }
+
     // MARK: Stock files
 
     @Test(arguments: FilmStockChoice.allCases)

@@ -896,7 +896,7 @@ extern "C" float4 printGrain(coreimage::sample_t sample, float4 params, coreimag
     PRINT_GRAIN_BODY(.5, printGrainCoarseScale, printGrainCoarseWeight, printGrainCoarseKnee, printGrainCoarseNorm,
         printGrainSpeckBase, printGrainSpeckSpread, printGrainSpeckNorm, printGrainColorHint, printGrainStrength, printGrainTone(L))
 }
-// The lab build's grain (MOV-179, Kernels+LabGrain.swift): `printGrain` with its shape as arguments, grouped by meaning.
+// The lab build's and black-and-white film's grain (MOV-179, MOV-222, Kernels+LabGrain.swift): `printGrain` with its shape as arguments, grouped by meaning.
 // `coarseShape` = (coarse octave weight, its norm, 1 / coarse cell scale, coarse knee); `speckShape` = (speck base,
 // speck spread, their norm, fine octave weight); `tone` = (strength, tone balance −1…1, shadow rise, highlight fall);
 // `colorHint` = the share of the grain that differs between layers. At the approved values it differs from

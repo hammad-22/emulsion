@@ -125,8 +125,8 @@ Fujifilm ended motion-picture film production around 2013 and no longer hosts th
 
 Parameters only, fitted offline from the publishers' vector charts; the traced curves are not in the repo. The fit was not rerun when the engine path was built. A fit follows a datasheet; it is not a measurement of film, and none is checked against real scans.
 
-- **T-Max 400**, `F-4043` (Feb 2016), D-76, 8 minutes: gamma 0.7439, toe exposure −0.7333, toe width 0.4479, shoulder exposure 2.2163, shoulder width 0.2575 (log10 relative to mid-gray); RMS 0.0072 D. Weights on linear P3 red, green and blue 0.174, 0.408, 0.418, fitted to the equal-energy sensitivity over the ISO 17321-1 reflectances under D65.
-- **Paper**, Ilford Multigrade V RC Deluxe (*Multigrade RC Papers*, 2020): density range 2.024 above the paper, Richards shape 0.72. Published ISO ranges for filters 00 to 5: 160, 130, 110, 90, 70, 60, 50.
+- **T-Max 400**, `F-4043` (Feb 2016), D-76, 8 minutes: gamma 0.7439, toe exposure −0.7333, toe width 0.4479, shoulder exposure 2.2163, shoulder width 0.2575 (log10 relative to mid-gray); RMS 0.0072 D. The shoulder lies past the end of the published curve (about +2.03), so it is extrapolated. Weights on linear P3 red, green and blue 0.174, 0.408, 0.418, fitted to the equal-energy sensitivity over the ISO 17321-1 reflectances under D65; they miss the film's own exposure by 0.075 stops RMS and 0.459 at most.
+- **Paper**, Ilford Multigrade V RC Deluxe (*Multigrade RC Papers*, 2020): density range 2.024 above the paper, Richards shape 0.72, fitted to the hardest grades (4 and 5, RMS 0.018 D). The softest filter's curve fits worse (0.050 D at shape 0.5): between the two ends of its ISO range a soft grade is only approximate. Published ISO ranges for filters 00 to 5: 160, 130, 110, 90, 70, 60, 50.
 
 ## Discontinued widely-imitated still films (verified Dec 2026, MOV-216)
 

@@ -557,7 +557,7 @@ Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's h
 - **`isoRangeLowDensity` 0.04, `isoRangeHighShare` 0.9:** ISO 6846 measures a paper's exposure range from 0.04 above
   the paper to 90% of its density range. From secondary sources: the standard itself wasn't opened. It matches the
   published ISO range of the first paper's softest filter (measured 1.61, published R 160; MOV-222).
-- **Paper slope:** the Richards curve D = range · σ(4·gamma·x/range)^(1/shape) solved for x at both densities:
+- **Paper gamma:** the Richards curve D = range · σ(4·gamma·x/range)^(1/shape) solved for x at both densities:
   gamma = range/4 · [L(0.9) − L(0.04/range)] / (R/100), with L(u) = ln(uˢ/(1 − uˢ)).
 
 ## SlideFilmReport

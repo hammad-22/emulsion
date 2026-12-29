@@ -33,6 +33,9 @@ enum FittedStock {
         guard base.slide == nil else {
             throw .fittedStockRejected("the base stock is slide film, which has no negative to fit.")
         }
+        guard base.monochrome == nil else {
+            throw .fittedStockRejected("the base stock is black-and-white film, which never uses the color negative the fit sets.")
+        }
         guard let fit = report.fit(.toeShoulder), fit.layers.count == 3 else {
             throw .fittedStockRejected("the report has no toe-and-shoulder fit.")
         }
