@@ -49,7 +49,7 @@ extension Renderer {
 
     /// Centre-cropped to 4:3 (unless the photo has its own crop, `Framing.crop`), moved to the origin, and downscaled to
     /// the sensor size.
-    static func sensorFrame(_ image: CIImage, keepsWholePhoto: Bool = false) -> CIImage {
+    static func sensorFrame(_ image: CIImage, keepsWholePhoto: Bool) -> CIImage {
         let source = image.extent
         let long = max(source.width, source.height)
         let short = min(source.width, source.height)

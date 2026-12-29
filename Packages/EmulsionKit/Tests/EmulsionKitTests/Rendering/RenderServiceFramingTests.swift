@@ -21,11 +21,6 @@ struct RenderServiceFramingTests {
         library.store.url(for: try await library.store.add(data, fileExtension: "jpg"))
     }
 
-    private func decoded(_ data: Data) throws -> CGImage {
-        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
-        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-    }
-
     @Test(arguments: [0.0, 4])
     func everyViewOfAPhotoIsFramedAlike(straighten: Double) async throws {
         let library = TestLibrary()
@@ -34,7 +29,7 @@ struct RenderServiceFramingTests {
         var edit = Self.cropped
         edit.framing.straightenDegrees = straighten
 
-        let export = try decoded(await service.export(url, edit, format: .jpeg))
+        let export = try TestPixels.decoded(await service.export(url, edit, format: .jpeg))
         let preview = try await service.image(url, edit, maxDimension: 2560)
         let original = try await service.original(url, framing: edit.framing, maxDimension: 2560)
         // The photo is 640 × 480, so 480 × 640 on its side.
@@ -65,20 +60,31 @@ struct RenderServiceFramingTests {
         #expect(editor.width == Int(RenderService.maxPreviewDimension) / 4, "the develop stays within its cap")
     }
 
+    /// Grid cells of 257…512 px share one cached thumbnail, so the first to ask must not decide its sharpness.
+    @Test func cellsThatShareAThumbnailRenderItAlike() async throws {
+        let library = TestLibrary()
+        let url = try await add(TestPhoto.large, to: library)
+        var edit = Adjustments.neutral
+        edit.framing.crop = .init(width: 0.5, height: 0.5)
+        let small = try await library.renderService.image(url, edit, maxDimension: 260)
+        #expect(small.width == 512)
+        #expect(library.renderService.cachedThumbnail(url, edit, maxDimension: 512) === small)
+    }
+
     /// A photo stored on its side (EXIF orientation 6) is measured upright.
     @Test func aSidewaysPhotoIsMeasuredUpright() async throws {
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
         CGImageDestinationAddImage(
-            destination, try decoded(TestPhoto.detailedJPEG), [kCGImagePropertyOrientation: 6] as CFDictionary)
+            destination, try TestPixels.decoded(TestPhoto.detailedJPEG), [kCGImagePropertyOrientation: 6] as CFDictionary)
         try #require(CGImageDestinationFinalize(destination))
         let library = TestLibrary()
         let url = try await add(data as Data, to: library)
         var framing = Framing()
         framing.crop = .init(width: 1, height: 0.25)
         // 480 × 640 upright, cropped to 480 × 160: the long edge goes from 640 to 480.
-        let developed = library.renderService.frameDimension(for: 300, of: url, framing)
-        #expect(abs(developed - 400) < 0.01)
+        let developed = library.renderService.frameDimension(for: 512, of: url, framing)
+        #expect(abs(developed - 512 * 640 / 480) < 0.01)
         #expect(library.renderService.frameDimension(for: 300, of: url, Framing()) == 300)
     }
 

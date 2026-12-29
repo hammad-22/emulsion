@@ -121,6 +121,16 @@ public struct Adjustments: Codable, Hashable, Sendable {
 }
 
 extension Adjustments {
+    /// These settings on the photo `current` edits: what belongs to the photo and never to a look (grain seed, white
+    /// balance, framing) stays as `current` has it.
+    public func keepingPhotoSettings(of current: Adjustments) -> Adjustments {
+        var result = self
+        (result.seed, result.whiteBalance, result.framing) = (current.seed, current.whiteBalance, current.framing)
+        return result
+    }
+}
+
+extension Adjustments {
     /// Reads edits saved by any version. A field missing from the file keeps its default,
     /// so adding a field never makes an existing library unreadable (MOV-128). Every
     /// stored property needs a line here; `AdjustmentsCodingTests` checks the count.
@@ -146,8 +156,9 @@ extension Adjustments {
         try decode(.lightLeak, into: &lightLeak)
         try decode(.lightLeakVariation, into: &lightLeakVariation)
         try decode(.colorMixer, into: &colorMixer)
-        // A backing, stock, print material, process or framing a later version added is unknown here: keep the default (rem-jet,
-        // the standard stock, print film, film, the whole photo) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
+        // A backing, stock, print material, process or framing a later version added is unknown here: keep the default
+        // (rem-jet, the standard stock, print film, film, the whole photo) rather than fail to read the whole library
+        // (MOV-128); the edit's other settings still apply.
         func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
             value = (try? saved.decodeIfPresent(Value.self, forKey: key)) ?? value
         }

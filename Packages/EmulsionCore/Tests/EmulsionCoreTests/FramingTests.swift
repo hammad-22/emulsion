@@ -192,6 +192,23 @@ struct FramingTests {
         #expect(framing.crop == .init(centerX: 1, centerY: 0, width: 0.02, height: 2.0.squareRoot()))
     }
 
+    @Test func turningAndFlippingADamagedFramingRepairsIt() {
+        var turned = Self.framing(turns: .max)
+        turned.turnClockwise()
+        var flipped = Self.framing(turns: .min)
+        flipped.flip()
+        #expect(turned.quarterTurns == 0 && flipped.quarterTurns == 0)
+    }
+
+    /// Moving a crop never changes its size, and a square one stays square.
+    @Test func aCropKeepsItsSizeWhereverItIs() {
+        for step in 0..<200 {
+            let center = Double(step) / 199
+            let framing = Self.framing(crop: .init(centerX: center, centerY: 1 - center, width: 0.3, height: 0.4))
+            #expect(framing.placement(of: CGSize(width: 4032, height: 3024)).size == CGSize(width: 1210, height: 1210))
+        }
+    }
+
     @Test func aRecipeNeverCarriesAFraming() throws {
         let cropped = Self.everything(.film, Self.framing(turns: 1, crop: .init(width: 0.5)))
         let recipe = try Recipe(name: "Cropped", adjustments: cropped)

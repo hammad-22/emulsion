@@ -40,9 +40,7 @@ public struct LabSlots: Codable, Hashable, Sendable {
     /// The slot's edit applied to `current`: its adjustments and tuning, `current`'s seed, white balance and framing.
     public func applying(_ slot: Slot, to current: LabEdit) -> LabEdit? {
         guard var saved = edit(for: slot) else { return nil }
-        saved.adjustments.seed = current.adjustments.seed
-        saved.adjustments.whiteBalance = current.adjustments.whiteBalance
-        saved.adjustments.framing = current.adjustments.framing
+        saved.adjustments = saved.adjustments.keepingPhotoSettings(of: current.adjustments)
         return saved
     }
 

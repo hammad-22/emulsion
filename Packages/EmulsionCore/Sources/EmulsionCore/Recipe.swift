@@ -24,10 +24,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), name: String, summary: String = "", adjustments: Adjustments) throws(EmulsionError) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var settings = adjustments
-        settings.seed = 0
-        settings.whiteBalance = nil
-        settings.framing = Framing()
+        let settings = adjustments.keepingPhotoSettings(of: Adjustments())
         guard !name.isEmpty, name.count <= Self.maximumNameLength, summary.count <= Self.maximumSummaryLength,
             name.utf8.count + summary.utf8.count <= Self.maximumMetadataSize,
             !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
@@ -42,11 +39,7 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func applying(to current: Adjustments) -> Adjustments {
-        var result = adjustments
-        result.seed = current.seed
-        result.whiteBalance = current.whiteBalance
-        result.framing = current.framing
-        return result
+        adjustments.keepingPhotoSettings(of: current)
     }
 
     public func matches(_ current: Adjustments) -> Bool {

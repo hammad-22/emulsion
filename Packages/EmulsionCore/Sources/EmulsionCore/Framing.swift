@@ -56,12 +56,14 @@ public struct Framing: Codable, Hashable, Sendable {
 
     /// Turns the framed picture a quarter turn clockwise; the crop keeps what it shows.
     public mutating func turnClockwise() {
+        self = clamped()
         quarterTurns = (quarterTurns + 1) % 4
         crop = crop.map { Crop(centerX: 1 - $0.centerY, centerY: $0.centerX, width: $0.height, height: $0.width) }
     }
 
     /// Mirrors the framed picture left to right; the crop keeps what it shows.
     public mutating func flip() {
+        self = clamped()
         isFlipped.toggle()
         quarterTurns = (4 - quarterTurns) % 4
         straightenDegrees = -straightenDegrees
@@ -112,10 +114,11 @@ extension Framing {
         let x = center(crop.centerX, turned.width, halfWidth)
         let y = turned.height - center(crop.centerY, turned.height, halfHeight)
         guard angle != 0 else {
-            let (left, right) = ((x - scale * width / 2).rounded(), (x + scale * width / 2).rounded())
-            let (bottom, top) = ((y - scale * height / 2).rounded(), (y + scale * height / 2).rounded())
-            let size = CGSize(width: max(1, right - left), height: max(1, top - bottom))
-            let origin = CGPoint(x: min(left, turned.width - size.width), y: min(bottom, turned.height - size.height))
+            // The size first, so moving a crop never changes it and a square one stays square.
+            let size = CGSize(width: max(1, (scale * width).rounded()), height: max(1, (scale * height).rounded()))
+            let origin = CGPoint(
+                x: (x - size.width / 2).rounded().clamped(to: 0...(turned.width - size.width)),
+                y: (y - size.height / 2).rounded().clamped(to: 0...(turned.height - size.height)))
             return Placement(
                 transform: turn.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y)), size: size, resamples: false)
         }

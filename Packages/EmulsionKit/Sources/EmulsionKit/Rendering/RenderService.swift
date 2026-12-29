@@ -337,13 +337,13 @@ public actor RenderService {
         return (negative, measured, clippedLight.atThisWhiteBalance)
     }
 
-    /// The last editor-sized film render of this photo, whatever its edit or size, if it was framed as `framing`: a
-    /// stand-in while a rebuilt view renders again. Never an original. Safe to call from the main actor.
-    public nonisolated func latestRender(_ url: URL, framing: Framing = Framing()) -> CGImage? {
-        latestRenders.image(url, framing: framing, measuredHighlights: usesMeasuredHighlights(url))
+    /// The last editor-sized film render of this photo without a framing, whatever its edit or size: a stand-in while a
+    /// rebuilt view renders again. Never an original. Safe to call from the main actor.
+    public nonisolated func latestRender(_ url: URL) -> CGImage? {
+        latestRenders.image(url, framing: Framing(), measuredHighlights: usesMeasuredHighlights(url))
     }
 
-    /// `latestRender(_:)` for the lab's `tuning` (MOV-179), keyed as the render of `adjustments` stored it
+    /// `latestRender(_:)` framed as `adjustments` are, for the lab's `tuning` (MOV-179), keyed as the render of `adjustments` stored it
     /// (`LabTuning.effective(for:)`: a digicam edit's is approved).
     public nonisolated func latestRender(_ url: URL, _ adjustments: Adjustments, tuning: LabTuning) -> CGImage? {
         latestRenders.image(
