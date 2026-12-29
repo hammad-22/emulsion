@@ -128,7 +128,8 @@ struct MonochromeFilmTests {
         let image = try Self.renderer.renderFilm(negative, edit.adjustments, model: model)
         let values = Fixtures.linear(image)
         #expect(values.allSatisfy { $0.x == $0.y && $0.y == $0.z })
-        #expect(try Self.exportedCodes(image).allSatisfy { $0.x == $0.y && $0.y == $0.z })
+        // Core Image's color conversion can round one channel a code away from the others.
+        #expect(try Self.exportedCodes(image).allSatisfy { $0.max() - $0.min() <= 1 })
         let tones = values.map(\.x)
         #expect(try #require(tones.max()) - #require(tones.min()) > 0.3, "the picture is still there")
     }

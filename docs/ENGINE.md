@@ -177,7 +177,7 @@ A stock with a top-level `monochrome` block is black-and-white film on silver pa
 - **Not modeled:** viewing flare (MOV-214), paper and image tint, development times, and grain and halation measured on these films.
 - **Validation:** finite numbers; weights as above (within 1e-6); `gamma`, widths, `shape` and `isoRange` above 0; the shoulder above the toe and a curve that never falls; a density range the ISO range can be measured in; not together with `slide` or a photo paper.
 - **First fit:** `docs/STOCK-DATA.md`, "Black-and-white fits". It is only in the tests (`MonochromeFixture`).
-- **Checked:** GPU against the Swift mirror within 1e-5, halation included; reference values from a separate Python calculation; R = G = B exactly, in the float render and in 8-bit pixels, with grain, halation, a leak, local tone and finished photos; grays that rise from −10 to +6 stops at ISO ranges 50, 90 and 160 (`MonochromeFilmTests`).
+- **Checked:** GPU against the Swift mirror within 1e-5, halation included; reference values from a separate Python calculation; R = G = B exactly in the float render, with grain, halation, a leak, local tone and finished photos (Core Image's conversion to 8-bit Display P3 can then round one channel a code apart: 4 of 1.9 million pixels in one photo); grays that rise from −10 to +6 stops at ISO ranges 50, 90 and 160 (`MonochromeFilmTests`).
 
 ## Digitized stock data
 
