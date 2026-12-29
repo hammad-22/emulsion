@@ -4,16 +4,16 @@ extension Renderer {
     /// The halation glow over `scene` (`exposedScene(negative, a)`) under clamped adjustments `a`, from the preview's
     /// cache when it has one.
     func halationGlow(
-        _ negative: Negative, scene: CIImage, measured: MeasuredHighlights?, _ a: Adjustments, tuning: HalationTuning
+        _ negative: Negative, scene: CIImage, measured: MeasuredHighlights?, _ a: Adjustments, model: FilmModel, tuning: HalationTuning
     ) throws -> CIImage {
         func make() throws -> HalationGlow {
             try kernels.halationGlowGrid(
-                of: scene, model: a.model, saturation: a.printSaturation,
+                of: scene, model: model, saturation: a.printSaturation,
                 estimate: clippedHighlightEstimate(negative, measured: measured, a), measured: measured, tuning: tuning)
         }
         guard let cache = negative.glowCache else { return try make().overImage }
         let key = HalationGlowCache.Key(
-            edit: a.glowInputs, tuning: tuning, highlightMap: negative.highlightEnergy?.digest,
+            edit: a.glowInputs, sensitivity: model.sensitivity, tuning: tuning, highlightMap: negative.highlightEnergy?.digest,
             whiteBalanceTransform: negative.whiteBalanceTransform, measuredMaxReturn: measuredMaxReturn)
         return try cache.glow(for: key, make: make, render: materialized).overImage
     }

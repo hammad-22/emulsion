@@ -7,6 +7,7 @@ struct Kernels {
     // Named exactly like the Metal functions in Emulsion.ci.metal.
     let negativeToCineon, inputTransform, ycbcrInputTransform: CIColorKernel
     let halationSource, highlightClippedLight, highlightSurroundSource, halationSourceClipped: CIColorKernel
+    let monochromeSystem, monochromeSystemPlain: CIColorKernel
     let printGrain, printGrainLab, printGrainPreview, labDifference, scanToning, colorMixer, clippedLightMixed, lightLeak, lightnessGuide,
         localTone: CIColorKernel
     let highlightMeasureWeights, highlightEnergyCells, highlightAddedLight, highlightTrueLight, halationSourceLowerBound: CIColorKernel
@@ -27,6 +28,8 @@ struct Kernels {
         highlightClippedLight = try load("highlightClippedLight")
         highlightSurroundSource = try load("highlightSurroundSource")
         halationSourceClipped = try load("halationSourceClipped")
+        monochromeSystem = try load("monochromeSystem")
+        monochromeSystemPlain = try load("monochromeSystemPlain")
         printGrain = try load("printGrain")
         printGrainLab = try load("printGrainLab")
         printGrainPreview = try load("printGrainPreview")
@@ -64,12 +67,14 @@ struct Kernels {
         return try Data(contentsOf: url)
     }
 
-    /// The kernels that print on `model`'s print film or photo paper, or show its slide.
+    /// The kernels that print on `model`'s print film or photo paper, or show its slide. Black-and-white film prints with
+    /// `monochromePrint` instead.
     func printing(on model: FilmModel) -> PrintKernels {
         switch model.medium {
         case .film: filmPrint
         case .paper: paperPrint
         case .slide: slideFilm
+        case .silverPaper: preconditionFailure("black-and-white film prints with Kernels.monochromePrint")
         }
     }
 

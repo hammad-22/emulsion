@@ -11,7 +11,8 @@ import simd
 ///
 /// A stock with a `reflection` block prints on photo paper instead of print film (`Paper`): the last two steps become
 /// its dye curves and the light it reflects. A stock with a `slide` block has no negative and no print (`Slide`): the
-/// layers' exposure forms the dyes that are looked at.
+/// layers' exposure forms the dyes that are looked at. One with a `monochrome` block is black-and-white film
+/// (`isMonochrome`): a single exposure, density and reflectance.
 ///
 /// All math is in linear Display P3 scene light and log10 exposure / optical density. The
 /// Metal kernel `filmSystem` implements the same equations; this Swift mirror is used to
@@ -56,15 +57,21 @@ public struct FilmModel: Sendable, Equatable {
     let paper: Paper?
     /// The slide looked at instead of the negative and print above, if the stock is one.
     let slide: Slide?
+    /// The stock is black-and-white film on silver paper: every channel above carries its one layer, so its print is
+    /// neutral. It has its own kernels (`Kernels.monochromePrint`).
+    let isMonochrome: Bool
 
     /// What the picture is looked at on.
-    enum Medium: String { case film, paper, slide }
+    enum Medium: String { case film, paper, slide, silverPaper }
     var medium: Medium {
+        if isMonochrome { return .silverPaper }
         if slide != nil { return .slide }
         return paper == nil ? .film : .paper
     }
     /// false for a slide: nothing to export as a negative, and no print to correct a rating in.
     var hasNegative: Bool { slide == nil }
+    /// The negative and print can be exported apart: color only so far.
+    var exportsNegative: Bool { hasNegative && !isMonochrome }
 
     /// Highlight chroma retention (the one non-physical step). Per-layer shoulders flatten bright saturated light (neon,
     /// stage lights) far faster than its brightness warrants, so from `retentionOnsetStops` the result blends toward a
@@ -91,19 +98,38 @@ public struct FilmModel: Sendable, Equatable {
     /// when a parameter is out of range or the printer lights can't time mid-gray.
     public init(stock: FilmStock) throws(EmulsionError) {
         try Self.validate(stock)
-        sensitivity = stock.negative.sensitivity
-        inverseSensitivity = stock.negative.sensitivity.inverse
-        negativeGamma = stock.negative.gamma
-        negativeToeExposure = stock.negative.toeExposure
-        negativeToeWidth = stock.negative.toeWidth
-        negativeShoulderExposure = stock.negative.shoulderExposure
-        negativeShoulderWidth = stock.negative.shoulderWidth
-        printingDensity = stock.negative.printingDensity
-        printGamma = stock.print.gamma
-        printDmin = stock.print.minimumDensity
-        printRange = stock.print.densityRange
-        printShape = stock.print.shape
-        printDyes = stock.print.dyes
+        if let film = stock.monochrome {
+            isMonochrome = true
+            sensitivity = simd_double3x3(rows: [film.weights, film.weights, film.weights])
+            // Three equal rows have no inverse. The identity gives neutral light for a neutral exposure, all this film needs.
+            inverseSensitivity = matrix_identity_double3x3
+            negativeGamma = SIMD3(repeating: film.gamma)
+            negativeToeExposure = SIMD3(repeating: film.toeExposure)
+            negativeToeWidth = SIMD3(repeating: film.toeWidth)
+            negativeShoulderExposure = SIMD3(repeating: film.shoulderExposure)
+            negativeShoulderWidth = SIMD3(repeating: film.shoulderWidth)
+            printingDensity = matrix_identity_double3x3
+            printGamma = SIMD3(repeating: Self.printGamma(of: film.paper))
+            printDmin = 0
+            printRange = film.paper.densityRange
+            printShape = film.paper.shape
+            printDyes = matrix_identity_double3x3
+        } else {
+            isMonochrome = false
+            sensitivity = stock.negative.sensitivity
+            inverseSensitivity = stock.negative.sensitivity.inverse
+            negativeGamma = stock.negative.gamma
+            negativeToeExposure = stock.negative.toeExposure
+            negativeToeWidth = stock.negative.toeWidth
+            negativeShoulderExposure = stock.negative.shoulderExposure
+            negativeShoulderWidth = stock.negative.shoulderWidth
+            printingDensity = stock.negative.printingDensity
+            printGamma = stock.print.gamma
+            printDmin = stock.print.minimumDensity
+            printRange = stock.print.densityRange
+            printShape = stock.print.shape
+            printDyes = stock.print.dyes
+        }
         paper = stock.print.reflection.map(Paper.init)
         slide = stock.slide.map(Slide.init)
         highlightChromaRetention = stock.rendering.highlightChromaRetention
@@ -170,10 +196,12 @@ public struct FilmModel: Sendable, Equatable {
         return retained(print, light: light, lights: lights, rating: rating)
     }
 
-    /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention.
+    /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention, which black and white has no
+    /// use for.
     func retained(
         _ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>, rating: SIMD3<Double> = .zero
     ) -> SIMD3<Double> {
+        guard !isMonochrome else { return perLayer }
         let m = max(s.max(), Self.layerExposureFloor)
         let stops = log2(m / 0.18)
         let white = Self.retentionWhiteShare(stops: stops)
@@ -378,6 +406,11 @@ extension FilmModel {
             try require(print.reflection == nil, "a slide has no print, so it can't have a photo paper.")
             try validate(slide)
         }
+        if let monochrome = stock.monochrome {
+            try require(stock.slide == nil, "a stock can't be both a slide and black-and-white film.")
+            try require(print.reflection == nil, "black-and-white film has its own paper, so it can't have a photo paper.")
+            try validate(monochrome)
+        }
     }
 
     /// The most a slide's dye curve may turn back near its ends, as density: no more than the first real sheet's curves
@@ -412,6 +445,30 @@ extension FilmModel {
             "a slide's lightest film must pass red, green and blue light.")
     }
 
+    private static func validate(_ film: FilmStock.Monochrome) throws(EmulsionError) {
+        let paper = film.paper
+        let numbers = [
+            film.weights.x, film.weights.y, film.weights.z, film.gamma, film.toeExposure, film.toeWidth, film.shoulderExposure,
+            film.shoulderWidth, paper.densityRange, paper.shape, paper.isoRange,
+        ]
+        try require(numbers.allSatisfy(\.isFinite), "every black-and-white parameter must be a finite number.")
+        try require(film.weights.min() >= 0, "black-and-white weights can't be negative: saturated colors would turn black.")
+        try require(
+            abs(film.weights.sum() - 1) <= rowSumTolerance, "black-and-white weights must sum to 1 (they sum to \(film.weights.sum())).")
+        try require(film.gamma > 0, "black-and-white gamma must be above 0.")
+        try require(film.toeWidth > 0, "black-and-white toe width must be above 0.")
+        try require(film.shoulderWidth > 0, "black-and-white shoulder width must be above 0.")
+        try require(film.shoulderExposure > film.toeExposure, "the black-and-white shoulder exposure must be above its toe exposure.")
+        try requireRisingCurve(
+            "black-and-white", toeExposure: film.toeExposure, toeWidth: film.toeWidth, shoulderExposure: film.shoulderExposure,
+            shoulderWidth: film.shoulderWidth)
+        try require(paper.shape > 0, "black-and-white paper shape must be above 0.")
+        try require(paper.isoRange > 0, "black-and-white paper ISO range must be above 0.")
+        try require(
+            paper.densityRange * isoRangeHighShare > isoRangeLowDensity,
+            "black-and-white paper density range is too small to measure an ISO range in.")
+    }
+
     private static func validate(_ paper: FilmStock.Reflection) throws(EmulsionError) {
         let vectors = [paper.gamma, paper.dyeRange, paper.shape, paper.baseReflectance] + paper.dyeDensity.rows
         try require(
@@ -431,17 +488,24 @@ extension FilmModel {
     /// is non-negative exactly where z_t ≥ z_s. z_t − z_s is linear in x: checking both ends of the range covers it all.
     private static func requireRisingNegativeCurves(_ negative: FilmStock.Negative) throws(EmulsionError) {
         for (layer, name) in ["red", "green", "blue"].enumerated() {
-            let rises = [minimumLogExposure, maximumLogExposure].allSatisfy { x in
-                (x - negative.toeExposure[layer]) / negative.toeWidth[layer]
-                    >= (x - negative.shoulderExposure[layer]) / negative.shoulderWidth[layer]
-            }
-            try require(
-                rises,
-                "the \(name) layer's negative curve must not fall between log10 exposure "
-                    + String(format: "%.2f and %+.2f", minimumLogExposure, maximumLogExposure)
-                    + " from mid-gray, the range the engine reaches: its shoulder bends down before its toe has risen "
-                    + "(toe width \(negative.toeWidth[layer]), shoulder width \(negative.shoulderWidth[layer])).")
+            try requireRisingCurve(
+                "\(name) layer's", toeExposure: negative.toeExposure[layer], toeWidth: negative.toeWidth[layer],
+                shoulderExposure: negative.shoulderExposure[layer], shoulderWidth: negative.shoulderWidth[layer])
         }
+    }
+
+    private static func requireRisingCurve(
+        _ name: String, toeExposure: Double, toeWidth: Double, shoulderExposure: Double, shoulderWidth: Double
+    ) throws(EmulsionError) {
+        let rises = [minimumLogExposure, maximumLogExposure].allSatisfy { x in
+            (x - toeExposure) / toeWidth >= (x - shoulderExposure) / shoulderWidth
+        }
+        try require(
+            rises,
+            "the \(name) negative curve must not fall between log10 exposure "
+                + String(format: "%.2f and %+.2f", minimumLogExposure, maximumLogExposure)
+                + " from mid-gray, the range the engine reaches: its shoulder bends down before its toe has risen "
+                + "(toe width \(toeWidth), shoulder width \(shoulderWidth)).")
     }
 
     private static func requireDensityConversion(_ matrix: simd_double3x3, _ name: String) throws(EmulsionError) {
@@ -463,7 +527,8 @@ extension FilmModel {
         try Self.require(
             timed,
             "the printer lights can't time mid-gray to \(middleGrayOut) (mid-gray prints at \(midGray), lights \(printerLights)).")
-        if medium != .film {
+        // Only these print a finished photo relative to itself, against the print's own white.
+        if medium == .paper || medium == .slide {
             let white = neutralPrint(0.18 * pow(2, FilmLook.displayCeilingStops))
             try Self.require(
                 white > FilmLook.displayShoulderKnee,

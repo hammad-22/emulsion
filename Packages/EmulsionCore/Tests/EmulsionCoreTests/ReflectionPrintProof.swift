@@ -28,14 +28,8 @@ struct ReflectionPrintProof {
         }
     }
 
-    /// Gray and three tints, −8 to +5 stops from mid-gray.
     @Test func writeWedge() throws {
-        let (width, rowHeight) = (1080, 60)
-        let tints = SyntheticPaper.tints
-        let wedge = Fixtures.image(width: width, height: rowHeight * tints.count, space: SceneFixtures.linearP3) { x, y in
-            tints[y / rowHeight] * Float(0.18 * exp2(-8 + 13 * Double(x) / Double(width - 1)))
-        }
-        try write(wedge, named: "wedge")
+        try write(PrintStageChecks.wedge(), named: "wedge")
     }
 
     @Test(.enabled(if: RAWDevelopSupport.samplesFolders != nil))

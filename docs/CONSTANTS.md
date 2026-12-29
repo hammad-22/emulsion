@@ -552,6 +552,14 @@ Delta E76 over a 9×9×9 lattice of dye amounts, from clear film to each dye's h
 - Measured on the synthetic slide of `SlideFilmTests`: at most 0.36 (light table), 0.26 (tungsten) and 0.39 (xenon),
   RMS 0.1–0.2. It depends on the dyes, so the report gives it for each film.
 
+## FilmModel+Monochrome
+
+- **`isoRangeLowDensity` 0.04, `isoRangeHighShare` 0.9:** ISO 6846 measures a paper's exposure range from 0.04 above
+  the paper to 90% of its density range. From secondary sources: the standard itself wasn't opened. It matches the
+  published ISO range of the first paper's softest filter (measured 1.61, published R 160; MOV-222).
+- **Paper gamma:** the Richards curve D = range · σ(4·gamma·x/range)^(1/shape) solved for x at both densities:
+  gamma = range/4 · [L(0.9) − L(0.04/range)] / (R/100), with L(u) = ln(uˢ/(1 − uˢ)).
+
 ## SlideFilmReport
 
 What `emulsion-fit slide` computes from a sheet whose manifest says `"filmType": "slideFilm"`. A slide has
@@ -1028,6 +1036,8 @@ that checkout does not have it (one older than the digicam process, MOV-149, can
   recomputed in NumPy.
 - `SlideFilmStageTests`: a made-up slide (Gaussian dyes, MOV-221's curve parameters); the expected dye amounts were
   recomputed in NumPy, and the 16 wavelengths are compared with 10 nm sums over the same 400–700 nm.
+- `MonochromeFilmTests`: the film and paper of `docs/STOCK-DATA.md`, "Black-and-white fits"; expected reflectances
+  computed in Python from the equations, not from the engine.
 - `NormalEquationsTests`: A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]] is positive definite; with
   x = [1, −2, 3], b = A x = [6, 1, 14]. The singular case's third row is the first plus the second.
 

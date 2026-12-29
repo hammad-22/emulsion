@@ -27,6 +27,7 @@ extension FilmModel.Medium {
         case .film: ""
         case .paper: "Paper"
         case .slide: "Slide"
+        case .silverPaper: preconditionFailure("black-and-white film has its own kernels")
         }
     }
 }

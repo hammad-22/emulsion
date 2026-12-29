@@ -11,7 +11,7 @@ extension Renderer {
 
     /// The simulated negative of `negative` under `adjustments` as a 10-bit DPX file: printing density above minimum
     /// density in Cineon log, with exposure, rating, Color, the color mixer, halation and light leak in it. Throws
-    /// `EmulsionError.noNegativeToExport` for a display-referred source, a non-film process or slide film.
+    /// `EmulsionError.noNegativeToExport` for a display-referred source, a non-film process, slide film or black-and-white film.
     public func negativeDPX(_ negative: Negative, _ adjustments: Adjustments) throws -> Data {
         let image = try cineonNegative(negative, adjustments)
         defer { context.clearCaches() }
@@ -30,12 +30,12 @@ extension Renderer {
     /// one pixel's density.
     public func printLUT(_ adjustments: Adjustments) throws -> Data {
         let a = adjustments.clamped()
-        guard a.process == .film, let cineonToPrint = kernels.printing(on: a.model).cineonToPrint else {
+        guard a.process == .film, a.model.exportsNegative, let cineonToPrint = kernels.printing(on: a.model).cineonToPrint else {
             throw EmulsionError.noNegativeToExport
         }
         let inputs = CubeLUT.inputs(size: Self.printLUTSize)
         var image = try kernels.run(
-            cineonToPrint, inputs.extent, [inputs] + a.filmArguments + a.model.cineonToPrintArguments)
+            cineonToPrint, inputs.extent, [inputs] + a.filmArguments(on: a.model) + a.model.cineonToPrintArguments)
         if a.scanToning > 0 { image = try kernels.scanToned(image, amount: a.scanToning) }
         defer { context.clearCaches() }
         let lut = CubeLUT(
@@ -56,14 +56,15 @@ extension Renderer {
         case .sceneReferred, .nominalScene: break
         case .displayReferred, .previewEstimate: throw EmulsionError.noNegativeToExport
         }
-        guard a.process == .film, a.model.hasNegative else { throw EmulsionError.noNegativeToExport }
-        let (exposure, glow) = try exposedFilm(negative, a)
+        guard a.process == .film, a.model.exportsNegative else { throw EmulsionError.noNegativeToExport }
+        let (exposure, glow) = try exposedFilm(negative, a, model: a.model)
         // Without a glow, halation is 0 and so is the kernel's share of it.
         let halation = Halation.kernelArguments(
             for: a.model, amount: a.halation, backing: a.backing, maxReturn: maxReturn(for: negative, a))
         return try kernels.run(
             kernels.negativeToCineon, exposure.light.extent,
-            [exposure.light, glow ?? CIImage(color: .clear)] + a.filmArguments + halation + [CineonLog.kernelArgument]
+            [exposure.light, glow ?? CIImage(color: .clear)] + a.filmArguments(on: a.model) + halation
+                + [CineonLog.kernelArgument]
         ).cropped(to: negative.image.extent)
     }
 }

@@ -41,6 +41,8 @@ class EmulsionTestCase: XCTestCase {
     /// Linear Display P3 → OKLab.
     func p3ToLab(_ p: SIMD3<Double>) -> SIMD3<Double> { Self.p3ToLab(p) }
     static func p3ToLab(_ p: SIMD3<Double>) -> SIMD3<Double> { OutputGamut.oklab(fromLinearP3: p) }
+    /// The bytes of `image` as rendered.
+    static func codes(_ image: CGImage) throws -> [UInt8] { [UInt8](try #require(image.dataProvider?.data) as Data) }
     /// Writes `image` as a PNG, for opt-in proof renders.
     static func writePNG(_ image: CIImage, to url: URL) throws {
         let cgImage = try sharedRenderer.cgImage(image)

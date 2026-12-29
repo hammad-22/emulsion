@@ -95,6 +95,20 @@ struct NegativeFitTests {
         }
     }
 
+    @Test func aBlackAndWhiteBaseIsRejected() throws {
+        var base = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        let report = Self.syntheticReport(base: base.negative) { $1 }
+        base.monochrome = FilmStock.Monochrome(
+            weights: SIMD3(0.2, 0.4, 0.4), gamma: 0.7, toeExposure: -0.7, toeWidth: 0.4, shoulderExposure: 2.2, shoulderWidth: 0.3,
+            paper: .init(densityRange: 2, shape: 0.7, isoRange: 90))
+        #expect {
+            try FittedStock.make(base: base, report: report, fitDate: nil)
+        } throws: { error in
+            guard case .fittedStockRejected(let reason) = error as? NegativeFitError else { return false }
+            return reason.contains("black-and-white film")
+        }
+    }
+
     /// The bundled default's provenance sentence describes one datasheet; another stock's fit can't become it.
     @Test func bundledDefaultIsMadeFromItsSourceStockOnly() throws {
         let base = try FilmStock.bundled(named: FitTool.defaultBaseStock)

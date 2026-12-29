@@ -80,21 +80,19 @@ struct LabViewTests {
         var a = Adjustments()
         a.lightLeak = effect == .lightLeak ? 0.6 : 0
         // The view first: rendered after the two renders, the one graph came out right.
-        let shown = try Self.codes(renderer.cgImage(renderer.render(negative, a, isolating: effect, gainStops: 3)))
+        let shown = try EmulsionTestCase.codes(renderer.cgImage(renderer.render(negative, a, isolating: effect, gainStops: 3)))
         let on = Fixtures.linear(try renderer.materialized(renderer.render(negative, a)))
         let off = Fixtures.linear(try renderer.materialized(renderer.render(negative, effect.off(a))))
         let (width, height) = (Int(negative.image.extent.width), Int(negative.image.extent.height))
         let mirror = Fixtures.image(width: width, height: height, space: Fixtures.linearSRGB) { x, y in
             SIMD3<Float>(LabIsolatedEffect.view(on: on[y * width + x], off: off[y * width + x], gainStops: 3))
         }
-        let expected = try Self.codes(renderer.cgImage(mirror))
+        let expected = try EmulsionTestCase.codes(renderer.cgImage(mirror))
         let worst = zip(shown, expected).map { abs(Int($0) - Int($1)) }.max() ?? 0
         print("LAB VIEW \(effect) as the app shows it: worst \(worst) codes off the mirror")
         // One code: the mirror enters the context as floats, the kernel's result doesn't.
         #expect(worst <= 1)
     }
-
-    private static func codes(_ image: CGImage) throws -> [UInt8] { [UInt8](try #require(image.dataProvider?.data) as Data) }
 
     /// Halation darkens around the lamp as well as brightening it, so the view goes both ways around the flat value.
     @Test func halationsViewIsSigned() throws {
