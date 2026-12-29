@@ -665,10 +665,11 @@ float3 samplesToWorking(float4 p, float4 r0, float4 r1, float4 r2, float curve, 
     float3 v=float3(decodeCurve(dot(r0,p),c),decodeCurve(dot(r1,p),c),decodeCurve(dot(r2,p),c));
     return float3(dot(m0.xyz,v),dot(m1.xyz,v),dot(m2.xyz,v));
 }
-// R′G′B′ code values (no color matching, alpha ignored) → working-space scene light, opaque.
+// R′G′B′ code values (no color matching, premultiplied) → working-space scene light, premultiplied.
 extern "C" float4 inputTransform(coreimage::sample_t s, float4 r0, float4 r1, float4 r2, float curve,
                                  float4 m0, float4 m1, float4 m2) {
-    return float4(samplesToWorking(float4(s.rgb,1.0),r0,r1,r2,curve,m0,m1,m2),1.0);
+    float a=s.a;
+    return float4(samplesToWorking(float4(s.rgb/max(a,1e-6),1.0),r0,r1,r2,curve,m0,m1,m2)*a,a);
 }
 // Y′ and CbCr planes (chroma already upsampled onto the luma grid) → working-space scene light, opaque.
 extern "C" float4 ycbcrInputTransform(coreimage::sample_t luma, coreimage::sample_t chroma, float4 r0, float4 r1, float4 r2,
