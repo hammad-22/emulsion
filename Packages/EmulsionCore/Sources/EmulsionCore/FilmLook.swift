@@ -8,10 +8,15 @@ public enum FilmLook {
     public static let stock = bundledModel(named: "emulsion-default")
     /// The tungsten-balanced stock, `Resources/Stocks/tungsten-500.json` (`FilmStockChoice.tungsten`).
     static let tungstenStock = bundledModel(named: "tungsten-500")
+    /// The two negatives printed on photo paper, `Resources/Papers/glossy-paper.json` (`PrintMaterial.paper`).
+    static let stockOnPaper = bundledModel(named: "emulsion-default", paper: "glossy-paper")
+    static let tungstenStockOnPaper = bundledModel(named: "tungsten-500", paper: "glossy-paper")
 
-    private static func bundledModel(named name: String) -> FilmModel {
+    private static func bundledModel(named name: String, paper: String? = nil) -> FilmModel {
         do throws(EmulsionError) {
-            return try FilmModel(stock: .bundled(named: name))
+            let stock = try FilmStock.bundled(named: name)
+            guard let paper else { return try FilmModel(stock: stock) }
+            return try FilmModel(stock: stock.printed(on: .bundled(named: paper)))
         } catch {
             // Bundled stocks ship inside the engine and are tested, so failing here is a build mistake, not user input.
             fatalError("The bundled stock \(name) is unusable: \(error.developerDescription)")
@@ -46,4 +51,7 @@ public enum FilmLook {
     /// Engineering choices, not measurements.
     static let displayShoulderKnee = 0.75
     static let displayToeKnee = 0.006
+    /// The toe knee's least multiple of the print's black: above 1, or the toe folds back. Lifts the knee only for a
+    /// paper, whose surface light raises its black; both bundled films' black is under half of `displayToeKnee`.
+    static let displayToeKneeOverBlack = 2.0
 }

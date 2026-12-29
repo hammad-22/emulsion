@@ -1,0 +1,77 @@
+{
+  "formatVersion": 1,
+  "layerContrast": [
+    1.16,
+    1,
+    1.08
+  ],
+  "name": "Glossy photo paper, fitted",
+  "provenance": {
+    "fitDate": "2026-12-25",
+    "fitResiduals": {
+      "cyan.curve.maxAbs": 0.023653912712606973,
+      "cyan.curve.rms": 0.005000413212890606,
+      "dyeDensity.blue.lattice.maxAbs": 0.021476065236410824,
+      "dyeDensity.blue.neutralScale.maxAbs": 0.003262027585461791,
+      "dyeDensity.green.lattice.maxAbs": 0.0778675135272156,
+      "dyeDensity.green.neutralScale.maxAbs": 0.015639359469767244,
+      "dyeDensity.red.lattice.maxAbs": 0.07152861924728404,
+      "dyeDensity.red.neutralScale.maxAbs": 0.02257633436734796,
+      "magenta.curve.maxAbs": 0.004992489301272718,
+      "magenta.curve.rms": 0.0017484572979047514,
+      "yellow.curve.maxAbs": 0.007405504105461591,
+      "yellow.curve.rms": 0.0017793766069280931
+    },
+    "notes": [
+      "Not checked against real prints. The colors are not settled: the datasheet doesn't say what its dye chart plots, and the two readings left differ by up to 0.22 D on colors (neutrals within 0.0013 D). These values take the chart as reflection density above the base (reflectionAboveBase), an assumption.",
+      "Fitted parameters only; the traced chart samples are not in the repository. sourceSHA256 is the digest of the traced characteristic curves.",
+      "Assumed: a surface reflectance of 0.001 (glossy), a base spectrum drawn through the three minimum densities, and an unfiltered tungsten enlarger.",
+      "layerContrast is not part of the fit: it scales the three layers' gammas so grays print neutral from this engine's two camera negatives, green unchanged. It is the least-squares fit to equal red, green and blue from 5 stops under mid-gray to 4 over (1.163 and 1.086 on the daylight negative, 1.152 and 1.077 on the tungsten one, rounded to one pair).",
+      "The negative keeps its cinema printing density; the paper's own differs from it by at most 0.09 per unit dye.",
+      "fitResiduals: dye amount for the curves, reflection density for the per-channel form against the full spectral model."
+    ],
+    "source": "Fitted to a published color negative paper datasheet: the engine repository's docs/STOCK-DATA.md lists it under \"RA-4 color photo papers\", docs/CONSTANTS.md describes the fit under \"PaperPrintReport\".",
+    "sourceSHA256": "34a3bd5b74a257fb74a4da2be02b73609ce1b7621090c6a826beb911330a5702",
+    "tool": "emulsion-fit 0.1.0"
+  },
+  "reflection": {
+    "baseReflectance": [
+      0.9045263581076117,
+      0.9058410615834102,
+      0.927363675383123
+    ],
+    "dyeDensity": [
+      [
+        0.8514743469101326,
+        0.030976484722189897,
+        0.01154481486189358
+      ],
+      [
+        0.04021957688284178,
+        0.8272615739480593,
+        0.05447976681245809
+      ],
+      [
+        0.013342701804643869,
+        0.03595066058079008,
+        0.9422463512341871
+      ]
+    ],
+    "dyeRange": [
+      1.424750942542268,
+      1.1417387183104493,
+      1.0025162670518755
+    ],
+    "gamma": [
+      2.3751239839913403,
+      1.9584650611546193,
+      2.1057103535559425
+    ],
+    "shape": [
+      0.7420618015940612,
+      0.6504555886269263,
+      0.8857523064332461
+    ],
+    "surfaceReflectance": 0.001
+  }
+}

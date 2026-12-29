@@ -1,0 +1,67 @@
+{
+  "adjustments" : {
+    "backing" : "none",
+    "color" : 0.05,
+    "colorMixer" : {
+      "aqua" : {
+        "hue" : 0.35,
+        "luminance" : -0.25,
+        "saturation" : 0.45
+      },
+      "blue" : {
+        "hue" : -0.4,
+        "luminance" : -0.7,
+        "saturation" : 0.55
+      },
+      "green" : {
+        "hue" : -0.6,
+        "luminance" : 0.15,
+        "saturation" : -0.5
+      },
+      "magenta" : {
+        "hue" : -1,
+        "luminance" : -0.35,
+        "saturation" : 1
+      },
+      "orange" : {
+        "hue" : -0.15,
+        "luminance" : -0.05,
+        "saturation" : 0.25
+      },
+      "purple" : {
+        "hue" : 0.65,
+        "luminance" : 0.05,
+        "saturation" : -0.1
+      },
+      "red" : {
+        "hue" : 0.1,
+        "luminance" : 0.3,
+        "saturation" : -0.2
+      },
+      "yellow" : {
+        "hue" : 0.2,
+        "luminance" : 0.4,
+        "saturation" : -0.3
+      }
+    },
+    "exposure" : -0.25,
+    "grain" : 0.3,
+    "halation" : 0.65,
+    "highlightEnergyStops" : 8.5,
+    "highlights" : -0.2,
+    "lightLeak" : 0.6,
+    "lightLeakVariation" : 4242,
+    "printMaterial" : "paper",
+    "ratingStops" : 0.5,
+    "scanToning" : 0.5,
+    "shadows" : 0.35,
+    "stock" : "tungsten",
+    "tint" : 0.15,
+    "warmth" : -0.1
+  },
+  "engineModel" : "emulsion-default-v1",
+  "formatVersion" : 6,
+  "id" : "5D0C7E1A-2B64-4C3F-9E87-1A9F3B6D2C06",
+  "name" : "Paper Night",
+  "summary" : ""
+}

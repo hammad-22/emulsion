@@ -1,4 +1,5 @@
 import CryptoKit
+import EmulsionCore
 import Foundation
 import simd
 

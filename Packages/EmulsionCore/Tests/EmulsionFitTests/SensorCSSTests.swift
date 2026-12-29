@@ -1,3 +1,4 @@
+import EmulsionCore
 import Foundation
 import Testing
 import simd

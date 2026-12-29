@@ -563,14 +563,16 @@ struct LightLeakTests {
     }
 
     /// The leaked relative print matches `renderRelative` under edits, with halation off and on.
-    @Test(arguments: [0, 1.0], [(0.4, 0.2, 0.2), (0.4, -0.4, 0.8), (2, -0.6, 0.8)])
-    func theLeakedRelativePrintMatchesTheSwiftMirror(halation: Double, edit: (exposure: Double, color: Double, leak: Double)) throws {
+    @Test(arguments: [0, 1.0], [(0.4, 0.2, 0.2, 0), (0.4, -0.4, 0.8, 0), (2, -0.6, 0.8, 0), (0.4, -0.4, 0.8, -1)])
+    func theLeakedRelativePrintMatchesTheSwiftMirror(
+        halation: Double, edit: (exposure: Double, color: Double, leak: Double, warmth: Double)
+    ) throws {
         let renderer = EmulsionTestCase.sharedRenderer
         let photo = try Self.photo(
             ofNeutralPrint: Negative(image: SceneFixtures.patches(cell: 16), contract: .sceneReferred))
         var a = Adjustments.neutral
         (a.halation, a.backing, a.exposure, a.color) = (halation, .unbacked, edit.exposure, edit.color)
-        (a.lightLeak, a.lightLeakVariation) = (edit.leak, 156)
+        (a.lightLeak, a.lightLeakVariation, a.warmth) = (edit.leak, 156, edit.warmth)
         let model = a.model
         let exposed = try renderer.exposedScene(photo, a)
         let gpu = Fixtures.encodedFloats(try renderer.render(photo, a), space: SceneFixtures.linearP3)
@@ -597,6 +599,19 @@ struct LightLeakTests {
                 edit.leak, worst, compared))
         #expect(compared > 100)
         #expect(worst <= 0.6)
+    }
+
+    /// Where a leak takes over a photo, Warmth prints it as on scene light, though retention treats the two apart.
+    @Test(arguments: [-1.0, 1])
+    func aStrongLeakTakesWarmthAsOnSceneLight(_ warmth: Double) {
+        let model = FilmLook.stock
+        let lights = RegressionCase.adjust { $0.warmth = warmth }.printerLights
+        let photo = model.sceneEstimate(fromDisplay: SIMD3(repeating: 0.1))
+        let leaked = photo + SIMD3(repeating: 0.18 * 8)
+        let onPhoto = model.renderRelative(estimate: photo, edited: leaked, lights: lights, saturation: 1, unleaked: photo)
+        let onScene = model.render(leaked, lights: lights)
+        let gap = ColorDifference.deltaE2000(displayP3: ColorVolumeTests.encoded(onPhoto), ColorVolumeTests.encoded(onScene))
+        #expect(gap < 0.2, "\(gap)")
     }
 
     /// The leak fades in from the photo itself: a barely visible one leaves the whole photo where it was.

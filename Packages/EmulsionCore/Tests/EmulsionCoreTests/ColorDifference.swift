@@ -7,10 +7,6 @@ import simd
 enum ColorDifference {
     private static let displayP3 = InputColorSpace.displayP3
     private static let white = ColorMath.xyz(displayP3.primaries.white)
-    private static let p3ToXYZ: simd_double3x3 = {
-        let p = displayP3.primaries
-        return ColorMath.rgbToXYZ(p.r, p.g, p.b, white: p.white)
-    }()
 
     /// No chromatic adaptation: both images compared share the display's D65 white.
     static func lab(fromDisplayP3 encoded: SIMD3<Double>) -> SIMD3<Double> {
@@ -18,7 +14,7 @@ enum ColorDifference {
     }
 
     static func xyz(fromDisplayP3 encoded: SIMD3<Double>) -> SIMD3<Double> {
-        p3ToXYZ * SIMD3(decode(encoded.x), decode(encoded.y), decode(encoded.z))
+        ColorMath.xyzFromLinearP3 * SIMD3(decode(encoded.x), decode(encoded.y), decode(encoded.z))
     }
 
     static func deltaE2000(displayP3 a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {

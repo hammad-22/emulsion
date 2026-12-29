@@ -84,7 +84,7 @@ Along the way there's texture. **Grain** comes from the dye forming in tiny clum
 - **Fixed in the engine** (MOV-81): Apple Log 2 decodes. Its primaries aren't yet checked against Apple's white paper, or on a real clip.
 - **Fixed** (MOV-82, #25): JPEG/HEIC highlights posterized and saturated colors shifted after the inversion. Photos are now printed relative to themselves: with no edits on the default stock, only colors near the P3 boundary lose a little chroma (`docs/ENGINE.md`, "Input contracts").
 - **Fixed** (in the first public snapshot, `cadf2d0`; extended to all seeds below 2^23 in #74): integer grain seeds gave identical grain (`SeededHash.h`; test `neighbouringSeedsGiveIndependentGrain`).
-- **Still true**: preview and export grain differ (up to about ±27% when this was written). The current grain measures a σ ratio of 0.80 for a 1600 px preview against a 4000 px export at the same size; the test allows 35% (`previewAndExportCarryMatchingGrain`).
+- **Fixed** (MOV-230): preview and export grain differed (up to about ±27% when this was written). A preview now averages the export's own grain under each pixel (`docs/ENGINE.md`, "Preview grain"; test `PreviewGrainTests`).
 - **Fixed** (MOV-102, #74): halation followed luminance. Its source is now the layers' exposure, returned to the red layer with 3% as much to the green (kernel `halationSource`, `Halation.layerReturn`).
 - **Still true**: wide-gamut light that drives a layer's exposure negative is clipped per layer inside the film model (`exposeLayers`, or the `…Plain` kernels with halation off, in `Emulsion.ci.metal`).
 

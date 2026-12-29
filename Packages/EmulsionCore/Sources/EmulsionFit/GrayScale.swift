@@ -22,7 +22,7 @@ struct GrayScale: Codable, Sendable, Equatable {
     let smallestPrintRise: Double
 
     init(_ model: FilmModel) {
-        func printed(_ stops: Double) -> SIMD3<Double> { model.render(SIMD3(repeating: 0.18 * pow(2, stops))) }
+        func printed(_ stops: Double) -> SIMD3<Double> { model.printLight(SIMD3(repeating: 0.18 * pow(2, stops))) }
         let midGray = printed(0) - SIMD3(repeating: model.middleGrayOut)
         midGrayError = simd_reduce_max(simd_abs(midGray))
 

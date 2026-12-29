@@ -70,7 +70,7 @@ The print is **not** fitted to a print film. Its overall contrast is artistic. A
 
 So Emulsion's print is softer, and its mid-gray is lighter: 17% of white, where the published aim works out to about 11%. That is a choice for phone and computer screens (MOV-5). The film figures are approximate readings of charts, or worked out from a published printing rule.
 
-The brightest white is about 500 times brighter than black. No projector or room light is modeled (MOV-214).
+The brightest white is about 500 times brighter than black. No projector or room light is added: the engine can model it, but every stock leaves it off (MOV-214).
 
 Source: `docs/FILM-THEORY.md` §7.
 
@@ -115,7 +115,7 @@ A test shoot on real film, developed and scanned under known conditions, is plan
 | How each film layer responds to each wavelength | A hand-tuned 3×3 color mix. Two lights that look alike to the camera always print alike | Provisional | MOV-22, MOV-23 |
 | Chemical effects between layers (interimage), which raise color separation in real film | Nothing | Provisional | MOV-27 |
 | Print dyes, projector lamp and eye, wavelength by wavelength | A hand-tuned 3×3 mix | Provisional | MOV-26 |
-| Stray light in a cinema or on a paper print | Nothing | Provisional | MOV-214 |
+| Stray light in a cinema or on a paper print | Nothing: the stage is built but off, with no values chosen (MOV-214) | Provisional | MOV-5 |
 | Film's own softness, and the crisp edges development adds | Nothing. Sharpness is the camera's | Provisional | MOV-34, MOV-33 |
 | Push and pull processing, bleach bypass | Rating a film faster changes exposure and printing only, not contrast from longer development | Provisional | MOV-35 |
 | The most saturated colors, such as deep neon | Our 3×3 color mix gives very pure colors less than zero light in some layers, which is cut to zero | Provisional | MOV-23 |
@@ -139,10 +139,10 @@ A test shoot on real film, developed and scanned under known conditions, is plan
 | Grain | Drawn on the finished picture, not in the negative. Two versions based on film data were tried and looked worse | Artistic | MOV-162 |
 | Overall contrast and mid-gray brightness | Set for screens | Artistic | MOV-5 |
 | Color in very bright light | From 1.5 stops over mid-gray, bright colors are held back from washing out. From 6 to 9 stops they turn to white. This stands in for physics we don't model | Artistic | MOV-99, MOV-23 |
-| Warmth and Tint on very bright grays | Part of the tint is lost from 1.5 stops over mid-gray, and all of it from 9 stops. At full strength the loss reaches ΔE00 1.85 near +3.3 stops, compared with the same print without the hold-back in the row above (`ColorVolumeTests`). A known defect | Measured | MOV-99 |
+| Warmth and Tint on very bright grays in finished photos (JPEG, HEIC) | Part of the tint is lost from 1.5 stops over mid-gray. At full strength the loss reaches ΔE00 1.85 near +3.3 stops, compared with the same print without the hold-back in the row above. RAW and log footage keep it (`ColorVolumeTests`). A known defect | Measured | MOV-99 |
 | Bright, nearly pure colors | A tiny change in color can make a visible jump in the print: up to ΔE00 15, or 19.5 in the tungsten night look (`ColorVolumeTests`). The largest are about 5 to 8.5 stops over mid-gray. Smaller ones start lower, and turning Color up affects less pure colors too. A known defect | Measured | MOV-99 |
 | Color mixer | A grading tool, off by default. Its color bands and strengths are choices, not film behavior | Artistic | MOV-67 |
-| Grain in previews | About 20% weaker in a 1600-pixel preview than in the 4000-pixel export viewed at the same size, on flat mid-gray (`PrintGrainTests` allows 35%) | Measured | MOV-162 |
+| Grain in previews | Within 8% of the export's strength viewed at the same size, for 1179 to 2560-pixel previews of 12 and 48 MP photos on flat mid-gray (`PreviewGrainTests` allows 10%; 512-pixel thumbnails and small photos 15%) | Measured | MOV-230 |
 | Scan toning (the tungsten night look) | Cool shadows and warm highlights, by eye. No scanner is modeled | Artistic | MOV-148 |
 | Light leaks: shape, position and how often | Drawn from a list of plausible causes | Artistic | MOV-150 |
 | Light leaks: color | Fitted to leak colors on the maintainer's own film. How the color shifts with strength is partly by eye | Calibrated | MOV-150 |
@@ -171,7 +171,7 @@ These tests check the software against its own design or against published stand
 | Whole looks exported as LUTs (65 points) equal the direct render: test chart, skin tones, grays from −6 to +4 stops | average ΔE00 0.02 to 0.24, largest 1.1 | `LookPackageTests` |
 | The same LUTs with bright colored light, up to +7 stops | average ΔE00 0.01 to 0.68, largest 9.0 | `LookPackageTests` |
 
-The negative and print export figures leave out Grain, Highlights and Shadows, which the two files don't carry. The look LUTs also leave out the glow and light leaks, and we have no result yet from opening any of these files in a grading application.
+The negative and print export figures leave out Grain, Highlights and Shadows, which the two files don't carry. The look LUTs also leave out the glow and light leaks. DaVinci Resolve Studio (21.0 and 21.2.2) applied all 80 look LUTs to a synthetic chart as written: to within 16-bit rounding at 4,913 of each file's points, and within 0.1 ΔE00 of trilinear interpolation between them. We haven't tried them there on camera footage, and have no result yet from opening the negative and print files in a grading application.
 
 ## Keeping this page honest
 

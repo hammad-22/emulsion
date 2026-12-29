@@ -68,7 +68,9 @@ extension Renderer {
     ) throws -> CubeLUT {
         guard look.process == .film, InputColorSpace.lookLUTInputs.contains(input) else { throw EmulsionError.noNegativeToExport }
         let negative = try developer.scene(fromEncoded: CubeLUT.inputs(size: size), as: input, range: input.formulaRange)
-        let image = try render(negative, look.pointwise)
+        // The cube's colors are no picture, so its own mean says nothing about the flare.
+        let film = look.model.viewed(atFrameMean: FilmStock.Viewing.nominalFrameMean)
+        let image = try renderFilm(negative, look.pointwise.clamped(), model: film)
         defer { context.clearCaches() }
         return CubeLUT(
             title: title,

@@ -84,12 +84,15 @@ struct FilmStockTests {
 
     @Test(arguments: InvalidStock.allCases)
     func invalidStockIsRejected(_ invalid: InvalidStock) throws {
-        let stock = try invalid.stock()
+        try Self.expectRejection(of: invalid.stock(), mentioning: invalid.reasonMentions)
+    }
+
+    static func expectRejection(of stock: FilmStock, mentioning words: String) {
         #expect {
             try FilmModel(stock: stock)
         } throws: { error in
             guard case .invalidStock(let reason) = error as? EmulsionError else { return false }
-            return reason.contains(invalid.reasonMentions)
+            return reason.contains(words)
         }
     }
 

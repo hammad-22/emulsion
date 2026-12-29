@@ -1,6 +1,7 @@
 import CoreImage
 import CryptoKit
 import Synchronization
+import simd
 
 /// One preview's rendered glow grid, reused while an edit changes nothing the glow reads (MOV-187; docs/ENGINE.md,
 /// "Halation glow"). It belongs to its `Negative`, so it goes when the preview does.
@@ -8,6 +9,8 @@ final class HalationGlowCache: Sendable {
     /// Everything but the preview itself that the glow depends on.
     struct Key: Equatable {
         let edit: Adjustments
+        /// All the glow reads of the film, which `edit` can't name when it is black and white.
+        let sensitivity: simd_double3x3
         let tuning: HalationTuning
         /// The map's digest, not the map: a map can be 16 MB, and the cache lives as long as its preview.
         let highlightMap: SHA256Digest?
@@ -67,6 +70,7 @@ extension Adjustments {
         a.seed = defaults.seed
         a.ratingStops = defaults.ratingStops
         a.scanToning = defaults.scanToning
+        a.printMaterial = defaults.printMaterial
         return a
     }
 }

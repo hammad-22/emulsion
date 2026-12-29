@@ -43,9 +43,9 @@ struct GrainStatisticsTests {
 
     // MARK: The engine's grain
 
-    /// Flat patches this wide, so a grain cell is about 1.7 px as at 4032 px (`FilmLook.grainCell`
-    /// is a fraction of the long edge; sub-pixel grain averages away).
-    static let patchWidth = 2400
+    /// Flat patches as wide as a 12 MP export, so a grain cell is 1.7 px (`FilmLook.printGrainCell` is a fraction of the
+    /// long edge). At 2400 px and below every pixel sits halfway between noise points, which weakens the grain (MOV-230).
+    static let patchWidth = 4032
     static let patchHeight = 128
     static let exposures: [Double] = [-4, -3, -2, -1, 0, 1, 2, 3, 4]
 

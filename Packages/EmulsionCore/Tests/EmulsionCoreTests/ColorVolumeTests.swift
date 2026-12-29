@@ -75,10 +75,18 @@ struct ColorVolumeTests {
         testDescription: "Tungsten 800",
         adjustments: RegressionCase.adjust(CuratedLooks.tungsten800) { ($0.grain, $0.halation) = (0, 0) })
 
+    /// Retention starts in midtones on a stock rated up, where timed saturated light stepped by ΔE00 4 before the timing
+    /// left it (`FilmModel.retentionTimingSaturation`).
+    static let ratedAndTimed = FilmStockChoice.allCases.map { stock in
+        Edit(
+            testDescription: "\(stock) rated +2, cool, magenta, color +1",
+            adjustments: RegressionCase.adjust { ($0.stock, $0.ratingStops, $0.warmth, $0.tint, $0.color) = (stock, 2, -1, 1, 1) })
+    }
+
     // MARK: Exposure
 
     /// Along every exposure ramp, brighter light never prints darker, no step bands, and the top reaches the print's white.
-    @Test(arguments: edits + [tungsten800])
+    @Test(arguments: edits + [tungsten800] + ratedAndTimed)
     func brighterLightPrintsBrighterUpToWhite(_ edit: Edit) throws {
         for (i, ramp) in try Self.printed(Self.exposureRamps, edit.adjustments).enumerated() {
             let place = "hue \(Self.hues[i % Self.hues.count]), saturation \(Self.saturations[i / Self.hues.count])"
@@ -115,7 +123,7 @@ struct ColorVolumeTests {
 
     /// Small changes of saturation or hue make small changes in the print, except where a nearly pure color drives a layer's
     /// exposure below zero (docs/ENGINE.md, "Retention fade", open defects).
-    @Test(arguments: edits + [tungsten800])
+    @Test(arguments: edits + [tungsten800] + ratedAndTimed)
     func saturationAndHueChangeThePrintSmoothly(_ edit: Edit) throws {
         for (axis, ramps) in [("saturation", Self.saturationRamps), ("hue", Self.hueRamps)] {
             let steps = try Self.steps(along: ramps, edit.adjustments)
@@ -155,27 +163,28 @@ struct ColorVolumeTests {
 
     // MARK: Print timing
 
-    /// The most timing lost today, with a margin: measured ΔE00 1.5 to 1.85.
-    static let largestTimingLost = 2.0
+    static let bundled = FilmStockChoice.allCases.map { choice in
+        Edit(testDescription: "\(choice)", adjustments: RegressionCase.adjust { $0.stock = choice })
+    }
 
-    /// Printer lights color a bright neutral as the film's own print does (docs/ENGINE.md, "Retention fade", open defects).
-    @Test(arguments: timings, [FilmStockChoice.standard, .tungsten])
-    func brightNeutralsKeepTheirPrintTiming(_ edit: Edit, _ stock: FilmStockChoice) {
-        var adjustments = edit.adjustments
-        adjustments.stock = stock
-        let (model, lights) = (adjustments.model, adjustments.printerLights)
-        func timingLost(at stops: Double) -> Double {
-            let gray = SIMD3(repeating: 0.18 * pow(2, stops))
-            let film = model.system(logExposure: model.layerLogExposure(gray), lights: lights)
-            return ColorDifference.deltaE2000(displayP3: Self.encoded(film), Self.encoded(model.render(gray, lights: lights)))
-        }
-        let ramp = Self.samples(Self.stops, count: 321)
-        let onset = FilmModel.retentionOnsetStops.lowerBound
-        #expect(ramp.filter { $0 <= onset }.allSatisfy { timingLost(at: $0) == 0 })
-        let worst = ramp.map(timingLost).max() ?? 0
-        #expect(worst < Self.largestTimingLost)
-        withKnownIssue("MOV-99: retention undoes print timing on bright neutrals") {
-            #expect(worst < 0.05)
+    /// Printer lights change a neutral's print by the ratio they change the film's own print by, at every brightness, on
+    /// print film, photo paper and a slide.
+    @Test(arguments: timings)
+    func brightNeutralsKeepTheirPrintTiming(_ edit: Edit) throws {
+        var models = Self.bundled.map { ($0.testDescription, $0.adjustments.model) }
+        models.append(("photo paper", try SyntheticPaper.model(surface: SyntheticPaper.glossySurface)))
+        models.append(("slide", try SyntheticSlide.model()))
+        let lights = edit.adjustments.printerLights
+        for (name, model) in models {
+            let worst = Self.samples(Self.stops, count: 321).map { stops in
+                let gray = SIMD3(repeating: 0.18 * pow(2, stops))
+                func film(_ lights: SIMD3<Double>) -> SIMD3<Double> {
+                    model.system(logExposure: model.layerLogExposure(gray), lights: lights)
+                }
+                let expected = model.render(gray) * film(lights) / film(.zero)
+                return ColorDifference.deltaE2000(displayP3: Self.encoded(expected), Self.encoded(model.render(gray, lights: lights)))
+            }.max()
+            #expect(try #require(worst) < 0.001, "\(name)")
         }
     }
 }
