@@ -65,7 +65,7 @@ struct GamutFitTests {
     }
 
     /// 36 hues, OKLab lightness 0.2 to 0.95, at these fractions of the boundary chroma. Linear Display P3.
-    private static func colors(fractions: [Double]) -> [SIMD3<Double>] {
+    static func colors(fractions: [Double]) -> [SIMD3<Double>] {
         stride(from: 0.0, to: 360, by: 10).flatMap { hue in
             stride(from: 0.2, through: 0.95, by: 0.15).flatMap { lightness in
                 let axis = SIMD2(cos(hue * .pi / 180), sin(hue * .pi / 180))
@@ -95,8 +95,7 @@ struct GamutFitTests {
 /// `fitP3`, and with a photo `fitPhotoP3`, in double precision, always searching the boundary. Linear Display P3 in and out.
 enum ReferenceFit {
     static func fit(_ p3: SIMD3<Double>, photo: SIMD3<Double>? = nil) -> SIMD3<Double> {
-        let lms = lmsFromP3 * p3
-        let lab = labFromRootLMS * SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))
+        let lab = oklab(p3)
         let (lightness, ab) = (min(max(lab.x, 0), 1), SIMD2(lab.y, lab.z))
         let chroma = simd_length(ab)
         guard chroma >= 1e-6 else { return SIMD3(repeating: pow(lightness, 3)) }
@@ -108,8 +107,7 @@ enum ReferenceFit {
 
     /// A color's OKLab chroma over the boundary's at its lightness and hue.
     static func boundaryFraction(_ p3: SIMD3<Double>) -> Double {
-        let lms = lmsFromP3 * p3
-        let lab = labFromRootLMS * SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))
+        let lab = oklab(p3)
         let chroma = hypot(lab.y, lab.z)
         guard chroma >= 1e-6 else { return 0 }
         return chroma / max(boundaryChroma(min(max(lab.x, 0), 1), SIMD2(lab.y, lab.z) / chroma), 1e-6)
@@ -123,6 +121,11 @@ enum ReferenceFit {
             if p.min() >= -1e-5 && p.max() <= 1.00001 { low = middle } else { high = middle }
         }
         return low
+    }
+
+    private static func oklab(_ p3: SIMD3<Double>) -> SIMD3<Double> {
+        let lms = lmsFromP3 * p3
+        return labFromRootLMS * SIMD3(cbrt(lms.x), cbrt(lms.y), cbrt(lms.z))
     }
 
     static func linearP3(_ lightness: Double, _ ab: SIMD2<Double>) -> SIMD3<Double> {

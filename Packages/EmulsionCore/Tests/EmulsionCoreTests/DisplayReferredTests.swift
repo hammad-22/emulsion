@@ -92,7 +92,8 @@ struct DisplayReferredTests {
     /// all. So halving the step must about halve the asymmetry, and at a hundredth of a stop it stays
     /// within 4%. Measured (worst channel): 4.0% at a fiftieth, 1.0% at a hundredth; at most 0.0019
     /// above half the fiftieth's (the first patch's red). The lift before MOV-25's fix jumped by
-    /// (1 − g)²/g, up to 7% here; the two-branch formula before it by 12.9%.
+    /// (1 − g)²/g, up to 7% here; the two-branch formula before it by 12.9%. Colors on the P3 boundary are
+    /// left out: they have no room to rise in (`colorsOnTheBoundaryLeaveZeroEditsWithoutAJump`).
     @Test func exposureResponseIsSmoothThroughZeroEdits() throws {
         let patches: [SIMD3<Float>] = [[0.2, 0.5, 0.9], [0.3, 0.7, 0.3], [0.9, 0.3, 0.2], [0.6, 0.45, 0.35], [0.3, 0.35, 0.75]]
         let negative = try developed(Fixtures.row(patches, space: DisplayFixtures.displayP3))
@@ -118,6 +119,26 @@ struct DisplayReferredTests {
                 let label = "\(patches[i]) channel \(c): \(step[i][c]) at the step, \(half[i][c]) at half"
                 #expect(abs(half[i][c]) <= abs(step[i][c]) / 2 + Self.asymmetryNotShrinking, "\(label)")
                 #expect(abs(half[i][c]) <= Self.maxAsymmetry, "\(label)")
+            }
+        }
+    }
+
+    /// A color with a channel at 0 or 255 can only move inward, so its slope differs either side of zero edits, but the
+    /// color doesn't jump: a hundredth of a stop moves it by OKLab ΔE×100 0.56 at worst (yellow), and a thousandth by 0.02. In
+    /// codes a zero channel moves fast (yellow's blue by 32), as the encoding is steep near 0.
+    @Test func colorsOnTheBoundaryLeaveZeroEditsWithoutAJump() throws {
+        let patches: [SIMD3<Float>] = [[0.2, 0.5, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0.6, 0.6], [1, 1, 0], [0.8, 0, 0.3]]
+        let photo = Fixtures.row(patches, space: DisplayFixtures.displayP3)
+        func shifts(_ stops: Double) throws -> [Double] {
+            var a = Adjustments.neutral
+            a.exposure = stops
+            return zip(Fixtures.oklab(try renderer.render(try developed(photo), a)), Fixtures.oklab(photo)).map(Fixtures.deltaE)
+        }
+        for direction in [-1.0, 1] {
+            let (step, tenth) = (try shifts(direction * 0.01), try shifts(direction * 0.001))
+            for (i, patch) in patches.enumerated() {
+                #expect(step[i] <= 0.7, "\(patch), \(direction * 0.01) stops: \(step[i])")
+                #expect(tenth[i] <= max(step[i] / 3, 0.05), "\(patch), \(direction * 0.001) stops: \(tenth[i])")
             }
         }
     }

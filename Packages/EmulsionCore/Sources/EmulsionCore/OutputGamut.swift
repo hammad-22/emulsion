@@ -8,11 +8,11 @@ import simd
 package enum OutputGamut {
     /// The kernel's compression curve: starts at 85% of the boundary chroma, maps 1.35× onto it, with power 1.2
     /// (after the ACES Reference Gamut Compression's power curve; artistic constants).
-    private static let threshold = 0.85
-    private static let limit = 1.35
-    private static let power = 1.2
+    private static let compressionStart = 0.85
+    private static let compressionLimit = 1.35
+    private static let compressionPower = 1.2
     /// A start this close to the boundary leaves no room to compress in: chroma is held at the start.
-    private static let fullThreshold = 0.9999
+    private static let fullCompressionStart = 0.9999
     /// The kernel's boundary search: 16 bisections of OKLab chroma over [0, 0.5], inside P3 within 1e-5.
     private static let boundarySteps = 16
     private static let maximumBoundaryChroma = 0.5
@@ -34,7 +34,7 @@ package enum OutputGamut {
     }
 
     /// Linear Display P3 print output → the displayed linear Display P3, in [0, 1].
-    package static func fitP3(_ linearP3: SIMD3<Double>) -> SIMD3<Double> { fitted(linearP3, start: threshold) }
+    package static func fitP3(_ linearP3: SIMD3<Double>) -> SIMD3<Double> { fitted(linearP3, start: compressionStart) }
 
     /// `fitP3` for the relative print of a photo that is `photo` without edits. `share` is how much of the photo's own
     /// start is kept: 1, or less under a light leak (the lowest channel of `FilmModel.photoShare`).
@@ -43,8 +43,8 @@ package enum OutputGamut {
         let chroma = hypot(lab.y, lab.z)
         guard chroma >= neutralChroma else { return fitP3(linearP3) }
         let boundary = boundaryChroma(lightness: lab.x, hue: SIMD2(lab.y, lab.z) / chroma)
-        let start = max(threshold, chroma / max(boundary, minimumBoundaryChroma))
-        return fitted(linearP3, start: threshold + (start - threshold) * share)
+        let start = max(compressionStart, chroma / max(boundary, minimumBoundaryChroma))
+        return fitted(linearP3, start: compressionStart + (start - compressionStart) * share)
     }
 
     private static func fitted(_ linearP3: SIMD3<Double>, start: Double) -> SIMD3<Double> {
@@ -69,10 +69,11 @@ package enum OutputGamut {
 
     private static func insideP3(_ p3: SIMD3<Double>) -> Bool { p3.min() >= -insideTolerance && p3.max() <= 1 + insideTolerance }
 
-    /// Identity below `start`, then a power curve that reaches 1 at `limit` and is held there.
+    /// Identity below `start`, then a power curve that reaches 1 at `compressionLimit` and is held there.
     private static func compressDistance(_ distance: Double, start: Double) -> Double {
         guard distance >= start else { return distance }
-        guard start < fullThreshold else { return start }
+        guard start < fullCompressionStart else { return start }
+        let (limit, power) = (compressionLimit, compressionPower)
         let scale = (limit - start) / pow(pow((1 - start) / (limit - start), -power) - 1, 1 / power)
         let n = (distance - start) / scale
         return min(1, start + scale * n / pow(1 + pow(n, power), 1 / power))

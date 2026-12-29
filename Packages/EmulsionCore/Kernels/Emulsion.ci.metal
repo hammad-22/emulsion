@@ -86,7 +86,8 @@ float compressDistance(float d, float threshold, float limit, float power) {
 }
 constant float compressionStart = .85; // fraction of the boundary chroma the fit leaves alone
 constant float compressionLimit = 1.35; // fraction it maps onto the boundary
-constant float fullCompressionStart = .9999; // a start so close to the boundary that compressDistance divides by almost 0
+constant float compressionPower = 1.2;
+constant float fullCompressionStart = .9999; // from here on no room is left to compress in, so chroma is held at the start
 // Whether an OKLab color is inside compressionStart of the boundary, where the fit changes nothing: almost every pixel
 // of a photo, and without the boundary search about half of the film kernel's GPU time (MOV-173, docs/ENGINE.md "Speed").
 bool insideCompressionStart(float3 lab, float C) {
@@ -100,13 +101,12 @@ float photoCompressionStart(float3 photo) {
     if (C<1e-6 || insideCompressionStart(lab,C)) return compressionStart;
     return max(compressionStart,C/max(boundaryChroma(lab.x,lab.yz/C),1e-6));
 }
-// An OKLab color past compressionStart, its chroma compressed from `start` on, in the working space. A start at the
-// boundary leaves no room to compress in, so chroma is held there.
+// An OKLab color past compressionStart, its chroma compressed from `start` on, in the working space.
 float3 compressedToP3(float3 lab, float C, float start) {
     float2 axis=lab.yz/C;
     float Cb=boundaryChroma(lab.x,axis);
     float d=C/max(Cb,1e-6);
-    d=start<fullCompressionStart ? min(compressDistance(d,start,compressionLimit,1.2),1.0) : min(d,start);
+    d=start<fullCompressionStart ? min(compressDistance(d,start,compressionLimit,compressionPower),1.0) : min(d,start);
     return fromP3(clamp(toP3(fromLab(float3(lab.x,axis*d*Cb))),0.0,1.0));
 }
 // The output gamut fit for the relative print of a photo (both in the working space): zero edits give the photo back.
@@ -533,11 +533,16 @@ RelativePrint printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, floa
     float3 lift=select(shortfall*t*d*e/bb,shortfall*d,d>=0.0);
     return RelativePrint{e*g+select(float3(0.0),lift,g<1.0),photo};
 }
+// printedRelative fitted into P3, in the working space.
+float3 fittedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, float3 baseLights) {
+    RelativePrint r=printedRelative(e,s0,f,ends,baseLights);
+    return fitPhotoP3(fromP3(r.print),fromP3(r.photo),1.0);
+}
 
 // Scene estimate of a display-referred photo as exposed (linear working space, premultiplied: with a light leak, if
 // any), the estimate itself (`original`, without it) and the halation glow → displayed print (working space),
 // soft-mapped into P3. The edited print of the exposed light, change from the zero-edit print of the original, is
-// applied to the original display value, so zero edits reproduce the photo (fitPhotoP3) and a leak gets the film's
+// applied to the original display value, so zero edits reproduce the photo and a leak gets the film's
 // response; edit arguments as filmSystem, plus ends and the calibrated printer lights (baseLights). Halation enters the edited print only.
 extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, coreimage::sample_t original, coreimage::sample_t glow,
                                      float4 m0, float4 m1, float4 m2,
@@ -549,8 +554,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelative)(coreimage::sample_t sample, c
     FilmArgs f=grayRetention(filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS));
     LayerExposure x=exposeLayers(s0,glow.rgb,k.xyz,i0.xyz,i1.xyz,i2.xyz,f);
     float3 e=filmPrint(x.q,x.logE,f);
-    RelativePrint r=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
-    return float4(fitPhotoP3(fromP3(r.print),fromP3(r.photo),1.0)*a,a);
+    return float4(fittedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)*a,a);
 }
 // filmSystemRelative with halation off (as filmSystemPlain).
 extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t sample, coreimage::sample_t original, float4 m0, float4 m1, float4 m2,
@@ -563,8 +567,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t samp
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
     float3 e=filmPrint(q,logE,f);
-    RelativePrint r=printedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz);
-    return float4(fitPhotoP3(fromP3(r.print),fromP3(r.photo),1.0)*a,a);
+    return float4(fittedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)*a,a);
 }
 
 // Share of the photo's own offset from its print that stays under a light leak, per channel: the part of the layer's
