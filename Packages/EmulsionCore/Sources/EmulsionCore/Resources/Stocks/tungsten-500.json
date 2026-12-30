@@ -87,7 +87,6 @@
       2.3639875679450113,
       2.57007674097157
     ],
-    "minimumDensity" : 0.06,
     "shape" : 0.5
   },
   "provenance" : {
@@ -116,7 +115,7 @@
       "shoulderExposure lies -0.93, -0.39, -0.89 stops from the last traced sample (at +8.25 stops; negative = inside the traced range). The curve beyond the last traced sample, its flat top, is extrapolated.",
       "Exposures are relative to mid-gray at log10 exposure -1.485 lux-seconds on the chart, an approximate anchor (see the fit report).",
       "Print gamma rebalanced per channel to 1.3300 / (printingDensity · gamma): a print stock's layer contrasts are matched to the printing-density contrasts of the negatives it prints (SMPTE RP 180-1999 Introduction); without it the gray scale turns green/magenta away from mid-gray. The overall level, the product of print and negative contrast, is carried over from \"Emulsion Default\" and is artistic (MOV-5).",
-      "Hand-tuned, from \"Emulsion Default\": sensitivity, the print's minimum density, density range, shape and dyes, and the rendering choices.",
+      "Hand-tuned, from \"Emulsion Default\": sensitivity, the print's density range, shape and dyes, and the rendering choices.",
       "fitResiduals: measured − fitted Status M density and dye amount per layer over the traced samples, and the printing-density matrix's residuals; they exclude the digitizing error.",
       "Shipped as the bundled tungsten stock: the committed fit of the tungsten-balanced 500-speed camera-negative datasheet, with a brand-free name and source (MOV-92, MOV-148; docs/STOCK-DATA.md). colorBalanceKelvin 3200 is the datasheet chart's exposure light (3200 K tungsten, first note); the engine applies it as the RAW develop's white balance, an approximation (docs/ENGINE.md, \"Film colour balance\")."
     ],
