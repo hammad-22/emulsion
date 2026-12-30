@@ -14,6 +14,7 @@ struct LibraryScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var path: [PhotoRecord.ID] = []
+    @State private var batch = LibraryBatch()
     @State private var selection = LibrarySelection()
     @State private var previewID: PhotoRecord.ID?
     @State private var showsSettings = false
@@ -30,7 +31,6 @@ struct LibraryScreen: View {
                     libraryContent
                 }
             }
-            .importProgress(store.imports)
             .navigationTitle(selection.isActive ? selection.title : Text("Library"))
             .navigationSubtitle(photoCount)
             .navigationDestination(for: PhotoRecord.ID.self) { id in
@@ -49,7 +49,7 @@ struct LibraryScreen: View {
                     }
                 }
                 if !store.photos.isEmpty {
-                    LibraryToolbar(selection: $selection) { importError.append($0) }
+                    LibraryToolbar(selection: $selection, batch: batch) { importError.append($0) }
                 }
             }
             .sheet(isPresented: $showsSettings) { SettingsScreen() }
@@ -65,6 +65,8 @@ struct LibraryScreen: View {
                 previewID = nil
                 showsSettings = false
             }
+            .modifier(BatchPresentation(batch: batch))
+            .importProgress(store.imports)
         }
         .importAnnouncements(store.imports)
     }
@@ -118,11 +120,16 @@ struct LibraryScreen: View {
 
 private struct LibraryToolbar: ToolbarContent {
     @Binding var selection: LibrarySelection
+    let batch: LibraryBatch
     let onImportError: (any Error) -> Void
     @Environment(AppSettings.self) private var settings
 
     var body: some ToolbarContent {
-        if !selection.isActive { contactSheetToggle.preferVerticalAxis() }
+        if selection.isActive {
+            BatchActions(selection: $selection, batch: batch)
+        } else {
+            contactSheetToggle.preferVerticalAxis()
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if selection.isActive {
                 Button("Done") { selection = LibrarySelection() }
