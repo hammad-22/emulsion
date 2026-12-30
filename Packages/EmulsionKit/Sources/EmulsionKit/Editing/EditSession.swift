@@ -9,14 +9,29 @@ import Observation
 public final class EditSession {
     public let photo: PhotoRecord
     public var adjustments: Adjustments {
-        didSet { scheduleSave() }
+        get { edit.adjustments }
+        set { change(to: Edit(adjustments: newValue, look: appliedLook)) }
     }
     /// The white balance a RAW photo was shot at, where its Temperature and Tint rulers rest unless
     /// the stock has a film balance (`Adjustments.filmWhiteBalance`);
     /// nil until `editorAppeared()` has read it, and for photos that aren't RAW.
     public private(set) var asShotWhiteBalance: CameraWhiteBalance?
     /// The look last applied in this session; nil until one is, and again after `reset()`.
-    public private(set) var appliedLook: Recipe?
+    public var appliedLook: Recipe? { edit.look }
+    public var canUndo: Bool { hasPendingEdit || available.undo }
+    public var canRedo: Bool { !hasPendingEdit && available.redo }
+
+    private struct Edit: Equatable {
+        let adjustments: Adjustments
+        let look: Recipe?
+    }
+
+    private var edit: Edit
+    private var dragStart: Edit?
+    private var hasPendingEdit: Bool { dragStart.map { $0 != edit } ?? false }
+    private var available = (undo: false, redo: false)
+    private let history = UndoManager()
+
     /// The engine tuning Save to Photos develops with: approved, unless the lab build is judging other values (MOV-179).
     /// Never stored with the photo.
     public var exportTuning: LabTuning = .approved
@@ -29,7 +44,9 @@ public final class EditSession {
     public init(photo: PhotoRecord, store: PhotoStore) {
         self.photo = photo
         self.store = store
-        adjustments = photo.adjustments
+        edit = Edit(adjustments: photo.adjustments, look: nil)
+        history.groupsByEvent = false
+        history.levelsOfUndo = 100  // Bound the number of whole edits held for the open photo.
         store.open(photo)
         store.measureGainMapHighlightsIfNeeded(of: photo.id)
     }
@@ -54,14 +71,59 @@ public final class EditSession {
 
     /// Back to the default look, with the RAW white balance as shot; the photo keeps its grain pattern.
     public func reset() {
-        adjustments = adjustments.defaultLookKeepingTheSeed
-        appliedLook = nil
+        endAdjustment()
+        change(to: Edit(adjustments: adjustments.defaultLookKeepingTheSeed, look: nil))
     }
 
     /// Replaces adjustment values only. Originals and this photo's grain pattern stay intact.
     public func apply(_ recipe: Recipe) {
-        adjustments = recipe.applying(to: adjustments)
-        appliedLook = recipe
+        endAdjustment()
+        change(to: Edit(adjustments: recipe.applying(to: adjustments), look: recipe))
+    }
+
+    /// Bracket a continuous adjustment with these calls, even if it spans multiple saves.
+    public func beginAdjustment() {
+        if dragStart == nil { dragStart = edit }
+    }
+
+    public func endAdjustment() {
+        guard let start = dragStart else { return }
+        dragStart = nil
+        if start != edit { record(start) }
+    }
+
+    public func undo() {
+        endAdjustment()
+        history.undo()
+        updateAvailability()
+    }
+
+    public func redo() {
+        endAdjustment()
+        history.redo()
+        updateAvailability()
+    }
+
+    private func change(to next: Edit) {
+        guard next != edit else { return }
+        if dragStart == nil { record(edit) }
+        edit = next
+        scheduleSave()
+    }
+
+    private func record(_ previous: Edit) {
+        // During undo and redo, UndoManager already owns the group for the inverse operation.
+        let standalone = !history.isUndoing && !history.isRedoing
+        if standalone { history.beginUndoGrouping() }
+        history.registerUndo(withTarget: self) { session in session.change(to: previous) }
+        if standalone {
+            history.endUndoGrouping()
+            updateAvailability()
+        }
+    }
+
+    private func updateAvailability() {
+        available = (history.canUndo, history.canRedo)
     }
 
     /// Writes any pending change now. Call when the editor may not come back (its window going
@@ -75,6 +137,9 @@ public final class EditSession {
     /// Saves and lets go of the photo's RAW decoder. Call when the editor goes away.
     public func close() {
         save()
+        dragStart = nil
+        history.removeAllActions()
+        updateAvailability()
         store.close(photo)
     }
 
