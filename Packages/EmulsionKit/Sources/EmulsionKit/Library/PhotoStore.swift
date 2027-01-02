@@ -58,11 +58,20 @@ public final class PhotoStore {
         self.folder = folder
         self.renderService = renderService
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        removeUnfinishedImports()
         loadIndex()
         restoreExposureAnchors()
         restoreHighlightMaps()
         Task { [weak self, anchors = renderService.measuredExposureAnchors] in
             for await (file, anchor) in anchors { self?.keepExposureAnchor(anchor, for: file) }
+        }
+    }
+
+    /// Copies an import was making when the app was closed. Its photos were never in the library.
+    private func removeUnfinishedImports() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for name in names where name.hasPrefix(StoredFileName.importStagingPrefix) {
+            try? FileManager.default.removeItem(at: folder.appending(path: name))
         }
     }
 
@@ -137,9 +146,10 @@ public final class PhotoStore {
             } catch {
                 report(.libraryDeleteFailed)
             }
-            await renderService.forget(file)
         }
         for photo in removed { forgetHighlights(of: photo) }
+        // Last: it waits behind renders, and the app can be closed meanwhile.
+        for file in files { await renderService.forget(file) }
     }
 
     public func update(_ id: UUID, adjustments: Adjustments) {
