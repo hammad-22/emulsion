@@ -234,6 +234,9 @@ float exposureWithHalation(float E, float glow, float k) { return (E+k*glow)/(1.
 struct LayerExposure { float3 q; float3 logE; };
 // Scene light p after the exposure control (toe.w) and the Color control's saturation (misc.z).
 float3 exposedLight(float3 p, FilmArgs f) { return saturated(p*exp2(f.toe.w),f.misc.z); }
+// The light chroma retention reads for scene light p, which q = exposedLight(p) exposes: a channel the photo has below
+// zero (outside P3) counts as no light, one the Color control drives there stays (FilmModel.retentionLight).
+float3 retentionLight(float3 q, float3 p, FilmArgs f) { return max(q,min(exposedLight(max(p,0.0),f),0.0)); }
 LayerExposure exposeLayers(float3 p, float3 glow, float3 k, float3 i0, float3 i1, float3 i2, FilmArgs f) {
     float3 q=exposedLight(p,f);
     float3 E=max(layerExposure(q,f),0.0);
@@ -241,7 +244,7 @@ LayerExposure exposeLayers(float3 p, float3 glow, float3 k, float3 i0, float3 i1
     // Only the light halation adds is carried to q: where it lowers a layer's exposure (the core of
     // a small source), chroma retention would otherwise tint a clipped highlight.
     float3 dE=max(halated-E,0.0);
-    return {q+float3(dot(i0,dE),dot(i1,dE),dot(i2,dE)),logExposure(halated)};
+    return {retentionLight(q,p,f)+float3(dot(i0,dE),dot(i1,dE),dot(i2,dE)),logExposure(halated)};
 }
 
 #ifdef SLIDE_FILM
@@ -374,9 +377,10 @@ extern "C" float4 PRINT_KERNEL(filmSystemPlain)(coreimage::sample_t sample, floa
                                   float4 prt, float4 misc, float4 lights, float4 d0, float4 d1, float4 d2 SLIDE_PARAMETERS) {
     float a=sample.a;
     FilmArgs f=filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS);
-    float3 q=exposedLight(toP3(sample.rgb/max(a,1e-6)),f);
+    float3 p=toP3(sample.rgb/max(a,1e-6));
+    float3 q=exposedLight(p,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
-    float3 o=filmPrint(q,logE,f);
+    float3 o=filmPrint(retentionLight(q,p,f),logE,f);
     return float4(fitP3(fromP3(o))*a,a);
 }
 
@@ -516,12 +520,11 @@ RelativePrint printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, floa
     // exposed and saturated, so f's exposure and saturation don't enter).
     FilmArgs base=f; base.lights=base.untimedLights=baseLights;
     float3 E=max(layerExposure(s0,f),float3(layerExposureFloor));
+    float3 bb=filmPrint(max(s0,0.0),logExposure(E),base);
 #ifdef SLIDE_FILM
-    e=comparable(e);
-    float3 bb=max(comparable(filmPrint(s0,logExposure(E),base)),float3(1e-6));
-#else
-    float3 bb=max(filmPrint(s0,logExposure(E),base),float3(1e-6));
+    e=comparable(e); bb=comparable(bb);
 #endif
+    bb=max(bb,float3(1e-6));
     // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1 (the outer
     // clamp only removes rounding at the ends).
     float lo=compressEnds(0.0,ends), hi=compressEnds(1.0,ends);
@@ -566,7 +569,7 @@ extern "C" float4 PRINT_KERNEL(filmSystemRelativePlain)(coreimage::sample_t samp
     FilmArgs f=grayRetention(filmArgs(m0,m1,m2,toe,toeR,sh,shR,qt0,qt1,qt2,qs0,qs1,qs2,prt,misc,lights,d0,d1,d2 SLIDE_ARGUMENTS));
     float3 q=exposedLight(s0,f);
     float3 logE=logExposure(max(layerExposure(q,f),0.0));
-    float3 e=filmPrint(q,logE,f);
+    float3 e=filmPrint(retentionLight(q,s0,f),logE,f);
     return float4(fittedRelative(e,toP3(original.rgb/max(original.a,1e-6)),f,ends,baseLights.xyz)*a,a);
 }
 

@@ -249,7 +249,14 @@ public struct FilmModel: Sendable, Equatable {
         let light = Self.saturated(scene, saturation)
         let exposure = simd_max(sensitivity * light, .zero)
         let halated = Halation.exposureWithHalation(exposure, glow: simd_max(glow, .zero), layerReturn: k)
-        return (light + inverseSensitivity * simd_max(halated - exposure, .zero), halated)
+        let seen = Self.retentionLight(light, scene: scene, saturation: saturation)
+        return (seen + inverseSensitivity * simd_max(halated - exposure, .zero), halated)
+    }
+
+    /// The light chroma retention reads for `scene`, saturated to `light`. A channel the photo has below zero (outside P3)
+    /// counts as no light, as in the layers; one the Color control drives there stays, which is how raised Color looks.
+    private static func retentionLight(_ light: SIMD3<Double>, scene: SIMD3<Double>, saturation: Double) -> SIMD3<Double> {
+        simd_max(light, simd_min(saturated(simd_max(scene, .zero), saturation), .zero))
     }
 
     /// Retention rises over this band of the brightest channel's stops over mid-gray; artistic (docs/ENGINE.md).
