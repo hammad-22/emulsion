@@ -60,6 +60,30 @@ struct RenderServiceFramingTests {
         #expect(editor.width == Int(RenderService.maxPreviewDimension) / 4, "the develop stays within its cap")
     }
 
+    private func jpeg(_ image: CGImage, properties: CFDictionary? = nil) throws -> Data {
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, properties)
+        try #require(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    /// Panorama, 3:2 and 4:3. Lanczos rounds a fractional short edge up to the next pixel (MOV-241).
+    @Test(arguments: [(56, 35), (280, 171), (315, 192)], [false, true])
+    func opaqueThumbnailsStayOpaqueToEveryEdge(edges: (source: Int, thumbnail: Int), portrait: Bool) async throws {
+        let longEdge = 420
+        let bounds = CGRect(x: 0, y: 0, width: portrait ? edges.source : longEdge, height: portrait ? longEdge : edges.source)
+        let photo = try #require(TestPixels.decoded(TestPhoto.detailedJPEG).cropping(to: bounds))
+        let library = TestLibrary()
+        let url = try await add(jpeg(photo), to: library)
+        let image = try await library.renderService.image(url, .init(), maxDimension: 256)
+        #expect(image.width == (portrait ? edges.thumbnail : 256))
+        #expect(image.height == (portrait ? 256 : edges.thumbnail))
+        let rgba = TestPixels.rgba(try TestPixels.redrawn(image))
+        let minimumAlpha = stride(from: 3, to: rgba.count, by: 4).lazy.map { rgba[$0] }.min()
+        #expect(minimumAlpha == 255)
+    }
+
     /// Grid cells of 257…512 px share one cached thumbnail, so the first to ask must not decide its sharpness.
     @Test func cellsThatShareAThumbnailRenderItAlike() async throws {
         let library = TestLibrary()
@@ -73,13 +97,9 @@ struct RenderServiceFramingTests {
 
     /// A photo stored on its side (EXIF orientation 6) is measured upright.
     @Test func aSidewaysPhotoIsMeasuredUpright() async throws {
-        let data = NSMutableData()
-        let destination = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
-        CGImageDestinationAddImage(
-            destination, try TestPixels.decoded(TestPhoto.detailedJPEG), [kCGImagePropertyOrientation: 6] as CFDictionary)
-        try #require(CGImageDestinationFinalize(destination))
+        let data = try jpeg(TestPixels.decoded(TestPhoto.detailedJPEG), properties: [kCGImagePropertyOrientation: 6] as CFDictionary)
         let library = TestLibrary()
-        let url = try await add(data as Data, to: library)
+        let url = try await add(data, to: library)
         var framing = Framing()
         framing.crop = .init(width: 1, height: 0.25)
         // 480 × 640 upright, cropped to 480 × 160: the long edge goes from 640 to 480.

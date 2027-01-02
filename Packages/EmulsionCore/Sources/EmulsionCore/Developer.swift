@@ -142,7 +142,11 @@ public struct Developer {
         else { throw EmulsionError.unsupportedPhoto }
         let longEdge = max(image.extent.width, image.extent.height)
         guard let maxDimension, maxDimension < longEdge else { return try sceneFromDisplay(Self.normalized(image)) }
-        image = image.lanczosScaled(by: maxDimension / longEdge)
+        // Lanczos samples beyond the photo. Extend the edge pixels so transparent black can't leak into the preview (MOV-241).
+        let scale = maxDimension / longEdge
+        // Ask the finite filter for its bounds without rendering it. Rounding the scale ourselves can add a pixel.
+        let bounds = image.lanczosScaled(by: scale).extent
+        image = image.clampedToExtent().lanczosScaled(by: scale).cropped(to: bounds)
         var preview = try sceneFromDisplay(Self.normalized(image))
         preview.photoLongEdge = longEdge
         return preview
