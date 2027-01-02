@@ -282,6 +282,32 @@ struct RenderServiceHighlightEnergyTests {
         await service.close(url).value
     }
 
+    @Test func aFitCancelledByClosingRunsAfterReopening() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.captureWithDarkFrames())
+        library.settings.rendersMeasuredHighlights = true
+        let service = library.renderService
+        var edit = try Self.nightLook()
+        edit.halation = 0  // No clipped-light measurement, so only a fit can be a refinement.
+        edit.whiteBalance = CameraWhiteBalance(temperature: 3200, tint: 0)
+        let rest = RestGate()
+        await service.setWhiteBalanceFitGate { await rest.wait() }
+        service.open(url)
+        _ = try await service.image(url, edit, maxDimension: 256)
+        edit.whiteBalance = CameraWhiteBalance(temperature: 6500, tint: 0)
+        _ = try await service.image(url, edit, maxDimension: 256)
+
+        await service.close(url).value
+        service.open(url)
+        let standIn = try await service.refinableImage(url, edit, maxDimension: 256)
+        await rest.release()
+        await standIn.refinement?.value
+
+        #expect(await service.whiteBalanceFitCount == 2)
+        #expect(try await service.refinableImage(url, edit, maxDimension: 256).refinement == nil)
+        await service.close(url).value
+    }
+
     @Test func alternatingBetweenTwoWhiteBalancesFitsTwiceNotPerRender() async throws {
         let library = TestLibrary()
         library.settings.rendersMeasuredHighlights = true

@@ -14,9 +14,11 @@ struct LibraryScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var path: [PhotoRecord.ID] = []
+    @State private var batch = LibraryBatch()
     @State private var selection = LibrarySelection()
     @State private var previewID: PhotoRecord.ID?
     @State private var showsSettings = false
+    @State private var systemAppearance: ColorScheme?
     @Namespace private var editorTransition
     /// An even column count for the grid beside the preview (HIG, iPhone Duo inner display).
     private static let expandedColumnCount = 4
@@ -30,7 +32,6 @@ struct LibraryScreen: View {
                     libraryContent
                 }
             }
-            .importProgress(store.imports)
             .navigationTitle(selection.isActive ? selection.title : Text("Library"))
             .navigationSubtitle(photoCount)
             .navigationDestination(for: PhotoRecord.ID.self) { id in
@@ -49,7 +50,7 @@ struct LibraryScreen: View {
                     }
                 }
                 if !store.photos.isEmpty {
-                    LibraryToolbar(selection: $selection) { importError.append($0) }
+                    LibraryToolbar(selection: $selection, batch: batch) { importError.append($0) }
                 }
             }
             .sheet(isPresented: $showsSettings) { SettingsScreen() }
@@ -65,8 +66,13 @@ struct LibraryScreen: View {
                 previewID = nil
                 showsSettings = false
             }
+            .modifier(BatchPresentation(batch: batch))
+            .importProgress(store.imports)
         }
         .importAnnouncements(store.imports)
+        .background { SystemAppearanceReader(appearance: $systemAppearance) }
+        // The editor is always dark. Inside a cover, going back to nil would leave the library dark (MOV-242).
+        .preferredColorScheme(path.isEmpty ? systemAppearance : .dark)
     }
 
     private var libraryContent: some View {
@@ -118,14 +124,25 @@ struct LibraryScreen: View {
 
 private struct LibraryToolbar: ToolbarContent {
     @Binding var selection: LibrarySelection
+    let batch: LibraryBatch
     let onImportError: (any Error) -> Void
     @Environment(AppSettings.self) private var settings
 
     var body: some ToolbarContent {
-        if !selection.isActive { contactSheetToggle.preferVerticalAxis() }
+        if selection.isActive {
+            BatchActions(selection: $selection, batch: batch)
+        } else {
+            contactSheetToggle.preferVerticalAxis()
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if selection.isActive {
                 Button("Done") { selection = LibrarySelection() }
+                    .disabled(batch.isRunning)
+                    #if DEBUG
+                        .accessibilityIdentifier(
+                            UIApplication.shared.isIdleTimerDisabled ? "Awake" : "AutoLock",
+                            isEnabled: LaunchArgument.isPresent(LaunchArgument.slowBatch))
+                    #endif
             } else {
                 Button("Select") { selection.isActive = true }
             }
@@ -167,6 +184,35 @@ extension View {
             Button("^[Delete \(count) Photo](inflect: true)", role: .destructive) { delete(pending.wrappedValue) }
         } message: {
             Text("The original files and their edits are removed from Emulsion.")
+        }
+    }
+}
+
+/// Reads the appearance from the window's scene, which `preferredColorScheme` doesn't override.
+private struct SystemAppearanceReader: UIViewRepresentable {
+    @Binding var appearance: ColorScheme?
+
+    func makeUIView(context: Context) -> SceneView { SceneView() }
+
+    func updateUIView(_ view: SceneView, context: Context) {
+        view.report = { appearance = $0 }
+    }
+
+    final class SceneView: UIView {
+        var report: ((ColorScheme?) -> Void)?
+        private weak var scene: UIWindowScene?
+        private var registration: (any UITraitChangeRegistration)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let registration { scene?.unregisterForTraitChanges(registration) }
+            scene = window?.windowScene
+            registration = scene?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _) in
+                self?.report?(ColorScheme(scene.traitCollection.userInterfaceStyle))
+            }
+            guard let scene else { return }
+            // Not during the view update that added this view.
+            Task { report?(ColorScheme(scene.traitCollection.userInterfaceStyle)) }
         }
     }
 }

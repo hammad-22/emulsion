@@ -104,3 +104,17 @@ extension XCUIApplication {
         XCUIScreen.screens.dropFirst().contains { $0.screenshot().isBlank }
     }
 }
+
+extension XCTestCase {
+    /// Even after a failure: later tests skip a library that has photos.
+    @MainActor
+    func emptyLibraryAfterwards(_ app: XCUIApplication) {
+        addTeardownBlock { @MainActor in
+            // Relaunching leaves the share sheet or alert, wherever it was.
+            app.terminate()
+            app.launchArguments = LaunchArgument.libraryArguments
+            app.launch()
+            app.removeSamples()
+        }
+    }
+}

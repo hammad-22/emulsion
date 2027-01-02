@@ -107,6 +107,11 @@ extension RenderService {
 
     func forgetWhiteBalanceFits(_ url: URL) {
         whiteBalanceFits[url] = nil
+        cancelQueuedWhiteBalanceFit(url)
+    }
+
+    /// Cleared as well as cancelled, so the next render at its white balance queues a new one.
+    func cancelQueuedWhiteBalanceFit(_ url: URL) {
         if queuedWhiteBalanceFit?.url == url {
             queuedWhiteBalanceFit?.task.cancel()
             queuedWhiteBalanceFit = nil
