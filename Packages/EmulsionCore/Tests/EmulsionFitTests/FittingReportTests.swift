@@ -135,14 +135,20 @@ struct FittingReportTests {
     /// These change colors and leave the gray scale alone.
     @Test func aColorChangeSinceTheReportIsRefused() throws {
         let shipped = try FilmStock.bundled(named: FitTool.defaultBaseStock)
-        var stocks = [shipped, shipped, shipped]
+        var stocks = [shipped, shipped]
         stocks[0].negative.sensitivity = simd_double3x3(rows: [SIMD3(1.5, -0.3, -0.2), SIMD3(0, 1, 0), SIMD3(0, 0, 1)])
         stocks[1].rendering.halationGreenShare = 0.03
-        stocks[2].print.minimumDensity = 0.1
         for stock in stocks {
             let problems = try StockLibraryGate.problems(stock, report: Self.committed(Self.daylight))
             #expect(problems == ["its sensitivities, print or rendering aren't the reported ones."])
         }
+    }
+
+    @Test func aPrintChangeSinceTheReportIsRefused() throws {
+        var stock = try FilmStock.bundled(named: FitTool.defaultBaseStock)
+        stock.print.dyes = matrix_identity_double3x3
+        let problems = try StockLibraryGate.problems(stock, report: Self.committed(Self.daylight))
+        #expect(problems.contains("its sensitivities, print or rendering aren't the reported ones."))
     }
 
     @Test(arguments: [("neutralScale", "maxAbs"), ("lattice", "rms")])

@@ -21,6 +21,9 @@
         private let photo = UIImageView()
         private var viewport = CGSize.zero
         private var aspectRatio: CGFloat?
+        /// Renders of one framing at different sizes round to slightly different shapes; a crop or turn differs by more.
+        private static let aspectRatioTolerance: CGFloat = 0.01
+        private var needsPhotoLayout = false
         private static let maximumScale: CGFloat = 4
 
         init() {
@@ -48,15 +51,17 @@
         func show(_ image: CGImage) {
             guard photo.image?.cgImage !== image else { return }
             photo.image = UIImage(cgImage: image)
-            if aspectRatio == nil {
-                aspectRatio = CGFloat(image.width) / CGFloat(image.height)
-                setNeedsLayout()
-            }
+            let shape = CGFloat(image.width) / CGFloat(image.height)
+            if let aspectRatio, abs(shape / aspectRatio - 1) <= Self.aspectRatioTolerance { return }
+            aspectRatio = shape
+            needsPhotoLayout = true
+            setNeedsLayout()
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard viewport != bounds.size, bounds.width > 0, bounds.height > 0, let aspectRatio else { return }
+            guard viewport != bounds.size || needsPhotoLayout, bounds.width > 0, bounds.height > 0, let aspectRatio else { return }
+            needsPhotoLayout = false
 
             let oldSize = photo.bounds.size
             let oldCenter = convert(

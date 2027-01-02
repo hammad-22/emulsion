@@ -257,7 +257,8 @@ public struct Developer {
     }
 
     /// Decode R′G′B′ code values (an image created without color matching, sample = code / 1023)
-    /// coded in `range`, from a camera or display encoding into light under `space.contract`.
+    /// coded in `range`, from a camera or display encoding into light under `space.contract`. The codes are premultiplied
+    /// by alpha, so a frame with an unused fourth byte needs a format without alpha.
     public func scene(fromEncoded image: CIImage, as space: InputColorSpace, range: SignalRange) throws -> Negative {
         try scene(fromWorkingLight: workingLight(fromEncoded: image, as: space, range: range), as: space)
     }

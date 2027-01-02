@@ -9,7 +9,7 @@ A free, open-source film lab for iPhone (Mac later): RAW and log footage in, a s
 - This file is the single source of rules for every coding agent (Codex reads it directly; `CLAUDE.md` imports it). Folder-specific rules live in nested `AGENTS.md` files: `Packages/EmulsionCore/Kernels/`, `Packages/EmulsionCore/Tests/`, `Packages/EmulsionKit/`, `Packages/EmulsionUI/`, `Apps/iOS/`, `Apps/macOS/`. Read the nested file before editing in that folder.
 
 ## Stack
-iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolchain, SwiftUI with Liquid Glass, Core Image color kernels compiled to Metal libraries, SwiftPM. No third-party dependencies yet; any new one needs a reason and a license check.
+iOS 26 / macOS 26 only, iPhone 17 Pro and iPhone Duo as targets. Swift 6.4 toolchain, SwiftUI with Liquid Glass, Core Image color kernels compiled to Metal libraries, SwiftPM. No third-party dependencies yet; any new one needs a reason, a license check and an entry in `THIRD_PARTY_NOTICES.md`, as does any outside code or data.
 
 ## Layout
 - `Packages/EmulsionCore/`: the engine package. Every look decision lives here.
