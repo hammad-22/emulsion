@@ -8,6 +8,7 @@ public final class PhotoStore {
     public private(set) var photos: [PhotoRecord] = []
     /// A problem no caller could be told about directly; set it to nil once shown.
     public var lastError: EmulsionError?
+    public let imports = ImportActivity()
     /// The photo open in the editor.
     private(set) var openPhoto: PhotoRecord.ID?
     /// Called when a photo is about to fill the editor or the library's preview.
@@ -261,7 +262,8 @@ public final class PhotoStore {
             let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
             let isRAW = (try? Data(contentsOf: file, options: .mappedIfSafe)).map(Developer.isRAW) ?? false
             var record = PhotoRecord(
-                id: id, created: created, fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
+                id: id, created: created, captureDate: ExportMetadata(contentsOf: file, includingLocation: false).captureDate(),
+                fileName: file.lastPathComponent, isRAW: isRAW, adjustments: .defaults(for: id))
             let map = StoredFileName.highlightMap(forOriginal: record.fileName)
             if FileManager.default.fileExists(atPath: folder.appending(path: map).path(percentEncoded: false)) {
                 record.highlightMapFileName = map

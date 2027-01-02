@@ -6,8 +6,31 @@ import Observation
 /// Packages/EmulsionKit/NOTES.md, "CaptureAutoSaver".
 @MainActor @Observable
 public final class CaptureAutoSaver {
+    public enum Failure: LocalizedError {
+        case accessDenied
+        case accessRestricted
+        case notSaved
+
+        public var errorDescription: String? {
+            switch self {
+            case .accessDenied:
+                String(
+                    localized:
+                        "Save Captures to Photos is now off because Emulsion can't add photos. Allow it in the Settings app, then turn this on again.",
+                    bundle: .module)
+            case .accessRestricted:
+                String(
+                    localized:
+                        "Save Captures to Photos is now off because adding to Photos is restricted on this device, for example by Screen Time.",
+                    bundle: .module)
+            case .notSaved:
+                String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
+            }
+        }
+    }
+
     /// Set it to nil once shown.
-    public var errorMessage: String?
+    public var error: Failure?
 
     private let store: PhotoStore
     private let settings: AppSettings
@@ -103,14 +126,11 @@ public final class CaptureAutoSaver {
             settings.capturesToSave.insert(id, at: 0)
             defer { settings.capturesToSave.removeAll { $0 == id } }
             try await addToPhotos(data, photo.created)
-        } catch PhotoLibrarySaver.Failure.denied {
+        } catch let refusal as PhotoLibrarySaver.Failure {
             settings.turnOffAutoSave()
-            errorMessage = String(
-                localized:
-                    "Save Captures to Photos is now off because Emulsion can't add photos. Allow it in the Settings app, then turn this on again.",
-                bundle: .module)
+            error = refusal == .denied ? .accessDenied : .accessRestricted
         } catch {
-            errorMessage = String(localized: "A capture couldn't be added to Photos. It's still in your library.", bundle: .module)
+            self.error = .notSaved
         }
     }
 }

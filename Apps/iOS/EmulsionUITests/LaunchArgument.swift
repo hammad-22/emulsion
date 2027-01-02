@@ -5,6 +5,7 @@ enum LaunchArgument {
     static let sampleLibraryArgument = "--sample-library"
     static let reservedRegions = "--reserved-regions"
     static let sampleGrid = "--sample-grid"
+    static let slowImport = "--slow-import"
     static let autoSaveErrorArguments = ["--auto-save-error"]
     static let thenCameraError = "--then-camera-error"
 

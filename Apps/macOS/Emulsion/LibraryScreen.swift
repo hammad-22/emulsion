@@ -88,6 +88,7 @@ struct LibraryScreen: View {
                         delete: { pendingDeletion = $0 })
                 }
             }
+            .importProgress(store.imports)
             .navigationTitle(collection.title)
             .navigationSubtitle("^[\(frames.count) photo](inflect: true)")
             .toolbar {
@@ -105,6 +106,7 @@ struct LibraryScreen: View {
                 }
             }
         }
+        .importAnnouncements(store.imports)
         .tint(LibraryPalette.amber)
         .frame(minWidth: 960, minHeight: 600)
         .onDisappear {
@@ -281,20 +283,8 @@ struct LibraryScreen: View {
         collection = .all
         Task {
             defer { busy = false }
-            var errors: [String] = []
-            for url in urls {
-                do { try await store.add(Self.read(url)) } catch {
-                    errors.append("\(url.lastPathComponent) — \(error.localizedDescription)")
-                }
-            }
-            if !errors.isEmpty { failure = errors.joined(separator: "\n") }
+            do { try await store.add(contentsOf: urls) } catch { failure = error.localizedDescription }
         }
-    }
-
-    @concurrent private static func read(_ url: URL) async throws -> Data {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        return try Data(contentsOf: url)
     }
 }
 

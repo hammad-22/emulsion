@@ -16,7 +16,7 @@ struct LibraryEmptyState: View {
                     Text("Import a photo to develop it as a film negative and print.")
                 }
                 .multilineTextAlignment(.center)
-                PhotoImportButton(fillsWidth: true) { error = $0.localizedDescription }
+                PhotoImportButton(offersFiles: true, fillsWidth: true) { error.append($0) }
                     .buttonStyle(.glassProminent)
                     .tint(.primary)
                     .foregroundStyle(colorScheme == .dark ? .black : .white)

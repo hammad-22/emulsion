@@ -46,7 +46,7 @@ private struct PreviewCaption: View {
 
     private var details: some View {
         VStack(alignment: .leading) {
-            Text(photo.created, format: .dateTime.day().month(.wide).year())
+            Text(photo.dateTaken(.dateTime.day().month(.wide).year()))
                 .font(.headline)
             if !facts.isEmpty {
                 Text(facts)
