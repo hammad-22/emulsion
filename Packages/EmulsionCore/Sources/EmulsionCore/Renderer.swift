@@ -146,8 +146,7 @@ public final class Renderer: @unchecked Sendable {
         }
         let film = a.filmArguments(on: model)
         let print = try kernels.printing(on: model)
-        // A finished picture is printed relative to itself: zero edits reproduce it up to the
-        // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
+        // A finished picture is printed relative to itself: zero edits reproduce it. Its scene estimate is made with the
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []
