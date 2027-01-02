@@ -4,8 +4,8 @@ Offline helper, never shipped. For every curve, over the grid points both tracin
 n, RMS, mean and max |A - B| with its x. For characteristic curves the difference is also
 expressed along log E (|dD| / local slope, only where the slope exceeds MIN_SLOPE D per log E).
 Writes crosscheck/agreement.md (deterministic) and exits non-zero if a characteristic curve
-exceeds the MOV-16 acceptance (MAX_DENSITY or MAX_LOG_EXPOSURE) at points tracing A actually
-traced, i.e. outside its interpolatedSpans and sharedSpans (merges and bridges, where neither
+exceeds the MOV-16 acceptance (MAX_DENSITY or MAX_LOG_EXPOSURE), or can't be compared, at points
+tracing A actually traced, i.e. outside its interpolatedSpans and sharedSpans (merges and bridges, where neither
 tracing can resolve the channel; those points are still reported). Spectral curves are
 reported, not gated; those above REPORT_ABOVE are listed with the likely reason.
 
@@ -22,6 +22,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 import pathlib
 import sys
@@ -136,9 +137,9 @@ def log_exposure_differences(a, b, step, xs=None):
         if round(x - step, 2) not in a or round(x + step, 2) not in a:
             continue
         slope = slope_at(a, x, step)
-        if slope > MIN_SLOPE:
-            out.append(abs(a[x] - b[x]) / slope)
-    return np.array(out) if out else np.zeros(1)
+        if abs(slope) > MIN_SLOPE:
+            out.append(abs(a[x] - b[x]) / abs(slope))
+    return out
 
 
 def main():
@@ -169,14 +170,17 @@ def main():
                 result = compare(a, b_columns.get(name, {}), step, spans, name)
                 if result is None:
                     lines.append(f"| {stock} | {chart} | {name} | 0 | | | | | | | | | | no common points |")
+                    if chart == "characteristic":
+                        failures.append(f"{stock} {name}")
                     continue
                 log_cells, gate = "| | | | ", "reported"
                 if chart == "characteristic":
                     b = b_columns[name]
-                    log_e = log_exposure_differences(a, b, step)
+                    log_e = np.array(log_exposure_differences(a, b, step) or [math.nan])
                     traced = [x for x in sorted(set(a) & set(b)) if not within(x, spans["interpolatedSpans"] + spans.get("sharedSpans", []))]
-                    gated_d = max(abs(a[x] - b[x]) for x in traced)
-                    gated_log = float(log_exposure_differences(a, b, step, traced).max())
+                    gated_d = max((abs(a[x] - b[x]) for x in traced), default=math.nan)
+                    # NaN when nothing could be compared, which passes no limit.
+                    gated_log = max(log_exposure_differences(a, b, step, traced), default=math.nan)
                     log_cells = (
                         f"{float(np.sqrt((log_e**2).mean())):.4f} | {float(log_e.max()):.4f} | "
                         f"{len(traced)} | {gated_d:.4f} | {gated_log:.4f}"

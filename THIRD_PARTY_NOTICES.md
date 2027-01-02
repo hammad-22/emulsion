@@ -53,7 +53,7 @@ Installed or run separately. None of them is included in this repository or the 
 | scikit-image 0.26.0 | `Tools/color-references` | BSD-3-Clause |
 | Pillow 13.0.0 | `Tools/stock-digitizing` | MIT-CMU |
 | Matplotlib 3.11.2 | `Tools/stock-digitizing` | Matplotlib License (PSF style) |
-| poppler (`pdfimages`, `pdftotext`) | `Tools/stock-digitizing`, as separate programs | GPL |
+| poppler (`pdfimages`, `pdftotext`, `pdftocairo`) | `Tools/stock-digitizing`, as separate programs | GPL |
 | `actions/checkout` v4, `actions/upload-artifact` v4, pinned by commit | CI | MIT |
 
 The code review instructions in `.agents/skills/swift-review` credit two MIT-licensed agent skills for ideas: [SwiftUI Agent Skill](https://github.com/twostraws/SwiftUI-Agent-Skill) by Paul Hudson and [Swift Concurrency Agent Skill](https://github.com/AvdLee/Swift-Concurrency-Agent-Skill) by Antoine van der Lee.

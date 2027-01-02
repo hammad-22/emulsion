@@ -91,7 +91,7 @@ enum NegativeDyeSetSummary {
                 "All fits:",
                 "",
                 "| Fit | residuals on | samples | RMS R | RMS G | RMS B | max \\|r\\| R | max \\|r\\| G | max \\|r\\| B |",
-                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
             for scope in ["neutral scale", "lattice"] {
                 for fit in set.fits {
