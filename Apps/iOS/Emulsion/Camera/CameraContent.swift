@@ -7,6 +7,7 @@ import SwiftUI
 struct CameraContent: View {
     let model: CameraModel
     @Binding var showsLibrary: Bool
+    let holdsAlerts: Bool
     let showsErrorAlert: Bool
     let transition: Namespace.ID
 
@@ -57,7 +58,7 @@ struct CameraContent: View {
             if event.phase == .ended { Task { await model.pressHardwareShutter() } }
         }
         .sensoryFeedback(.impact(flexibility: .rigid), trigger: model.captureCount)
-        .modifier(CameraAlerts(model: model, store: store, showsLibrary: showsLibrary))
+        .modifier(CameraAlerts(model: model, store: store, isOnHold: holdsAlerts))
     }
 
     @ViewBuilder private var viewfinder: some View {
@@ -194,7 +195,7 @@ private struct ViewfinderBesideRecipes<Viewfinder: View, Recipes: View>: View {
 private struct CameraAlerts: ViewModifier {
     let model: CameraModel
     let store: PhotoStore
-    let showsLibrary: Bool
+    let isOnHold: Bool
     @State private var shownError: CameraError?
 
     func body(content: Content) -> some View {
@@ -209,10 +210,10 @@ private struct CameraAlerts: ViewModifier {
             }
             .background {
                 // Presenting from here while the library covers the camera would dismiss the cover.
-                if !showsLibrary && shownError == nil { Color.clear.libraryErrorAlert(store) }
+                if !isOnHold && shownError == nil { Color.clear.libraryErrorAlert(store) }
             }
     }
 
     /// A photo can fail to save once the library is open; the camera says so when it is back.
-    private var nextError: CameraError? { store.lastError == nil && !showsLibrary ? model.error : nil }
+    private var nextError: CameraError? { store.lastError == nil && !isOnHold ? model.error : nil }
 }
