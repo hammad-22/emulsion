@@ -210,6 +210,7 @@ struct PhotoEditor: View {
                         }
                         .buttonStyle(.plain).id(photo.id)
                         .accessibilityLabel("Frame \(frame.number)")
+                        .accessibilityValue(frame.photo.isEdited ? Text("Edited") : Text(verbatim: ""))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }.padding(.horizontal, 16)

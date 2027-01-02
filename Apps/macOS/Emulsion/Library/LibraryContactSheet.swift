@@ -17,7 +17,7 @@ struct LibraryContactSheet: View {
     @Binding var thumbnailWidth: Double
     @Binding var oldestFirst: Bool
     let open: (UUID) -> Void
-    let rate: (UUID, Int) -> Void
+    let rate: (Set<UUID>, Int) -> Void
     let delete: (Set<UUID>) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -92,7 +92,7 @@ struct LibraryContactSheet: View {
                 guard let value = Int(press.characters), PhotoRatings.range.contains(value), !selection.photos.ids.isEmpty else {
                     return .ignored
                 }
-                for id in selection.photos.ids { rate(id, value) }
+                rate(selection.photos.ids, value)
             }
             return .handled
         }
@@ -159,7 +159,7 @@ struct LibraryContactSheet: View {
                     } open: {
                         open(frame.id)
                     } rate: {
-                        rate(frame.id, $0)
+                        rate([frame.id], $0)
                     } delete: {
                         delete(selection.photos.ids.contains(frame.id) ? selection.photos.ids : [frame.id])
                     }
@@ -196,6 +196,7 @@ private struct LibraryFrameCard: View {
             .buttonStyle(.plain)
             .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
             .accessibilityLabel("Frame \(frame.number)")
+            .accessibilityValue(frame.photo.isEdited ? Text("Edited") : Text(verbatim: ""))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction(named: Text("Open photo"), open)
             .contextMenu {
