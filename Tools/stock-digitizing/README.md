@@ -12,7 +12,7 @@ its CSVs by SHA-256, and the Swift loader refuses a CSV that doesn't match.
 
 ## Run
 
-Needs Python 3, poppler (`pdfimages`, `pdftotext`) and the source PDFs (not in the repo; URLs and
+Needs Python 3, poppler (`pdfimages`, `pdftotext`, `pdftocairo`) and the source PDFs (not in the repo; URLs and
 SHA-256 in `charts.json` and each `manifest.json`).
 
 ```bash
