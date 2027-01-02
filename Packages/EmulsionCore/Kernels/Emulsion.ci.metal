@@ -336,7 +336,9 @@ float3 timedNeutral(float3 q, float m, FilmArgs f) {
 }
 // The print o (display-linear P3) of light q with highlight chroma retention (misc.w), which blends bright
 // saturated light toward a ratio-preserving rendering through the same neutral response (see FilmModel.retained).
+// Negative channels of q (light outside P3) count as no light, as in the layers.
 float3 retained(float3 o, float3 q, FilmArgs f) {
+    q=max(q,0.0);
     float m=max(max(q.x,q.y),max(q.z,layerExposureFloor));
     float stops=log2(m/0.18);
     float white=smoothstep(retentionWhiteStops.x,retentionWhiteStops.y,stops);

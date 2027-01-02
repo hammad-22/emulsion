@@ -205,11 +205,12 @@ public struct FilmModel: Sendable, Equatable {
     }
 
     /// The print `perLayer` of `light` (what the layers saw) with highlight chroma retention, which black and white has no
-    /// use for.
+    /// use for. Negative channels of `light` (outside P3) count as no light, as in the layers.
     func retained(
-        _ perLayer: SIMD3<Double>, light s: SIMD3<Double>, lights: SIMD3<Double>, rating: SIMD3<Double> = .zero
+        _ perLayer: SIMD3<Double>, light: SIMD3<Double>, lights: SIMD3<Double>, rating: SIMD3<Double> = .zero
     ) -> SIMD3<Double> {
         guard !isMonochrome else { return perLayer }
+        let s = simd_max(light, .zero)
         let m = max(s.max(), Self.layerExposureFloor)
         let stops = log2(m / 0.18)
         let white = Self.retentionWhiteShare(stops: stops)
