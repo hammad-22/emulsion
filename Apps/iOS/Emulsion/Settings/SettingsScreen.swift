@@ -6,7 +6,7 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
-    @State private var accessError: String?
+    @State private var accessError: (any Error)?
 
     var body: some View {
         @Bindable var settings = settings
@@ -39,7 +39,9 @@ struct SettingsScreen: View {
                     Button("Done", systemImage: "checkmark") { dismiss() }
                 }
             }
-            .alert(accessError ?? "", isPresented: Binding(isPresenting: $accessError)) {}
+            .alert(accessError?.localizedDescription ?? "", isPresented: Binding(isPresenting: $accessError)) {
+                PhotosAccessActions(isDenied: accessError?.isPhotosAccessDenied == true)
+            }
         }
     }
 
@@ -49,7 +51,7 @@ struct SettingsScreen: View {
         } set: { isOn in
             guard isOn else { return settings.turnOffAutoSave() }
             Task {
-                do { try await settings.turnOnAutoSave() } catch { accessError = error.localizedDescription }
+                do { try await settings.turnOnAutoSave() } catch { accessError = error }
             }
         }
     }

@@ -43,7 +43,9 @@ struct EditorToolbar: ToolbarContent {
             .tint(.white)
             .foregroundStyle(.black)
             .disabled(isExporting || showsLookTray)
-            .alert(exportResult?.message ?? "", isPresented: Binding(isPresenting: $exportResult)) {}
+            .alert(exportResult?.message ?? "", isPresented: Binding(isPresenting: $exportResult)) {
+                PhotosAccessActions(isDenied: exportResult?.isAccessDenied == true)
+            }
             .sensoryFeedback(trigger: exportResult) { _, result in result?.feedback }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -90,7 +92,7 @@ struct EditorToolbar: ToolbarContent {
             try await session.saveToPhotos(format: settings.format, includeLocation: settings.includeLocationOnExport)
             exportResult = .saved
         } catch {
-            exportResult = .failed(error.localizedDescription)
+            exportResult = ExportResult(error)
         }
     }
 }
