@@ -33,7 +33,7 @@ struct OutOfGamutHighlightTests {
 
     static func ramp(_ light: SIMD3<Double>) -> [SIMD3<Double>] { stops.map { light * 0.18 * exp2($0) } }
 
-    /// Measured 6.6° for both blues; 25° and 16° with negative light in retention.
+    /// Measured 6.6° for both blues; 26° and 16° with negative light in retention.
     @Test(arguments: ["450 nm LED", "Rec.2020 blue"])
     func saturatedBlueKeepsItsHueAsItBrightens(_ name: String) throws {
         let light = try #require(Self.lights.first { $0.name == name }).light
