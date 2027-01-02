@@ -284,7 +284,7 @@ measured once more and saved again.
 
 ## Adjustments defaults
 
-Grain seeds are whole numbers below 1024: small whole numbers keep float precision exact in the grain
+Grain seeds are whole numbers below 2^23 (`Adjustments.grainSeedCount`), which a float holds exactly in the grain
 kernel. A photo's seed is derived from its ID so re-renders, exports and resets match, and photos
 differ.
 
@@ -314,7 +314,7 @@ warmer, the way Warmth does.
 
 - **Measured highlights (MOV-158):** with `rendersMeasuredHighlights` on, a photo's stored map is attached to its
   preview develop, thumbnail and export (`Negative.withHighlightEnergy`); off, renders are byte-identical to before.
-  Maps are read once per photo and kept (a few kB to about 1 MB); the thumbnail cache keys on whether a render used one.
+  The open photo's map and the last few read stay decoded (`keptHighlightMaps`; a few kB to about 1 MB each); the thumbnail cache keys on whether a render used one.
 - **Preview size:** editor previews are developed and rendered no larger than
   `maxPreviewDimension` (2560 px). A phone screen's long edge is about that (2622 px on iPhone 17
   Pro), and a larger window, such as a 5K Mac display, only scales the preview up: before the cap, 12
