@@ -122,8 +122,8 @@ struct SaturatedLampHalationTests {
             let halation = try renderer.kernels.halationLight(of: film, measured)
             let area = pow(Double(Self.scene.width) / preview.image.extent.width, 2)
             return
-                (MeasuredPreviewConservationTests.sum(Kernels.floats(halation))
-                - MeasuredPreviewConservationTests.sum(Kernels.floats(film))) * area
+                (MeasuredPreviewConservationTests.sum(try Kernels.floats(halation))
+                - MeasuredPreviewConservationTests.sum(try Kernels.floats(film))) * area
         }
         for preview in added.dropFirst() {
             #expect(simd_reduce_max(simd_abs((preview - added[0]) / added[0])) < MeasuredPreviewConservationTests.tolerance)

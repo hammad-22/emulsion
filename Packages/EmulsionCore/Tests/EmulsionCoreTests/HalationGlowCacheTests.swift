@@ -30,7 +30,7 @@ struct HalationGlowCacheTests {
 
     /// The render's half-float pixels, rendered as the app does, read back exactly.
     private static func pixels(_ negative: Negative, _ a: Adjustments, tuning: LabTuning = .approved) throws -> [Float] {
-        Kernels.floats(try renderer.materialized(try renderer.render(negative, a, tuning: tuning)))
+        try Kernels.floats(renderer.materialized(try renderer.render(negative, a, tuning: tuning)))
     }
 
     private static let editsThatKeepTheGlow: [(name: String, edit: Edit)] = [

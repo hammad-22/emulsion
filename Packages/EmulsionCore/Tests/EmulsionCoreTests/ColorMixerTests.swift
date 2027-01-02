@@ -298,7 +298,7 @@ struct ColorMixerTests {
             let developed = try renderer.kernels.glowSource(
                 of: renderer.kernels.colorMixed(negative.image, mixer), model: a.model, saturation: 1, estimate: nil, measured: nil,
                 lit: Halation.litArgument)
-            return (Kernels.floats(glow), Kernels.floats(developed))
+            return (try Kernels.floats(glow), try Kernels.floats(developed))
         }
         let (before, after) = (try sources(.init()), try sources(Self.mixer(\.saturation) { _ in -1 }))
         var (boosted, turned) = (0, 0)
@@ -324,8 +324,8 @@ struct ColorMixerTests {
         func glow(_ mixer: ColorMixer) throws -> Float {
             var a = CuratedLooks.nightGlow
             a.colorMixer = mixer
-            let pixels = Kernels.floats(
-                try renderer.kernels.halationGlow(
+            let pixels = try Kernels.floats(
+                renderer.kernels.halationGlow(
                     of: renderer.exposedScene(negative, a), model: a.model, saturation: 1,
                     estimate: renderer.clippedHighlightEstimate(negative, measured: nil, a), tuning: tuning))
             return stride(from: 1, to: pixels.count, by: 4).reduce(0) { $0 + pixels[$1] }

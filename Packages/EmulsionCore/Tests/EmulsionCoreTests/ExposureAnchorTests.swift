@@ -67,6 +67,17 @@ struct ExposureAnchorReadbackTests {
         }
     }
 
+    /// Zeros would be saved as a measured highlight map with no light in it.
+    @Test func aFailedHighlightReadbackIsReported() throws {
+        let failing = try FailingRender.apply(
+            withExtent: CGRect(x: 0, y: 0, width: 8, height: 8), inputs: [CIImage(color: .white)], arguments: nil)
+        #expect(throws: (any Error).self) { try Kernels.floats(failing) }
+        #expect(throws: (any Error).self) {
+            try EmulsionTestCase.sharedRenderer.kernels.highlightEnergyCells(
+                scene: failing, trueLight: failing, saturated: failing, clipLevel: 1)
+        }
+    }
+
     @Test(arguments: [nil, CIImage.empty()])
     func aDecodeWithoutAnImageIsReported(image: CIImage?) {
         #expect(throws: EmulsionError.unsupportedPhoto) {

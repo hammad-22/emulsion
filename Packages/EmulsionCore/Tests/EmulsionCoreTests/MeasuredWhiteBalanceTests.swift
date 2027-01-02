@@ -82,9 +82,9 @@ struct MeasuredWhiteBalanceTests {
         for (name, balance) in balances {
             let negative = try decoder.negative(whiteBalance: balance)
             let clip = try #require(negative.clipLevel)
-            let plain = Kernels.floats(negative.image)
-            let truth = Kernels.floats(try truthDecoder.negative(whiteBalance: balance).image).map { $0 * Float(exp2(truthStops)) }
-            let clipped = Kernels.floats(try renderer.kernels.clippedLight(of: negative.image, clipLevel: clip))
+            let plain = try Kernels.floats(negative.image)
+            let truth = try Kernels.floats(truthDecoder.negative(whiteBalance: balance).image).map { $0 * Float(exp2(truthStops)) }
+            let clipped = try Kernels.floats(renderer.kernels.clippedLight(of: negative.image, clipLevel: clip))
             let current = try sampleDecoder.whiteBalanceSample(balance)
             let transform = try WhiteBalanceTransform(from: asShotSample, to: current)
             let pairs = WhiteBalanceSample.usablePairs(asShotSample, current)
@@ -104,8 +104,8 @@ struct MeasuredWhiteBalanceTests {
             func added(_ map: HighlightEnergyMap, _ matrix: simd_double3x3) throws -> [Float] {
                 let carried = WhiteBalanceTransform(
                     matrix: matrix, form: .free, residual: 0, coneDiagonalResidual: 0, freeResidual: 0, conditioning: 0, sampleCount: 0)
-                let exposed = Kernels.floats(
-                    try renderer.exposedScene(negative.withHighlightEnergy(map, whiteBalanceTransform: carried), Adjustments()))
+                let exposed = try Kernels.floats(
+                    renderer.exposedScene(negative.withHighlightEnergy(map, whiteBalanceTransform: carried), Adjustments()))
                 return zip(exposed, plain).map { $0 - $1 }
             }
             let (carried, carriedCone, carriedFree, there) = (
@@ -252,8 +252,8 @@ struct MeasuredWhiteBalanceTests {
             ).withHighlightEnergy(map, whiteBalanceTransform: transform)
             func added(_ negative: Negative) throws -> SIMD3<Double> {
                 let area = pow(Double(scene.width) / negative.size.width, 2)
-                let exposed = MeasuredPreviewConservationTests.sum(Kernels.floats(try renderer.exposedScene(negative, look)))
-                return (exposed - MeasuredPreviewConservationTests.sum(Kernels.floats(negative.image))) * area
+                let exposed = MeasuredPreviewConservationTests.sum(try Kernels.floats(renderer.exposedScene(negative, look)))
+                return (exposed - MeasuredPreviewConservationTests.sum(try Kernels.floats(negative.image))) * area
             }
             func rimRed(_ negative: Negative) throws -> [Double] {
                 let width = Int(negative.size.width)

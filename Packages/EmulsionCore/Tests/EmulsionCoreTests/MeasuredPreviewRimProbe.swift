@@ -107,12 +107,12 @@ struct MeasuredPreviewRimProbe {
         let layer = zip(glowRed, exposure).map { $0 - $1 }
         let printed = try renderer.render(negative, a)
         let printedPlain = try renderer.render(negative, plain)
-        let linear = zip(Kernels.floats(printed), Kernels.floats(printedPlain)).map { Double($0 - $1) }
+        let linear = zip(try Kernels.floats(printed), try Kernels.floats(printedPlain)).map { Double($0 - $1) }
         let linearRed = stride(from: 0, to: linear.count, by: 4).map { linear[$0] }
         let codes = zip(EmulsionTestCase.codes(printed), EmulsionTestCase.codes(printedPlain)).map { $0.x - $1.x }
         let codesTop = topRowFirst(codes.map { SIMD3(repeating: $0) }, width: width).map(\.x)
-        let film = Kernels.floats(try renderer.filmPrint(negative, glow: glowImage, a))
-        let filmPlain = Kernels.floats(try renderer.filmPrint(negative, glow: nil, a))
+        let film = try Kernels.floats(renderer.filmPrint(negative, glow: glowImage, a))
+        let filmPlain = try Kernels.floats(renderer.filmPrint(negative, glow: nil, a))
         let filmRed = stride(from: 0, to: film.count, by: 4).map { Double(film[$0] - filmPlain[$0]) }
         return [
             ("glow", glowRed), ("layer glow−E", layer), ("film kernels linear", filmRed), ("print linear", linearRed),

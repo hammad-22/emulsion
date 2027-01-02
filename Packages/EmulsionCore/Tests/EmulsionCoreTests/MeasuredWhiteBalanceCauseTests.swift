@@ -82,9 +82,9 @@ struct MeasuredWhiteBalanceCauseTests {
         for (_, balance) in balances {
             let negative = try decoder.negative(whiteBalance: balance)
             let clip = try #require(negative.clipLevel)
-            let plain = Kernels.floats(negative.image)
-            let truth = Kernels.floats(try truthDecoder.negative(whiteBalance: balance).image).map { $0 * Float(exp2(Self.truthStops)) }
-            let clipped = Kernels.floats(try EmulsionTestCase.sharedRenderer.kernels.clippedLight(of: negative.image, clipLevel: clip))
+            let plain = try Kernels.floats(negative.image)
+            let truth = try Kernels.floats(truthDecoder.negative(whiteBalance: balance).image).map { $0 * Float(exp2(Self.truthStops)) }
+            let clipped = try Kernels.floats(EmulsionTestCase.sharedRenderer.kernels.clippedLight(of: negative.image, clipLevel: clip))
             let mapThere =
                 balance == nil
                 ? asShotMap
@@ -95,8 +95,8 @@ struct MeasuredWhiteBalanceCauseTests {
             let transform = try WhiteBalanceTransform(from: asShotSample, to: try sampleDecoder.whiteBalanceSample(balance))
             func added(_ map: HighlightEnergyMap, _ transform: WhiteBalanceTransform?) throws -> [Float] {
                 let renderer = EmulsionTestCase.sharedRenderer
-                let exposed = Kernels.floats(
-                    try renderer.exposedScene(negative.withHighlightEnergy(map, whiteBalanceTransform: transform), Adjustments()))
+                let exposed = try Kernels.floats(
+                    renderer.exposedScene(negative.withHighlightEnergy(map, whiteBalanceTransform: transform), Adjustments()))
                 return zip(exposed, plain).map { $0 - $1 }
             }
             develops.append(
@@ -165,7 +165,7 @@ struct MeasuredWhiteBalanceCauseTests {
                     raw.neutralTint = Float(balance.tint)
                 }
                 let image = try #require(raw.outputImage)
-                let p = Kernels.floats(image)
+                let p = try Kernels.floats(image)
                 let (lamp, ground) = (130 * width + 260, 300 * width + 400)
                 found.append("lamp \(f(rgb(p, lamp))) ground \(f(rgb(p, ground) * 100))/100")
             }

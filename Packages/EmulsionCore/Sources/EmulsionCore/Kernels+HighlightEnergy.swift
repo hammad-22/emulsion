@@ -85,7 +85,7 @@ extension Kernels {
         let limits = CIVector(x: HighlightEnergyMap.maxLight, y: HighlightEnergyMap.emptyEnergy, z: 1 / clipLevel, w: 0)
         let cellValues = try run(highlightEnergyCells, sceneSums.extent, [trueSums, weights, limits])
         defer { Self.measurementContext.clearCaches() }
-        return HighlightEnergyCells(
+        return try HighlightEnergyCells(
             trueSums: Self.plane(trueSums), sceneSums: Self.plane(sceneSums), weights: Self.plane(weights),
             values: Self.floats(cellValues), clipLevel: clipLevel, imageWidth: imageWidth, imageHeight: imageHeight)
     }
@@ -183,19 +183,18 @@ extension Kernels {
     }
 
     /// `image` (at the origin) read back as float RGBA, top row first, through the float context.
-    static func floats(_ image: CIImage) -> [Float] {
-        let (width, height) = (Int(image.extent.width), Int(image.extent.height))
-        var pixels = [Float](repeating: 0, count: width * height * 4)
-        measurementContext.render(
-            image, toBitmap: &pixels, rowBytes: width * 4 * MemoryLayout<Float>.size, bounds: image.extent, format: .RGBAf,
-            colorSpace: nil)
+    static func floats(_ image: CIImage) throws -> [Float] {
+        var pixels = [Float](repeating: 0, count: Int(image.extent.width) * Int(image.extent.height) * 4)
+        try pixels.withUnsafeMutableBytes {
+            try measurementContext.read(image, in: image.extent, colorSpace: Renderer.workingSpace, into: $0)
+        }
         return pixels
     }
 
     /// The rgb of `image` (at the origin) as a bottom-row-first plane.
-    private static func plane(_ image: CIImage) -> HighlightEnergyMap.Plane {
+    private static func plane(_ image: CIImage) throws -> HighlightEnergyMap.Plane {
         let (width, height) = (Int(image.extent.width), Int(image.extent.height))
-        let pixels = floats(image)
+        let pixels = try floats(image)
         var values = [SIMD3<Double>](repeating: .zero, count: width * height)
         for y in 0..<height {
             for x in 0..<width {
