@@ -131,7 +131,8 @@ public struct RenderedPhoto: View {
         let activation = retry.activations
         do {
             guard let (adjustments, variant) = Self.shownEdit(request) else {
-                let original = try await renderService.original(request.url, maxDimension: request.pixels)
+                let original = try await renderService.original(
+                    request.url, framing: request.adjustments.framing, maxDimension: request.pixels)
                 await present(original, ticket: ticket)
                 return
             }

@@ -31,8 +31,8 @@ struct LookShelf: View {
     /// The look as its swatch prints it: at the as-shot white balance, so dragging Temperature renders only the viewer, and
     /// without the clipped-highlight estimate, whose full-size measurement belongs to the viewer (`RenderService` keeps one).
     private func print(_ recipe: Recipe) -> Adjustments {
-        var print = recipe.adjustments
-        print.seed = session.adjustments.seed
+        var print = recipe.applying(to: session.adjustments)
+        print.whiteBalance = nil
         print.highlightEnergyStops = 0
         return print
     }

@@ -38,6 +38,7 @@ struct AdjustmentsCodingTests {
         #expect(saved.lightLeak == 0 && saved.lightLeakVariation == 0)
         #expect(saved.colorMixer.isNeutral)
         #expect(saved.printMaterial == .film)
+        #expect(saved.framing == Framing())
     }
 
     /// An edit saved by a later version with a stock this one doesn't know prints with the standard stock and keeps
@@ -61,9 +62,24 @@ struct AdjustmentsCodingTests {
         #expect(saved.printMaterial == .film && saved.exposure == 0.5)
     }
 
+    /// Likewise a framing in a form this version can't read shows the whole photo (MOV-236); one with fields missing or
+    /// added reads what it has.
+    @Test func anUnknownFramingShowsTheWholePhoto() throws {
+        func framing(_ json: String) throws -> Framing {
+            let saved = try JSONDecoder().decode(Adjustments.self, from: Data(#"{"exposure": 0.5, "framing": \#(json)}"#.utf8))
+            #expect(saved.exposure == 0.5)
+            return saved.framing
+        }
+        #expect(try framing(#"{"crop": "square"}"#) == Framing())
+        #expect(try framing("[1, 2]") == Framing())
+        var turned = Framing()
+        turned.quarterTurns = 3
+        #expect(try framing(#"{"quarterTurns": 3, "perspective": 0.2}"#) == turned)
+    }
+
     @Test func everyFieldRoundTrips() throws {
         let edited = Adjustments.everyFieldEdited
-        #expect(Mirror(reflecting: edited).children.count == 20, "a new field needs a line in init(from:) and here")
+        #expect(Mirror(reflecting: edited).children.count == 21, "a new field needs a line in init(from:) and here")
         #expect(try JSONDecoder().decode(Adjustments.self, from: JSONEncoder().encode(edited)) == edited)
     }
 }
@@ -91,6 +107,10 @@ extension Adjustments {
         a.lightLeakVariation = 77
         a.colorMixer[.green] = .init(hue: 0.1, saturation: -0.2, luminance: 0.3)
         a.printMaterial = .paper
+        a.framing.turnClockwise()
+        a.framing.flip()
+        a.framing.straightenDegrees = 2.5
+        a.framing.crop = .init(centerX: 0.4, centerY: 0.6, width: 0.5, height: 0.3)
         a.process = .digicam
         return a
     }

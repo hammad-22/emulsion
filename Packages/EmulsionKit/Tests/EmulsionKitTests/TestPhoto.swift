@@ -113,6 +113,10 @@ final class TestLibrary {
 
 /// 8-bit RGBA bytes of a rendered image (Display P3, as the renderer makes them), row by row.
 enum TestPixels {
+    static func decoded(_ data: Data) throws -> CGImage {
+        try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+    }
+
     static func rgba(_ image: CGImage) -> [UInt8] {
         guard let data = image.dataProvider?.data as Data? else { return [] }
         return (0..<image.height).flatMap { row in data[(row * image.bytesPerRow)..<(row * image.bytesPerRow + image.width * 4)] }

@@ -27,6 +27,7 @@ struct StockShelf: View {
         let selected = current.process == .digicam ? stock == nil : stock == current.stock
         var base = Adjustments.defaults(for: stock == nil ? .digicam : .film)
         base.stock = stock ?? .standard
+        base.framing = current.framing
         var edit = current.converted(to: stock == nil ? .digicam : .film)
         edit.stock = stock ?? edit.stock
         return Button {
