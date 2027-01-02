@@ -78,6 +78,65 @@ final class LibraryToEditorUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 5))
     }
 
+    /// The editor is always dark; the library behind it keeps the system's appearance (MOV-242).
+    @MainActor
+    func testLibraryKeepsItsAppearanceAfterTheEditor() throws {
+        let appearance = XCUIDevice.shared.appearance
+        XCUIDevice.shared.appearance = .light
+        defer { XCUIDevice.shared.appearance = appearance }
+        try launchSampleLibrary().terminate()
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("in-use")
+        app.launch()
+        let library = app.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        let bar = app.navigationBars["Library"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        defer { removeSamples(app) }
+        sleep(1)
+        XCTAssertGreaterThan(try XCTUnwrap(bar.screenshot().averageBrightness), 0.5, "The library opens light")
+
+        app.openFirstPhoto()
+        keepScreenshot(app, named: "Appearance 1 Editor")
+        app.buttons["BackButton"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        _ = app.buttons["Settings"].waitForExistence(timeout: 5)
+        sleep(1)
+        keepScreenshot(app, named: "Appearance 2 Library after the editor")
+        XCTAssertGreaterThan(try XCTUnwrap(bar.screenshot().averageBrightness), 0.5, "The library is light again")
+
+        XCUIDevice.shared.appearance = .dark
+        sleep(2)
+        XCTAssertLessThan(try XCTUnwrap(bar.screenshot().averageBrightness), 0.5, "The open library follows the system to dark")
+        XCUIDevice.shared.appearance = .light
+        sleep(2)
+        XCTAssertGreaterThan(try XCTUnwrap(bar.screenshot().averageBrightness), 0.5, "The open library follows the system to light")
+
+        app.buttons["Camera"].tap()
+        XCTAssertTrue(library.waitForExistence(timeout: 5))
+        library.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertGreaterThan(try XCTUnwrap(bar.screenshot().averageBrightness), 0.5, "The library reopens light")
+    }
+
+    @MainActor
+    func testAcknowledgmentsOpenFromSettings() throws {
+        let app = try XCUIApplication.launchEmptyLibrary()
+        app.buttons["Settings"].tap()
+        keepScreenshot(app, named: "Settings with Acknowledgments")
+        let acknowledgments = app.buttons["Acknowledgments"]
+        for _ in 0..<4 where !(acknowledgments.exists && acknowledgments.isHittable) { app.windows.firstMatch.swipeUp() }
+        acknowledgments.tap()
+        XCTAssertTrue(app.navigationBars["Acknowledgments"].waitForExistence(timeout: 5))
+        let license = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Copyright (c) 2014 David Hoskins'")).firstMatch
+        XCTAssertTrue(license.exists)
+        keepScreenshot(app, named: "Acknowledgments")
+        // Without `.textClipped`: it flags license text that scrolls past the screen (MOV-136).
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
+    }
+
     @MainActor
     func testImportOffersPhotosAndFiles() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
