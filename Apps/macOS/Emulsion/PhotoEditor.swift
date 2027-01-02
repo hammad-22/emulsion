@@ -21,6 +21,7 @@ struct PhotoEditor: View {
     let rate: (UUID, Int) -> Void
     @State private var editScope = PreviewScope()
     @State private var originalScope = PreviewScope()
+    @State private var loupe = false
     @State private var audition: Audition?
     @State private var holdsOriginal = false
     @State private var reset = false
@@ -119,7 +120,7 @@ struct PhotoEditor: View {
         switch press.key {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
-        case "l": scopes.showsLoupe.toggle()
+        case "l": loupe.toggle()
         case "f": scopes.showsFalseColor.toggle()
         default: return .ignored
         }
@@ -143,7 +144,7 @@ struct PhotoEditor: View {
             Spacer()
             Toggle("False Color", systemImage: "circle.lefthalf.striped.horizontal", isOn: $scopes.showsFalseColor)
                 .toggleStyle(.button).help("False color, brightness in stops · F")
-            Toggle("Loupe", systemImage: "plus.magnifyingglass", isOn: $scopes.showsLoupe)
+            Toggle("Loupe", systemImage: "plus.magnifyingglass", isOn: $loupe)
                 .toggleStyle(.button).help("Loupe · L")
             Picker("Zoom", selection: $zoom) {
                 Text("Fit").tag(1.0)
@@ -160,9 +161,7 @@ struct PhotoEditor: View {
                     url: session.url, adjustments: audition?.adjustments ?? session.adjustments, showsOriginal: original || holdsOriginal
                 )
                 .overlay { if scopes.showsFalseColor { FalseColorOverlay() } }
-                .modifier(
-                    ViewerTools(scope: original ? originalScope : editScope, session: session, original: original, loupe: scopes.showsLoupe)
-                )
+                .modifier(ViewerTools(scope: original ? originalScope : editScope, session: session, original: original, loupe: loupe))
                 .frame(width: proxy.size.width * zoom, height: proxy.size.height * zoom)
                 .modifier(HoldForOriginal(isHolding: $holdsOriginal, isEnabled: !original))
                 .accessibilityLabel(original || holdsOriginal ? "Original photo" : "Edited photo")

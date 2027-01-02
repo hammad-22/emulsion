@@ -19,7 +19,7 @@ struct ViewerTools: ViewModifier {
             .environment(\.previewScope, scope)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                if case .active(let point) = phase { cursor = point } else { cursor = nil }
+                if case .active(let point) = phase, loupe { cursor = point } else { cursor = nil }
             }
             .overlay {
                 if loupe, let cursor, let image = scope.image {
