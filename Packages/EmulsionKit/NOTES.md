@@ -267,8 +267,8 @@ a fixed, plausible `CaptureInfo` (sizes, exposure) for the JPEG it returns.
   publishing, so imports cannot restore a deleted record or overwrite an intervening edit.
   Cancellation before the commit removes only this import's files; a committed import succeeds even
   if its caller is cancelled immediately afterward. Staging folders are nested (`.import-…`) so they
-  are never mistaken for recoverable originals, and the final move fails rather than overwrite an
-  existing file.
+  are never mistaken for recoverable originals, and any left by a closed app are removed at launch.
+  The final move fails rather than overwrite an existing file.
 - **Recovery:** an index that can't be read right now (file protection) is not corrupt: it is kept
   as it is and never overwritten. A corrupt index is moved aside as `library-unreadable-….json` so its
   edits can still be recovered, and records that still decode keep their edits; other originals
@@ -299,7 +299,7 @@ measured once more and saved again.
 
 ## Adjustments defaults
 
-Grain seeds are whole numbers below 1024: small whole numbers keep float precision exact in the grain
+Grain seeds are whole numbers below 2^23 (`Adjustments.grainSeedCount`), which a float holds exactly in the grain
 kernel. A photo's seed is derived from its ID so re-renders, exports and resets match, and photos
 differ.
 
@@ -329,7 +329,7 @@ warmer, the way Warmth does.
 
 - **Measured highlights (MOV-158):** with `rendersMeasuredHighlights` on, a photo's stored map is attached to its
   preview develop, thumbnail and export (`Negative.withHighlightEnergy`); off, renders are byte-identical to before.
-  Maps are read once per photo and kept (a few kB to about 1 MB); the thumbnail cache keys on whether a render used one.
+  The open photo's map and the last few read stay decoded (`keptHighlightMaps`; each up to about 16 MB decoded); the thumbnail cache keys on whether a render used one.
 - **Preview size:** editor previews are developed and rendered no larger than
   `maxPreviewDimension` (2560 px). A phone screen's long edge is about that (2622 px on iPhone 17
   Pro), and a larger window, such as a 5K Mac display, only scales the preview up: before the cap, 12

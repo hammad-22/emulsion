@@ -27,18 +27,6 @@ final class ExportUITests: XCTestCase {
         keepScreenshot(app, named: "Export 2 Save to Files")
     }
 
-    /// Even after a failure: later tests skip a library that has photos.
-    @MainActor
-    private func emptyLibraryAfterwards(_ app: XCUIApplication) {
-        addTeardownBlock { @MainActor in
-            // Relaunching leaves the share sheet or alert, wherever it was.
-            app.terminate()
-            app.launchArguments = LaunchArgument.libraryArguments
-            app.launch()
-            app.removeSamples()
-        }
-    }
-
     @MainActor
     func testCaptureIsSavedToPhotosOnceAllowed() throws {
         // Skips a library that has photos: the teardown empties it.

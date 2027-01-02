@@ -178,6 +178,75 @@ extension RenderServiceTests {
         #expect(service.cachedThumbnail(url, .neutral, maxDimension: 512) == nil)
     }
 
+    @Test func aThumbnailMadeWithAnotherWhiteBalancesLightIsNotKept() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        let (warm, gate) = try await Self.holdingAsShotLight(service, url)
+
+        let borrowing = try await service.refinableImage(url, warm, maxDimension: 512)
+        #expect(service.cachedThumbnail(url, warm, maxDimension: 512) == nil)
+
+        let refinement = try #require(borrowing.refinement)
+        try await gate.held()
+        await gate.release()
+        await refinement.value
+        _ = try await service.image(url, warm, maxDimension: 512)
+        #expect(service.cachedThumbnail(url, warm, maxDimension: 512) != nil, "made with its own light")
+    }
+
+    @Test func closingDropsPreviewsCarryingAnotherWhiteBalancesLight() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        let (warm, gate) = try await Self.holdingAsShotLight(service, url)
+        let borrowing = try await service.refinableImage(url, warm, maxDimension: 1024)
+        try await gate.held()
+        await service.close(url).value
+        await gate.release()
+        await borrowing.refinement?.value
+
+        let closed = try await service.image(url, warm, maxDimension: 1024)
+        let fresh = try await TestLibrary().renderService.image(url, warm, maxDimension: 1024)
+        #expect(TestPixels.difference(closed, fresh).max == 0)
+        #expect(TestPixels.difference(borrowing.image, fresh).max > 0, "the borrowed light shows")
+    }
+
+    /// A library cell renders after the close cleared the light but before the release reached its previews.
+    @Test func aRenderBeforeTheReleaseDoesNotUseTheClosedPhotosLight() async throws {
+        let library = TestLibrary()
+        let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
+        let service = library.renderService
+        let (warm, gate) = try await Self.holdingAsShotLight(service, url)
+        let borrowing = try await service.refinableImage(url, warm, maxDimension: 512)
+        try await gate.held()
+        let release = RestGate()
+        await service.setReleaseGate { await release.wait() }
+        let closing = service.close(url)
+        let closed = try await service.image(url, warm, maxDimension: 512)
+        await release.release()
+        await closing.value
+        await gate.release()
+        await borrowing.refinement?.value
+
+        let fresh = try await TestLibrary().renderService.image(url, warm, maxDimension: 512)
+        #expect(TestPixels.difference(closed, fresh).max == 0)
+    }
+
+    /// Opens `url` and measures its light as shot; an edit at another white balance, whose measurement waits at the gate.
+    private static func holdingAsShotLight(
+        _ service: RenderService, _ url: URL
+    ) async throws -> (warm: Adjustments, gate: MeasurementGate) {
+        service.open(url)
+        _ = try await service.image(url, .clippedHighlightEstimate, maxDimension: 1024)
+        await service.clippedLightMeasurement(for: url)?.value
+        let gate = MeasurementGate(holding: .beforeDevelop)
+        await service.setClippedLightMeasurementGate { await gate.pass($0) }
+        var warm = Adjustments.clippedHighlightEstimate
+        warm.whiteBalance = CameraWhiteBalance(temperature: 3000, tint: 0)
+        return (warm, gate)
+    }
+
     @Test func everyViewOfTheOpenPhotoRefinesOnce() async throws {
         let library = TestLibrary()
         let url = library.store.url(for: try await library.store.add(TestPhoto.anchoredRAW, fileExtension: "dng"))
