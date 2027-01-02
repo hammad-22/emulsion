@@ -79,6 +79,15 @@ final class LibraryToEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testImportOffersPhotosAndFiles() throws {
+        let app = try XCUIApplication.launchEmptyLibrary()
+        app.buttons["Import"].tap()
+        XCTAssertTrue(app.buttons["Photos"].waitForExistence(timeout: 5))
+        app.buttons["Files"].tap()
+        XCTAssertTrue(app.buttons["Browse"].firstMatch.waitForExistence(timeout: 15), "The system file browser opens")
+    }
+
+    @MainActor
     func testEmptyLibraryContrast() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
         let label = app.buttons["Import"].staticTexts["Import"]
