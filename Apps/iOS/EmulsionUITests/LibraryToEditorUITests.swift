@@ -79,6 +79,22 @@ final class LibraryToEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testAcknowledgmentsOpenFromSettings() throws {
+        let app = try XCUIApplication.launchEmptyLibrary()
+        app.buttons["Settings"].tap()
+        keepScreenshot(app, named: "Settings with Acknowledgments")
+        let acknowledgments = app.buttons["Acknowledgments"]
+        for _ in 0..<4 where !(acknowledgments.exists && acknowledgments.isHittable) { app.windows.firstMatch.swipeUp() }
+        acknowledgments.tap()
+        XCTAssertTrue(app.navigationBars["Acknowledgments"].waitForExistence(timeout: 5))
+        let license = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Copyright (c) 2014 David Hoskins'")).firstMatch
+        XCTAssertTrue(license.exists)
+        keepScreenshot(app, named: "Acknowledgments")
+        // Without `.textClipped`: it flags license text that scrolls past the screen (MOV-136).
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
+    }
+
+    @MainActor
     func testImportOffersPhotosAndFiles() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
         app.buttons["Import"].tap()
