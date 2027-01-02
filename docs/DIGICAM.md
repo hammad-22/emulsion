@@ -4,7 +4,7 @@ The digicam process (MOV-149) renders a mid-2000s compact CCD camera's in-camera
 process. Code: `Renderer+Digicam.swift` (the graph), `DigicamModel.swift` (the Swift mirror of
 `Kernels/Digicam.ci.metal`) and `DigicamLook.swift` (the constants below).
 
-Scene light is cropped to the sensor's 4:3 frame and capped at its size, then passes a cheap lens
+Scene light is cropped to the sensor's 4:3 frame (or the photo's own crop) and capped at its size, then passes a cheap lens
 (vignette, soft corners, purple fringing), the camera's partial auto white balance, a noisy sensor
 that clips hard per channel, saturation and a JPEG tone curve, then the in-camera sharpening and, for
 an export, a real JPEG encode. Previews skip the encoder: at their size the 8 × 8 blocks would be
@@ -72,7 +72,8 @@ downscale of the export.
   the S curve blended in by `contrast`, then the lifted black floor.
 - **Fringe**: the channel with the largest gain clips first, so the fringe mask starts at
   `clip ÷ max(gains)`.
-- **Sensor frame**: the source is centre-cropped to 4:3 (landscape or portrait, as the source), moved
+- **Sensor frame**: the source is centre-cropped to 4:3 (landscape or portrait, as the source) unless the
+  photo has its own crop, which replaces it; then it is moved
   to the origin and Lanczos-downscaled when its long edge exceeds the sensor's; it is clamped first so
   the edge pixels don't blend with transparency.
 - **Export**: display light through a real JPEG encode and decode (sRGB, Core Image's encoder): the
