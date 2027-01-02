@@ -277,7 +277,7 @@ private struct PhotoCell: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("Photo from \(photo.created, format: .dateTime.day().month().year().hour().minute())"))
+        .accessibilityLabel(Text("Photo from \(photo.dateTaken(.dateTime.day().month().year().hour().minute()))"))
         .accessibilityValue(spokenDetails)
         .accessibilityAddTraits(isSelected || (!selection.isActive && isPreviewed) ? .isSelected : [])
         .contextMenu {

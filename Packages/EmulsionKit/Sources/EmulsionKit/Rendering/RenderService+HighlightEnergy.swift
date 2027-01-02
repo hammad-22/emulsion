@@ -132,7 +132,8 @@ extension RenderService {
     ) throws -> CGImage {
         let renderer = try engine()
         let preview = try negative(
-            url, maxDimension: maxDimension, whiteBalance: adjustments.developWhiteBalance, clippedLight: nil, measured: false)
+            url, maxDimension: frameDimension(for: maxDimension, of: url, adjustments.framing),
+            whiteBalance: adjustments.developWhiteBalance, clippedLight: nil, measured: false)
         let map = usingMeasuredHighlights ? highlightMap(storedFor: url) : nil
         let carried = try attaching(map, to: preview, of: url, whiteBalance: adjustments.developWhiteBalance, defersFit: false)
         return try renderer.cgImage(renderer.render(carried.negative, adjustments))

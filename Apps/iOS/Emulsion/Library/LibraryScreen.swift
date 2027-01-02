@@ -3,6 +3,10 @@ import EmulsionUI
 import SwiftUI
 
 struct LibraryScreen: View {
+    /// Returns to the grid when it changes, to show a photo opened from another app.
+    var openedFileCount = 0
+    /// Shown by the owner, which outlives this screen: an import can fail after it closes.
+    @Binding var importError: String?
     @Environment(PhotoStore.self) private var store
     @Environment(AppSettings.self) private var settings
     @Environment(\.isPresented) private var isPresented
@@ -12,7 +16,6 @@ struct LibraryScreen: View {
     @State private var path: [PhotoRecord.ID] = []
     @State private var selection = LibrarySelection()
     @State private var previewID: PhotoRecord.ID?
-    @State private var importError: String?
     @State private var showsSettings = false
     @State private var systemAppearance: ColorScheme?
     @Namespace private var editorTransition
@@ -28,6 +31,7 @@ struct LibraryScreen: View {
                     libraryContent
                 }
             }
+            .importProgress(store.imports)
             .navigationTitle(selection.isActive ? selection.title : Text("Library"))
             .navigationSubtitle(photoCount)
             .navigationDestination(for: PhotoRecord.ID.self) { id in
@@ -46,7 +50,7 @@ struct LibraryScreen: View {
                     }
                 }
                 if !store.photos.isEmpty {
-                    LibraryToolbar(selection: $selection) { importError = $0.localizedDescription }
+                    LibraryToolbar(selection: $selection) { importError.append($0) }
                 }
             }
             .sheet(isPresented: $showsSettings) { SettingsScreen() }
@@ -54,14 +58,16 @@ struct LibraryScreen: View {
                 selection = LibrarySelection()
                 Task { await store.delete(ids) }
             }
-            .alert("Couldn't import", isPresented: Binding(isPresenting: $importError), presenting: importError) { _ in
-            } message: {
-                Text($0)
-            }
             .onChange(of: store.photos.isEmpty) { _, isEmpty in
                 if isEmpty { selection = LibrarySelection() }
             }
+            .onChange(of: openedFileCount) {
+                path = []
+                previewID = nil
+                showsSettings = false
+            }
         }
+        .importAnnouncements(store.imports)
         .background { SystemAppearanceReader(appearance: $systemAppearance) }
         // The editor is always dark. Inside a cover, going back to nil would leave the library dark (MOV-242).
         .preferredColorScheme(path.isEmpty ? systemAppearance : .dark)
@@ -145,7 +151,7 @@ private struct LibraryToolbar: ToolbarContent {
                 Button("Delete", systemImage: "trash", role: .destructive) { selection.pendingDeletion = selection.photos }
                     .disabled(selection.photos.isEmpty)
             } else {
-                PhotoImportButton(onError: onImportError)
+                PhotoImportButton(offersFiles: true, onError: onImportError)
             }
         }
     }

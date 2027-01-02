@@ -74,6 +74,34 @@ final class ExportUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    @MainActor
+    func testSavingWithoutPhotosAccessOffersSettings() throws {
+        let app = try XCUIApplication.launchSampleLibrary()
+        emptyLibraryAfterwards(app)
+        app.terminate()
+        app.resetAuthorizationStatus(for: .photos)
+        addTeardownBlock { @MainActor in app.resetAuthorizationStatus(for: .photos) }
+        app.launchArguments = LaunchArgument.libraryArguments
+        app.launch()
+        app.openFirstPhoto()
+        app.buttons["Save to Photos"].tap()
+        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        XCTAssertTrue(refuse.waitForExistence(timeout: 60), "Photos asks")
+        refuse.tap()
+
+        let error = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Allow Emulsion to add photos'")).firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
+        keepScreenshot(app, named: "Export 7 Photos access denied")
+        let openSettings = error.buttons["Open Settings"]
+        guard openSettings.exists else { return XCTFail("The alert offers Settings") }
+        XCTAssertTrue(error.buttons["OK"].exists)
+        openSettings.tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
+        settings.terminate()
+    }
+
     /// Access is taken back after the setting was turned on.
     @MainActor
     func testRefusedCaptureTurnsAutoSaveOffAndSaysSo() throws {
@@ -100,6 +128,7 @@ final class ExportUITests: XCTestCase {
 
         let error = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Save Captures to Photos is now off'")).firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10))
+        XCTAssertTrue(error.buttons["Open Settings"].exists)
         keepScreenshot(app, named: "Export 5 Refused")
         error.buttons["OK"].tap()
 
@@ -123,7 +152,7 @@ final class ExportUITests: XCTestCase {
         app.buttons["Settings"].tap()
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
-        let error = app.alerts["Test auto-save error"]
+        let error = app.alerts["A capture couldn't be added to Photos. It's still in your library."]
         XCTAssertFalse(error.exists, "Settings opens before the error")
 
         XCTAssertTrue(error.waitForExistence(timeout: 20))
@@ -140,7 +169,7 @@ final class ExportUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = LaunchArgument.autoSaveErrorArguments + [LaunchArgument.thenCameraError]
         app.launch()
-        let autoSaveError = app.alerts["Test auto-save error"]
+        let autoSaveError = app.alerts["A capture couldn't be added to Photos. It's still in your library."]
         XCTAssertTrue(autoSaveError.waitForExistence(timeout: 30))
         // The camera error arrives 2 seconds later.
         let cameraError = app.alerts["The photo couldn't be taken. Try again."]

@@ -274,6 +274,10 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
+`created` is when a photo joined the library; the library's order and the contact sheet's rolls follow it. `captureDate`
+(MOV-233) comes from the file's Exif and is only what the app says about the photo, through `dateTaken`, on the clock where it was taken. Libraries from before
+it was stored show the date a photo joined.
+
 A failed measurement is an error and is never saved (MOV-224). Before that it was saved as 0, which
 is also a real value (files without a gain table), so a saved 0 without `failuresAreErrors` is
 measured once more and saved again.

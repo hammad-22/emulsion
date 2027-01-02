@@ -32,24 +32,27 @@ struct ViewfinderRenderTests {
         #expect(edges.allSatisfy { pixels[$0 * 4 + 3] == 255 }, "edge pixels are opaque")
     }
 
-    /// A stuck frame hits the time limit, which frees the actor: the test fails instead of hanging.
+    /// Neither the blocked actor nor the frame should queue behind other tests on the shared pool or main actor.
     @Test(.timeLimit(.minutes(5)))
-    func viewfinderRendersWhileTheServiceIsBusy() async throws {
-        let library = TestLibrary()
-        let frame = try TestFrames.grey(width: 640, height: 480)
-        try await library.renderService.prepareViewfinder()
-        let hold = ActorHold()
-        defer { hold.release() }
-        Task(executorPreference: OwnThreads()) { await library.renderService.occupy(until: hold) }
-        await hold.waitUntilOccupied()
+    nonisolated static func viewfinderRendersWhileTheServiceIsBusy() async throws {
+        let threads = OwnThreads()
+        try await withTaskExecutorPreference(threads) {
+            let service = TestLibrary().makeRenderService()
+            let frame = try TestFrames.grey(width: 640, height: 480)
+            try await service.prepareViewfinder()
+            let hold = ActorHold()
+            defer { hold.release() }
+            Task(executorPreference: threads) { await service.occupy(until: hold) }
+            await hold.waitUntilOccupied()
 
-        _ = try await withTaskCancellationHandler {
-            try await library.renderService.viewfinderImage(frame, .neutral, maxDimension: 320)
-        } onCancel: {
-            hold.release()
+            _ = try await withTaskCancellationHandler {
+                try await service.viewfinderImage(frame, .neutral, maxDimension: 320)
+            } onCancel: {
+                hold.release()
+            }
+
+            #expect(hold.isOccupying, "the frame waited for the actor to be free")
         }
-
-        #expect(hold.isOccupying, "the frame waited for the actor to be free")
     }
 
     @Test func viewfinderImageIsTurnedUpright() async throws {
