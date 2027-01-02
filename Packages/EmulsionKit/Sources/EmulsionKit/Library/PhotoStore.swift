@@ -8,6 +8,7 @@ public final class PhotoStore {
     public private(set) var photos: [PhotoRecord] = []
     /// A problem no caller could be told about directly; set it to nil once shown.
     public var lastError: EmulsionError?
+    public let imports = ImportActivity()
     /// The photo open in the editor.
     private(set) var openPhoto: PhotoRecord.ID?
     /// Called when a photo is about to fill the editor or the library's preview.

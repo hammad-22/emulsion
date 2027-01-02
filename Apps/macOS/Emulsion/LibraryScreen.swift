@@ -88,6 +88,7 @@ struct LibraryScreen: View {
                         delete: { pendingDeletion = $0 })
                 }
             }
+            .importProgress(store.imports)
             .navigationTitle(collection.title)
             .navigationSubtitle("^[\(frames.count) photo](inflect: true)")
             .toolbar {
@@ -105,6 +106,7 @@ struct LibraryScreen: View {
                 }
             }
         }
+        .importAnnouncements(store.imports)
         .tint(LibraryPalette.amber)
         .frame(minWidth: 960, minHeight: 600)
         .onDisappear {

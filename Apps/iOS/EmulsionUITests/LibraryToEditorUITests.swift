@@ -88,6 +88,47 @@ final class LibraryToEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testSlowImportShowsItsCountAndWhatFailed() throws {
+        let app = try launchSlowImport()
+        defer { removeSamples(app) }
+        XCTAssertTrue(app.progressIndicators["Importing 1 of 3"].waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "Import 1 Progress over the empty library")
+        try app.audit([.sufficientElementDescription, .trait, .hitRegion, .textClipped])
+        XCTAssertTrue(app.progressIndicators["Importing 3 of 3"].waitForExistence(timeout: 20))
+        keepScreenshot(app, named: "Import 2 Progress over photos")
+
+        let alert = app.alerts["Couldn't import"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH '1 of 3 photos'")).exists)
+        keepScreenshot(app, named: "Import 3 Failure")
+        alert.buttons["OK"].tap()
+        XCTAssertEqual(app.photos.count, 2)
+        XCTAssertFalse(app.buttons["Cancel"].exists)
+    }
+
+    @MainActor
+    func testCancelingAnImportKeepsWhatIsInTheLibrary() throws {
+        let app = try launchSlowImport()
+        defer { removeSamples(app) }
+        XCTAssertTrue(app.photos.firstMatch.waitForExistence(timeout: 20))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 3))
+        // Past the time the third photo would have arrived.
+        sleep(10)
+        XCTAssertEqual(app.photos.count, 1)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
+    private func launchSlowImport() throws -> XCUIApplication {
+        let app = try XCUIApplication.launchEmptyLibrary()
+        app.terminate()
+        app.launchArguments.append(LaunchArgument.slowImport)
+        app.launch()
+        return app
+    }
+
+    @MainActor
     func testEmptyLibraryContrast() throws {
         let app = try XCUIApplication.launchEmptyLibrary()
         let label = app.buttons["Import"].staticTexts["Import"]

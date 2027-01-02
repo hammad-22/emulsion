@@ -58,18 +58,13 @@ public struct PhotoImportButton: View {
     }
 
     private func importPhotos(_ items: [PhotosPickerItem]) async {
-        var firstError: (any Error)?
-        for item in items {
-            do {
-                try Task.checkCancellation()
+        do {
+            try await store.add(items) { item in
                 guard let data = try await item.loadTransferable(type: Data.self) else { throw EmulsionError.unsupportedPhoto }
-                try await store.add(data)
-            } catch is CancellationError {
-                break
-            } catch {
-                firstError = firstError ?? error
+                return data
             }
+        } catch {
+            onError(error)
         }
-        if let firstError { onError(firstError) }
     }
 }
