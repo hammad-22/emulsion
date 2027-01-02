@@ -17,9 +17,7 @@ struct LensPicker: View {
     @ScaledMetric private var buttonSize = FilmLabLayout.minimumControlHeight
 
     private var selectedIndex: Int? {
-        capabilities.lenses.firstIndex {
-            $0.lens == capabilities.lens && $0.zoomFactor == capabilities.zoomFactor
-        }
+        capabilities.selectedLens.flatMap { capabilities.lenses.firstIndex(of: $0) }
     }
 
     private static let glassLinger: Duration = .milliseconds(650)
@@ -49,7 +47,7 @@ struct LensPicker: View {
                 : AnyLayout(HStackLayout(spacing: FilmLabLayout.hairline))
             layout {
                 ForEach(capabilities.lenses) { option in
-                    lensButton(option, isSelected: option.lens == capabilities.lens && option.zoomFactor == capabilities.zoomFactor)
+                    lensButton(option, isSelected: option == capabilities.selectedLens)
                 }
             }
         }

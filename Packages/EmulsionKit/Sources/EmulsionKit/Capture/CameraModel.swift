@@ -503,10 +503,7 @@ public final class CameraModel {
                     let shown = ContinuousClock.now
                     viewfinderTiming.record(render: started.duration(to: shown), shownAt: shown)
                 }
-                let zoom = capabilities.flatMap { settings in
-                    settings.lenses.first { $0.lens == settings.lens && $0.zoomFactor == settings.zoomFactor }
-                }
-                let shown = ViewfinderImage(image: image, zoom: zoom, camera: capabilities?.camera)
+                let shown = ViewfinderImage(image: image, zoom: capabilities?.selectedLens, camera: capabilities?.camera)
                 continuation.yield(shown)
                 companionImageStream.yield(shown)
             }

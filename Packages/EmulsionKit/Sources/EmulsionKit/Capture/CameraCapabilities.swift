@@ -41,6 +41,9 @@ public struct CameraCapabilities: Sendable, Equatable {
         self.cameras = cameras
     }
 
+    /// The zoom stop in use.
+    public var selectedLens: LensOption? { lenses.first { $0.lens == lens && $0.zoomFactor == zoomFactor } }
+
     public func resolution(for requested: AppSettings.Resolution, flashMode: CameraFlashMode = .off) -> AppSettings.Resolution {
         supportsFullResolution && flashMode != .on ? requested : .standard
     }

@@ -57,8 +57,9 @@ named after the type that points to it.
   also lightens the viewfinder's film render. 20 fps from `serious`, as Apple's AVCam sample
   throttled (AVCaptureSystemPressure.h advises throttling there); 10 fps from `critical`, an
   artistic judgement to roughly halve the film render's cost again. From `shutdown` the system
-  interrupts the session itself. The throttled rate is kept per device, since a lens keeps its rate
-  while another one runs; `.invalid` frame durations restore the format's default rate.
+  interrupts the session itself. Adding a camera's input resets its frame durations
+  (AVCaptureDevice.h), so a lens is throttled again each time it is switched to; `.invalid`
+  frame durations restore the format's default rate.
 - **Beside another app (MOV-142):** multitasking camera access is turned on before every start, recovery
   included (it reverts whenever support drops), where the session supports it; setting it elsewhere raises.
   AVCaptureSession.h grants it to VoIP apps only, which Emulsion isn't and must not claim to be, so an

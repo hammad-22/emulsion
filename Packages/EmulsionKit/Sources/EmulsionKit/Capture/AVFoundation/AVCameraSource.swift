@@ -8,7 +8,7 @@
         let frameQueue = DispatchQueue(label: "com.hammad.emulsion.viewfinder-frames")
         public nonisolated var unownedExecutor: UnownedSerialExecutor { sessionQueue.asUnownedSerialExecutor() }
 
-        let session = AVCaptureSession()
+        let session: AVCaptureSession
         let photoOutput = AVCapturePhotoOutput()
         let videoOutput = AVCaptureVideoDataOutput()
         nonisolated let frameDelivery = FrameDelivery()
@@ -37,16 +37,22 @@
         var rotation: AVCaptureDevice.RotationCoordinator?
         var rotationObservation: NSKeyValueObservation?
         var pressureObservation: NSKeyValueObservation?
-        /// Per device: a lens keeps its throttled rate while another one runs.
-        var throttledRates: [ObjectIdentifier: Int32] = [:]
+        /// The active camera's lowered frame rate; nil at the format's default, which adding its input restores.
+        var throttledRate: Int32?
         var subjectAreaChanges: Task<Void, Never>?
         var sessionObservers: [any NSObjectProtocol] = []
         let logger = Logger(subsystem: "com.hammad.emulsion", category: "Camera")
 
         /// The embedded preview's longest side, in pixels: enough for the editor's "Original" view.
         private static let thumbnailSize = 2048
+        /// An exposure change completes on the first frame that has it. Longer than a one-second exposure takes to reach a
+        /// frame; a camera that stops first may never deliver one, and would otherwise stay locked to new input.
+        private static let exposureChangeTimeout: Duration = .seconds(3)
 
-        public init() {}
+        public init() { session = AVCaptureSession() }
+
+        /// For tests.
+        init(session: sending AVCaptureSession) { self.session = session }
 
         public nonisolated func frames() -> AsyncStream<CameraFrame> { frameDelivery.stream.makeStream() }
 
@@ -67,7 +73,8 @@
             subjectAreaChanges = nil
             for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
             sessionObservers = []
-            if session.isRunning { session.stopRunning() }
+            // Also while interrupted, when it isn't running: this cancels its restart after the interruption.
+            session.stopRunning()
             frameDelivery.discardFrames(before: nil)
             // A capture iOS never finishes would otherwise block the next start.
             capturesInFlight = []
@@ -115,7 +122,10 @@
                     respond(to: CameraPressure(device.systemPressureState.level), ofDevice: ObjectIdentifier(device))
                 }
             }
-            try await applyExposure(change, to: device)
+            let applied = await DarkFrameDeadline.result(within: Self.exposureChangeTimeout) { () async -> Result<Void, CameraError> in
+                do throws(CameraError) { return .success(try await self.applyExposure(change)) } catch { return .failure(error) }
+            }
+            try applied?.get()
             guard session.isRunning else { throw .exposureUnavailable }
             return capabilities
         }

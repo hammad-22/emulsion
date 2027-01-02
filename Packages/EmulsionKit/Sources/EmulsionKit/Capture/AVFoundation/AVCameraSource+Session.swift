@@ -48,7 +48,10 @@
             let newInput: AVCaptureDeviceInput
             do { newInput = try AVCaptureDeviceInput(device: device) } catch { throw .unavailable }
             let previous = input
-            guard swapInput(from: previous, to: newInput) else { throw .unavailable }
+            guard swapInput(from: previous, to: newInput) else {
+                if let previous { follow(previous.device) }
+                throw .unavailable
+            }
             do {
                 try configureRAW(for: device)
                 try setZoom(zoomFactor, on: device)
@@ -91,6 +94,8 @@
         private func swapInput(from old: AVCaptureDeviceInput?, to new: AVCaptureDeviceInput) -> Bool {
             session.beginConfiguration()
             defer { session.commitConfiguration() }
+            // Adding an input resets its device's frame durations (AVCaptureDevice.h); `follow` lowers them again.
+            throttledRate = nil
             if let old { session.removeInput(old) }
             guard session.canAddInput(new) else {
                 if let old { session.addInput(old) }
