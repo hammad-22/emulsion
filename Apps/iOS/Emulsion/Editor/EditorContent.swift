@@ -14,6 +14,7 @@ struct EditorContent: View {
     @State private var showsLookTray = false
     // Presented from here, above the layout branches, so a change of text size or posture keeps the sheet open.
     @State private var showsLooks = false
+    @State private var showsCrop = false
     /// Nil until the user taps Adjust; until then the canvas decides.
     @State private var adjustmentsPreference: Bool?
 
@@ -27,10 +28,11 @@ struct EditorContent: View {
             let isExpanded = geometry.isExpandedCanvas(horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass)
             let showsAdjustments = !showsLookTray && (adjustmentsPreference ?? isExpanded)
             workspace(geometry, isExpanded: isExpanded, showsAdjustments: showsAdjustments)
-                .toolbar {
+                .editorToolbar { isVertical in
                     EditorToolbar(
                         session: session, isComparing: $isComparing, showsAdjustments: showsAdjustments,
-                        showsLookTray: showsLookTray, showsLooks: $showsLooks, toggleLookTray: toggleLookTray,
+                        showsLookTray: showsLookTray, isTight: isVertical && !isExpanded, showsLooks: $showsLooks, showsCrop: $showsCrop,
+                        toggleLookTray: toggleLookTray,
                         toggleAdjustments: {
                             closeLookTray()
                             adjustmentsPreference = !showsAdjustments
@@ -38,6 +40,7 @@ struct EditorContent: View {
                 }
         }
         .looksSheet(isPresented: $showsLooks, session: session)
+        .cropScreen(isPresented: $showsCrop, session: session)
         .background(.black)
         .preferredColorScheme(.dark)
         .tint(.white)

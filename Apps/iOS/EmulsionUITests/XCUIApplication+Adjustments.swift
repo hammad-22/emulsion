@@ -38,6 +38,34 @@ extension XCUIApplication {
         XCTAssertTrue(ruler.waitForExistence(timeout: 5), "\(group) offers \(name)")
         return ruler
     }
+
+    /// Whether the photo has edits to reset.
+    @MainActor
+    var canResetEdits: Bool {
+        withResetEdits { button, isInMenu in
+            let isEnabled = button.isEnabled
+            if isInMenu {
+                coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+                XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+            }
+            return isEnabled
+        }
+    }
+
+    @MainActor
+    func resetEdits() { withResetEdits { button, _ in button.tap() } }
+
+    /// In the More menu on a folded Duo, whose side bar is full.
+    @MainActor
+    private func withResetEdits<Result>(_ body: (_ button: XCUIElement, _ isInMenu: Bool) -> Result) -> Result {
+        let button = buttons["Reset Edits"]
+        let isInMenu = !button.exists
+        if isInMenu {
+            buttons["More"].tap()
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+        }
+        return body(button, isInMenu)
+    }
 }
 
 extension XCUIElement {

@@ -9,6 +9,7 @@
         @State private var group = AdjustmentGroup.light
         @State private var scope = ScopeDisplay.Panel.waveform
         @State private var selection: [AdjustmentGroup: String] = [:]
+        @State private var crop = CropDraft(Framing(), photo: CGSize(width: 4, height: 3))
         private let whiteBalanceAsShot = CameraWhiteBalance(temperature: 5200, tint: 8)
         private let inspectorHeight: CGFloat = 480
 
@@ -37,6 +38,8 @@
                             adjustments: $adjustments, group: $group, selection: $selection, whiteBalanceAsShot: whiteBalanceAsShot
                         )
                         .frame(height: inspectorHeight)
+                        StraightenPanel(draft: $crop)
+                        CropShapeMenu(draft: $crop).buttonStyle(.glass)
                         ScopePanel(panel: $scope)
                         FalseColorKey()
                     }

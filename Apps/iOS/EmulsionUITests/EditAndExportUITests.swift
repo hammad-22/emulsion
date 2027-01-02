@@ -17,13 +17,12 @@ final class EditAndExportUITests: XCTestCase {
             XCTAssertTrue(app.ruler("Exposure").waitForExistence(timeout: 5), "The expanded editor opens with its controls")
         }
         let exposure = app.showAdjustments()
-        let reset = app.buttons["Reset Edits"]
         XCTAssertEqual(exposure.value as? String, "0.0 EV")
-        XCTAssertFalse(reset.isEnabled)
+        XCTAssertFalse(app.canResetEdits)
         exposure.scrub(bySteps: 6)
         let edited = try XCTUnwrap(exposure.value as? String)
         XCTAssertTrue(edited.hasPrefix("+"), "Scrubbing raised the exposure: \(edited)")
-        XCTAssertTrue(reset.isEnabled)
+        XCTAssertTrue(app.canResetEdits)
         sleep(2)
         keepScreenshot(app, named: "Export 2 Edited")
 
