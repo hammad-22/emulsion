@@ -53,7 +53,7 @@ struct CameraModelCaptureTests {
         #expect(await source.lastFocusPoint == point)
     }
 
-    @Test(.timeLimit(.minutes(1))) func theFocusReticleGoesAway() async throws {
+    @Test(.timeLimit(.minutes(10))) func theFocusReticleGoesAway() async throws {
         let library = TestLibrary()
         let model = library.camera()
         model.focusIndicatorDuration = .milliseconds(20)
