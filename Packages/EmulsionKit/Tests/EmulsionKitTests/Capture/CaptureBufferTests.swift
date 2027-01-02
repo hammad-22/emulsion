@@ -361,6 +361,7 @@ extension TestLibrary {
 
     fileprivate func camera(_ source: MockCameraSource = MockCameraSource(), capacity: Int) -> CameraModel {
         CameraModel(
-            source: source, store: store, settings: settings, viewfinderRenderer: renderService, buffer: CaptureBuffer(capacity: capacity))
+            source: source, store: store, settings: settings, viewfinderRenderer: renderService, buffer: CaptureBuffer(capacity: capacity)
+        ).waitingForPhotos()
     }
 }

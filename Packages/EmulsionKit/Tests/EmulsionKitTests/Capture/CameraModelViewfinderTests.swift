@@ -32,6 +32,7 @@ struct CameraModelViewfinderTests {
         let source = MockCameraSource(automaticallyDeliversFrames: false)
         let renderer = try scriptedRenderer()
         let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: renderer)
+            .waitingForPhotos()
         let warm = try TestLooks.curated(1)
         let quiet = try TestLooks.curated(2)
         var viewfinder = model.viewfinderImages(maxDimension: 256).makeAsyncIterator()
@@ -87,6 +88,7 @@ struct CameraModelViewfinderTests {
         let source = MockCameraSource(automaticallyDeliversFrames: false)
         let renderer = try scriptedRenderer()
         let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: renderer)
+            .waitingForPhotos()
         await model.start()
         defer { Task { await model.stop() } }
 

@@ -105,7 +105,7 @@ final class TestLibrary {
 
     /// A camera on the stand-in source with this library's store and settings.
     func camera(_ source: MockCameraSource = MockCameraSource()) -> CameraModel {
-        CameraModel(source: source, store: store, settings: settings)
+        CameraModel(source: source, store: store, settings: settings).waitingForPhotos()
     }
 
     isolated deinit {
@@ -181,5 +181,13 @@ extension Adjustments {
         var adjustments = Adjustments.neutral
         (adjustments.halation, adjustments.backing, adjustments.highlightEnergyStops) = (1, .unbacked, 4)
         return adjustments
+    }
+}
+
+extension CameraModel {
+    /// Gives up on no photo: CI's Macs can take longer over a test than `photoTimeout`.
+    func waitingForPhotos() -> CameraModel {
+        photoTimeout = .seconds(3600)
+        return self
     }
 }

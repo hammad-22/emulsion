@@ -113,6 +113,7 @@ struct CameraModelLifecycleTests {
         let source = MockCameraSource()
         let hold = PreparationHold(renderer: library.renderService)
         let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: hold)
+            .waitingForPhotos()
         let start = Task { await model.start() }
         await failWhileStarting(model, source, hold)
 
@@ -129,6 +130,7 @@ struct CameraModelLifecycleTests {
         let source = MockCameraSource()
         let hold = PreparationHold(renderer: library.renderService)
         let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: hold)
+            .waitingForPhotos()
         let start = Task { await model.start() }
         await failWhileStarting(model, source, hold)
 
@@ -147,6 +149,7 @@ struct CameraModelLifecycleTests {
         let source = MockCameraSource()
         let hold = PreparationHold(renderer: library.renderService)
         let model = CameraModel(source: source, store: library.store, settings: library.settings, viewfinderRenderer: hold)
+            .waitingForPhotos()
         let first = Task { await model.start() }
         await waitUntilSourceRuns(source, hold)
         await model.stop()
@@ -166,7 +169,8 @@ struct CameraModelLifecycleTests {
         let hold = PreparationHold(renderer: library.renderService)
         let model = CameraModel(
             source: MockCameraSource(failingStartWith: .unavailable), store: library.store, settings: library.settings,
-            viewfinderRenderer: hold)
+            viewfinderRenderer: hold
+        ).waitingForPhotos()
         let start = Task { await model.start() }
         await hold.waitUntilPreparing()
         await model.stop()

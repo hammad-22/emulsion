@@ -53,7 +53,8 @@ struct CaptureAutoSaverTests {
     private func camera(_ library: TestLibrary, _ saver: CaptureAutoSaver) async -> CameraModel {
         let model = CameraModel(
             source: MockCameraSource(), store: library.store, settings: library.settings, viewfinderRenderer: library.renderService,
-            autoSaver: saver)
+            autoSaver: saver
+        ).waitingForPhotos()
         await model.start()
         return model
     }
