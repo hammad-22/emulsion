@@ -19,13 +19,15 @@ enum TestPhoto {
     }()
 
     /// A small gray JPEG with a capture date and a location.
-    static func located() throws -> Data {
+    static func located(taken: String = "2026:12:01 09:15:00", offset: String? = nil) throws -> Data {
         let gray = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
         let image = try #require(CIContext(options: [.useSoftwareRenderer: true]).createCGImage(gray, from: gray.extent))
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
         let properties: [CFString: Any] = [
-            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:01 09:15:00"],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: taken, kCGImagePropertyExifOffsetTimeOriginal: offset,
+            ].compactMapValues { $0 },
             kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.77, kCGImagePropertyGPSLatitudeRef: "N"],
         ]
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
