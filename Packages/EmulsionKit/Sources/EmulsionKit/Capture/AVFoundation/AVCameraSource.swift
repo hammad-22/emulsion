@@ -45,9 +45,6 @@
 
         /// The embedded preview's longest side, in pixels: enough for the editor's "Original" view.
         private static let thumbnailSize = 2048
-        /// An exposure change completes on the first frame that has it. Longer than a one-second exposure takes to reach a
-        /// frame; a camera that stops first may never deliver one, and would otherwise stay locked to new input.
-        private static let exposureChangeTimeout: Duration = .seconds(3)
 
         public init() { session = AVCaptureSession() }
 
@@ -122,10 +119,13 @@
                     respond(to: CameraPressure(device.systemPressureState.level), ofDevice: ObjectIdentifier(device))
                 }
             }
-            let applied = await DarkFrameDeadline.result(within: Self.exposureChangeTimeout) { () async -> Result<Void, CameraError> in
+            let timeLimit = change.timeLimit(from: device.exposureDuration.seconds)
+            let applied = await DarkFrameDeadline.result(within: timeLimit) { () async -> Result<Void, CameraError> in
                 do throws(CameraError) { return .success(try await self.applyExposure(change)) } catch { return .failure(error) }
             }
-            try applied?.get()
+            // Not known to be applied: a photo waiting for it must not be taken at the old exposure.
+            guard let applied else { throw .exposureUnavailable }
+            try applied.get()
             guard session.isRunning else { throw .exposureUnavailable }
             return capabilities
         }

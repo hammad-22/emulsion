@@ -27,6 +27,13 @@ struct CameraExposureTests {
         #expect(model.capabilities?.exposure == automatic)
     }
 
+    @Test func slowShutterSpeedsGetLongerToTakeEffect() {
+        #expect(CameraExposure.Change.iso(400).timeLimit(from: 0) == .seconds(3))
+        #expect(CameraExposure.Change.shutter(seconds: 1).timeLimit(from: 1.0 / 64) == .seconds(7))
+        #expect(CameraExposure.Change.shutter(seconds: 1.0 / 64).timeLimit(from: 1) == .seconds(7))
+        #expect(CameraExposure.Change.automatic.timeLimit(from: .nan) == .seconds(3))
+    }
+
     @Test func readsMeteredExposureAfterTheCameraStarts() async throws {
         let library = TestLibrary()
         let source = MockCameraSource()
