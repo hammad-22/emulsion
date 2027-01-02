@@ -67,6 +67,8 @@ public actor RenderService {
     nonisolated let measuredHighlightsSetting = Mutex(false)
     /// Each photo's stored highlight energy map file, registered by the photo store, and the map once read.
     nonisolated let highlightMaps = Mutex(HighlightMaps())
+    /// Each cropped photo's size once read from its file's header (`frameDimension`).
+    nonisolated let photoSizes = Mutex<[URL: CGSize]>([:])
     /// Per RAW photo with a map, its as-shot white-balance sample and the transforms last used (MOV-158).
     var whiteBalanceFits: [URL: WhiteBalanceFit] = [:]
     /// The open photo's fit queued for when its white balance control rests.
@@ -290,7 +292,8 @@ public actor RenderService {
                 tuning: tuning)
             : nil
         if let thumbnail { thumbnails.keep(image, thumbnail) }
-        latestRenders.keep(image, url, maxDimension: maxDimension, measuredHighlights: map != nil, tuning: tuning)
+        latestRenders.keep(
+            image, url, framing: adjustments.framing, maxDimension: maxDimension, measuredHighlights: map != nil, tuning: tuning)
         let pendingLight = preview.atThisWhiteBalance ? nil : pendingClippedLightMeasurement(for: url, whiteBalance: whiteBalance)
         return (image, true, thumbnail, Self.both(Self.both(pendingLight, carried.pendingFit), pendingMap))
     }
@@ -329,20 +332,22 @@ public actor RenderService {
             ? measuredClippedLight(url, whiteBalance: whiteBalance) : (light: nil, atThisWhiteBalance: true)
         let measured = clippedLight.atThisWhiteBalance && clippedLight.light != nil
         let negative = try negative(
-            url, maxDimension: maxDimension, whiteBalance: whiteBalance, clippedLight: clippedLight.light, measured: measured)
+            url, maxDimension: frameDimension(for: maxDimension, of: url, adjustments.framing), whiteBalance: whiteBalance,
+            clippedLight: clippedLight.light, measured: measured)
         return (negative, measured, clippedLight.atThisWhiteBalance)
     }
 
-    /// The last editor-sized film render of this photo, whatever its edit or size: a stand-in
-    /// while a rebuilt view renders again. Never an original. Safe to call from the main actor.
+    /// The last editor-sized film render of this photo without a framing, whatever its edit or size: a stand-in while a
+    /// rebuilt view renders again. Never an original. Safe to call from the main actor.
     public nonisolated func latestRender(_ url: URL) -> CGImage? {
-        latestRenders.image(url, measuredHighlights: usesMeasuredHighlights(url))
+        latestRenders.image(url, framing: Framing(), measuredHighlights: usesMeasuredHighlights(url))
     }
 
-    /// `latestRender(_:)` for the lab's `tuning` (MOV-179), keyed as the render of `adjustments` stored it
+    /// `latestRender(_:)` framed as `adjustments` are, for the lab's `tuning` (MOV-179), keyed as the render of `adjustments` stored it
     /// (`LabTuning.effective(for:)`: a digicam edit's is approved).
     public nonisolated func latestRender(_ url: URL, _ adjustments: Adjustments, tuning: LabTuning) -> CGImage? {
-        latestRenders.image(url, measuredHighlights: usesMeasuredHighlights(url), tuning: tuning.effective(for: adjustments))
+        latestRenders.image(
+            url, framing: adjustments.framing, measuredHighlights: usesMeasuredHighlights(url), tuning: tuning.effective(for: adjustments))
     }
 
     /// A thumbnail already rendered with exactly this edit, if it's still in memory. Safe to
@@ -358,20 +363,24 @@ public actor RenderService {
     }
 
     /// The original photo as the camera or app delivered it, without the film process: the
-    /// "before" in before/after. RAW files show their embedded preview when they have one.
+    /// "before" in before/after, framed as the edit is. RAW files show their embedded preview when they have one.
     /// Touches no actor state, so it runs off both this actor and the caller's: it never
     /// waits behind a queued film render, and never decodes on the main actor.
-    @concurrent public nonisolated func original(_ url: URL, maxDimension: CGFloat) async throws -> CGImage {
+    @concurrent public nonisolated func original(
+        _ url: URL, framing: Framing = Framing(), maxDimension: CGFloat
+    ) async throws -> CGImage {
         try Task.checkCancellation()
+        let frameDimension = min(frameDimension(for: maxDimension, of: url, framing), Self.maxPreviewDimension)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(min(maxDimension, Self.maxPreviewDimension).rounded(.up)),
+            kCGImageSourceThumbnailMaxPixelSize: Int(frameDimension.rounded(.up)),
         ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+            let framed = framing.applied(to: image)
         else { throw EmulsionError.unsupportedPhoto }
-        return image
+        return framed
     }
 
     /// A viewfinder frame, upright and fitted within `maxDimension`, with the film look.
@@ -583,6 +592,7 @@ public actor RenderService {
         let prefix = Self.previewKey(url)
         clippedLights.withLock { $0[url] = nil }
         highlightMaps.withLock { $0[url] = nil }
+        photoSizes.withLock { $0[url] = nil }
         forgetWhiteBalanceFits(url)
         for key in previews.keys where key.hasPrefix(prefix) { previews[key] = nil }
         lruKeys.removeAll { $0.hasPrefix(prefix) }

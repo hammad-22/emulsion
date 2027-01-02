@@ -1,5 +1,15 @@
 # Decisions
 
+## 29 December 2026: grain, halation and light leaks go down before the crop (delegated, pending owner review, MOV-236)
+
+A crop, straighten, turn or flip is applied to the finished picture, after every effect. Reasons:
+
+- It is what happens to film: the whole negative is exposed and developed, and the crop is made in the enlarger, so cropping enlarges the grain.
+- Moving the crop never changes the picture inside it. Laid down after the crop, the grain would swim and the light leak would jump to the new edges with every adjustment.
+- Turning the crop off gives back exactly the photo that was there.
+
+The cost: a very tight crop looks grainier, and a light leak outside the crop is cut away. Grain stays adjustable. A crop belongs to its photo: looks, stamping and the Lab's slots never carry one, and Reset removes it.
+
 ## 29 December 2026: every pull request can merge without asking the owner (owner)
 
 Asked whether `AGENTS.md` should let the parent session merge every pull request without asking, critical ones included, the owner said yes. This replaces the rule of 27 November 2026 that medium, high and critical changes each needed the owner's approval. The checks, review, proof and merge gate in `AGENTS.md` are unchanged, and a `do-not-merge` or `manual-review` label still stops a merge.

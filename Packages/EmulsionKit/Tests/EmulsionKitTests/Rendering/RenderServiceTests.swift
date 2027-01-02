@@ -138,7 +138,7 @@ extension RenderServiceTests {
         #expect(TestPixels.rgba(reused) == TestPixels.rgba(measured))
         let exported = try await service.export(url, .init(), format: .jpeg)
         let exportedFresh = try await fresh().export(url, .init(), format: .jpeg)
-        #expect(TestPixels.rgba(try Self.decoded(exported)) == TestPixels.rgba(try Self.decoded(exportedFresh)))
+        #expect(TestPixels.rgba(try TestPixels.decoded(exported)) == TestPixels.rgba(try TestPixels.decoded(exportedFresh)))
         #expect(service.exposureAnchor(url) == anchor)
 
         await service.forget(url)
@@ -147,11 +147,7 @@ extension RenderServiceTests {
 
     /// `url` exported as a JPEG with `adjustments`, decoded.
     private static func exportedImage(_ service: RenderService, _ url: URL, _ adjustments: Adjustments) async throws -> CGImage {
-        try decoded(try await service.export(url, adjustments, format: .jpeg))
-    }
-
-    private static func decoded(_ data: Data) throws -> CGImage {
-        try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        try TestPixels.decoded(try await service.export(url, adjustments, format: .jpeg))
     }
 }
 
@@ -312,7 +308,7 @@ extension RenderServiceTests {
 
         let exported = try await service.export(url, Self.tungstenWhiteBalance, format: .jpeg)
         let exportedFresh = try await TestLibrary().renderService.export(url, Self.tungstenWhiteBalance, format: .jpeg)
-        #expect(TestPixels.rgba(try Self.decoded(exported)) == TestPixels.rgba(try Self.decoded(exportedFresh)))
+        #expect(TestPixels.rgba(try TestPixels.decoded(exported)) == TestPixels.rgba(try TestPixels.decoded(exportedFresh)))
     }
 
     /// The export's full-size decode isn't held beside the editor's decoder.
