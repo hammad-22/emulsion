@@ -216,9 +216,10 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
   `CameraError.saveFailed` and the rest still save.
 - `stop` waits for the photos in flight before it stops the source: stopping the session under one loses it. It leaves
   the source alone if the camera was started again meanwhile.
-- A press the camera hasn't answered after `photoTimeout` (for each press in flight) is reported as failed and no longer
+- A press the camera hasn't answered after `photoTimeout` (for each press in flight, up to three) is reported as failed and no longer
   holds up the controls, `stop` or the saves behind it. If its photos arrive after all, they are stored then.
-  `AVCameraSource` itself refuses lens and exposure changes until that capture ends or the camera is stopped.
+  `AVCameraSource` itself refuses lens and exposure changes, and new photos if that capture never released the shutter,
+  until it ends or the camera is stopped.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);
   `.automatic` (the default) is one frame of `rawFormat`, as before. `.both` takes Bayer RAW, then

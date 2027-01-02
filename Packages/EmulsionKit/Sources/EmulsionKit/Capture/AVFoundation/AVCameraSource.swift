@@ -191,7 +191,8 @@
                     data: data, fileExtension: "dng", info: info, timestampSeconds: main.timestampSeconds,
                     exposure: main.measuredExposure, darkFrames: darkFrames, highlightReport: report)
             }
-            guard highlightBracket.isOn else { return photo() }
+            // Stopped meanwhile: this photo came too late for dark frames.
+            guard highlightBracket.isOn, capturesInFlight.contains(capture) else { return photo() }
             guard !main.flashFired else {
                 return photo(report: .unavailable(.flashUsed, requested: highlightBracket, main: main.measuredExposure))
             }

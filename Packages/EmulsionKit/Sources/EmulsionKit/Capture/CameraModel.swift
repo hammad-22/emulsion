@@ -117,7 +117,7 @@ public final class CameraModel {
     @ObservationIgnored private var focusReset: Task<Void, Never>?
     private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
-    /// For each press in flight; one the camera hasn't answered by then no longer holds anything up.
+    /// For each press in flight, up to three; one the camera hasn't answered by then no longer holds anything up.
     @ObservationIgnored var photoTimeout: Duration = .seconds(20)
 
     public convenience init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
@@ -380,8 +380,8 @@ public final class CameraModel {
         buffer.reserve(
             CaptureBuffer.expectedBytes(shot.resolution, frames: shot.formats.count), photos: shot.formats.count, for: press)
         let earlierPress = latestPress
-        // The camera may still be processing every earlier press first.
-        let timeout = photoTimeout * pressesInFlight.count
+        // The camera may still be processing earlier presses first; capped, since `stop` waits this long.
+        let timeout = photoTimeout * min(pressesInFlight.count, 3)
         let task = Task {
             let delivery = Task { await takePhotos(shot, press: press) }
             let photos = await DarkFrameDeadline.result(within: timeout) { await delivery.value }
