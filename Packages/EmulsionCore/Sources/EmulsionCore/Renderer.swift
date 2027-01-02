@@ -57,15 +57,17 @@ public final class Renderer: @unchecked Sendable {
     /// crops to 4:3, caps the size at its sensor's and compresses exports (`renderDigicam`); the film
     /// process renders previews and exports alike, but for the grain of a preview smaller than its photo
     /// (`Negative.photoLongEdge`). `tuning` is the lab build's (MOV-179), for the film process only; at `LabTuning.approved`
-    /// the render is the same.
+    /// the render is the same. The photo's framing comes last (`Framing`).
     public func render(
         _ negative: Negative, _ adjustments: Adjustments, intent: RenderIntent = .preview, tuning: LabTuning = .approved
     ) throws -> CIImage {
         let a = adjustments.clamped()
+        let picture: CIImage
         switch a.process {
-        case .film: return try renderFilm(negative, a, model: a.model, tuning: tuning.effective(for: a))
-        case .digicam: return try renderDigicam(negative, a, intent: intent)
+        case .film: picture = try renderFilm(negative, a, model: a.model, tuning: tuning.effective(for: a))
+        case .digicam: picture = try renderDigicam(negative, a, intent: intent)
         }
+        return Self.framed(picture, a.framing)
     }
 
     /// `model` is the edit's film system, or one no edit can pick yet (black-and-white film, MOV-222).
@@ -144,8 +146,7 @@ public final class Renderer: @unchecked Sendable {
         }
         let film = a.filmArguments(on: model)
         let print = try kernels.printing(on: model)
-        // A finished picture is printed relative to itself: zero edits reproduce it up to the
-        // output gamut fit (chroma above 85% of the P3 boundary is compressed). Its scene estimate is made with the
+        // A finished picture is printed relative to itself: zero edits reproduce it. Its scene estimate is made with the
         // standard stock (`Developer.sceneFromDisplay`), so another stock reproduces it only approximately.
         let relative = negative.contract == .displayReferred
         let ends = relative ? model.relativeArguments : []

@@ -54,6 +54,17 @@ struct SavedLibraryTests {
                           "lightLeak": 0.6, "lightLeakVariation": 4242, "colorMixer": {}, "printMaterial": "paper"}}]
         """
 
+    /// 29 Dec 2026, with a photo's own crop, straighten, turn and flip (MOV-236).
+    private static let withFraming = """
+        [{"id": "\(id)", "created": 788400000, "fileName": "\(id).jpg", "isRAW": false,
+          "adjustments": {"exposure": 0.5, "warmth": 0.2, "tint": -0.1, "color": 0.3, "highlights": 0.4, "shadows": -0.2,
+                          "grain": 0.25, "halation": 0.6, "backing": "none", "process": "film", "seed": 7012428,
+                          "stock": "tungsten", "ratingStops": -0.5, "highlightEnergyStops": 8.5, "scanToning": 0.75,
+                          "lightLeak": 0.6, "lightLeakVariation": 4242, "colorMixer": {}, "printMaterial": "film",
+                          "framing": {"isFlipped": true, "quarterTurns": 3, "straightenDegrees": -2.5,
+                                      "crop": {"centerX": 0.4, "centerY": 0.6, "width": 0.5, "height": 0.25}}}}]
+        """
+
     @Test func anIndexFromBeforeProcessesPrintsAsFilm() async throws {
         try await check(Self.beforeProcesses, opensAs: Self.sharedSettings)
     }
@@ -82,6 +93,13 @@ struct SavedLibraryTests {
         try await check(Self.withPaperPrint, opensAs: expected)
     }
 
+    @Test func anIndexWithAFramingOpensUnchanged() async throws {
+        var expected = Self.lightLeakSettings
+        (expected.framing.isFlipped, expected.framing.quarterTurns, expected.framing.straightenDegrees) = (true, 3, -2.5)
+        expected.framing.crop = .init(centerX: 0.4, centerY: 0.6, width: 0.5, height: 0.25)
+        try await check(Self.withFraming, opensAs: expected)
+    }
+
     private static var lightLeakSettings: Adjustments {
         var expected = sharedSettings
         (expected.backing, expected.stock, expected.seed) = (.unbacked, .tungsten, 7_012_428)
@@ -93,7 +111,7 @@ struct SavedLibraryTests {
     /// `sharedSettings` starts from `Adjustments()`, so a setting it doesn't list would take its new default unnoticed.
     @Test func everySettingHasAFrozenValue() {
         #expect(
-            Mirror(reflecting: Adjustments()).children.count == 20,
+            Mirror(reflecting: Adjustments()).children.count == 21,
             "a new setting needs a line in `sharedSettings`, at the value that prints as before it existed")
     }
 
@@ -124,6 +142,7 @@ struct SavedLibraryTests {
         (a.process, a.backing, a.stock, a.seed, a.whiteBalance) = (.film, .remJet, .standard, 428, nil)
         (a.ratingStops, a.highlightEnergyStops, a.scanToning) = (0, 0, 0)
         (a.lightLeak, a.lightLeakVariation, a.colorMixer, a.printMaterial) = (0, 0, ColorMixer(), .film)
+        a.framing = Framing()
         return a
     }
 }

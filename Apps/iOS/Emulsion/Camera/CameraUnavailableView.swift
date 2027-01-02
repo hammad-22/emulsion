@@ -1,6 +1,5 @@
 import EmulsionKit
 import SwiftUI
-import UIKit
 
 struct CameraUnavailableView: View {
     enum Reason {
@@ -12,8 +11,6 @@ struct CameraUnavailableView: View {
     let reason: Reason
 
     @Environment(\.openURL) private var openURL
-    // Force unwrap: a constant system URL.
-    private static let settingsURL = URL(string: UIApplication.openSettingsURLString)!
 
     var body: some View {
         ContentUnavailableView {
@@ -24,7 +21,7 @@ struct CameraUnavailableView: View {
             Group {
                 switch reason {
                 case .denied:
-                    Button("Open Settings") { openURL(Self.settingsURL) }
+                    Button("Open Settings") { openURL(.appSettings) }
                 case .restricted:
                     EmptyView()
                 case .unavailable(let retry):

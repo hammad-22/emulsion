@@ -8,7 +8,9 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CameraModel?
     @State private var showsLibrary = false
-    @State private var showsAutoSaveError = false
+    @State private var openedFileCount = 0
+    @State private var importError: String?
+    @State private var showsErrorAlert = false
     @Namespace private var libraryTransition
 
     var body: some View {
@@ -16,14 +18,15 @@ struct CameraScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 CameraContent(
-                    model: model, showsLibrary: $showsLibrary, showsAutoSaveError: showsAutoSaveError, transition: libraryTransition
+                    model: model, showsLibrary: $showsLibrary, showsErrorAlert: showsErrorAlert, transition: libraryTransition
                 )
                 .allowsHitTesting(!showsLibrary)
                 .accessibilityHidden(showsLibrary)
                 .outerDisplayPreview(of: model)
             }
         }
-        .autoSaveErrorAlert(model?.autoSaver, isShowing: $showsAutoSaveError)
+        .autoSaveErrorAlert(model?.autoSaver, isShowing: $showsErrorAlert)
+        .importErrorAlert($importError, isShowing: $showsErrorAlert)
         #if DEBUG
             .reservedRegionOutlines()
         #endif
@@ -46,7 +49,7 @@ struct CameraScreen: View {
             #if DEBUG
                 guard LaunchArgument.isPresent(LaunchArgument.autoSaveError) else { return }
                 try? await Task.sleep(for: .seconds(15))
-                camera.autoSaver.errorMessage = "Test auto-save error"
+                camera.autoSaver.error = .notSaved
                 guard LaunchArgument.isPresent(LaunchArgument.thenCameraError) else { return }
                 try? await Task.sleep(for: .seconds(2))
                 camera.error = .captureFailed
@@ -62,10 +65,23 @@ struct CameraScreen: View {
             #endif
             if isLive { await model?.start() } else { await model?.stop() }
         }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            openedFileCount += 1
+            // iOS drops a screen asked for while an alert shows, which would leave the camera paused behind nothing.
+            if model?.error == nil && store.lastError == nil { showsLibrary = true }
+            importOpenedFile(url)
+        }
         .fullScreenCover(isPresented: $showsLibrary) {
-            LibraryScreen()
+            LibraryScreen(openedFileCount: openedFileCount, importError: $importError)
                 .libraryErrorAlert(store)
                 .navigationTransition(.zoom(sourceID: LibraryButton.transitionID, in: libraryTransition))
+        }
+    }
+
+    private func importOpenedFile(_ url: URL) {
+        Task {
+            do { try await store.add(contentsOf: [url]) } catch { importError.append(error) }
         }
     }
 

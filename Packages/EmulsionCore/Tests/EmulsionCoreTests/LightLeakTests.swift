@@ -567,9 +567,25 @@ struct LightLeakTests {
     func theLeakedRelativePrintMatchesTheSwiftMirror(
         halation: Double, edit: (exposure: Double, color: Double, leak: Double, warmth: Double)
     ) throws {
-        let renderer = EmulsionTestCase.sharedRenderer
         let photo = try Self.photo(
             ofNeutralPrint: Negative(image: SceneFixtures.patches(cell: 16), contract: .sceneReferred))
+        try expectLeakedPrintMatchesTheSwiftMirror(photo, halation: halation, edit: edit)
+    }
+
+    /// The gamut fit's start moves from the photo's own to the print's as the leak takes over (MOV-132).
+    @Test(arguments: [0.1, 0.4, 0.8])
+    func aLeakOnVividPhotoColorsMatchesTheSwiftMirror(leak: Double) throws {
+        let renderer = EmulsionTestCase.sharedRenderer
+        let vivid = GamutFitTests.colors(fractions: [0.8, 0.9, 0.95, 0.999]).map { SIMD3<Float>($0) }
+        let picture = Fixtures.image(width: 36, height: 24, space: SceneFixtures.linearP3) { x, y in vivid[y * 36 + x] }
+        let photo = try renderer.materialize(try renderer.developer.sceneFromDisplay(picture))
+        try expectLeakedPrintMatchesTheSwiftMirror(photo, halation: 0, edit: (0.4, 0.2, leak, 0))
+    }
+
+    private func expectLeakedPrintMatchesTheSwiftMirror(
+        _ photo: Negative, halation: Double, edit: (exposure: Double, color: Double, leak: Double, warmth: Double)
+    ) throws {
+        let renderer = EmulsionTestCase.sharedRenderer
         var a = Adjustments.neutral
         (a.halation, a.backing, a.exposure, a.color) = (halation, .unbacked, edit.exposure, edit.color)
         (a.lightLeak, a.lightLeakVariation, a.warmth) = (edit.leak, 156, edit.warmth)
@@ -581,23 +597,24 @@ struct LightLeakTests {
         let glows = Fixtures.linear(try renderer.kernels.halationGlow(of: exposed, model: model, saturation: a.printSaturation))
         let k = Halation.layerReturn(amount: halation, backing: a.backing, greenShare: model.halationGreenShare)
         let gain = pow(2, a.exposure)
-        var (worst, compared) = (0.0, 0)
+        var worst = 0.0
         for i in unleaked.indices {
-            let reference = model.renderRelative(
+            let glow = simd_max(glows[i], .zero) * gain
+            let print = model.renderRelative(
                 estimate: unleaked[i], edited: light[i] * gain, lights: a.printerLights, saturation: a.printSaturation,
-                glow: simd_max(glows[i], .zero) * gain, layerReturn: k,
-                unleaked: unleaked[i] * gain)
-            // The output gamut fit, not mirrored here, changes colours of more than mild chroma.
-            guard reference.min() > 0.6 * reference.max(), reference.max() <= 1 else { continue }
+                glow: glow, layerReturn: k, unleaked: unleaked[i] * gain)
+            func exposed(_ light: SIMD3<Double>) -> (light: SIMD3<Double>, exposure: SIMD3<Double>) {
+                model.exposeLayers(light * gain, saturation: a.printSaturation, glow: glow, layerReturn: k)
+            }
+            let share = model.photoShare(leaked: exposed(light[i]), unleaked: exposed(unleaked[i]))
+            let reference = OutputGamut.fitPhotoP3(print, photo: model.display(fromSceneEstimate: unleaked[i]), share: share.min())
             let codes = SIMD3((0..<3).map { Fixtures.encode(gpu[i][$0]) - Fixtures.encode(reference[$0]) }) * 255
             worst = max(worst, simd_reduce_max(simd_abs(codes)))
-            compared += 1
         }
         print(
             String(
                 format: "LEAK relative print vs mirror (%.1f, %.1f, %.1f): worst %.4f codes over %d pixels", edit.exposure, edit.color,
-                edit.leak, worst, compared))
-        #expect(compared > 100)
+                edit.leak, worst, unleaked.count))
         #expect(worst <= 0.6)
     }
 

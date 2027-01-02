@@ -164,7 +164,7 @@ These tests check the software against its own design or against published stand
 | The graphics-chip version matches the reference math, mild colors | within 0.6 codes | `FilmModelTests` |
 | Grays stay gray, −6 to +5 stops, standard negative | red, green and blue differ by at most 0.003, where white is 1 | `FilmStockTests` |
 | Camera log and HLG video formats decode mid-gray to 0.18 | within 0.0002; one of the log formats (LogC4) is checked against its own formula, not a published code. Apple Log 2's curve and wider color range match Apple's white paper; it isn't checked on a real clip yet | `ColorSpaceTests` |
-| A JPEG with every effect off (grain and glow too) comes back nearly unchanged, standard negative | grays within 1 code; the strongest colors lose up to 6% of their saturation | `DisplayReferredTests` |
+| A JPEG with every effect off (grain and glow too) comes back nearly unchanged, standard negative | grays within 1 code; every other color, the most saturated included, within half a code | `DisplayReferredTests` |
 | Exported negative plus print LUT (a color lookup table for grading software) equals the direct print, two real photos at 240 px | average ΔE00 0.12 to 0.14, largest 0.56; at full size 0.14 to 0.16, largest 0.68 | `NegativeExportTests`, `docs/ENGINE.md` |
 | The same export with strong colors outside the range our film layers can represent | largest ΔE00 5.2 | `NegativeExportTests` |
 | The same export with very bright colored lamps | largest ΔE00 15.0 | `NegativeExportTests` |

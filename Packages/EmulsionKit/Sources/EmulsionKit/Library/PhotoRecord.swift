@@ -3,7 +3,10 @@ import Foundation
 
 public struct PhotoRecord: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
+    /// When the photo joined the library.
     public let created: Date
+    /// From the file's Exif; nil when it has none, and in libraries from before this was stored.
+    var captureDate: CaptureDate?
     public let fileName: String
     public let isRAW: Bool
     public var adjustments: Adjustments
@@ -18,6 +21,14 @@ public struct PhotoRecord: Identifiable, Codable, Equatable, Sendable {
     /// Why measuring failed or found nothing to measure, when it was tried and gave no map.
     public internal(set) var highlightMeasurementFailure: String?
 
+    /// When the photo was taken, by the clock there, or when it joined the library if that isn't known.
+    public func dateTaken(_ format: Date.FormatStyle) -> String {
+        guard let captureDate else { return created.formatted(format) }
+        var format = format
+        format.timeZone = captureDate.timeZone
+        return captureDate.date.formatted(format)
+    }
+
     public var isEdited: Bool { adjustments != adjustments.defaultLookKeepingTheSeed }
 }
 
@@ -28,6 +39,7 @@ extension PhotoRecord {
         id = try saved.decode(UUID.self, forKey: .id)
         fileName = try saved.decode(String.self, forKey: .fileName)
         created = try saved.decodeIfPresent(Date.self, forKey: .created) ?? .distantPast
+        captureDate = try? saved.decodeIfPresent(CaptureDate.self, forKey: .captureDate)
         isRAW = try saved.decodeIfPresent(Bool.self, forKey: .isRAW) ?? false
         adjustments = try saved.decodeIfPresent(Adjustments.self, forKey: .adjustments) ?? .defaults(for: id)
         // A cache: one that doesn't decode is measured again.

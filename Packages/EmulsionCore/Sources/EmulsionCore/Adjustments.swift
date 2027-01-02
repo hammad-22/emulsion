@@ -44,6 +44,8 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public var lightLeakVariation = 0
     /// Hue, saturation and luminance per color band of the scene; both processes, artistic.
     public var colorMixer = ColorMixer()
+    /// Crop, straighten, turn and flip: the photo's own, like its seed.
+    public var framing = Framing()
 
     public init() {}
 
@@ -95,6 +97,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
         a.lightLeak = lightLeak.clamped(to: Self.amountRange)
         a.lightLeakVariation = lightLeakVariation.clamped(to: Self.lightLeakVariationRange)
         a.colorMixer = colorMixer.clamped()
+        a.framing = framing.clamped()
         return a
     }
 
@@ -114,6 +117,16 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public mutating func shuffleLightLeak() {
         var generator = SystemRandomNumberGenerator()
         shuffleLightLeak(using: &generator)
+    }
+}
+
+extension Adjustments {
+    /// These settings on the photo `current` edits: what belongs to the photo and never to a look (grain seed, white
+    /// balance, framing) stays as `current` has it.
+    public func keepingPhotoSettings(of current: Adjustments) -> Adjustments {
+        var result = self
+        (result.seed, result.whiteBalance, result.framing) = (current.seed, current.whiteBalance, current.framing)
+        return result
     }
 }
 
@@ -143,8 +156,9 @@ extension Adjustments {
         try decode(.lightLeak, into: &lightLeak)
         try decode(.lightLeakVariation, into: &lightLeakVariation)
         try decode(.colorMixer, into: &colorMixer)
-        // A backing, stock, print material or process a later version added is unknown here: keep the default (rem-jet, the
-        // standard stock, print film, film) rather than fail to read the whole library (MOV-128); the edit's other settings still apply.
+        // A backing, stock, print material, process or framing a later version added is unknown here: keep the default
+        // (rem-jet, the standard stock, print film, film, the whole photo) rather than fail to read the whole library
+        // (MOV-128); the edit's other settings still apply.
         func decodeIfKnown<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
             value = (try? saved.decodeIfPresent(Value.self, forKey: key)) ?? value
         }
@@ -152,6 +166,7 @@ extension Adjustments {
         decodeIfKnown(.stock, into: &stock)
         decodeIfKnown(.printMaterial, into: &printMaterial)
         decodeIfKnown(.process, into: &process)
+        decodeIfKnown(.framing, into: &framing)
     }
 }
 

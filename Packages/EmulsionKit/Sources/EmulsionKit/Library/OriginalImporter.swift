@@ -44,9 +44,12 @@ actor OriginalImporter {
                 try data.write(to: staged, options: .atomic)
                 try Task.checkCancellation()
                 // Fails if the destination exists, so it never owns or removes someone else's file.
-                try FileManager.default.moveItem(at: staged, to: folder.appending(path: name))
+                let file = folder.appending(path: name)
+                try FileManager.default.moveItem(at: staged, to: file)
                 added.append(
-                    PhotoRecord(id: id, created: .now, fileName: name, isRAW: Developer.isRAW(data), adjustments: .defaults(for: id)))
+                    PhotoRecord(
+                        id: id, created: .now, captureDate: ExportMetadata(contentsOf: file, includingLocation: false).captureDate(),
+                        fileName: name, isRAW: Developer.isRAW(data), adjustments: .defaults(for: id)))
             }
             try await didPrepare(self)
             try Task.checkCancellation()
