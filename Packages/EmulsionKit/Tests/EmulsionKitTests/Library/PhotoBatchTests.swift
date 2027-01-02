@@ -34,6 +34,36 @@ struct PhotoBatchTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func applyAndUndoKeepEachPhotosFraming(pasting: Bool) async throws {
+        let library = TestLibrary()
+        let photos = try await library.addPhotos(3)
+        for (index, photo) in photos.enumerated() {
+            var edit = photo.adjustments
+            edit.framing.crop = .init(centerX: 0.4 + 0.1 * Double(index), width: 0.6, height: 0.7)
+            edit.framing.isFlipped = index == 1
+            edit.framing.quarterTurns = index
+            edit.framing.straightenDegrees = Double(index) * 5 - 7
+            edit.exposure = Double(index)
+            library.store.update(photo.id, adjustments: edit)
+        }
+        let original = library.store.photos
+        let source = try #require(library.store.photo(photos[0].id))
+        let look = try pasting ? Recipe(name: "Copied", adjustments: source.adjustments) : CuratedLooks.recipes[1]
+        let targets = Set(photos.dropFirst().map(\.id))
+        let result = await PhotoBatch.apply(look).run(on: targets, in: library.store, settings: library.settings) { _ in }
+        let applied = library.reopened()
+        for photo in original where targets.contains(photo.id) {
+            let edit = try #require(applied.photo(photo.id)?.adjustments)
+            #expect(edit.framing == photo.adjustments.framing)
+            #expect(edit.exposure == look.adjustments.exposure)
+            #expect(edit != photo.adjustments)
+        }
+        let undo = try #require(result.undo)
+        try undo.restore(in: library.store)
+        #expect(library.reopened().photos == original)
+    }
+
     @Test func undoRestoresDifferentEditsTogetherAcrossRelaunch() async throws {
         let library = TestLibrary()
         let photos = try await library.addPhotos(2)
