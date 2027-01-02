@@ -53,7 +53,9 @@ public struct CropStage: View {
 
     /// Still while a corner is dragged, so the corner stays under the finger; the crop fills the stage again afterwards.
     private func viewport(in stage: CGSize) -> CropViewport {
-        if let drag, drag.target != .photo { return CropViewport(showing: drag.start, in: stage) }
+        if let drag, drag.target != .photo, drag.start.quarterTurns == draft.quarterTurns, drag.start.isFlipped == draft.isFlipped {
+            return CropViewport(showing: drag.start, in: stage)
+        }
         return CropViewport(showing: draft, in: stage)
     }
 

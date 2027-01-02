@@ -34,8 +34,9 @@ public struct CropDraft: Equatable, Sendable {
     public var result: Framing {
         if Self.isClose(framing, initial) { return stored }
         var result = framing
-        // A whole-photo crop that was stored is kept: the digicam would show its own frame without it.
-        if stored.crop != nil, Self.isClose(initial.crop, Framing.Crop()) { return result }
+        // A stored crop that is some look's own frame is kept: without it another look would show its frame instead.
+        let frames = RenderProcess.allCases.map { Self.uncropped(initial, photo: photo, process: $0) }
+        if stored.crop != nil, frames.contains(where: { Self.isClose(initial.crop, $0) }) { return result }
         // Without a crop the digicam straightens inside its own frame, not the photo, so a straightened one needs its crop.
         if isUncropped, process != .digicam || framing.straightenDegrees == 0 { result.crop = nil }
         return result
@@ -165,17 +166,27 @@ public struct CropDraft: Equatable, Sendable {
     public mutating func movePhoto(by distance: CGSize, magnification: Double = 1) {
         let (center, size) = shown
         let moved = center.moved(onPhoto(distance), by: -1)
-        let isLargest = magnification < 1 && !canGrow
-        guard magnification != 1, !isLargest else {
+        let smallest = min(1, minimumSide / min(size.width, size.height))
+        let scale = min(max(smallest, 1 / max(magnification, .ulpOfOne)), growth)
+        guard abs(scale - 1) > 1e-6 else {
             // The size asked for, not the fitted one, so a crop shrunk by straightening still grows back.
             set(center: moved, size: pixels(crop))
             framing.crop = centeredOnShown
             return
         }
-        let smallest = min(1, minimumSide / min(size.width, size.height))
-        let scale = max(smallest, 1 / max(magnification, .ulpOfOne))
         set(center: moved, size: CGSize(width: size.width * scale, height: size.height * scale))
         framing.crop = framing.shownCrop(of: photo)
+    }
+
+    /// How many times larger the crop could be and still fit on the photo, held to its shape.
+    private var growth: Double {
+        let size = shown.size
+        let (cosine, sine) = (cos(angle), abs(sin(angle)))
+        return max(
+            1,
+            min(
+                turnedPhoto.width / (size.width * cosine + size.height * sine),
+                turnedPhoto.height / (size.width * sine + size.height * cosine)))
     }
 
     // MARK: Storage
@@ -211,14 +222,6 @@ public struct CropDraft: Equatable, Sendable {
     /// In pixels.
     private static func isClose(_ one: CGSize, _ other: CGSize) -> Bool {
         abs(one.width - other.width) < 0.01 && abs(one.height - other.height) < 0.01
-    }
-
-    /// Whether a crop of this shape could be any larger on the photo.
-    private var canGrow: Bool {
-        var larger = self
-        let size = shown.size
-        larger.set(center: shown.center, size: CGSize(width: size.width * 2, height: size.height * 2))
-        return !Self.isClose(larger.shown.size, size)
     }
 
     private var centeredOnShown: Framing.Crop {

@@ -220,6 +220,38 @@ struct CropDraftTests {
         }
     }
 
+    /// Pinching out past the largest crop of a shape stays there, and leveling gives back what straightening took.
+    @Test(arguments: CropShape.allCases.filter { $0 != .free }, [0.9, 0.5, 0.1])
+    func pinchingOutKeepsAHeldShape(shape: CropShape, magnification: Double) {
+        for straighten in [0.0, 12, -45] {
+            var draft = Self.draft(shape: shape)
+            let largest = draft.shown.size
+            draft.straightenDegrees = straighten
+            let shown = draft.shown.size
+            draft.movePhoto(by: .zero, magnification: magnification)
+            #expect(Self.isClose(draft.shown.size, shown), "at \(straighten)°")
+            draft.movePhoto(by: .zero, magnification: 2)
+            draft.movePhoto(by: .zero, magnification: magnification)
+            let size = draft.shown.size
+            #expect(abs(size.width / size.height - largest.width / largest.height) < 1e-6, "at \(straighten)°")
+            #expect(size.width <= shown.width + 0.01 || straighten != 0)
+        }
+        var draft = Self.draft(straighten: 12, shape: shape)
+        draft.movePhoto(by: .zero, magnification: magnification)
+        draft.straightenDegrees = 0
+        #expect(Self.isClose(draft.shown.size, Self.draft(shape: shape).shown.size))
+    }
+
+    /// A 3:4 crop on a 16:9 photo is the digicam's own frame, but it was chosen, so film keeps it too.
+    @Test func aStoredCropLikeTheDigicamsFrameIsKept() {
+        let photo = CGSize(width: 4000, height: 2250)
+        var draft = CropDraft(Framing(), photo: photo)
+        draft.choose(.threeByFour)
+        var digicam = CropDraft(draft.result, photo: photo, process: .digicam)
+        digicam.flip()
+        #expect(digicam.result.crop != nil)
+    }
+
     @Test func aPanoramasSmallestCropKeepsItsShape() {
         var draft = CropDraft(Framing(), photo: CGSize(width: 12000, height: 2000))
         draft.choose(.square)
