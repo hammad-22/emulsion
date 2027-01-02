@@ -75,7 +75,7 @@ struct LibraryScreen: View {
                         session: session, frames: frames, copied: $copied,
                         inspector: $inspector, strip: $strip, scopes: scopes, open: open,
                         export: export, saveToPhotos: saveToPhotos, delete: { pendingDeletion = [session.photo.id] },
-                        exporting: exporting, rate: rate
+                        exporting: exporting, rate: { rate([$0], $1) }
                     )
                     .id(session.photo.id)
                 } else if store.photos.isEmpty {
@@ -204,8 +204,8 @@ struct LibraryScreen: View {
         columns = .detailOnly
     }
 
-    private func rate(_ id: UUID, _ rating: Int) {
-        ratings = PhotoRatings.setting(rating, for: id, in: ratings)
+    private func rate(_ ids: Set<UUID>, _ rating: Int) {
+        ratings = PhotoRatings.setting(rating, for: ids, in: ratings)
     }
 
     private func browse() {
@@ -240,7 +240,7 @@ struct LibraryScreen: View {
         }
         Task {
             await store.delete(ids)
-            for id in ids where store.photo(id) == nil { rate(id, 0) }
+            rate(ids.filter { store.photo($0) == nil }, 0)
         }
     }
 

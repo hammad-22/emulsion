@@ -1,7 +1,7 @@
 import EmulsionKit
 import SwiftUI
 
-/// Which scopes a viewer shows. Kept by the window, so they stay on from photo to photo. A reference, so key handlers
+/// Which scopes and loupe a viewer shows. Kept by the window, so they stay on from photo to photo. A reference, so key handlers
 /// read the live choice (Apps/macOS/AGENTS.md, "PhotoSelection").
 @MainActor @Observable public final class ScopeDisplay {
     public enum Panel: CaseIterable, Sendable {
@@ -10,6 +10,7 @@ import SwiftUI
 
     public var panel = Panel.histogram
     public var showsFalseColor = false
+    public var showsLoupe = false
 
     public init() {}
 }
