@@ -19,14 +19,14 @@ struct MeasuredWithLeakAndLabTests {
         plain.lightLeak = 0
         let trueLight = try Self.renderer.exposedScene(measured, plain)
 
-        let exposed = Kernels.floats(try Self.renderer.exposedScene(measured, leaky))
-        let expected = Kernels.floats(
-            try Self.renderer.kernels.lightLeaked(
+        let exposed = try Kernels.floats(Self.renderer.exposedScene(measured, leaky))
+        let expected = try Kernels.floats(
+            Self.renderer.kernels.lightLeaked(
                 trueLight, model: leaky.model, amount: leaky.lightLeak, variation: leaky.lightLeakVariation))
 
         #expect(exposed == expected)
-        #expect(exposed != Kernels.floats(trueLight), "the leak adds light")
-        #expect(exposed != Kernels.floats(try Self.renderer.exposedScene(estimated, leaky)), "the map still adds light")
+        #expect(try exposed != Kernels.floats(trueLight), "the leak adds light")
+        #expect(try exposed != Kernels.floats(Self.renderer.exposedScene(estimated, leaky)), "the map still adds light")
     }
 
     /// A tuning that changes only the return gain leaves the glow as the approved measured glow (its lower bounds raised
@@ -48,8 +48,8 @@ struct MeasuredWithLeakAndLabTests {
         tuning.returnGainStops = 1
         #expect(map.map.hasLowerBounds, "the lower-bound path runs too")
         func glow(_ tuning: HalationTuning, measured: MeasuredHighlights?) throws -> [Float] {
-            Kernels.floats(
-                try Self.renderer.kernels.halationGlow(
+            try Kernels.floats(
+                Self.renderer.kernels.halationGlow(
                     of: exposed, model: a.model, saturation: a.printSaturation, estimate: (energy, highlights), measured: measured,
                     tuning: tuning))
         }

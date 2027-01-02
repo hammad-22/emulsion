@@ -117,7 +117,7 @@ struct UnmatchedPolicyProof {
         } else {
             source = try kernels.run(kernels.halationSource, scene.extent, [scene] + exposure)
         }
-        return Kernels.floats(source)
+        return try Kernels.floats(source)
     }
 
     /// Σ of the source's three layers over a region (top row first, as `Kernels.floats`).

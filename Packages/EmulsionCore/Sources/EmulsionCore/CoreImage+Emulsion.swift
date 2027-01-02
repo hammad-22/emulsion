@@ -60,17 +60,26 @@ extension CIContext {
 
     /// `image`'s pixels in `rect`, top row first.
     func floats(of image: CIImage, in rect: CGRect, colorSpace: CGColorSpace) throws -> [SIMD4<Float>] {
-        let (width, height) = (Int(rect.width), Int(rect.height))
-        var pixels = [SIMD4<Float>](repeating: .zero, count: width * height)
-        try pixels.withUnsafeMutableBytes { bytes in
-            guard let base = bytes.baseAddress else { throw EmulsionError.renderFailed }
-            let destination = CIRenderDestination(
-                bitmapData: base, width: width, height: height, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, format: .RGBAf)
-            destination.colorSpace = colorSpace
-            // A render task reports a failed render, which `render(_:toBitmap:…)` doesn't.
-            try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
-        }
+        var pixels = [SIMD4<Float>](repeating: .zero, count: Int(rect.width) * Int(rect.height))
+        try pixels.withUnsafeMutableBytes { try read(image, in: rect, colorSpace: colorSpace, into: $0) }
         return pixels
+    }
+
+    /// `image`'s pixels in `rect` as float RGBA, top row first, into `bytes`.
+    func read(_ image: CIImage, in rect: CGRect, colorSpace: CGColorSpace, into bytes: UnsafeMutableRawBufferPointer) throws {
+        let (width, height) = (Int(rect.width), Int(rect.height))
+        guard let base = bytes.baseAddress else { throw EmulsionError.renderFailed }
+        let destination = CIRenderDestination(
+            bitmapData: base, width: width, height: height, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, format: .RGBAf)
+        destination.colorSpace = colorSpace
+        // A render task reports a failed render, which `render(_:toBitmap:…)` doesn't.
+        do {
+            try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
+        } catch {
+            // A caching context would hand the failed render's empty intermediates to the next one.
+            clearCaches()
+            throw error
+        }
     }
 }
 

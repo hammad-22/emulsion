@@ -74,7 +74,7 @@ extension Renderer {
                 light: light, surround: own.surround.stretched(to: extent), colorMixer: a.colorMixer)
             estimatedSource = try kernels.lowerBoundEstimate(measured, (energy, highlights), exposure: exposure)
         }
-        return Self.report(
+        return try Self.report(
             clippedLight: Kernels.floats(light), map: Kernels.floats(mapImage), added: Kernels.floats(added),
             measured: Kernels.floats(measuredSource), estimated: estimatedSource.map(Kernels.floats), transform: transform)
     }

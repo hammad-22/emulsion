@@ -38,7 +38,7 @@ struct MeasuredPreviewConservationTests {
             let measured = try #require(try renderer.measuredHighlights(of: preview, a.clamped()))
             let area = pow(Double(scene.width) / preview.image.extent.width, 2)
             added.append(
-                (Self.sum(Kernels.floats(try renderer.kernels.trueLight(measured))) - Self.sum(Kernels.floats(preview.image))) * area)
+                (Self.sum(try Kernels.floats(renderer.kernels.trueLight(measured))) - Self.sum(try Kernels.floats(preview.image))) * area)
         }
         let errors = added.dropFirst().map { (($0 - added[0]) / added[0]) }
         print(

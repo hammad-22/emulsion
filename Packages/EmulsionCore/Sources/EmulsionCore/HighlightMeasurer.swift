@@ -35,13 +35,13 @@ struct HighlightMeasurer {
     func measure(main: Frame, darkFrames: [Frame], unmatched policy: UnmatchedPolicy, fullSizeScale: Double) throws -> Result {
         let extent = main.image.extent
         guard extent.origin == .zero, !extent.isEmpty, !darkFrames.isEmpty else { throw EmulsionError.renderFailed }
-        var lighter = Exposure(pixels: Kernels.floats(main.image), stops: 0, clipLevel: main.clipLevel)
+        var lighter = Exposure(pixels: try Kernels.floats(main.image), stops: 0, clipLevel: main.clipLevel)
         var exposures = [Exposure]()
         var results = [HighlightMeasurementReport.DarkFrameResult]()
         for frame in darkFrames.sorted(by: { $0.nominalStops < $1.nominalStops }) {
             let fitted = Self.fitted(frame.image, to: extent)
-            let shift = try? registrationShift(of: fitted, gain: exp2(frame.nominalStops), to: main.image, clipLevel: main.clipLevel)
-            let pixels = Kernels.floats(shift.map { Self.translated(fitted, by: $0) } ?? fitted)
+            let shift = try registrationShift(of: fitted, gain: exp2(frame.nominalStops), to: main.image, clipLevel: main.clipLevel)
+            let pixels = try Kernels.floats(shift.map { Self.translated(fitted, by: $0) } ?? fitted)
             let calibration = Self.calibratedStops(
                 lighter: lighter, darker: pixels, darkerClipLevel: frame.clipLevel, nominalStops: frame.nominalStops)
             let exposure = Exposure(pixels: pixels, stops: calibration.stops, clipLevel: frame.clipLevel)
