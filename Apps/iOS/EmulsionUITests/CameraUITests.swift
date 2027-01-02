@@ -18,6 +18,29 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testLandscapeRailFitsWithoutScrolling() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+
+        for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(1)
+            guard app.frame.width >= app.frame.height * 2 else { throw XCTSkip("Only a phone in landscape is this short.") }
+            XCTAssertEqual(app.scrollViews.containing(.button, identifier: "Take Photo").count, 0, "The rail scrolls when it doesn't fit")
+            for name in ["Library", "Recipe", "Take Photo", "Flash"] {
+                XCTAssertTrue(app.frame.contains(app.buttons[name].firstMatch.frame), "\(name) is cut off")
+            }
+            XCTAssertGreaterThanOrEqual(
+                app.descendants(matching: .any)[AccessibilityID.viewfinder].firstMatch.frame.minY,
+                app.staticTexts["Aperture"].firstMatch.frame.maxY)
+            keepScreenshot(app, named: "Camera landscape \(orientation.rawValue)")
+        }
+    }
+
+    @MainActor
     func testExposureReadoutsOpenIndividualControls() {
         let app = XCUIApplication()
         app.launch()

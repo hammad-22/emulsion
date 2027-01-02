@@ -47,10 +47,7 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
 
     var body: some View {
         VStack(spacing: isWide ? FilmLabLayout.compact : 0) {
-            if !usesVerticalControls {
-                header.padding(.trailing, isWide ? minimumRailWidth + FilmLabLayout.inset * 2 : 0)
-            }
-            if model.pressure >= .critical { CoolingNote() }
+            if !isHeaderBesideRail { viewfinderHeader }
             if isWide {
                 GeometryReader { geometry in
                     // Partly open and turned to portrait, an iPhone Duo stands like a laptop: picture above, controls below.
@@ -59,7 +56,11 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
                         fold.map { AnyLayout(VStackLayout(spacing: $0.height)) } ?? AnyLayout(HStackLayout(spacing: FilmLabLayout.inset))
                     let rail = cameraRail(isBelowFold: fold != nil)
                     layout {
-                        content.frame(height: fold?.minY)
+                        VStack(spacing: FilmLabLayout.compact) {
+                            if isHeaderBesideRail { viewfinderHeader }
+                            content
+                        }
+                        .frame(height: fold?.minY)
                         ViewThatFits(in: .vertical) {
                             rail
                             ScrollView { rail }.scrollIndicators(.hidden)
@@ -128,6 +129,14 @@ struct CameraExposureControls<Content: View, CaptureControls: View, RailZoom: Vi
         } else {
             captureControls.transition(.opacity)
         }
+    }
+
+    /// A phone in landscape is too short for a header above its side rail.
+    private var isHeaderBesideRail: Bool { isWide && !usesVerticalControls }
+
+    @ViewBuilder private var viewfinderHeader: some View {
+        if !usesVerticalControls { header }
+        if model.pressure >= .critical { CoolingNote() }
     }
 
     @ViewBuilder private var header: some View {
