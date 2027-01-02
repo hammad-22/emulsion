@@ -11,6 +11,9 @@ public enum FilmLabLayout {
     public static let space: CGFloat = 24
     public static let generous: CGFloat = 32
     public static let panelCorner: CGFloat = 28
+    /// A vertical ruler's panel beside the photo on an unfolded Duo, and where the canvas is narrow.
+    public static let verticalRulerWidth: CGFloat = 128
+    public static let narrowVerticalRulerWidth: CGFloat = 96
     /// Apple's default iPhone control height (HIG Accessibility).
     public static let minimumControlHeight: CGFloat = 44
 }

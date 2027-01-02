@@ -11,8 +11,8 @@ public struct StraightenControl: EditControl {
 
     public var keyPath: WritableKeyPath<CropDraft, Double> { \.straightenDegrees }
     public func neutral(in draft: CropDraft) -> Double { 0 }
-    public func title(in draft: CropDraft) -> String { "Straighten" }
-    public func accessibilityLabel(in draft: CropDraft) -> String { "Straighten" }
+    public func title(in draft: CropDraft) -> String { String(localized: "Straighten", bundle: .module) }
+    public func accessibilityLabel(in draft: CropDraft) -> String { title(in: draft) }
 
     public func formatted(_ value: Double) -> String {
         rounded(value).formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false))) + "°"
@@ -20,7 +20,10 @@ public struct StraightenControl: EditControl {
 
     public func accessibilityValue(_ value: Double) -> String {
         let degrees = abs(rounded(value)).formatted(.number.precision(.fractionLength(0...1)))
-        return rounded(value) == 0 ? "Level" : "\(degrees) degrees \(value > 0 ? "clockwise" : "counterclockwise")"
+        if rounded(value) == 0 { return String(localized: "Level", bundle: .module, comment: "A photo that isn't straightened") }
+        return value > 0
+            ? String(localized: "\(degrees) degrees clockwise", bundle: .module)
+            : String(localized: "\(degrees) degrees counterclockwise", bundle: .module)
     }
 
     /// What the readout shows, so a hair's turn never reads "−0.0°".

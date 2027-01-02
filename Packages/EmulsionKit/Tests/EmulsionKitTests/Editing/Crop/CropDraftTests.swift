@@ -172,6 +172,70 @@ struct CropDraftTests {
         draft.straightenDegrees = 0
         #expect(draft.shown.size == CGSize(width: 4000, height: 6000) && draft.result.crop != nil)
     }
+
+    // MARK: Done without a change
+
+    /// An explicit whole-photo crop matters on the digicam, whose own frame is 4:3.
+    @Test(arguments: RenderProcess.allCases)
+    func doneWithoutAChangeKeepsTheStoredFraming(process: RenderProcess) {
+        var wholeCrop = Framing()
+        wholeCrop.crop = Framing.Crop()
+        var straightened = Framing()
+        straightened.straightenDegrees = 5
+        var offCenter = Framing()
+        offCenter.crop = Framing.Crop(centerX: 0.3, centerY: 0.35, width: 0.4, height: 0.4)
+        for stored in [Framing(), wholeCrop, straightened, offCenter] {
+            var draft = CropDraft(stored, photo: CGSize(width: 6000, height: 4000), process: process)
+            #expect(draft.result == stored)
+            draft.flip()
+            draft.flip()
+            for _ in 0..<4 { draft.turnClockwise() }
+            #expect(draft.result == stored, "turned all the way round")
+        }
+    }
+
+    @Test func aWholePhotoCropSurvivesAnotherChange() {
+        var stored = Framing()
+        stored.crop = Framing.Crop()
+        var draft = CropDraft(stored, photo: CGSize(width: 6000, height: 4000))
+        draft.flip()
+        #expect(draft.result.crop != nil)
+        draft.reset()
+        #expect(draft.result == Framing())
+    }
+
+    // MARK: Limits
+
+    @Test func aGestureThatCannotEnlargeTheCropKeepsTheSizeAskedFor() {
+        for gesture in [0, 1] {
+            var draft = CropDraft(Framing(), photo: CGSize(width: 6000, height: 4000))
+            draft.straightenDegrees = 12
+            if gesture == 0 {
+                draft.movePhoto(by: .zero, magnification: 0.9)
+            } else {
+                draft.drag(.bottomRight, by: CGSize(width: 50, height: 50))
+            }
+            draft.straightenDegrees = 0
+            #expect(draft.result == Framing())
+        }
+    }
+
+    @Test func aPanoramasSmallestCropKeepsItsShape() {
+        var draft = CropDraft(Framing(), photo: CGSize(width: 12000, height: 2000))
+        draft.choose(.square)
+        draft.movePhoto(by: .zero, magnification: 1000)
+        #expect(abs(draft.shown.size.width - draft.shown.size.height) < 0.001)
+    }
+
+    @Test func aTurnedOriginalStillHoldsItsShape() {
+        var draft = CropDraft(Framing(), photo: CGSize(width: 1600, height: 1000))
+        draft.turnShape()
+        #expect(draft.shape == .original)
+        #expect(abs(draft.shown.size.height / draft.shown.size.width - 1.6) < 0.001)
+        #expect(CropDraft(draft.result, photo: CGSize(width: 1600, height: 1000)).shape == .original)
+        draft.choose(.original)
+        #expect(draft.result == Framing())
+    }
 }
 
 /// A fixed sequence, so a failure repeats (SplitMix64).

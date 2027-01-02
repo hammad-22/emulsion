@@ -2,12 +2,14 @@ import XCTest
 
 /// The crop screen over the editor (MOV-236), in whichever layout the screen gets.
 final class CropUITests: XCTestCase {
+    private static let wholePhoto = "Original, 100% of the width, 100% of the height"
+
     @MainActor
     func testCropIsOneEditThatResetUndoes() throws {
         let app = try launchCrop()
         defer { app.removeSamples() }
         let stage = app.cropStage
-        XCTAssertEqual(stage.value as? String, "Original, 100% of the width, 100% of the height")
+        XCTAssertEqual(stage.value as? String, Self.wholePhoto)
         XCTAssertFalse(app.buttons["Reset Crop"].isEnabled)
         sleep(1)
         try keepProof(app, named: "Crop 1 whole")
@@ -17,23 +19,13 @@ final class CropUITests: XCTestCase {
         XCTAssertNotEqual(app.ruler("Straighten").value as? String, "Level")
         keepScreenshot(app, named: "Crop 2 straightened")
         app.buttons["Rotate"].firstMatch.tap()
+        XCTAssertTrue((stage.value as? String)?.contains("turned 90 degrees") == true, "\(stage.value ?? "")")
         app.buttons["Flip"].firstMatch.tap()
+        XCTAssertTrue((stage.value as? String)?.contains("flipped") == true, "\(stage.value ?? "")")
         chooseShape("Square", in: app)
         XCTAssertTrue((stage.value as? String)?.hasPrefix("Square") == true)
         sleep(1)
         keepScreenshot(app, named: "Crop 3 square")
-
-        let whole = stage.value as? String
-        // XCTest aims a pinch or swipe at the wrong half of a half-open Duo's screen.
-        if stage.frame.maxX > app.frame.midX {
-            stage.pinch(withScale: 1.6, velocity: 1)
-            let enlarged = stage.value as? String
-            XCTAssertNotEqual(enlarged, whole, "a pinch enlarges the photo")
-            stage.swipeLeft(velocity: .slow)
-            XCTAssertEqual(stage.value as? String, enlarged, "moving the photo keeps the crop's size")
-        }
-        sleep(1)
-        keepScreenshot(app, named: "Crop 4 enlarged")
 
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Compare"].waitForExistence(timeout: 5))
@@ -44,6 +36,33 @@ final class CropUITests: XCTestCase {
         XCTAssertFalse(app.canResetEdits)
         sleep(2)
         keepScreenshot(app, named: "Crop 6 reset")
+        app.buttons["Crop"].firstMatch.tap()
+        XCTAssertTrue(stage.waitForExistence(timeout: 10))
+        XCTAssertEqual(stage.value as? String, Self.wholePhoto)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Compare"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.canResetEdits, "Done without a change is no edit")
+    }
+
+    @MainActor
+    func testPinchAndDragMoveThePhoto() throws {
+        let app = try launchCrop()
+        defer { app.removeSamples() }
+        let stage = app.cropStage
+        guard stage.frame.maxX > app.frame.midX else {
+            app.buttons["Cancel"].firstMatch.tap()
+            throw XCTSkip("XCTest aims a pinch at the wrong half of a half-open Duo; pinch by hand.")
+        }
+        stage.pinch(withScale: 2, velocity: 2)
+        let enlarged = stage.value as? String
+        XCTAssertNotEqual(enlarged, Self.wholePhoto, "a pinch enlarges the photo")
+        let middle = stage.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: -60, dy: 0)))
+        XCTAssertNotEqual(stage.value as? String, enlarged, "a drag moves it")
+        XCTAssertTrue((stage.value as? String)?.contains("across") == true, "\(stage.value ?? "")")
+        sleep(1)
+        keepScreenshot(app, named: "Crop 4 enlarged")
+        app.buttons["Cancel"].firstMatch.tap()
     }
 
     @MainActor
@@ -61,8 +80,10 @@ final class CropUITests: XCTestCase {
         keepScreenshot(app, named: "Crop 7 free")
         XCTAssertTrue(app.buttons["Reset Crop"].isEnabled)
         let cropped = stage.value as? String
+        let wasLandscape = app.frame.width > app.frame.height
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
+        XCTAssertNotEqual(app.frame.width > app.frame.height, wasLandscape, "the app turned")
         keepScreenshot(app, named: "Crop 8 turned")
         XCTAssertEqual(stage.value as? String, cropped, "turning the phone keeps the crop")
         XCUIDevice.shared.orientation = .portrait
@@ -104,7 +125,7 @@ final class CropUITests: XCTestCase {
 }
 
 extension XCUIApplication {
-    fileprivate var cropStage: XCUIElement { descendants(matching: .any)["crop-stage"].firstMatch }
+    fileprivate var cropStage: XCUIElement { descendants(matching: .any)[AccessibilityID.cropStage].firstMatch }
 }
 
 extension XCUIElement {

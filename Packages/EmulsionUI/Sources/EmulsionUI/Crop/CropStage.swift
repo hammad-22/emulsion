@@ -10,22 +10,13 @@ public struct CropStage: View {
     @Binding private var draft: CropDraft
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drag: Drag?
-    /// Once enlarged, the photo is rendered larger and stays so.
-    @State private var isDetailed = false
-    @GestureState private var isGesturing = false
+    @State private var drag: CropDrag?
 
     /// `adjustments` are the photo's edit; the stage replaces their framing with `draft`.
     public init(url: URL, adjustments: Adjustments, draft: Binding<CropDraft>) {
         self.url = url
         self.adjustments = adjustments
         _draft = draft
-    }
-
-    private struct Drag {
-        /// Nil while the photo itself moves.
-        let corner: CropDraft.Corner?
-        let start: CropDraft
     }
 
     public var body: some View {
@@ -35,40 +26,43 @@ public struct CropStage: View {
             ZStack {
                 photo(viewport, in: geometry.size)
                 CropShade(frame: frame).fill(.black.opacity(0.68), style: FillStyle(eoFill: true))
-                CropGrid(frame: frame).stroke(.white.opacity(0.45), lineWidth: 1)
-                CropEdge(frame: frame).stroke(.white, lineWidth: 1.5)
+                Group {
+                    CropGrid().stroke(.white.opacity(0.45), lineWidth: 1)
+                    Rectangle().stroke(.white, lineWidth: 1.5)
+                }
+                .frame(width: frame.width, height: frame.height)
+                .position(x: frame.midX, y: frame.midY)
                 Color.clear
                     .contentShape(.rect)
-                    .gesture(movePhoto(viewport))
+                    .modifier(CropTouch(gesture: movePhoto(in: geometry.size)) { end(.photo) })
                 ForEach(CropDraft.Corner.allCases, id: \.self) { corner in
                     CropCornerHandle(corner: corner)
                         .position(
                             x: corner.direction.x < 0 ? frame.minX : frame.maxX,
                             y: corner.direction.y < 0 ? frame.minY : frame.maxY
                         )
-                        .gesture(dragCorner(corner, viewport))
+                        .modifier(CropTouch(gesture: dragCorner(corner, in: geometry.size)) { end(.corner(corner)) })
                 }
             }
         }
         .clipped()
         // Left is left whatever the language: the crop is a place on the photo.
         .environment(\.layoutDirection, .leftToRight)
-        .onChange(of: isGesturing) { _, isGesturing in
-            if !isGesturing { withAnimation(reduceMotion ? nil : .snappy) { drag = nil } }
-        }
         .modifier(CropStageAccessibility(draft: $draft))
     }
 
     /// Still while a corner is dragged, so the corner stays under the finger; the crop fills the stage again afterwards.
     private func viewport(in stage: CGSize) -> CropViewport {
-        CropViewport(showing: drag.flatMap { $0.corner == nil ? nil : $0.start } ?? draft, in: stage)
+        if let drag, drag.target != .photo { return CropViewport(showing: drag.start, in: stage) }
+        return CropViewport(showing: draft, in: stage)
     }
 
     private func photo(_ viewport: CropViewport, in stage: CGSize) -> some View {
-        let turned = draft.turnedPhoto
-        let upright = draft.quarterTurns.isMultiple(of: 2) ? turned : CGSize(width: turned.height, height: turned.width)
-        // Laid out at one size, whatever the crop, so moving it never asks for another render.
-        let whole = CropViewport.scale(fitting: turned, in: stage) * (isDetailed ? Self.detailScale : 1)
+        let upright = draft.photo
+        // Laid out at one size, whatever the crop and turn, so no gesture or button asks for another render.
+        let onItsSide = CGSize(width: upright.height, height: upright.width)
+        let whole =
+            max(CropViewport.scale(fitting: upright, in: stage), CropViewport.scale(fitting: onItsSide, in: stage)) * Self.detailScale
         let offset = viewport.photoOffset(of: draft)
         return RenderedPhoto(url: url, adjustments: wholePhoto)
             .frame(width: upright.width * whole, height: upright.height * whole)
@@ -78,11 +72,9 @@ public struct CropStage: View {
             .offset(offset)
             .frame(width: stage.width, height: stage.height)
             .rotationEffect(.degrees(draft.straightenDegrees))
-            .onChange(of: viewport.scale > CropViewport.scale(fitting: turned, in: stage) * 1.01, initial: true) { _, isEnlarged in
-                if isEnlarged { isDetailed = true }
-            }
     }
 
+    /// Larger than the stage, so an enlarged photo stays sharp.
     private static let detailScale: CGFloat = 2
 
     /// A whole-photo crop, not none, so the digicam shows what is around its own frame too.
@@ -93,37 +85,44 @@ public struct CropStage: View {
         return whole
     }
 
-    private func begin(_ corner: CropDraft.Corner?) -> Drag? {
-        if drag == nil { drag = Drag(corner: corner, start: draft) }
-        // A second finger on another corner waits for the first.
-        return drag?.corner == corner ? drag : nil
+    private func dragCorner(_ corner: CropDraft.Corner, in stage: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { move(.corner(corner), translation: $0.translation, in: stage) }
     }
 
-    private func dragCorner(_ corner: CropDraft.Corner, _ viewport: CropViewport) -> some Gesture {
+    private func movePhoto(in stage: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
-            .updating($isGesturing) { _, isGesturing, _ in isGesturing = true }
-            .onChanged { value in
-                guard let drag = begin(corner) else { return }
-                var next = drag.start
-                next.drag(corner, by: viewport.distance(value.translation))
-                draft = next
+            .simultaneously(with: MagnifyGesture(minimumScaleDelta: 0))
+            .onChanged {
+                move(.photo, translation: $0.first?.translation ?? .zero, magnification: $0.second?.magnification, in: stage)
             }
     }
 
-    private func movePhoto(_ viewport: CropViewport) -> some Gesture {
-        DragGesture(minimumDistance: 1, coordinateSpace: .global)
-            .simultaneously(with: MagnifyGesture(minimumScaleDelta: 0))
-            .updating($isGesturing) { _, isGesturing, _ in isGesturing = true }
-            .onChanged { value in
-                guard let drag = begin(nil) else { return }
-                var next = drag.start
-                // In pixels at the start of the gesture, before the pinch changed the scale.
-                let start = CropViewport.scale(fitting: drag.start.shown.size, in: viewport.stage)
-                let translation = value.first?.translation ?? .zero
-                next.movePhoto(
-                    by: CGSize(width: translation.width / start, height: translation.height / start),
-                    magnification: Double(value.second?.magnification ?? 1))
-                draft = next
+    private func move(_ target: CropDrag.Target, translation: CGSize, magnification: CGFloat? = nil, in stage: CGSize) {
+        var drag = drag ?? CropDrag(target, of: draft, translation: translation, magnification: magnification)
+        // A second finger somewhere else waits for the first.
+        guard drag.target == target else { return }
+        draft = drag.move(draft, translation: translation, magnification: magnification, in: stage)
+        self.drag = drag
+    }
+
+    private func end(_ target: CropDrag.Target) {
+        guard drag?.target == target else { return }
+        withAnimation(reduceMotion ? nil : .snappy) { drag = nil }
+    }
+}
+
+/// Reports a gesture's end even when the system cancels it.
+private struct CropTouch<Touch: Gesture>: ViewModifier {
+    let gesture: Touch
+    let ended: () -> Void
+    @GestureState private var isActive = false
+
+    func body(content: Content) -> some View {
+        content
+            .gesture(gesture.updating($isActive) { _, isActive, _ in isActive = true })
+            .onChange(of: isActive) { _, isActive in
+                if !isActive { ended() }
             }
     }
 }
@@ -143,30 +142,14 @@ private struct CropShade: Shape {
     }
 }
 
-private struct CropEdge: Shape {
-    var frame: CGRect
-    var animatableData: CGRect.AnimatableData {
-        get { frame.animatableData }
-        set { frame.animatableData = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path { Path(frame) }
-}
-
 /// Lines at the thirds.
 private struct CropGrid: Shape {
-    var frame: CGRect
-    var animatableData: CGRect.AnimatableData {
-        get { frame.animatableData }
-        set { frame.animatableData = newValue }
-    }
-
     func path(in rect: CGRect) -> Path {
         var path = Path()
         for third in [1.0 / 3, 2.0 / 3] {
-            let (x, y) = (frame.minX + frame.width * third, frame.minY + frame.height * third)
-            path.addLines([CGPoint(x: x, y: frame.minY), CGPoint(x: x, y: frame.maxY)])
-            path.addLines([CGPoint(x: frame.minX, y: y), CGPoint(x: frame.maxX, y: y)])
+            let (x, y) = (rect.minX + rect.width * third, rect.minY + rect.height * third)
+            path.addLines([CGPoint(x: x, y: rect.minY), CGPoint(x: x, y: rect.maxY)])
+            path.addLines([CGPoint(x: rect.minX, y: y), CGPoint(x: rect.maxX, y: y)])
         }
         return path
     }
@@ -228,12 +211,22 @@ private struct CropStageAccessibility: ViewModifier {
             }
     }
 
-    private var value: Text {
-        let (size, photo) = (draft.shown.size, draft.turnedPhoto)
-        let (width, height) = (size.width / photo.width, size.height / photo.height)
-        return Text(
-            "\(draft.shape.accessibilityLabel), \(width, format: .percent.precision(.fractionLength(0))) of the width, \(height, format: .percent.precision(.fractionLength(0))) of the height"
-        )
+    /// Everything an action here or a button beside the stage can change.
+    private var value: String {
+        let (crop, photo) = (draft.shown, draft.turnedPhoto)
+        let (width, height) = (crop.size.width / photo.width, crop.size.height / photo.height)
+        let (x, y) = (crop.center.x / photo.width, crop.center.y / photo.height)
+        let percent = FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0))
+        var parts = [
+            draft.shape.accessibilityLabel,
+            String(localized: "\(width.formatted(percent)) of the width"), String(localized: "\(height.formatted(percent)) of the height"),
+        ]
+        if max(abs(x - 0.5), abs(y - 0.5)) >= 0.005 {
+            parts.append(String(localized: "centered \(x.formatted(percent)) across and \(y.formatted(percent)) down"))
+        }
+        if draft.quarterTurns != 0 { parts.append(String(localized: "turned \(draft.quarterTurns * 90) degrees")) }
+        if draft.isFlipped { parts.append(String(localized: "flipped")) }
+        return parts.formatted(.list(type: .and, width: .narrow))
     }
 
     private func move(_ x: Double, _ y: Double) {
@@ -247,7 +240,8 @@ private struct CropStageAccessibility: ViewModifier {
         let change = CGSize(width: x * size.width * Self.moveStep, height: y * size.height * Self.moveStep)
         draft.drag(.bottomRight, by: change)
         let now = draft.shown.size
-        guard now == size else { return }
+        // Within half a pixel nothing moved.
+        guard abs(now.width - size.width) + abs(now.height - size.height) < 0.5 else { return }
         draft.drag(.topLeft, by: CGSize(width: -change.width, height: -change.height))
     }
 }

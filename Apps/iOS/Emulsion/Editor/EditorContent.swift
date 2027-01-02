@@ -19,25 +19,25 @@ struct EditorContent: View {
     @State private var adjustmentsPreference: Bool?
 
     private var showsOriginal: Bool { isComparing || isHolding }
-    private let verticalPanelWidth: CGFloat = 128
-    private let outerPanelWidth: CGFloat = 96
     private let minimumVerticalPanelHeight: CGFloat = 250
 
     var body: some View {
         GeometryReader { geometry in
             let isExpanded = geometry.isExpandedCanvas(horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass)
             let showsAdjustments = !showsLookTray && (adjustmentsPreference ?? isExpanded)
-            workspace(geometry, isExpanded: isExpanded, showsAdjustments: showsAdjustments)
-                .editorToolbar { isVertical in
-                    EditorToolbar(
-                        session: session, isComparing: $isComparing, showsAdjustments: showsAdjustments,
-                        showsLookTray: showsLookTray, isTight: isVertical && !isExpanded, showsLooks: $showsLooks, showsCrop: $showsCrop,
-                        toggleLookTray: toggleLookTray,
-                        toggleAdjustments: {
-                            closeLookTray()
-                            adjustmentsPreference = !showsAdjustments
-                        })
-                }
+            ToolbarEdgeReader { isVertical in
+                workspace(geometry, isExpanded: isExpanded, showsAdjustments: showsAdjustments)
+                    .toolbar {
+                        EditorToolbar(
+                            session: session, isComparing: $isComparing, showsAdjustments: showsAdjustments,
+                            showsLookTray: showsLookTray, isTight: isVertical && !isExpanded,
+                            showsLooks: $showsLooks, showsCrop: $showsCrop, toggleLookTray: toggleLookTray,
+                            toggleAdjustments: {
+                                closeLookTray()
+                                adjustmentsPreference = !showsAdjustments
+                            })
+                    }
+            }
         }
         .looksSheet(isPresented: $showsLooks, session: session)
         .cropScreen(isPresented: $showsCrop, session: session)
@@ -68,7 +68,9 @@ struct EditorContent: View {
     @available(iOS 27.1, *)
     @ViewBuilder private func adaptiveWorkspace(isExpanded: Bool, showsAdjustments: Bool, usesVerticalPanel: Bool) -> some View {
         if isExpanded {
-            ArrangementWorkspace(showsInspector: showsAdjustments, narrowInspectorWidth: usesVerticalPanel ? verticalPanelWidth : nil) {
+            ArrangementWorkspace(
+                showsInspector: showsAdjustments, narrowInspectorWidth: usesVerticalPanel ? FilmLabLayout.verticalRulerWidth : nil
+            ) {
                 photoWithLookTray(isVertical: usesVerticalPanel)
                     .padding(FilmLabLayout.inset)
             } inspector: {
@@ -87,7 +89,7 @@ struct EditorContent: View {
                 HStack(spacing: showsAdjustments ? FilmLabLayout.compact : 0) {
                     photoWithLookTray(isVertical: true)
                     verticalPanel
-                        .frame(width: showsAdjustments ? outerPanelWidth : 0)
+                        .frame(width: showsAdjustments ? FilmLabLayout.narrowVerticalRulerWidth : 0)
                         .clipped()
                         .opacity(showsAdjustments ? 1 : 0)
                         .allowsHitTesting(showsAdjustments)
@@ -110,7 +112,7 @@ struct EditorContent: View {
             adjustments: $session.adjustments, group: $group, selection: $selection,
             whiteBalanceAsShot: session.asShotWhiteBalance
         )
-        .frame(maxWidth: verticalPanelWidth)
+        .frame(maxWidth: FilmLabLayout.verticalRulerWidth)
         .disabled(showsOriginal)
     }
 

@@ -68,8 +68,6 @@ private struct CropContent: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private let sidePanelWidth: CGFloat = 128
-    private let narrowSidePanelWidth: CGFloat = 96
     private let largestPanelFraction: CGFloat = 0.55
 
     var body: some View {
@@ -89,11 +87,7 @@ private struct CropContent: View {
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-            if #available(iOS 27.1, *) {
-                EditorAdjustmentAxis(hasDivision: false) { isVertical in CropShapeMenu(draft: $draft, showsTitle: !isVertical) }
-            } else {
-                CropShapeMenu(draft: $draft)
-            }
+            ToolbarEdgeReader { isVertical in CropShapeMenu(draft: $draft, showsTitle: !isVertical) }
         }
     }
 
@@ -102,7 +96,8 @@ private struct CropContent: View {
             let isExpanded = geometry.isExpandedCanvas(horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass)
             if isExpanded {
                 let axis: Axis = textSize.isAccessibilitySize ? .horizontal : .vertical
-                ArrangementWorkspace(showsInspector: true, narrowInspectorWidth: axis == .vertical ? sidePanelWidth : nil) {
+                ArrangementWorkspace(showsInspector: true, narrowInspectorWidth: axis == .vertical ? FilmLabLayout.verticalRulerWidth : nil)
+                {
                     stage
                 } inspector: {
                     controls(axis)
@@ -119,27 +114,20 @@ private struct CropContent: View {
 
     /// The ruler beside the photo on a short canvas, under it elsewhere. A folded Duo has its bars at the side already, and
     /// a ruler there too would leave the photo a third of the width.
-    @ViewBuilder private func compactLayout(_ size: CGSize) -> some View {
-        if size.width > size.height && !textSize.isAccessibilitySize {
-            HStack(spacing: FilmLabLayout.compact) {
-                stage
-                controls(.vertical).frame(width: narrowSidePanelWidth)
-            }
-            .padding(.horizontal, FilmLabLayout.compact)
-        } else if size.width > size.height {
-            HStack(spacing: FilmLabLayout.compact) {
-                stage
-                controls(.horizontal).frame(width: size.width * largestPanelFraction)
-            }
-        } else {
-            VStack(spacing: FilmLabLayout.compact) {
-                stage
-                controls(.horizontal)
-                    .padding(.horizontal, FilmLabLayout.inset)
-                    .frame(maxHeight: textSize.isAccessibilitySize ? size.height * largestPanelFraction : nil)
-                    .fixedSize(horizontal: false, vertical: !textSize.isAccessibilitySize)
-            }
+    private func compactLayout(_ size: CGSize) -> some View {
+        let (isBeside, isLarge) = (size.width > size.height, textSize.isAccessibilitySize)
+        let layout =
+            isBeside ? AnyLayout(HStackLayout(spacing: FilmLabLayout.compact)) : AnyLayout(VStackLayout(spacing: FilmLabLayout.compact))
+        let besideWidth = isLarge ? size.width * largestPanelFraction : FilmLabLayout.narrowVerticalRulerWidth
+        return layout {
+            stage
+            controls(isBeside && !isLarge ? .vertical : .horizontal)
+                .padding(.horizontal, isBeside ? 0 : FilmLabLayout.inset)
+                .frame(width: isBeside ? besideWidth : nil)
+                .frame(maxHeight: !isBeside && isLarge ? size.height * largestPanelFraction : nil)
+                .fixedSize(horizontal: false, vertical: !isBeside && !isLarge)
         }
+        .padding(.horizontal, isBeside && !isLarge ? FilmLabLayout.compact : 0)
     }
 
     private var stage: some View {
@@ -166,7 +154,7 @@ private struct CropContent: View {
             .scrollBounceBehavior(.basedOnSize)
         } else {
             StraightenPanel(draft: $draft, axis: axis)
-                .frame(maxWidth: axis == .vertical ? sidePanelWidth : .infinity)
+                .frame(maxWidth: axis == .vertical ? FilmLabLayout.verticalRulerWidth : .infinity)
         }
     }
 

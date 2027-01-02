@@ -1,4 +1,4 @@
-/// Mirrors `Emulsion/Shared/AccessibilityID.swift`, and `AdjustmentRuler` and `LooksPicker` in EmulsionUI.
+/// Mirrors `Emulsion/Shared/AccessibilityID.swift`, and `AdjustmentRuler`, `CropStage` and `LooksPicker` in EmulsionUI.
 enum AccessibilityID {
     static let viewfinder = "viewfinder"
     static let focusReticle = "focus-reticle"
@@ -18,6 +18,7 @@ enum AccessibilityID {
     static let labSwitchSlot = "lab-switch-slot"
     static let labShowingSlot = "lab-showing-slot"
     static let labCopy = "lab-copy"
+    static let cropStage = "crop-stage"
     static let adjustmentRuler = "adjustment-ruler"
     static let looksCollection = "looks-collection"
     static let looksFooter = "looks-footer"

@@ -104,25 +104,3 @@ struct EditorToolbar: ToolbarContent {
         }
     }
 }
-
-extension View {
-    /// Adds the editor's toolbar, telling it whether its bar stands at the side of the screen.
-    @ViewBuilder
-    func editorToolbar(_ toolbar: @escaping (_ isVertical: Bool) -> EditorToolbar) -> some View {
-        if #available(iOS 27.1, *) {
-            modifier(EdgeReadingToolbar(toolbar: toolbar))
-        } else {
-            self.toolbar { toolbar(false) }
-        }
-    }
-}
-
-@available(iOS 27.1, *)
-private struct EdgeReadingToolbar: ViewModifier {
-    let toolbar: (Bool) -> EditorToolbar
-    @Environment(\.toolbarVerticalEdge) private var verticalEdge
-
-    func body(content: Content) -> some View {
-        content.toolbar { toolbar(verticalEdge != nil) }
-    }
-}

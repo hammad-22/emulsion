@@ -30,7 +30,7 @@ public struct Framing: Codable, Hashable, Sendable {
         }
 
         /// A crop side is never less of the photo than this, so a damaged value can't leave an empty picture.
-        static let minimumSide = 0.02
+        public static let minimumSide = 0.02
         /// A crop of a wide photo straightened by 45° can be √2 times as tall as the photo.
         static let maximumSide = 2.0.squareRoot()
 
