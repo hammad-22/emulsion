@@ -83,7 +83,10 @@ final class CropUITests: XCTestCase {
         let wasLandscape = app.frame.width > app.frame.height
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        XCTAssertNotEqual(app.frame.width > app.frame.height, wasLandscape, "the app turned")
+        // A Duo, the device with two screens, keeps its layout when it is turned.
+        if XCUIScreen.screens.count == 1 {
+            XCTAssertNotEqual(app.frame.width > app.frame.height, wasLandscape, "the app turned")
+        }
         keepScreenshot(app, named: "Crop 8 turned")
         XCTAssertEqual(stage.value as? String, cropped, "turning the phone keeps the crop")
         XCUIDevice.shared.orientation = .portrait
@@ -103,6 +106,7 @@ final class CropUITests: XCTestCase {
         XCTAssertTrue(app.ruler("Straighten").isHittable)
         XCTAssertGreaterThan(app.cropStage.frame.height, 200, "the photo keeps its room")
         try app.audit([.sufficientElementDescription, .trait, .textClipped])
+        app.buttons["Cancel"].firstMatch.tap()
     }
 
     @MainActor
