@@ -282,6 +282,31 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoThatFailsBehindTheLibraryIsReportedOnReturn() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("failing-photos")
+        app.launch()
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)
+        waitForExpectations(timeout: 10)
+
+        shutter.tap()
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        sleep(8)
+        XCTAssertTrue(app.navigationBars["Library"].exists, "The library stays open")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        app.buttons["Camera"].tap()
+
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "Camera 9 Failed photo")
+        app.alerts.buttons.firstMatch.tap()
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
     func testInterruptionPausesTheCamera() {
         let app = XCUIApplication()
         app.launchArguments = LaunchArgument.cameraScenarioArguments("in-use")

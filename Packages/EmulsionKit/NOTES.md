@@ -216,8 +216,9 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
   `CameraError.saveFailed` and the rest still save.
 - `stop` waits for the photos in flight before it stops the source: stopping the session under one loses it. It leaves
   the source alone if the camera was started again meanwhile.
-- A press the camera hasn't answered after `photoTimeout` is reported as failed and holds up nothing more: not the
-  shutter, the lenses, `stop` or the saves behind it. If its photos arrive after all, they are stored then.
+- A press the camera hasn't answered after `photoTimeout` (for each press in flight) is reported as failed and no longer
+  holds up the controls, `stop` or the saves behind it. If its photos arrive after all, they are stored then.
+  `AVCameraSource` itself refuses lens and exposure changes until that capture ends or the camera is stopped.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);
   `.automatic` (the default) is one frame of `rawFormat`, as before. `.both` takes Bayer RAW, then
@@ -289,7 +290,7 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
-`created` is when a photo joined the library; the library's order and the contact sheet's rolls follow it. `captureDate`
+`created` is when a photo was taken with the app, or joined the library if it was imported; the contact sheet's rolls follow it. The library keeps the order of saving. `captureDate`
 (MOV-233) comes from the file's Exif and is only what the app says about the photo, through `dateTaken`, on the clock where it was taken. Libraries from before
 it was stored show the date a photo joined.
 

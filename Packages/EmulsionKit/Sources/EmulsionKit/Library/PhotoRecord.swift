@@ -3,7 +3,7 @@ import Foundation
 
 public struct PhotoRecord: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
-    /// When the photo joined the library.
+    /// When the photo was taken with the app, or joined the library.
     public internal(set) var created: Date
     /// From the file's Exif; nil when it has none, and in libraries from before this was stored.
     var captureDate: CaptureDate?

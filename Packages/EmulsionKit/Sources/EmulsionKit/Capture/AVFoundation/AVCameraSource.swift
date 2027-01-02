@@ -23,7 +23,7 @@
         private var exposingCapture: Int?
         private var captureCount = 0
         /// Captures not delivered yet: the session keeps its configuration until there are none.
-        private var capturesInFlight = 0
+        private var capturesInFlight: Set<Int> = []
         var isChangingExposure = false
         var input: AVCaptureDeviceInput?
         var lens = CameraLens.wide
@@ -69,10 +69,13 @@
             sessionObservers = []
             if session.isRunning { session.stopRunning() }
             frameDelivery.discardFrames(before: nil)
+            // A capture iOS never finishes would otherwise block the next start.
+            capturesInFlight = []
+            exposingCapture = nil
         }
 
         public func select(_ lens: CameraLens, zoomFactor: Double) throws(CameraError) -> CameraCapabilities {
-            guard capturesInFlight == 0, !isChangingExposure,
+            guard capturesInFlight.isEmpty, !isChangingExposure,
                 capabilities.lenses.contains(where: { $0.lens == lens && $0.zoomFactor == zoomFactor })
             else { throw .unavailable }
             try use(lens, zoomFactor: zoomFactor)
@@ -82,7 +85,7 @@
         }
 
         public func use(_ camera: CameraIdentity) throws(CameraError) -> CameraCapabilities {
-            guard capturesInFlight == 0, !isChangingExposure,
+            guard capturesInFlight.isEmpty, !isChangingExposure,
                 let group = deviceGroups.first(where: { $0.values.contains { $0.identity == camera } })
             else { throw .unavailable }
             let previous = (devices, verifiedNativeZoom)
@@ -102,7 +105,7 @@
         }
 
         public func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities {
-            guard session.isRunning, capturesInFlight == 0, !isChangingExposure, let device = input?.device,
+            guard session.isRunning, capturesInFlight.isEmpty, !isChangingExposure, let device = input?.device,
                 exposure(on: device)?.accepts(change) == true
             else { throw .exposureUnavailable }
             isChangingExposure = true
@@ -152,9 +155,9 @@
             captureCount += 1
             let capture = captureCount
             exposingCapture = capture
-            capturesInFlight += 1
+            capturesInFlight.insert(capture)
             defer {
-                capturesInFlight -= 1
+                capturesInFlight.remove(capture)
                 if exposingCapture == capture { exposingCapture = nil }
             }
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)

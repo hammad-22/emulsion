@@ -14,6 +14,8 @@ import Foundation
         case outerDisplay = "outer-display"
         /// Photos that take seconds to process, so the count of those still saving shows (MOV-245).
         case slowPhotos = "slow-photos"
+        /// Photos that fail seconds after the press, when the library may be open.
+        case failingPhotos = "failing-photos"
         /// A Pro iPhone's five zoom stops.
         case nativeZoom = "native-zoom"
 
@@ -33,6 +35,7 @@ import Foundation
             return switch self {
             case .nativeZoom: .withNativeZoom()
             case .slowPhotos: .withSlowProcessing()
+            case .failingPhotos: .withSlowFailures()
             default: MockCameraSource()
             }
         }

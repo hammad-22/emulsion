@@ -40,7 +40,7 @@ public final class CameraModel {
     public var isCapturing: Bool { pressHoldingShutter != nil }
     private var pressHoldingShutter: Int?
     /// Presses the camera still owes photos, which may be more than the one holding the shutter.
-    private var pressesInFlight = 0
+    private var pressesInFlight: Set<Int> = []
     private(set) var buffer: CaptureBuffer
     /// Photos taken, or being taken, that aren't in the library yet.
     public var unsavedPhotoCount: Int { buffer.photoCount }
@@ -68,7 +68,7 @@ public final class CameraModel {
     private var isSelectingLens = false
     private var isChangingExposure = false
     /// For changes to the camera itself, which wait until no photo is in flight.
-    public var acceptsInput: Bool { isReady && pressesInFlight == 0 }
+    public var acceptsInput: Bool { isReady && pressesInFlight.isEmpty }
     /// Sooner than `acceptsInput`: the next photo can be taken while earlier ones are processed and saved.
     public var acceptsShutter: Bool { isReady && !isCapturing && buffer.hasRoom(for: expectedBytesOfNextPress) }
     private var isReady: Bool { status == .running && !isSelectingLens && !isChangingExposure }
@@ -117,7 +117,7 @@ public final class CameraModel {
     @ObservationIgnored private var focusReset: Task<Void, Never>?
     private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
-    /// Longer than a full buffer should take to process; a press the camera hasn't answered by then no longer holds anything up.
+    /// For each press in flight; one the camera hasn't answered by then no longer holds anything up.
     @ObservationIgnored var photoTimeout: Duration = .seconds(20)
 
     public convenience init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
@@ -211,7 +211,10 @@ public final class CameraModel {
     /// Stopping the session under a photo would lose it, so this waits for those in flight. Unless the camera was started
     /// again meanwhile: that start needs the source running.
     private func stopSource() async {
-        for await isIdle in Observations({ self.pressesInFlight == 0 }) where isIdle { break }
+        // Its own task, so canceling the caller, as when the person comes straight back, doesn't cut the wait short.
+        await Task {
+            for await isIdle in Observations({ self.pressesInFlight.isEmpty }) where isIdle { break }
+        }.value
         guard lifecycle != .starting, lifecycle != .running else { return }
         await source.stop()
     }
@@ -373,24 +376,25 @@ public final class CameraModel {
         captureCount += 1
         let press = captureCount
         pressHoldingShutter = press
-        pressesInFlight += 1
+        pressesInFlight.insert(press)
         buffer.reserve(
             CaptureBuffer.expectedBytes(shot.resolution, frames: shot.formats.count), photos: shot.formats.count, for: press)
         let earlierPress = latestPress
+        // The camera may still be processing every earlier press first.
+        let timeout = photoTimeout * pressesInFlight.count
         let task = Task {
             let delivery = Task { await takePhotos(shot, press: press) }
-            let photos = await DarkFrameDeadline.result(within: photoTimeout) { await delivery.value }
+            let photos = await DarkFrameDeadline.result(within: timeout) { await delivery.value }
             buffer.fill(press, with: photos ?? [])
             releaseShutter(from: press)
-            pressesInFlight -= 1
-            if pressesInFlight == 0 { takeWaitingPress() }
-            guard let photos else {
+            pressesInFlight.remove(press)
+            if pressesInFlight.isEmpty { takeWaitingPress() }
+            if photos == nil {
                 report(.captureFailed)
                 storeLate(delivery, look: shot.look, press: press)
-                return
             }
             await earlierPress?.value
-            await storePhotos(photos, look: shot.look, press: press)
+            await storePhotos(photos ?? [], look: shot.look, press: press)
         }
         latestPress = task
         await task.value
@@ -414,6 +418,8 @@ public final class CameraModel {
         let pairID = shot.formats.count > 1 ? UUID() : nil
         var photos: [CapturedPhoto] = []
         for (index, format) in shot.formats.enumerated() {
+            // Given up on: a later frame would be a photo nobody asked for.
+            guard pressesInFlight.contains(press) else { break }
             let isLast = index == shot.formats.count - 1
             var photo: CapturedPhoto
             do {
@@ -427,7 +433,7 @@ public final class CameraModel {
                     Task { @MainActor in self?.releaseShutter(from: press) }
                 }
             } catch {
-                report(error)
+                if pressesInFlight.contains(press) { report(error) }
                 break
             }
             if let pairID {

@@ -192,6 +192,27 @@ struct CaptureBufferTests {
         #expect(await source.readExposure() == nil, "the source is stopped once the photo is in")
     }
 
+    /// SwiftUI cancels the task that stops the camera when the person comes straight back.
+    @Test func cancelingTheStopStillWaitsForThePhoto() async {
+        let library = TestLibrary()
+        let shutter = ShutterHold()
+        let model = library.camera(MockCameraSource(captureGate: shutter.gate))
+        await model.start()
+        let capture = Task { await model.capture() }
+        await shutter.waitUntilCaptureStarts()
+        let stop = Task { await model.stop() }
+        await CameraTestSupport.settle { model.status == .idle }
+
+        stop.cancel()
+        for _ in 0..<100 { await Task.yield() }
+        shutter.release()
+        await capture.value
+        await stop.value
+
+        #expect(model.error == nil)
+        #expect(library.store.photos.count == 1)
+    }
+
     @Test func aStartDuringThatWaitKeepsTheCameraRunning() async {
         let library = TestLibrary()
         let shutter = ShutterHold()
@@ -230,6 +251,26 @@ struct CaptureBufferTests {
         shutter.release()
         while library.store.photos.isEmpty { await Task.yield() }
         #expect(library.store.photos.count == 1)
+    }
+
+    @Test func aPairsSecondPhotoIsNotTakenAfterGivingUpOnTheFirst() async {
+        let library = TestLibrary()
+        library.settings.captureFormat = .both
+        let shutter = ShutterHold()
+        let source = MockCameraSource(captureGate: shutter.gate)
+        let model = library.camera(source)
+        model.photoTimeout = .milliseconds(20)
+        await model.start()
+
+        await model.capture()
+        model.error = nil
+        shutter.release()
+        shutter.release()
+        while library.store.photos.isEmpty || model.unsavedPhotoCount > 0 { await Task.yield() }
+
+        #expect(await source.capturedFormats.count == 1)
+        #expect(library.store.photos.count == 1)
+        #expect(model.error == nil, "reported once")
     }
 
     @Test func aStuckPhotoDoesNotHoldBackTheOnesAfterIt() async {

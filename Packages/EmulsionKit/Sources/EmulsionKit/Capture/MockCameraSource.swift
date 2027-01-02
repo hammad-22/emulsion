@@ -76,6 +76,11 @@ public actor MockCameraSource: CameraSource {
         MockCameraSource(overlapsCaptures: true, processingTimes: [.seconds(6)])
     }
 
+    /// Every photo fails after a few seconds, long enough to open the library meanwhile.
+    public static func withSlowFailures() -> MockCameraSource {
+        MockCameraSource(captureError: .captureFailed, overlapsCaptures: true, processingTimes: [.seconds(6)])
+    }
+
     /// Five zoom stops, as a Pro iPhone has with its native crops.
     public static func withNativeZoom() -> MockCameraSource {
         MockCameraSource(lenses: [
