@@ -111,6 +111,21 @@ struct ImportActivityTests {
         #expect(!activity.isSlow)
     }
 
+    @Test func anImportEndingAsTheQuietTimeDoesIsNotSlow() async throws {
+        let quietTime = Gate()
+        var hasWaited = false
+        let activity = ImportActivity {
+            await quietTime.wait()
+            hasWaited = true
+        }
+        try await activity.run([1]) { _ in await Task.yield() }
+        quietTime.open()
+        while !hasWaited { await Task.yield() }
+        await Task.yield()
+
+        #expect(!activity.isSlow)
+    }
+
     @Test func aBatchFromPhotosSaysHowManyFailed() async throws {
         let library = TestLibrary()
         let error = await #expect(throws: PhotoImportError.self) {

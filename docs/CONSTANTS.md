@@ -917,7 +917,7 @@ develop's own render, and a deliberately hostile one (the develop read through
 `insertingIntermediate(cache: false)` and rendered by a context that doesn't cache intermediates).
 Each is compared tile by tile (256 px, `tileSize`) with a reference decoded at contrast 0 (the
 develop's is 1e-4), alone, through a caching context: an independent decode on Apple's other
-path, which measured clean there. `tileTolerance` is 3 codes of mean |Δ| per channel: clean tiles
+path, which measured clean there. `TileComparison.corruptionThreshold` is 3 codes of mean |Δ| per channel: clean tiles
 measured at most 1.3 codes, corrupt ones 15–134 (a file whose two paths differ more would need a
 looser limit, not a fix). A second `Renderer` exports the file first, and every output (export,
 render, uncached read) must repeat bit for bit. On CI,

@@ -17,8 +17,6 @@ public struct HighlightMeasurementReport: Codable, Sendable, Equatable {
         /// False when Vision found no shift, or one that lines the frames' light up worse than none, and the frame was used
         /// unshifted.
         public let isRegistered: Bool
-
-        public var calibrationErrorStops: Double { calibratedStops - nominalStops }
     }
 
     public let source: HighlightEnergyMap.Source
