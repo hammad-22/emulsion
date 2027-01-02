@@ -73,7 +73,7 @@ public actor MockCameraSource: CameraSource {
 
     /// Takes the next photo while earlier ones are still processed, slowly enough to see them counted.
     public static func withSlowProcessing() -> MockCameraSource {
-        MockCameraSource(overlapsCaptures: true, processingTimes: [.seconds(3)])
+        MockCameraSource(overlapsCaptures: true, processingTimes: [.seconds(6)])
     }
 
     /// Five zoom stops, as a Pro iPhone has with its native crops.

@@ -117,8 +117,8 @@ public final class CameraModel {
     @ObservationIgnored private var focusReset: Task<Void, Never>?
     private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
-    /// Longer than a photo with dark frames takes; only a capture the camera never finishes waits this long.
-    @ObservationIgnored var photosInFlightTimeout: Duration = .seconds(15)
+    /// Longer than a full buffer should take to process; a press the camera hasn't answered by then no longer holds anything up.
+    @ObservationIgnored var photoTimeout: Duration = .seconds(20)
 
     public convenience init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
         self.init(source: source, store: store, settings: settings, viewfinderRenderer: store.renderService)
@@ -211,11 +211,7 @@ public final class CameraModel {
     /// Stopping the session under a photo would lose it, so this waits for those in flight. Unless the camera was started
     /// again meanwhile: that start needs the source running.
     private func stopSource() async {
-        if pressesInFlight > 0 {
-            _ = await DarkFrameDeadline.result(within: photosInFlightTimeout) { @MainActor in
-                for await isIdle in Observations({ self.pressesInFlight == 0 }) where isIdle { break }
-            }
-        }
+        for await isIdle in Observations({ self.pressesInFlight == 0 }) where isIdle { break }
         guard lifecycle != .starting, lifecycle != .running else { return }
         await source.stop()
     }
@@ -330,6 +326,11 @@ public final class CameraModel {
             return
         }
         if let dialedExposure {
+            // The exposure can't change under a photo in flight.
+            guard acceptsInput else {
+                hasWaitingPress = true
+                return
+            }
             self.dialedExposure = nil
             await changeExposure(dialedExposure)
             guard error == nil else { return }
@@ -377,15 +378,31 @@ public final class CameraModel {
             CaptureBuffer.expectedBytes(shot.resolution, frames: shot.formats.count), photos: shot.formats.count, for: press)
         let earlierPress = latestPress
         let task = Task {
-            let photos = await takePhotos(shot, press: press)
-            buffer.fill(press, with: photos)
+            let delivery = Task { await takePhotos(shot, press: press) }
+            let photos = await DarkFrameDeadline.result(within: photoTimeout) { await delivery.value }
+            buffer.fill(press, with: photos ?? [])
             releaseShutter(from: press)
             pressesInFlight -= 1
+            if pressesInFlight == 0 { takeWaitingPress() }
+            guard let photos else {
+                report(.captureFailed)
+                storeLate(delivery, look: shot.look, press: press)
+                return
+            }
             await earlierPress?.value
             await storePhotos(photos, look: shot.look, press: press)
         }
         latestPress = task
         await task.value
+    }
+
+    /// Photos that arrive after all are kept, out of order.
+    private func storeLate(_ delivery: Task<[CapturedPhoto], Never>, look: Adjustments, press: Int) {
+        Task {
+            let photos = await delivery.value
+            buffer.fill(press, with: photos)
+            await storePhotos(photos, look: look, press: press)
+        }
     }
 
     private func releaseShutter(from press: Int) {
@@ -525,7 +542,8 @@ public final class CameraModel {
     }
 
     private func reportViewfinderFailure() {
-        guard !hasReportedViewfinderFailure else { return }
+        // Stopped, perhaps by leaving the app, where iOS refuses GPU work.
+        guard !hasReportedViewfinderFailure, lifecycle != .idle else { return }
         hasReportedViewfinderFailure = true
         report(.unavailable)
     }

@@ -213,5 +213,6 @@ private struct CameraAlerts: ViewModifier {
             }
     }
 
-    private var nextError: CameraError? { store.lastError == nil ? model.error : nil }
+    /// A photo can fail to save once the library is open; the camera says so when it is back.
+    private var nextError: CameraError? { store.lastError == nil && !showsLibrary ? model.error : nil }
 }

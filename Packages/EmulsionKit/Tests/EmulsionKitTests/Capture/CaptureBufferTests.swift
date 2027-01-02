@@ -40,8 +40,7 @@ struct CaptureBufferTests {
 
         let first = Task { await model.capture() }
         await shutter.waitUntilCaptureStarts()
-        await CameraTestSupport.settle { model.acceptsShutter }
-        #expect(model.acceptsShutter)
+        await model.shutterIsFree()
         #expect(!model.acceptsInput)
         await model.select(.telephoto)
         #expect(model.capabilities?.lens == .wide)
@@ -69,7 +68,7 @@ struct CaptureBufferTests {
             library.settings.recipe = try TestLooks.curated(index)
             presses.append(Task { await model.capture() })
             await CameraTestSupport.settle { model.captureCount == index }
-            while !model.acceptsShutter { await Task.yield() }
+            await model.shutterIsFree()
         }
         for press in presses { await press.value }
 
@@ -79,6 +78,7 @@ struct CaptureBufferTests {
             #expect(photo.adjustments == (try TestLooks.curated(index)).applying(to: .defaults(for: photo.id)))
         }
         #expect(model.lastCapture == photos.last)
+        #expect(model.lastCaptures.last?.info.capturedAt == photos.last?.created, "dated when taken, not when saved")
     }
 
     @Test func aFullBufferHoldsTheShutterUntilThereIsRoom() async {
@@ -147,7 +147,8 @@ struct CaptureBufferTests {
         var presses: [Task<Void, Never>] = []
         for index in 1...3 {
             presses.append(Task { await model.capture() })
-            await CameraTestSupport.settle { model.captureCount == index && model.acceptsShutter }
+            await CameraTestSupport.settle { model.captureCount == index }
+            await model.shutterIsFree()
         }
         saves.releaseAll()
         for press in presses { await press.value }
@@ -212,22 +213,73 @@ struct CaptureBufferTests {
         #expect(library.store.photos.count == 1)
     }
 
-    @Test func stoppingGivesUpOnAPhotoThatNeverArrives() async {
+    /// The camera never finishes the first photo until the end.
+    @Test func aPhotoThatNeverArrivesHoldsNothingUpAndIsKeptIfItComesLate() async {
         let library = TestLibrary()
         let shutter = ShutterHold()
         let source = MockCameraSource(captureGate: shutter.gate)
         let model = library.camera(source)
-        model.photosInFlightTimeout = .milliseconds(20)
+        model.photoTimeout = .milliseconds(20)
         await model.start()
-        let capture = Task { await model.capture() }
-        await shutter.waitUntilCaptureStarts()
 
-        await model.stop()
+        await model.capture()
 
-        #expect(await source.readExposure() == nil)
-        shutter.release()
-        await capture.value
         #expect(model.error == .captureFailed)
+        #expect(model.acceptsShutter && model.acceptsInput)
+        #expect(model.unsavedPhotoCount == 0)
+        shutter.release()
+        while library.store.photos.isEmpty { await Task.yield() }
+        #expect(library.store.photos.count == 1)
+    }
+
+    @Test func aStuckPhotoDoesNotHoldBackTheOnesAfterIt() async {
+        let library = TestLibrary()
+        let model = library.camera(MockCameraSource(overlapsCaptures: true, processingTimes: [.seconds(600), .zero]))
+        await model.start()
+        let patient = model.photoTimeout
+        model.photoTimeout = .milliseconds(200)
+        let stuck = Task { await model.capture() }
+        await CameraTestSupport.settle { model.captureCount == 1 }
+        await model.shutterIsFree()
+        // For the next press only: a busy Mac can take longer than the short one.
+        model.photoTimeout = patient
+
+        await model.capture()
+        await stuck.value
+
+        #expect(library.store.photos.count == 1)
+        #expect(model.unsavedPhotoCount == 0)
+        await model.stop()
+        #expect(model.status == .idle)
+    }
+
+    @Test func hardwarePressWithADialedStopWaitsForThePhotoInFlight() async {
+        let library = TestLibrary()
+        let shutter = ShutterHold()
+        let model = library.camera(MockCameraSource(captureGate: shutter.gate, overlapsCaptures: true))
+        await model.start()
+        let first = Task { await model.capture() }
+        await shutter.waitUntilCaptureStarts()
+        await model.shutterIsFree()
+        model.dialedExposure = .shutter(seconds: 1.0 / 500)
+
+        await model.pressHardwareShutter()
+        #expect(model.captureCount == 1)
+        #expect(model.dialedExposure != nil)
+
+        shutter.release()
+        await first.value
+        await shutter.waitUntilCaptureStarts()
+        #expect(model.captureCount == 2)
+        #expect(model.capabilities?.exposure?.shutterSeconds == 1.0 / 500)
+        shutter.release()
+        while model.unsavedPhotoCount > 0 { await Task.yield() }
+    }
+}
+
+extension CameraModel {
+    fileprivate func shutterIsFree() async {
+        while !acceptsShutter { await Task.yield() }
     }
 }
 

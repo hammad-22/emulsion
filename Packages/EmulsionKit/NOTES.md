@@ -214,8 +214,10 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
   another photo (`CameraSource.capture`'s `onReady`, else delivery) and the buffer has room ("CaptureBuffer"); `acceptsInput`
   (lens, zoom, exposure, camera) also waits until no photo is in flight. A failed save is counted in
   `CameraError.saveFailed` and the rest still save.
-- `stop` waits for the photos in flight before it stops the source: stopping the session under one loses it. It gives up
-  after `photosInFlightTimeout`, and leaves the source alone if the camera was started again meanwhile.
+- `stop` waits for the photos in flight before it stops the source: stopping the session under one loses it. It leaves
+  the source alone if the camera was started again meanwhile.
+- A press the camera hasn't answered after `photoTimeout` is reported as failed and holds up nothing more: not the
+  shutter, the lenses, `stop` or the saves behind it. If its photos arrive after all, they are stored then.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);
   `.automatic` (the default) is one frame of `rawFormat`, as before. `.both` takes Bayer RAW, then
