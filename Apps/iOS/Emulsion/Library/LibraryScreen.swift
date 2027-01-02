@@ -17,6 +17,7 @@ struct LibraryScreen: View {
     @State private var selection = LibrarySelection()
     @State private var previewID: PhotoRecord.ID?
     @State private var showsSettings = false
+    @State private var systemAppearance: ColorScheme?
     @Namespace private var editorTransition
     /// An even column count for the grid beside the preview (HIG, iPhone Duo inner display).
     private static let expandedColumnCount = 4
@@ -67,6 +68,9 @@ struct LibraryScreen: View {
             }
         }
         .importAnnouncements(store.imports)
+        .background { SystemAppearanceReader(appearance: $systemAppearance) }
+        // The editor is always dark. Inside a cover, going back to nil would leave the library dark (MOV-242).
+        .preferredColorScheme(path.isEmpty ? systemAppearance : .dark)
     }
 
     private var libraryContent: some View {
@@ -167,6 +171,35 @@ extension View {
             Button("^[Delete \(count) Photo](inflect: true)", role: .destructive) { delete(pending.wrappedValue) }
         } message: {
             Text("The original files and their edits are removed from Emulsion.")
+        }
+    }
+}
+
+/// Reads the appearance from the window's scene, which `preferredColorScheme` doesn't override.
+private struct SystemAppearanceReader: UIViewRepresentable {
+    @Binding var appearance: ColorScheme?
+
+    func makeUIView(context: Context) -> SceneView { SceneView() }
+
+    func updateUIView(_ view: SceneView, context: Context) {
+        view.report = { appearance = $0 }
+    }
+
+    final class SceneView: UIView {
+        var report: ((ColorScheme?) -> Void)?
+        private weak var scene: UIWindowScene?
+        private var registration: (any UITraitChangeRegistration)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let registration { scene?.unregisterForTraitChanges(registration) }
+            scene = window?.windowScene
+            registration = scene?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _) in
+                self?.report?(ColorScheme(scene.traitCollection.userInterfaceStyle))
+            }
+            guard let scene else { return }
+            // Not during the view update that added this view.
+            Task { report?(ColorScheme(scene.traitCollection.userInterfaceStyle)) }
         }
     }
 }
