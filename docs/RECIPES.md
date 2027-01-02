@@ -1,6 +1,6 @@
 # Recipes
 
-A recipe is a named artistic adjustment snapshot for Emulsion's built-in film models. It is not a stock file, a measured film match, an input transform, or a photo. It may choose one of the two bundled stocks (`standard`, `tungsten`; MOV-148); loading other negative/print models remains MOV-107. Descriptive curated names are Everyday, Warm Light, Quiet Color, Night Glow and Tungsten 800 (the tungsten stock rated 800 with the night settings, docs/ENGINE.md "Night film"; its amounts are artistic, pending owner approval). User names are user-supplied; counsel review of the naming policy remains MOV-92.
+A recipe is a named artistic adjustment snapshot for Emulsion's built-in film models. It is not a stock file, a measured film match, an input transform, or a photo. It may choose one of the two bundled stocks (`standard`, `tungsten`; MOV-148); loading other negative/print models remains MOV-107. Descriptive curated names are Everyday, Warm Light, Quiet Color, Night Glow and Cinema (the tungsten stock rated 800 with the night settings, docs/ENGINE.md "Night film"; its amounts are artistic, pending owner approval). User names are user-supplied; counsel review of the naming policy remains MOV-92.
 
 ## Version and compatibility policy
 

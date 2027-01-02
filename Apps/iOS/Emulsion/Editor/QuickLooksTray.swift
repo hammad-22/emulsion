@@ -136,6 +136,14 @@ struct QuickLooksTray: View {
         }
     }
 
+    /// The look as its swatch prints it: without the clipped-highlight estimate, whose full-size measurement belongs to the
+    /// viewer (`RenderService` keeps one), as the Mac's shelf does.
+    private func print(_ recipe: Recipe) -> Adjustments {
+        var print = recipe.applying(to: session.adjustments)
+        print.highlightEnergyStops = 0
+        return print
+    }
+
     @ViewBuilder private var options: some View {
         ForEach(Array(recipes.enumerated()), id: \.offset) { index, recipe in
             let isSelected = recipe.matches(session.adjustments)
@@ -143,7 +151,7 @@ struct QuickLooksTray: View {
                 select(recipe)
             } label: {
                 VStack(spacing: FilmLabLayout.hairline) {
-                    LookSwatch(url: session.url, adjustments: recipe.applying(to: session.adjustments))
+                    LookSwatch(url: session.url, adjustments: print(recipe))
                         .frame(width: swatchWidth, height: swatchHeight)
                         .clipShape(.rect(cornerRadius: FilmLabLayout.gap))
                         .overlay(alignment: .bottomTrailing) {
