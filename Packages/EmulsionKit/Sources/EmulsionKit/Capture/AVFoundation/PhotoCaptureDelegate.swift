@@ -27,9 +27,20 @@
             var photos: [Delivery] = []
         }
         private let state = Mutex(State())
+        /// Finishes once the camera has taken the photo, before it is processed.
+        let exposed: AsyncStream<Void>
+        private let exposure: AsyncStream<Void>.Continuation
+
+        override init() {
+            (exposed, exposure) = AsyncStream.makeStream(of: Void.self)
+        }
 
         func deliver(to continuation: CheckedContinuation<Result<[Delivery], CameraError>, Never>) {
             state.withLock { $0.continuation = continuation }
+        }
+
+        func photoOutput(_ output: AVCapturePhotoOutput, didCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+            exposure.finish()
         }
 
         func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: (any Error)?) {
@@ -44,6 +55,7 @@
                 defer { state.continuation = nil }
                 return (state.continuation, state.photos.sorted { $0.photoCount < $1.photoCount })
             }
+            exposure.finish()
             continuation?.resume(returning: photos.isEmpty ? .failure(.captureFailed) : .success(photos))
         }
 

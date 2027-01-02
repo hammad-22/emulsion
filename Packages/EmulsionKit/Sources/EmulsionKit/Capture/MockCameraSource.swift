@@ -22,6 +22,10 @@ public actor MockCameraSource: CameraSource {
     private let flashModes: [CameraFlashMode]
     private let captureGate: CaptureGate?
     private let exposureGate: CaptureGate?
+    /// Whether the next photo can be taken while this one is processed, and how long that takes for each; the last time
+    /// repeats.
+    private let overlapsCaptures: Bool
+    private var processingTimes: [Duration]
     private let canned: CannedCapture?
     private let darkFramesFail: Bool
     /// Dark frames that never arrive in time, as a capture whose completion never fires; and the wait for them: nil waits
@@ -67,6 +71,11 @@ public actor MockCameraSource: CameraSource {
         self.init(startError: error)
     }
 
+    /// Takes the next photo while earlier ones are still processed, slowly enough to see them counted.
+    public static func withSlowProcessing() -> MockCameraSource {
+        MockCameraSource(overlapsCaptures: true, processingTimes: [.seconds(3)])
+    }
+
     /// Five zoom stops, as a Pro iPhone has with its native crops.
     public static func withNativeZoom() -> MockCameraSource {
         MockCameraSource(lenses: [
@@ -82,7 +91,7 @@ public actor MockCameraSource: CameraSource {
         rawFormats: [RAWFormat] = RAWFormat.allCases, failingFormats: Set<RAWFormat> = [], captureGate: CaptureGate? = nil,
         flashModes: [CameraFlashMode] = CameraFlashMode.allCases, automaticallyDeliversFrames: Bool = true,
         canned: CannedCapture? = nil, darkFramesFail: Bool = false, darkFramesHang: Bool = false, darkFrameTimeout: Duration? = nil,
-        exposureGate: CaptureGate? = nil,
+        exposureGate: CaptureGate? = nil, overlapsCaptures: Bool = false, processingTimes: [Duration] = [],
         frontCameras: [CameraIdentity] = [frontCamera], camerasWithoutRAW: Set<CameraIdentity> = []
     ) {
         self.startError = startError
@@ -94,6 +103,8 @@ public actor MockCameraSource: CameraSource {
         cameras = [Self.rearCamera] + frontCameras
         self.captureGate = captureGate
         self.exposureGate = exposureGate
+        self.overlapsCaptures = overlapsCaptures
+        self.processingTimes = processingTimes
         self.flashModes = flashModes
         self.automaticallyDeliversFrames = automaticallyDeliversFrames
         self.canned = canned
@@ -202,14 +213,23 @@ public actor MockCameraSource: CameraSource {
     }
 
     public func capture(
-        _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+        _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket,
+        onReady: @escaping @Sendable () -> Void
     ) async throws(CameraError) -> CapturedPhoto {
         lastCaptureResolution = resolution
         guard availableRAWFormats.contains(format) else { throw .rawUnsupported }
+        if overlapsCaptures, !highlightBracket.isOn { onReady() }
+        let wasRunning = isRunning
+        if let processingTime = processingTimes.first {
+            if processingTimes.count > 1 { processingTimes.removeFirst() }
+            try? await Task.sleep(for: processingTime)
+        }
         if let captureGate {
             captureGate.started.yield()
             for await _ in captureGate.release { break }
         }
+        // As on a device, a session stopped under a photo loses it.
+        guard isRunning || !wasRunning else { throw .captureFailed }
         if let captureError { throw captureError }
         guard !failingFormats.contains(format), let frame = mainFrame else { throw .captureFailed }
         let (data, fileExtension) = frame

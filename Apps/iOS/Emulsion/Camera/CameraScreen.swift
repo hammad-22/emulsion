@@ -65,6 +65,9 @@ struct CameraScreen: View {
             #endif
             if isLive { await model?.start() } else { await model?.stop() }
         }
+        .task(id: model == nil) {
+            if let model { await BackgroundTime.hold(while: { model.unsavedPhotoCount > 0 }) }
+        }
         .onOpenURL { url in
             guard url.isFileURL else { return }
             openedFileCount += 1

@@ -235,6 +235,30 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testShutterStaysFreeWhilePhotosAreSaving() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("slow-photos")
+        app.launch()
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)
+        waitForExpectations(timeout: 10)
+        let library = app.buttons["Library"]
+
+        shutter.tap()
+        shutter.tap()
+        shutter.tap()
+        let savingSeveral = NSPredicate(format: "value IN {'Saving 2', 'Saving 3'}")
+        expectation(for: savingSeveral, evaluatedWith: library)
+        waitForExpectations(timeout: 3)
+        keepScreenshot(app, named: "Camera 9 Saving")
+
+        expect(library, toHaveValue: "", timeout: 15)
+        XCTAssertTrue(shutter.isEnabled)
+        keepScreenshot(app, named: "Camera 9 Saved")
+    }
+
+    @MainActor
     func testInterruptionPausesTheCamera() {
         let app = XCUIApplication()
         app.launchArguments = LaunchArgument.cameraScenarioArguments("in-use")

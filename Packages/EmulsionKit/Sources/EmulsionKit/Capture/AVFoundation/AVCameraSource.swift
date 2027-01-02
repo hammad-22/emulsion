@@ -19,7 +19,11 @@
         /// Lenses that share one viewfinder, best first: the rear ones together, then each front camera.
         var deviceGroups: [[CameraLens: AVCaptureDevice]] = []
         private var verifiedNativeZoom: [CameraLens: [CGFloat]] = [:]
-        private var isCapturingPhoto = false
+        /// The newest capture, until the output can take another.
+        private var exposingCapture: Int?
+        private var captureCount = 0
+        /// Captures not delivered yet: the session keeps its configuration until there are none.
+        private var capturesInFlight = 0
         var isChangingExposure = false
         var input: AVCaptureDeviceInput?
         var lens = CameraLens.wide
@@ -68,7 +72,7 @@
         }
 
         public func select(_ lens: CameraLens, zoomFactor: Double) throws(CameraError) -> CameraCapabilities {
-            guard !isCapturingPhoto, !isChangingExposure,
+            guard capturesInFlight == 0, !isChangingExposure,
                 capabilities.lenses.contains(where: { $0.lens == lens && $0.zoomFactor == zoomFactor })
             else { throw .unavailable }
             try use(lens, zoomFactor: zoomFactor)
@@ -78,7 +82,7 @@
         }
 
         public func use(_ camera: CameraIdentity) throws(CameraError) -> CameraCapabilities {
-            guard !isCapturingPhoto, !isChangingExposure,
+            guard capturesInFlight == 0, !isChangingExposure,
                 let group = deviceGroups.first(where: { $0.values.contains { $0.identity == camera } })
             else { throw .unavailable }
             let previous = (devices, verifiedNativeZoom)
@@ -98,7 +102,7 @@
         }
 
         public func changeExposure(_ change: CameraExposure.Change) async throws(CameraError) -> CameraCapabilities {
-            guard session.isRunning, !isCapturingPhoto, !isChangingExposure, let device = input?.device,
+            guard session.isRunning, capturesInFlight == 0, !isChangingExposure, let device = input?.device,
                 exposure(on: device)?.accepts(change) == true
             else { throw .exposureUnavailable }
             isChangingExposure = true
@@ -132,9 +136,10 @@
         /// The main shot in `format` exactly as without dark frames; then `highlightBracket`'s dark frames, unless the flash
         /// fired (`CameraSource.capture`).
         public func capture(
-            _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+            _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket,
+            onReady: @escaping @Sendable () -> Void
         ) async throws(CameraError) -> CapturedPhoto {
-            guard !isCapturingPhoto, !isChangingExposure, session.isRunning, self.rawPixelFormat != nil, let device = input?.device
+            guard exposingCapture == nil, !isChangingExposure, session.isRunning, self.rawPixelFormat != nil, let device = input?.device
             else { throw .captureFailed }
             // Checked again here: an unavailable format would make `capturePhoto` raise.
             guard let rawPixelFormat = rawPixelFormats[format], photoOutput.availableRawPhotoPixelFormatTypes.contains(rawPixelFormat)
@@ -144,8 +149,14 @@
                 guard !isZoomed, photoOutput.connection(with: .video)?.videoScaleAndCropFactor == 1
                 else { throw .captureFailed }
             }
-            isCapturingPhoto = true
-            defer { isCapturingPhoto = false }
+            captureCount += 1
+            let capture = captureCount
+            exposingCapture = capture
+            capturesInFlight += 1
+            defer {
+                capturesInFlight -= 1
+                if exposingCapture == capture { exposingCapture = nil }
+            }
             let settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelFormat)
             let flashMode = flashMode != .off && supportedFlashModes(on: device).contains(flashMode) ? flashMode : .off
             settings.flashMode = flashMode.avMode
@@ -166,7 +177,9 @@
                 connection.videoRotationAngle = angle
             }
             let lens = lens
-            guard let main = try await take(settings).get().last, let data = main.data else { throw .captureFailed }
+            let ready: (@Sendable () async -> Void)? =
+                highlightBracket.isOn ? nil : { @Sendable in await self.release(capture, then: onReady) }
+            guard let main = try await take(settings, whenExposed: ready).get().last, let data = main.data else { throw .captureFailed }
             let info = CaptureInfo(
                 format: main.format ?? format, requestedResolution: resolution, flashMode: flashMode, flashFired: main.flashFired,
                 rawPixelSize: main.rawPixelSize, lens: lens, exposure: main.exposure, capturedAt: main.capturedAt)
@@ -189,9 +202,32 @@
             return photo(darkFrames: frames, report: report)
         }
 
-        /// Every photo the request delivers, in order.
-        func take(_ settings: AVCapturePhotoSettings) async -> Result<[PhotoCaptureDelegate.Delivery], CameraError> {
+        /// Waits until the output can take another photo while `capture` is still processed.
+        private func release(_ capture: Int, then onReady: @Sendable () -> Void) async {
+            let (readiness, continuation) = AsyncStream.makeStream(of: Bool.self)
+            let observation = photoOutput.observe(\.captureReadiness, options: [.initial, .new]) { output, _ in
+                continuation.yield(output.captureReadiness == .ready)
+            }
+            defer { observation.invalidate() }
+            for await isReady in readiness where isReady { break }
+            guard !Task.isCancelled, exposingCapture == capture else { return }
+            exposingCapture = nil
+            onReady()
+        }
+
+        /// Every photo the request delivers, in order. `whenExposed` runs after the exposure, and is canceled on delivery.
+        func take(
+            _ settings: AVCapturePhotoSettings, whenExposed: (@Sendable () async -> Void)? = nil
+        ) async -> Result<[PhotoCaptureDelegate.Delivery], CameraError> {
             let delegate = PhotoCaptureDelegate()
+            let exposed = delegate.exposed
+            let afterExposure = whenExposed.map { action in
+                Task {
+                    for await _ in exposed {}
+                    if !Task.isCancelled { await action() }
+                }
+            }
+            defer { afterExposure?.cancel() }
             let result = await withCheckedContinuation { continuation in
                 delegate.deliver(to: continuation)
                 photoOutput.capturePhoto(with: settings, delegate: delegate)
