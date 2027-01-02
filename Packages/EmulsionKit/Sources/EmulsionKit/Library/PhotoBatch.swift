@@ -7,10 +7,28 @@ public enum PhotoBatch: Sendable {
     case apply(Recipe)
 
     public struct Summary: Sendable {
+        public fileprivate(set) var undo: Undo?
         public fileprivate(set) var succeeded = 0
         public fileprivate(set) var failed = 0
         public fileprivate(set) var files: [URL] = []
         public fileprivate(set) var errorToReport: (any Error)?
+    }
+
+    public struct Undo: Sendable {
+        fileprivate let recipe: Recipe
+        fileprivate var originals: [PhotoRecord.ID: Adjustments] = [:]
+
+        /// A later edit or deletion takes precedence over this summary.
+        @MainActor public func restore(in store: PhotoStore) throws(EmulsionError) {
+            try store.commit { records in
+                for index in records.indices {
+                    guard let original = originals[records[index].id],
+                        records[index].adjustments == recipe.applying(to: original)
+                    else { continue }
+                    records[index].adjustments = original
+                }
+            }
+        }
     }
 
     @MainActor
@@ -40,12 +58,18 @@ public enum PhotoBatch: Sendable {
                 // One atomic index replacement, even for a whole roll. Read current edits at commit.
                 await Task.yield()
                 guard !Task.isCancelled else { return summary }
+                var undo = Undo(recipe: recipe)
                 try store.commit { records in
                     for index in records.indices where ids.contains(records[index].id) {
-                        records[index].adjustments = recipe.applying(to: records[index].adjustments)
                         summary.succeeded += 1
+                        let original = records[index].adjustments
+                        let applied = recipe.applying(to: original)
+                        guard original != applied else { continue }
+                        undo.originals[records[index].id] = original
+                        records[index].adjustments = applied
                     }
                 }
+                if !undo.originals.isEmpty { summary.undo = undo }
                 summary.failed = ids.count - summary.succeeded
                 progress(ids.count)
                 return summary

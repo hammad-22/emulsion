@@ -12,10 +12,19 @@ final class LibraryBatch {
     private var task: Task<Void, Never>?
     private(set) var isCanceling = false
 
+    private var previousIdleTimerSetting: Bool?
+
+    private func restoreIdleTimer() {
+        guard let previousIdleTimerSetting else { return }
+        UIApplication.shared.isIdleTimerDisabled = previousIdleTimerSetting
+        self.previousIdleTimerSetting = nil
+    }
+
     func cancel() {
         guard let task else { return }
         isCanceling = true
         task.cancel()
+        restoreIdleTimer()
     }
 
     var isRunning: Bool { task != nil }
@@ -23,6 +32,7 @@ final class LibraryBatch {
     struct Result {
         let title: Text
         let message: Text
+        var undo: PhotoBatch.Undo?
         var denied = false
         var files: [URL] = []
     }
@@ -31,7 +41,19 @@ final class LibraryBatch {
         guard !isRunning, !ids.isEmpty else { return }
         total = ids.count
         finished = 0
+        previousIdleTimerSetting = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
         task = Task {
+            defer {
+                restoreIdleTimer()
+                task = nil
+                isCanceling = false
+            }
+            #if DEBUG
+                if LaunchArgument.isPresent(LaunchArgument.slowBatch) {
+                    try? await Task.sleep(for: .seconds(60))
+                }
+            #endif
             let summary = await action.run(on: ids, in: store, settings: settings) { finished = $0 }
             let skipped = total - summary.failed - summary.succeeded
             let title: Text
@@ -48,10 +70,8 @@ final class LibraryBatch {
             if skipped > 0 { message = Text("\(message) \(skipped) skipped.") }
             if let error = summary.errorToReport { message = Text("\(message)\n\(error.localizedDescription)") }
             result = Result(
-                title: title, message: message, denied: summary.errorToReport?.isPhotosAccessDenied == true,
+                title: title, message: message, undo: summary.undo, denied: summary.errorToReport?.isPhotosAccessDenied == true,
                 files: skipped == 0 ? summary.files : [])
-            task = nil
-            isCanceling = false
         }
     }
 }
@@ -105,7 +125,12 @@ struct BatchActions: ToolbarContent {
 
 struct BatchPresentation: ViewModifier {
     let batch: LibraryBatch
+    @Environment(PhotoStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+
+    private func restore(_ undo: PhotoBatch.Undo) {
+        do { try undo.restore(in: store) } catch { store.lastError = error }
+    }
 
     func body(content: Content) -> some View {
         let share = batch.result?.files.isEmpty == false
@@ -125,6 +150,9 @@ struct BatchPresentation: ViewModifier {
                 isPresented: Binding(get: { batch.result != nil && !share }, set: { if !$0 { batch.result = nil } }),
                 presenting: batch.result
             ) { result in
+                if let undo = result.undo {
+                    Button("Undo") { restore(undo) }
+                }
                 PhotosAccessActions(isDenied: result.denied)
             } message: { result in
                 result.message

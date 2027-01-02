@@ -34,6 +34,57 @@ struct PhotoBatchTests {
         }
     }
 
+    @Test func undoRestoresDifferentEditsTogetherAcrossRelaunch() async throws {
+        let library = TestLibrary()
+        let photos = try await library.addPhotos(2)
+        for (index, photo) in photos.enumerated() {
+            var edit = photo.adjustments
+            edit.exposure = Double(index) - 0.5
+            edit.grain = Double(index)
+            library.store.update(photo.id, adjustments: edit)
+        }
+        let original = library.store.photos
+        let result = await PhotoBatch.apply(CuratedLooks.recipes[1]).run(
+            on: Set(photos.map(\.id)), in: library.store, settings: library.settings
+        ) { _ in }
+        #expect(library.reopened().photos != original)
+        let undo = try #require(result.undo)
+        try undo.restore(in: library.store)
+        #expect(library.store.photos == original)
+        #expect(library.reopened().photos == original)
+    }
+
+    @Test func undoSkipsMissingAndSubsequentlyEditedPhotos() async throws {
+        let library = TestLibrary()
+        let photos = try await library.addPhotos(3)
+        let result = await PhotoBatch.apply(CuratedLooks.recipes[1]).run(
+            on: Set(photos.map(\.id)), in: library.store, settings: library.settings
+        ) { _ in }
+        let undo = try #require(result.undo)
+        await library.store.delete(photos[0].id)
+        var newer = photos[1].adjustments
+        newer.exposure = 2
+        library.store.update(photos[1].id, adjustments: newer)
+        try undo.restore(in: library.store)
+        let reopened = library.reopened()
+        #expect(reopened.photo(photos[0].id) == nil)
+        #expect(reopened.photo(photos[1].id)?.adjustments == newer)
+        #expect(reopened.photo(photos[2].id)?.adjustments == photos[2].adjustments)
+    }
+
+    @Test func failedUndoKeepsAllAppliedEdits() async throws {
+        let library = TestLibrary()
+        let photos = try await library.addPhotos(2)
+        let result = await PhotoBatch.apply(CuratedLooks.recipes[1]).run(
+            on: Set(photos.map(\.id)), in: library.store, settings: library.settings
+        ) { _ in }
+        let undo = try #require(result.undo)
+        let applied = library.store.photos
+        try library.blockIndexWrites()
+        #expect(throws: EmulsionError.librarySaveFailed) { try undo.restore(in: library.store) }
+        #expect(library.store.photos == applied)
+    }
+
     @Test func failedWriteDoesNotPublishEdits() async throws {
         let library = TestLibrary()
         let photos = try await library.addPhotos(2)
@@ -42,6 +93,7 @@ struct PhotoBatchTests {
             on: Set(photos.map(\.id)), in: library.store, settings: library.settings
         ) { _ in }
         #expect(result.failed == 2 && result.succeeded == 0)
+        #expect(result.undo == nil)
         #expect(result.errorToReport as? EmulsionError == .librarySaveFailed)
         #expect(library.store.photos == photos.reversed())
     }

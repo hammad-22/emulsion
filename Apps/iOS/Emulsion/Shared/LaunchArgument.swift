@@ -8,6 +8,7 @@ enum LaunchArgument {
     static let sampleGrid = "--sample-grid"
     /// With `library`: imports three photos, seconds apart; the second can't be read.
     static let slowImport = "--slow-import"
+    static let slowBatch = "--slow-batch"
     /// Reports an auto-save error 15 seconds after launch, time enough to open another screen.
     static let autoSaveError = "--auto-save-error"
     /// With `autoSaveError`: a camera error 2 seconds after it.

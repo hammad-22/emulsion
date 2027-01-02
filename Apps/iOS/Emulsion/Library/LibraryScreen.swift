@@ -133,6 +133,12 @@ private struct LibraryToolbar: ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             if selection.isActive {
                 Button("Done") { selection = LibrarySelection() }
+                    .disabled(batch.isRunning)
+                    #if DEBUG
+                        .accessibilityIdentifier(
+                            UIApplication.shared.isIdleTimerDisabled ? "Awake" : "AutoLock",
+                            isEnabled: LaunchArgument.isPresent(LaunchArgument.slowBatch))
+                    #endif
             } else {
                 Button("Select") { selection.isActive = true }
             }
