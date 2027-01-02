@@ -70,7 +70,9 @@ final class TestLibrary {
     /// MOV-127: both CI crashes came as parallel tests each started their own context.
     /// `Renderer` holds only immutable state and a `CIContext`, which is thread-safe.
     /// Nil if the kernels fail to load; each service then reports that itself.
-    static let renderer = try? Renderer()
+    nonisolated static let renderer = try? Renderer()
+
+    nonisolated init() {}
 
     let folder = URL.temporaryDirectory.appending(path: "EmulsionKitTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     /// Where this library's services keep thumbnails on disk, as the app's Caches folder.
@@ -92,7 +94,7 @@ final class TestLibrary {
     }
 
     /// A service as the app makes one, sharing this library's thumbnails on disk, as a relaunch does.
-    func makeRenderService() -> RenderService {
+    nonisolated func makeRenderService() -> RenderService {
         RenderService(
             renderer: TestLibrary.renderer,
             thumbnails: ThumbnailCache(purgesUnderMemoryPressure: false, files: ThumbnailFiles(parent: thumbnailsFolder)),
