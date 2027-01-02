@@ -37,6 +37,7 @@ actor OriginalImporter {
                     suppliedExtension = url.pathExtension
                 }
                 let fileExtension = try Self.fileExtension(of: data, supplied: suppliedExtension)
+                guard !Developer.isUnreadableCameraRAW(data) else { throw EmulsionError.unreadableCameraRAW }
                 let id = UUID()
                 let name = "\(id.uuidString).\(fileExtension.lowercased())"
                 let staged = staging.appending(path: name)

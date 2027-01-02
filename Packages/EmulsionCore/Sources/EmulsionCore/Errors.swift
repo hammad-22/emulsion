@@ -2,6 +2,8 @@ import Foundation
 
 public enum EmulsionError: LocalizedError, Equatable {
     case unsupportedPhoto, unsupportedVideoFormat, renderFailed, kernelsMissing
+    /// `Developer.isUnreadableCameraRAW` (MOV-223).
+    case unreadableCameraRAW
     /// A stock the engine can't print with; the reason (developer English) is `failureReason`.
     case invalidStock(String)
     /// A film scan file that can't be read; the reason (developer English) is `failureReason`.
@@ -33,6 +35,9 @@ public enum EmulsionError: LocalizedError, Equatable {
                 bundle: .module)
         case .recipeSaveFailed: return String(localized: "This look couldn't be saved. Your saved looks were kept.", bundle: .module)
         case .unsupportedPhoto: return String(localized: "This photo format isn't supported.", bundle: .module)
+        case .unreadableCameraRAW:
+            return String(
+                localized: "This camera RAW file can't be opened at full quality. Converting it to DNG may help.", bundle: .module)
         case .unsupportedVideoFormat: return String(localized: "This video format isn't supported.", bundle: .module)
         case .renderFailed: return String(localized: "The photo couldn't be rendered.", bundle: .module)
         case .kernelsMissing: return String(localized: "Emulsion's image kernels are missing from the app bundle.", bundle: .module)

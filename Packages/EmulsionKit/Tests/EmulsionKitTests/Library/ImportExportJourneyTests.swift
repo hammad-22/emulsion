@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreImage
 import EmulsionCore
+import EmulsionFixtures
 import Foundation
 import ImageIO
 import Testing
@@ -57,6 +58,20 @@ struct ImportExportJourneyTests {
         await #expect(throws: (any Error).self) { try await library.store.add(Data("not a photo".utf8)) }
         #expect(library.store.photos.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: library.folder.path).filter { !$0.hasSuffix(".json") }.isEmpty)
+    }
+
+    @Test(arguments: [
+        SyntheticCameraRAW(), SyntheticCameraRAW(byteOrder: .littleEndian, layout: .nextDirectory, hasCR2Signature: true),
+    ]) func aCameraRAWFileThatOnlyOpensAsItsPreviewIsRefusedAndLeavesNothingBehind(_ file: SyntheticCameraRAW) async throws {
+        let library = TestLibrary()
+        await #expect(throws: EmulsionError.unreadableCameraRAW) { try await library.store.add(file.data(), fileExtension: "nef") }
+        #expect(library.store.photos.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: library.folder.path).filter { !$0.hasSuffix(".json") }.isEmpty)
+    }
+
+    @Test(arguments: SyntheticCameraRAW.Layout.allCases)
+    func aTIFFWithMorePicturesImportsAsAnOrdinaryPhoto(_ layout: SyntheticCameraRAW.Layout) async throws {
+        try await journey(SyntheticCameraRAW(layout: layout, content: .picture).data())
     }
 
     /// Full-size camera files stay out of the repository; point this at a folder of CC0 ones.
