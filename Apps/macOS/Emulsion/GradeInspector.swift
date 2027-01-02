@@ -85,7 +85,9 @@ private struct AdjustmentSection: View {
                 ForEach(group.controls(whiteBalanceAsShot: session.asShotWhiteBalance, process: process)) { control in
                     let value = $session.adjustments[dynamicMember: control.keyPath]
                     ValueRow(
-                        title: control.title(for: process), value: value, range: control.range,
+                        title: control.title(for: process), spokenTitle: control.accessibilityLabel(for: process),
+                        spokenValue: group == .whiteBalance ? control.accessibilityValue(value.wrappedValue) : nil, value: value,
+                        range: control.range,
                         neutral: control.neutral(in: session.adjustments),
                         display: group == .whiteBalance ? control.formatted(value.wrappedValue) : nil, colors: track(control))
                     if let label = control.shuffleAccessibilityLabel, control.canShuffle(session.adjustments) {
@@ -196,6 +198,8 @@ extension ColorMixer.Band {
 
 private struct ValueRow: View {
     let title: String
+    var spokenTitle: String?
+    var spokenValue: String?
     @Binding var value: Double
     let range: ClosedRange<Double>
     var neutral = 0.0
@@ -229,7 +233,10 @@ private struct ValueRow: View {
                 .simultaneousGesture(TapGesture(count: 2).onEnded { value = neutral })
             }
             .frame(height: 20)
-            .accessibilityRepresentation { Slider(value: $value, in: range) { Text(title) } }
+            .accessibilityRepresentation {
+                Slider(value: $value, in: range) { Text(spokenTitle ?? title) }
+                    .accessibilityValue(spokenValue ?? value.formatted(.number.precision(.fractionLength(2))))
+            }
             if let display {
                 Text(display).monospacedDigit().frame(width: 66, alignment: .trailing)
             } else {

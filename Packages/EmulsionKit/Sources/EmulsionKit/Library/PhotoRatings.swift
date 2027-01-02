@@ -9,10 +9,10 @@ public enum PhotoRatings {
         (try? JSONDecoder().decode([UUID: Int].self, from: data)) ?? [:]
     }
 
-    public static func setting(_ rating: Int, for id: UUID, in data: Data) -> Data {
+    public static func setting(_ rating: Int, for ids: some Sequence<UUID>, in data: Data) -> Data {
         guard range.contains(rating) else { return data }
         guard var ratings = data.isEmpty ? [:] : try? JSONDecoder().decode([UUID: Int].self, from: data) else { return data }
-        ratings[id] = rating == 0 ? nil : rating
+        for id in ids { ratings[id] = rating == 0 ? nil : rating }
         return (try? JSONEncoder().encode(ratings)) ?? data
     }
 }
