@@ -17,12 +17,23 @@ public protocol CameraSource: Sendable {
     /// One frame in `format` (throws `rawUnsupported` if the active lens doesn't offer it), exactly as without dark
     /// frames; then `highlightBracket`'s dark frames when the camera can take them (never with flash: it lights only the
     /// main frame). A dark frame that fails never fails the photo: the report says why.
+    /// `onReady` is called if the camera can take the next photo before this one is delivered; `capture` may then be called
+    /// again. Nothing else may change the camera until every photo is delivered.
     func capture(
-        _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+        _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket,
+        onReady: @escaping @Sendable () -> Void
     ) async throws(CameraError) -> CapturedPhoto
     /// Read now; nil while the camera has no lens.
     func darkFrameCapabilities() async -> DarkFrameCapabilities?
     func attachViewfinder(_ layer: ViewfinderLayer) async
+}
+
+extension CameraSource {
+    func capture(
+        _ resolution: AppSettings.Resolution, format: RAWFormat, flashMode: CameraFlashMode, highlightBracket: HighlightBracket
+    ) async throws(CameraError) -> CapturedPhoto {
+        try await capture(resolution, format: format, flashMode: flashMode, highlightBracket: highlightBracket) {}
+    }
 }
 
 /// `@unchecked Sendable` is safe: only the rotation coordinator uses the layer, weakly, on main.

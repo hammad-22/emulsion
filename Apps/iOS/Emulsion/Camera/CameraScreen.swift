@@ -8,6 +8,8 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CameraModel?
     @State private var showsLibrary = false
+    /// Until the library is gone from the screen: iOS drops an alert asked for while it closes.
+    @State private var coversCamera = false
     @State private var openedFileCount = 0
     @State private var importError: String?
     @State private var showsErrorAlert = false
@@ -18,7 +20,8 @@ struct CameraScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 CameraContent(
-                    model: model, showsLibrary: $showsLibrary, showsErrorAlert: showsErrorAlert, transition: libraryTransition
+                    model: model, showsLibrary: $showsLibrary, holdsAlerts: showsLibrary || coversCamera,
+                    showsErrorAlert: showsErrorAlert, transition: libraryTransition
                 )
                 .allowsHitTesting(!showsLibrary)
                 .accessibilityHidden(showsLibrary)
@@ -65,6 +68,9 @@ struct CameraScreen: View {
             #endif
             if isLive { await model?.start() } else { await model?.stop() }
         }
+        .task(id: model == nil) {
+            if let model { await BackgroundTime.hold(while: { model.unsavedPhotoCount > 0 }) }
+        }
         .onOpenURL { url in
             guard url.isFileURL else { return }
             openedFileCount += 1
@@ -72,11 +78,19 @@ struct CameraScreen: View {
             if model?.error == nil && store.lastError == nil { showsLibrary = true }
             importOpenedFile(url)
         }
-        .fullScreenCover(isPresented: $showsLibrary) {
+        .onChange(of: showsLibrary) { _, isShown in
+            if isShown { coversCamera = true }
+        }
+        .fullScreenCover(isPresented: $showsLibrary, onDismiss: libraryDidClose) {
             LibraryScreen(openedFileCount: openedFileCount, importError: $importError)
                 .libraryErrorAlert(store)
                 .navigationTransition(.zoom(sourceID: LibraryButton.transitionID, in: libraryTransition))
         }
+    }
+
+    private func libraryDidClose() {
+        // Opened again while it closed.
+        coversCamera = showsLibrary
     }
 
     private func importOpenedFile(_ url: URL) {

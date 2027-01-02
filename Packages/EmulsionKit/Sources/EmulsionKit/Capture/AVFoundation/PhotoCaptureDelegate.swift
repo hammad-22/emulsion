@@ -25,15 +25,30 @@
         private struct State {
             var continuation: CheckedContinuation<Result<[Delivery], CameraError>, Never>?
             var photos: [Delivery] = []
+            var takenAt: Date?
         }
         private let state = Mutex(State())
+        /// Finishes once the camera has taken the photo, before it is processed.
+        let exposed: AsyncStream<Void>
+        private let exposure: AsyncStream<Void>.Continuation
+
+        override init() {
+            (exposed, exposure) = AsyncStream.makeStream(of: Void.self)
+        }
 
         func deliver(to continuation: CheckedContinuation<Result<[Delivery], CameraError>, Never>) {
             state.withLock { $0.continuation = continuation }
         }
 
+        func photoOutput(_ output: AVCapturePhotoOutput, didCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+            state.withLock { $0.takenAt = .now }
+            exposure.finish()
+        }
+
         func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: (any Error)?) {
-            let delivery = Self.delivery(of: photo, data: error == nil ? photo.fileDataRepresentation() : nil)
+            // Processing can take seconds.
+            let takenAt = state.withLock(\.takenAt) ?? .now
+            let delivery = Self.delivery(of: photo, data: error == nil ? photo.fileDataRepresentation() : nil, takenAt: takenAt)
             state.withLock { $0.photos.append(delivery) }
         }
 
@@ -44,10 +59,11 @@
                 defer { state.continuation = nil }
                 return (state.continuation, state.photos.sorted { $0.photoCount < $1.photoCount })
             }
+            exposure.finish()
             continuation?.resume(returning: photos.isEmpty ? .failure(.captureFailed) : .success(photos))
         }
 
-        private static func delivery(of photo: AVCapturePhoto, data: Data?) -> Delivery {
+        private static func delivery(of photo: AVCapturePhoto, data: Data?, takenAt: Date) -> Delivery {
             let pixelFormat = photo.pixelBuffer.map(CVPixelBufferGetPixelFormatType)
             let format: RAWFormat? =
                 switch pixelFormat {
@@ -62,7 +78,7 @@
                 data: data, format: format, rawPixelSize: size, flashFired: photo.resolvedSettings.isFlashEnabled,
                 exposure: ExposureMetadata(metadata: photo.metadata),
                 measuredExposure: CapturedExposure(metadata: photo.metadata, timestampSeconds: timestamp), photoCount: photo.photoCount,
-                timestampSeconds: timestamp, capturedAt: .now)
+                timestampSeconds: timestamp, capturedAt: takenAt)
         }
     }
 #endif

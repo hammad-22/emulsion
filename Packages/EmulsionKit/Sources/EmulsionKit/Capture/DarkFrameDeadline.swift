@@ -1,6 +1,7 @@
 import Synchronization
 
-/// Bounds the wait for dark frames (MOV-158), so a dark-frame problem never delays or loses the main photo.
+/// Bounds the wait for dark frames (MOV-158), so a dark-frame problem never delays or loses the main photo, and for a whole
+/// press (`CameraModel.photoTimeout`).
 enum DarkFrameDeadline {
     /// Longer than any plausible dark-frame capture: at most two frames, each shorter than the main one at speed
     /// priority (well under a second each), plus restoring the exposure.

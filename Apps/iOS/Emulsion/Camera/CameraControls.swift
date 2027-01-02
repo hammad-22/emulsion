@@ -37,7 +37,7 @@ struct CameraControls: View {
     }
 
     private var shutter: some View {
-        ShutterButton(isEnabled: model.acceptsInput) {
+        ShutterButton(isEnabled: model.acceptsShutter) {
             Task { await model.capture() }
         }
     }
@@ -49,6 +49,8 @@ struct CameraControls: View {
     }
 
     private var library: some View {
-        LibraryButton(photo: model.lastCapture ?? store.photos.first, transition: transition) { showsLibrary = true }
+        LibraryButton(
+            photo: model.lastCapture ?? store.photos.first, savingCount: model.unsavedPhotoCount, transition: transition
+        ) { showsLibrary = true }
     }
 }

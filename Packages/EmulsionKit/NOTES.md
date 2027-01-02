@@ -48,6 +48,11 @@ named after the type that points to it.
   `CaptureInfo.requestedResolution` records the standard resolution a zoomed capture asks for.
 - **Flash and the capture format:** flash On captures 12 MP (`CameraCapabilities.resolution(for:flashMode:)`), and
   `CaptureInfo` records the resolved resolution and the flash mode each frame was captured with.
+- **Overlapping captures (MOV-245):** responsive capture is turned on wherever `isResponsiveCaptureSupported` says so, and a
+  capture calls `onReady` once its exposure has ended and `captureReadiness` is ready. Whether iOS supports it with ProRAW or
+  Bayer RAW is unknown until tried on a phone; where it doesn't, the next photo waits for delivery, never for saving. Apple
+  rules out zero shutter lag, which it needs, for manual exposure. Fast capture prioritization stays off: it may lower the
+  quality asked for. Dark frames never overlap another photo.
 - **System pressure:** the camera reports the pressure and lowers its frame rate under it, which
   also lightens the viewfinder's film render. 20 fps from `serious`, as Apple's AVCam sample
   throttled (AVCaptureSystemPressure.h advises throttling there); 10 fps from `critical`, an
@@ -200,10 +205,21 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
 - **Hardware shutter (MOV-61):** `handlesHardwareShutter` decides when the camera screen takes over Camera Control and
   the volume buttons (`onCameraCaptureEvent`). While it is false the system gets the buttons back, as Apple asks of an app
   that can't respond. It ignores the waits in `acceptsInput`. A press during a lens or exposure change is taken when the
-  change ends; one while an exposure ruler is dragged applies the stop shown first (`dialedExposure`); one during a
-  capture (seconds, with dark frames on) is dropped, as on the on-screen shutter. AirPods stem presses are capture events too
+  change ends; one while an exposure ruler is dragged applies the stop shown first (`dialedExposure`); one while
+  the shutter is held (seconds, with dark frames on) or the buffer is full is dropped, as on the on-screen shutter. AirPods stem presses are capture events too
   (AVCaptureEvent.h). The system sends events only to an app using a real camera; no button is checked on a phone yet.
 - Lens switches are ignored while a photo is in flight, so the capture finishes on its lens.
+- **Back to back (MOV-245):** each press is a task that takes its photos, waits for the press before it, then stores them, so
+  the library keeps the order pressed, each with its own press's look. `acceptsShutter` opens when the camera can take
+  another photo (`CameraSource.capture`'s `onReady`, else delivery) and the buffer has room ("CaptureBuffer"); `acceptsInput`
+  (lens, zoom, exposure, camera) also waits until no photo is in flight. A failed save is counted in
+  `CameraError.saveFailed` and the rest still save.
+- `stop` waits for the photos in flight before it stops the source: stopping the session under one loses it. It leaves
+  the source alone if the camera was started again meanwhile.
+- A press the camera hasn't answered after `photoTimeout` (for each press in flight, up to three) is reported as failed and no longer
+  holds up the controls, `stop` or the saves behind it. If its photos arrive after all, they are stored then.
+  `AVCameraSource` itself refuses lens and exposure changes, and new photos if that capture never released the shutter,
+  until it ends or the camera is stopped.
 - **Capture format:** `AppSettings.captureFormat` is resolved by `CameraCapabilities.formats(for:flashMode:)` (the flash
   mode is required, so no caller forgets it);
   `.automatic` (the default) is one frame of `rawFormat`, as before. `.both` takes Bayer RAW, then
@@ -212,7 +228,8 @@ tagged with its color space, so the stand-in camera and tests make no GPU contex
   `unavailableReason(for:flashMode:)` says why so the UI can disable it (one rule: `isAvailable`, every format of
   `CaptureFormatChoice.requiredFormats` offered). A pair is captured whole first, then stored in order, so
   writing the first DNG is neither inside the measured gap nor delaying the second frame; it briefly holds both
-  RAW files in memory. If the second frame fails, the first is still stored and the error shown. `isCapturing` holds across the pair; `captureCount` counts
+  RAW files in memory. If the second frame fails, the first is still stored and the error shown. `isCapturing` holds until the
+  last frame is taken; `captureCount` counts
   shutter presses.
 - **Flash with Both:** Both is unavailable while the flash is On (`formats(for:flashMode:)` falls back to one frame
   and `unavailableReason(for:flashMode:)` names the flash, in one sentence with the zoom or lens when Both also lacks a
@@ -274,7 +291,7 @@ than failing the record. It belongs to the file it was measured from: `Source` r
 size and modification date, read from the file system each time because `URL.resourceValues`
 caches on the URL, which would hide a change.
 
-`created` is when a photo joined the library; the library's order and the contact sheet's rolls follow it. `captureDate`
+`created` is when a photo was taken with the app, or joined the library if it was imported; the contact sheet's rolls follow it. The library keeps the order of saving. `captureDate`
 (MOV-233) comes from the file's Exif and is only what the app says about the photo, through `dateTaken`, on the clock where it was taken. Libraries from before
 it was stored show the date a photo joined.
 
@@ -378,6 +395,15 @@ the recipe being deleted from the saved looks; missing or unreadable reads as th
 it can't fail.
 
 `capturesToSave` is `CaptureAutoSaver`'s line, not a preference; it is here so it is stored with the setting it serves.
+
+## CaptureBuffer
+
+- Photos taken but not stored yet, limited by bytes, since a 48 MP RAW is about three times a 12 MP one. A press reserves
+  Apple's typical ProRAW size for its frames; what arrived replaces that. An empty buffer takes any press.
+- 300 MB, or a quarter of the memory iOS still allows when the camera screen opens if that is less: a judgment, not
+  measured on a phone. It counts delivered files, not AVFoundation's own buffers for photos being processed.
+- The app asks for background time while anything is unsaved (`BackgroundTime`, iPhone app). iOS decides how long that is;
+  photos still unsaved if it then ends the app are lost.
 
 ## CaptureAutoSaver
 

@@ -258,6 +258,55 @@ final class CameraUITests: XCTestCase {
     }
 
     @MainActor
+    func testShutterStaysFreeWhilePhotosAreSaving() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("slow-photos")
+        app.launch()
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)
+        waitForExpectations(timeout: 10)
+        let library = app.buttons["Library"]
+
+        shutter.tap()
+        shutter.tap()
+        shutter.tap()
+        let savingSeveral = NSPredicate(format: "value IN {'Saving 2', 'Saving 3'}")
+        expectation(for: savingSeveral, evaluatedWith: library)
+        waitForExpectations(timeout: 3)
+        keepScreenshot(app, named: "Camera 9 Saving")
+
+        expect(library, toHaveValue: "", timeout: 15)
+        XCTAssertTrue(shutter.isEnabled)
+        keepScreenshot(app, named: "Camera 9 Saved")
+    }
+
+    @MainActor
+    func testPhotoThatFailsBehindTheLibraryIsReportedOnReturn() {
+        let app = XCUIApplication()
+        app.launchArguments = LaunchArgument.cameraScenarioArguments("failing-photos")
+        app.launch()
+        let shutter = app.buttons["Take Photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)
+        waitForExpectations(timeout: 10)
+
+        shutter.tap()
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        sleep(8)
+        XCTAssertTrue(app.navigationBars["Library"].exists, "The library stays open")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        app.buttons["Camera"].tap()
+
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "Camera 9 Failed photo")
+        app.alerts.buttons.firstMatch.tap()
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
     func testInterruptionPausesTheCamera() {
         let app = XCUIApplication()
         app.launchArguments = LaunchArgument.cameraScenarioArguments("in-use")

@@ -115,7 +115,8 @@ public final class PhotoStore {
     @discardableResult
     public func add(_ photo: CapturedPhoto, look: Adjustments = Adjustments()) async throws -> PhotoRecord {
         let original = OriginalImporter.Original.data(photo.data, fileExtension: photo.fileExtension)
-        let record = try await insert([original], look: look, capture: photo.highlightReport)[0]
+        let record = try await insert(
+            [original], look: look, capture: photo.highlightReport, takenAt: photo.info.capturedAt)[0]
         if !photo.darkFrames.isEmpty { measureHighlights(of: record, darkFrames: photo.measurableDarkFrames) }
         return record
     }
@@ -163,13 +164,16 @@ public final class PhotoStore {
 
     @discardableResult
     private func insert(
-        _ originals: [OriginalImporter.Original], look: Adjustments = Adjustments(), capture: HighlightCaptureReport? = nil
+        _ originals: [OriginalImporter.Original], look: Adjustments = Adjustments(), capture: HighlightCaptureReport? = nil,
+        takenAt: Date? = nil
     ) async throws -> [PhotoRecord] {
         guard canWriteIndex else { throw EmulsionError.librarySaveFailed }
         var added = try await importer.prepare(originals, in: folder)
         for index in added.indices {
             added[index].adjustments = .defaults(for: added[index].id, look: look)
             added[index].highlightCapture = capture
+            // A capture can wait its turn to be saved (MOV-245).
+            if let takenAt { added[index].created = takenAt }
         }
         do {
             try Task.checkCancellation()

@@ -36,7 +36,16 @@ public final class CameraModel {
     }
     public private(set) var pressure = CameraPressure.nominal
     public private(set) var capabilities: CameraCapabilities?
-    public private(set) var isCapturing = false
+    /// Whether the latest press still holds the shutter: the camera can't take another photo yet.
+    public var isCapturing: Bool { pressHoldingShutter != nil }
+    private var pressHoldingShutter: Int?
+    /// Presses the camera still owes photos, which may be more than the one holding the shutter.
+    private var pressesInFlight: Set<Int> = []
+    private(set) var buffer: CaptureBuffer
+    /// Photos taken, or being taken, that aren't in the library yet.
+    public var unsavedPhotoCount: Int { buffer.photoCount }
+    /// The newest press; each waits for the one before it to be stored, so the library keeps their order.
+    @ObservationIgnored private var latestPress: Task<Void, Never>?
     private var requestedFlashMode = CameraFlashMode.off
     public var flashMode: CameraFlashMode {
         capabilities?.flashModes.contains(requestedFlashMode) == true ? requestedFlashMode : .off
@@ -58,7 +67,11 @@ public final class CameraModel {
     @ObservationIgnored private var followedDirections = CameraDirections.byPosition
     private var isSelectingLens = false
     private var isChangingExposure = false
-    public var acceptsInput: Bool { status == .running && !isCapturing && !isSelectingLens && !isChangingExposure }
+    /// For changes to the camera itself, which wait until no photo is in flight.
+    public var acceptsInput: Bool { isReady && pressesInFlight.isEmpty }
+    /// Sooner than `acceptsInput`: the next photo can be taken while earlier ones are processed and saved.
+    public var acceptsShutter: Bool { isReady && !isCapturing && buffer.hasRoom(for: expectedBytesOfNextPress) }
+    private var isReady: Bool { status == .running && !isSelectingLens && !isChangingExposure }
     /// Whether Camera Control and the volume buttons are the shutter. Unlike `acceptsInput` it holds through a capture, so a
     /// quick second press doesn't change the volume.
     public var handlesHardwareShutter: Bool { status == .running && error == nil }
@@ -104,6 +117,8 @@ public final class CameraModel {
     @ObservationIgnored private var focusReset: Task<Void, Never>?
     private static let recipePreviewInterval: Duration = .milliseconds(100)
     @ObservationIgnored var focusIndicatorDuration: Duration = .seconds(1.5)
+    /// For each press in flight, up to three; one the camera hasn't answered by then no longer holds anything up.
+    @ObservationIgnored var photoTimeout: Duration = .seconds(20)
 
     public convenience init(source: any CameraSource, store: PhotoStore, settings: AppSettings) {
         self.init(source: source, store: store, settings: settings, viewfinderRenderer: store.renderService)
@@ -111,8 +126,9 @@ public final class CameraModel {
 
     init(
         source: any CameraSource, store: PhotoStore, settings: AppSettings, viewfinderRenderer: any CameraViewfinderRendering,
-        autoSaver: CaptureAutoSaver? = nil
+        autoSaver: CaptureAutoSaver? = nil, buffer: CaptureBuffer = CaptureBuffer()
     ) {
+        self.buffer = buffer
         self.source = source
         self.store = store
         self.settings = settings
@@ -167,8 +183,7 @@ public final class CameraModel {
         }
         _ = await prepared
         guard attempt == latestAttempt else {
-            let newerStartOwnsSource = lifecycle == .starting || lifecycle == .running
-            if !newerStartOwnsSource { await source.stop() }
+            await stopSource()
             return
         }
         do {
@@ -177,7 +192,7 @@ public final class CameraModel {
             if hasFailedWhileStarting { handle(.failed) }
         } catch {
             lifecycle = Status(startFailure: error)
-            if lifecycle == .unavailable { self.error = error }
+            if lifecycle == .unavailable { report(error) }
         }
     }
 
@@ -190,6 +205,17 @@ public final class CameraModel {
         interruption = nil
         dialedExposure = nil
         hasWaitingPress = false
+        await stopSource()
+    }
+
+    /// Stopping the session under a photo would lose it, so this waits for those in flight. Unless the camera was started
+    /// again meanwhile: that start needs the source running.
+    private func stopSource() async {
+        // Its own task, so canceling the caller, as when the person comes straight back, doesn't cut the wait short.
+        await Task {
+            for await isIdle in Observations({ self.pressesInFlight.isEmpty }) where isIdle { break }
+        }.value
+        guard lifecycle != .starting, lifecycle != .running else { return }
         await source.stop()
     }
 
@@ -248,7 +274,7 @@ public final class CameraModel {
             capabilities = updated
             return nil
         } catch {
-            if lifecycle == .running { self.error = error }
+            if lifecycle == .running { report(error) }
             return error
         }
     }
@@ -271,7 +297,7 @@ public final class CameraModel {
             let updated = try await source.changeExposure(change)
             if lifecycle == .running { capabilities = updated }
         } catch {
-            if lifecycle == .running { self.error = error }
+            if lifecycle == .running { report(error) }
         }
     }
 
@@ -297,12 +323,17 @@ public final class CameraModel {
     /// Camera Control or a volume button: these work while the on-screen shutter can't, so a press waits for a lens or
     /// exposure change and first applies the stop being dialed.
     public func pressHardwareShutter() async {
-        guard handlesHardwareShutter, !isCapturing else { return }
+        guard handlesHardwareShutter, !isCapturing, buffer.hasRoom(for: expectedBytesOfNextPress) else { return }
         guard !isSelectingLens, !isChangingExposure else {
             hasWaitingPress = true
             return
         }
         if let dialedExposure {
+            // The exposure can't change under a photo in flight.
+            guard acceptsInput else {
+                hasWaitingPress = true
+                return
+            }
             self.dialedExposure = nil
             await changeExposure(dialedExposure)
             guard error == nil else { return }
@@ -316,52 +347,126 @@ public final class CameraModel {
         Task { await pressHardwareShutter() }
     }
 
-    public func capture() async {
-        guard acceptsInput, let capabilities else { return }
-        isCapturing = true
-        captureCount += 1
-        defer { isCapturing = false }
-        let look = recipe.adjustments
+    private struct Shot {
+        let look: Adjustments
+        let flashMode: CameraFlashMode
+        let resolution: AppSettings.Resolution
+        let formats: [RAWFormat]
+        let highlightBracket: HighlightBracket
+    }
+
+    private func nextShot(_ capabilities: CameraCapabilities) -> Shot {
         let flashMode = flashMode
-        let resolution = capabilities.resolution(for: settings.resolution, flashMode: flashMode)
-        let formats = capabilities.formats(for: settings.captureFormat, flashMode: flashMode)
-        let pairID = formats.count > 1 ? UUID() : nil
-        // Every frame first, so storing one is neither inside a pair's measured gap nor delaying the next frame.
-        var captured: [CapturedPhoto] = []
-        var captureError: CameraError?
-        for (index, format) in formats.enumerated() {
+        return Shot(
+            look: recipe.adjustments, flashMode: flashMode,
+            resolution: capabilities.resolution(for: settings.resolution, flashMode: flashMode),
+            formats: capabilities.formats(for: settings.captureFormat, flashMode: flashMode), highlightBracket: settings.highlightBracket)
+    }
+
+    private var expectedBytesOfNextPress: Int {
+        guard let capabilities else { return 0 }
+        let shot = nextShot(capabilities)
+        return CaptureBuffer.expectedBytes(shot.resolution, frames: shot.formats.count)
+    }
+
+    /// Returns once this press's photos are stored; the shutter is free again sooner (`acceptsShutter`).
+    public func capture() async {
+        guard acceptsShutter, let capabilities else { return }
+        let shot = nextShot(capabilities)
+        captureCount += 1
+        let press = captureCount
+        pressHoldingShutter = press
+        pressesInFlight.insert(press)
+        buffer.reserve(
+            CaptureBuffer.expectedBytes(shot.resolution, frames: shot.formats.count), photos: shot.formats.count, for: press)
+        let earlierPress = latestPress
+        // The camera may still be processing earlier presses first; capped, since `stop` waits this long.
+        let timeout = photoTimeout * min(pressesInFlight.count, 3)
+        let task = Task {
+            let delivery = Task { await takePhotos(shot, press: press) }
+            let photos = await DarkFrameDeadline.result(within: timeout) { await delivery.value }
+            buffer.fill(press, with: photos ?? [])
+            releaseShutter(from: press)
+            pressesInFlight.remove(press)
+            if pressesInFlight.isEmpty { takeWaitingPress() }
+            if photos == nil {
+                report(.captureFailed)
+                storeLate(delivery, look: shot.look, press: press)
+            }
+            await earlierPress?.value
+            await storePhotos(photos ?? [], look: shot.look, press: press)
+        }
+        latestPress = task
+        await task.value
+    }
+
+    /// Photos that arrive after all are kept, out of order.
+    private func storeLate(_ delivery: Task<[CapturedPhoto], Never>, look: Adjustments, press: Int) {
+        Task {
+            let photos = await delivery.value
+            buffer.fill(press, with: photos)
+            await storePhotos(photos, look: look, press: press)
+        }
+    }
+
+    private func releaseShutter(from press: Int) {
+        if pressHoldingShutter == press { pressHoldingShutter = nil }
+    }
+
+    /// Every frame first, so storing one is neither inside a pair's measured gap nor delaying the next frame.
+    private func takePhotos(_ shot: Shot, press: Int) async -> [CapturedPhoto] {
+        let pairID = shot.formats.count > 1 ? UUID() : nil
+        var photos: [CapturedPhoto] = []
+        for (index, format) in shot.formats.enumerated() {
+            // Given up on: a later frame would be a photo nobody asked for.
+            guard pressesInFlight.contains(press) else { break }
+            let isLast = index == shot.formats.count - 1
             var photo: CapturedPhoto
             do {
                 // Auto may fire on the first frame only: a second flash would light a different scene. Dark frames follow
                 // the last frame only, so they never sit inside a pair's measured gap (MOV-158).
-                let isLast = index == formats.count - 1
                 photo = try await source.capture(
-                    resolution, format: format, flashMode: index == 0 ? flashMode : .off,
-                    highlightBracket: isLast ? settings.highlightBracket : .off)
+                    shot.resolution, format: format, flashMode: index == 0 ? shot.flashMode : .off,
+                    highlightBracket: isLast ? shot.highlightBracket : .off
+                ) { [weak self] in
+                    guard isLast else { return }
+                    Task { @MainActor in self?.releaseShutter(from: press) }
+                }
             } catch {
-                captureError = error
+                if pressesInFlight.contains(press) { report(error) }
                 break
             }
             if let pairID {
-                let gap = captured.first.flatMap { photo.moment.pairGap(since: $0.moment) }
-                photo.info.pair = CaptureInfo.Pair(id: pairID, index: index, count: formats.count, gapSeconds: gap)
+                let gap = photos.first.flatMap { photo.moment.pairGap(since: $0.moment) }
+                photo.info.pair = CaptureInfo.Pair(id: pairID, index: index, count: shot.formats.count, gapSeconds: gap)
             }
-            captured.append(photo)
+            photos.append(photo)
         }
-        if let captureError { self.error = captureError }
+        return photos
+    }
+
+    private func storePhotos(_ photos: [CapturedPhoto], look: Adjustments, press: Int) async {
         var results: [CaptureResult] = []
-        for photo in captured {
-            let record: PhotoRecord
+        for photo in photos {
+            defer { buffer.removePhoto(ofSize: photo.byteCount, from: press) }
             do {
-                record = try await store.add(photo, look: look)
+                let record = try await store.add(photo, look: look)
+                results.append(CaptureResult(photo: record, info: photo.info))
+                lastCaptures = results
+                captureRecorder?(record.id, photo.info)
+                autoSaver.add(record.id)
             } catch {
-                self.error = .saveFailed
-                return
+                report(.saveFailed(count: 1))
             }
-            results.append(CaptureResult(photo: record, info: photo.info))
-            lastCaptures = results
-            captureRecorder?(record.id, photo.info)
-            autoSaver.add(record.id)
+        }
+    }
+
+    /// Photos that couldn't be saved are counted until the person has seen it; nothing else may hide that message.
+    private func report(_ error: CameraError) {
+        switch (self.error, error) {
+        case (.saveFailed(let earlier), .saveFailed(let count)): self.error = .saveFailed(count: earlier + count)
+        case (.saveFailed, _): break
+        default: self.error = error
         }
     }
 
@@ -443,9 +548,10 @@ public final class CameraModel {
     }
 
     private func reportViewfinderFailure() {
-        guard !hasReportedViewfinderFailure else { return }
+        // Stopped, perhaps by leaving the app, where iOS refuses GPU work.
+        guard !hasReportedViewfinderFailure, lifecycle != .idle else { return }
         hasReportedViewfinderFailure = true
-        error = .unavailable
+        report(.unavailable)
     }
 
     /// Artistic: a new grain seed every frame, so grain looks alive rather than fixed on the glass.

@@ -12,6 +12,10 @@ import Foundation
         /// An open iPhone Duo: turned around with the app on its outer display, or showing the outer-display preview.
         case turnedAround = "turned-around"
         case outerDisplay = "outer-display"
+        /// Photos that take seconds to process, so the count of those still saving shows (MOV-245).
+        case slowPhotos = "slow-photos"
+        /// Photos that fail seconds after the press, when the library may be open.
+        case failingPhotos = "failing-photos"
         /// A Pro iPhone's five zoom stops.
         case nativeZoom = "native-zoom"
 
@@ -28,7 +32,12 @@ import Foundation
 
         func makeSource() -> MockCameraSource {
             if let startError { return MockCameraSource(failingStartWith: startError) }
-            return self == .nativeZoom ? MockCameraSource.withNativeZoom() : MockCameraSource()
+            return switch self {
+            case .nativeZoom: .withNativeZoom()
+            case .slowPhotos: .withSlowProcessing()
+            case .failingPhotos: .withSlowFailures()
+            default: MockCameraSource()
+            }
         }
 
         /// Counts `eventDelay` from the camera running, not from launch: the model ignores a failure before that (MOV-225).

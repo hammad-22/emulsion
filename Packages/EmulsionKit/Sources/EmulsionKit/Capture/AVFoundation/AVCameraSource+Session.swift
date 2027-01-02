@@ -125,6 +125,16 @@
             if let largest = PhotoDimensions.choose(.full, from: photoDimensions) {
                 photoOutput.maxPhotoDimensions = CMVideoDimensions(width: largest.width, height: largest.height)
             }
+            overlapCaptures()
+        }
+
+        /// Lets a photo be taken while the one before it is processed, where the session supports it; it reverts when a new
+        /// input doesn't (AVCapturePhotoOutput.h). Fast capture prioritization stays off: it lowers the quality asked for.
+        private func overlapCaptures() {
+            guard photoOutput.isResponsiveCaptureSupported, !photoOutput.isResponsiveCaptureEnabled else { return }
+            session.beginConfiguration()
+            photoOutput.isResponsiveCaptureEnabled = true
+            session.commitConfiguration()
         }
     }
 
