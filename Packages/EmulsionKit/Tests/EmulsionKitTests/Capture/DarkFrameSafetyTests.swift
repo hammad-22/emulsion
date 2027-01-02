@@ -32,27 +32,12 @@ struct DarkFrameSafetyTests {
         #expect(photo.highlightReport?.issue == .darkFramesTimedOut && photo.highlightReport?.modeUsed == .off)
     }
 
-    /// The user's manual exposure (MOV-182) is what comes back after single dark shots, not automatic exposure; with
-    /// automatic exposure it stays automatic. On a device `exposureToRestore` reads the custom mode and its values.
-    @Test(arguments: [true, false])
-    func singleDarkShotsKeepTheChosenExposure(manual: Bool) async throws {
+    /// The exposure coming back afterwards needs a device; `ExposureRestore` above decides what comes back.
+    @Test func singleShotsTakeEveryDarkFrame() async throws {
         let source = MockCameraSource(canned: HighlightCaptures.nightLamps)
-        let start = try await source.start(lens: .wide)
-        let chosen: CameraCapabilities = manual ? try await source.changeExposure(.shutter(seconds: 1.0 / 125)) : start
-        let before = try #require(chosen.exposure)
-
+        _ = try await source.start(lens: .wide)
         let photo = try await source.capture(.standard, format: .proRAW, flashMode: .off, highlightBracket: Self.singleShots)
-
-        let restarted = try await source.start(lens: .wide)
-        let after = try #require(restarted.exposure)
         #expect(photo.darkFrames.count == 2)
-        #expect(after.isManual == manual)
-        #expect(after.shutterSeconds == before.shutterSeconds)
-        #expect(after.iso == before.iso)
-        let mode: ExposureRestore.Mode = manual ? .custom : .continuousAutoExposure
-        let expected: ExposureRestore.Action =
-            manual ? .custom(Self.previous, thenLock: false) : .automatic(.continuousAutoExposure)
-        #expect(ExposureRestore(mode: mode, exposure: Self.previous, targetBias: 0).action == expected)
     }
 
     /// The flash lights only the main frame, so dark frames would not measure the same light.

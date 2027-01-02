@@ -23,7 +23,7 @@ public struct HighlightBracket: Codable, Equatable, Sendable {
     public static let off = HighlightBracket(mode: .off, darkFrameStops: [])
     /// MOV-158's Poly Haven measurement (simulated metering, not a device measurement): one frame 8 stops darker
     /// measures daylight fully; night lamp cores need about 10, so two frames span both.
-    public static let oneFrame = HighlightBracket(mode: .bracket, darkFrameStops: [8])
+    static let oneFrame = HighlightBracket(mode: .bracket, darkFrameStops: [8])
     public static let twoFrames = HighlightBracket(mode: .bracket, darkFrameStops: [5, 10])
 
     /// The frames to take, lighter first; none when off.

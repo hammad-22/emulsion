@@ -14,12 +14,16 @@ public final class ImportActivity {
     public private(set) var isCanceling = false
     /// True once the imports have taken long enough to say so.
     public private(set) var isSlow = false
-    private static let quietTime = Duration.seconds(0.5)
     public var isActive: Bool { total > 0 }
 
     @ObservationIgnored private var batches: [Task<[PhotoImportError.Failure], Never>] = []
     @ObservationIgnored private var runningBatches = 0
     @ObservationIgnored private var slowTimer: Task<Void, Never>?
+    @ObservationIgnored private let quietTime: @MainActor () async -> Void
+
+    init(quietTime: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(0.5)) }) {
+        self.quietTime = quietTime
+    }
 
     /// Stops after the photo under way, if that one can't stop at once. Photos already imported stay.
     public func cancel() {
@@ -57,8 +61,9 @@ public final class ImportActivity {
     private func start() {
         (finished, imported) = (0, 0)
         slowTimer = Task {
-            do { try await Task.sleep(for: Self.quietTime) } catch { return }
-            isSlow = true
+            await quietTime()
+            // The imports can end just as the wait does.
+            if !Task.isCancelled { isSlow = true }
         }
     }
 

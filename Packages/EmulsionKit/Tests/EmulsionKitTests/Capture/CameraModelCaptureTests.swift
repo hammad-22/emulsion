@@ -39,11 +39,11 @@ struct CameraModelCaptureTests {
         #expect(model.capabilities?.supportsFullResolution == true)
     }
 
-    @Test func focusForwardsThePointAndShowsTheReticleBriefly() async throws {
+    @Test func focusForwardsThePointAndShowsTheReticle() async {
         let library = TestLibrary()
         let source = MockCameraSource()
         let model = library.camera(source)
-        model.focusIndicatorDuration = .milliseconds(20)
+        model.focusIndicatorDuration = .seconds(600)
         await model.start()
         let point = CGPoint(x: 0.25, y: 0.75)
 
@@ -51,8 +51,15 @@ struct CameraModelCaptureTests {
 
         #expect(model.focusPoint == point)
         #expect(await source.lastFocusPoint == point)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(model.focusPoint == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theFocusReticleGoesAway() async throws {
+        let library = TestLibrary()
+        let model = library.camera()
+        model.focusIndicatorDuration = .milliseconds(20)
+        await model.start()
+        await model.focus(at: CGPoint(x: 0.25, y: 0.75))
+        while model.focusPoint != nil { try await Task.sleep(for: .milliseconds(20)) }
     }
 
     @Test func hardwareShutterIsHeldThroughACaptureAndIgnoresExtraPresses() async {

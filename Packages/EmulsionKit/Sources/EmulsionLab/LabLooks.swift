@@ -16,7 +16,7 @@ public enum LabLooks {
     public static let recipes: [Recipe] =
         curatedIDs.compactMap { id in CuratedLooks.recipes.first { $0.id == id } } + [provisionalWarmPortrait].compactMap { $0 }
 
-    public static func isProvisional(_ recipe: Recipe) -> Bool { recipe.id == provisionalID }
+    static func isProvisional(_ recipe: Recipe) -> Bool { recipe.id == provisionalID }
 
     @MainActor
     public static func offerProvisionalLooks(in store: RecipeStore) {

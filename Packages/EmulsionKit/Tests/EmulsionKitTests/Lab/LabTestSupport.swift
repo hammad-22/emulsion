@@ -16,7 +16,7 @@ enum LabFixtures {
         return info
     }
 
-    /// Every control set away from approved.
+    /// Controls in every part of the edit set away from approved.
     static var tunedEdit: LabEdit {
         var edit = LabEdit()
         edit.adjustments.seed = 321
