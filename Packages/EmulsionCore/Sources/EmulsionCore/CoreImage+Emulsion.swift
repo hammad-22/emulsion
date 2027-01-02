@@ -73,7 +73,13 @@ extension CIContext {
             bitmapData: base, width: width, height: height, bytesPerRow: width * MemoryLayout<SIMD4<Float>>.stride, format: .RGBAf)
         destination.colorSpace = colorSpace
         // A render task reports a failed render, which `render(_:toBitmap:…)` doesn't.
-        try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
+        do {
+            try startTask(toRender: image, from: rect, to: destination, at: .zero).waitUntilCompleted()
+        } catch {
+            // A caching context would hand the failed render's empty intermediates to the next one.
+            clearCaches()
+            throw error
+        }
     }
 }
 

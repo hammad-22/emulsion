@@ -60,22 +60,30 @@ struct ExposureAnchorTests {
 /// A render the GPU refuses, as iOS does once the app is in the background (MOV-224).
 struct ExposureAnchorReadbackTests {
     @Test func aFailedReadbackIsReportedInsteadOfReadAsBlack() throws {
-        let failing = try FailingRender.apply(
-            withExtent: CGRect(x: 0, y: 0, width: 8, height: 8), inputs: [CIImage(color: .white)], arguments: nil)
+        let failing = try Self.failingImage()
         #expect(throws: (any Error).self) {
             try ExposureAnchor.pixels(failing, context: RAWDevelopSupport.rendererLikeContext)
         }
     }
 
-    /// Zeros would be saved as a measured highlight map with no light in it.
-    @Test func aFailedHighlightReadbackIsReported() throws {
-        let failing = try FailingRender.apply(
+    private static func failingImage() throws -> CIImage {
+        try FailingRender.apply(
             withExtent: CGRect(x: 0, y: 0, width: 8, height: 8), inputs: [CIImage(color: .white)], arguments: nil)
-        #expect(throws: (any Error).self) { try Kernels.floats(failing) }
+    }
+
+    /// Zeros would be saved as a measured highlight map with no light in it.
+    @Test func aFailedHighlightMeasurementIsReported() throws {
+        let failing = try Self.failingImage()
         #expect(throws: (any Error).self) {
             try EmulsionTestCase.sharedRenderer.kernels.highlightEnergyCells(
                 scene: failing, trueLight: failing, saturated: failing, clipLevel: 1)
         }
+    }
+
+    @Test func aFailedReadbackFailsAgainOnTheNextTry() throws {
+        let failing = try Self.failingImage()
+        #expect(throws: (any Error).self) { try Kernels.floats(failing) }
+        #expect(throws: (any Error).self) { try Kernels.floats(failing) }
     }
 
     @Test(arguments: [nil, CIImage.empty()])
