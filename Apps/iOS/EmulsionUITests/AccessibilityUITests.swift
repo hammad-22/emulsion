@@ -134,6 +134,9 @@ final class AccessibilityUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         try keepProof(app, named: "Camera denied")
         XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
+        // An unfolded Duo shows the recipes beside the camera, so its label isn't a button.
+        let recipe = app.buttons["Recipe"]
+        if recipe.exists { XCTAssertFalse(recipe.isEnabled, "There is no viewfinder to open the recipes over") }
     }
 
     @MainActor

@@ -6,6 +6,15 @@ public struct CameraExposure: Sendable, Equatable {
         case shutter(seconds: Double)
         case iso(Float)
         case aperture(Float)
+
+        /// How long to wait for the first frame that has the change, on a camera exposing for `currentSeconds`. A camera that
+        /// stops first may never deliver one. Chosen, not measured: frames already under way come first, so both the old and
+        /// the new shutter speed lengthen it.
+        func timeLimit(from currentSeconds: Double) -> Duration {
+            let requestedSeconds = if case .shutter(let seconds) = self { seconds } else { 0.0 }
+            let slowest = max(currentSeconds.isFinite ? currentSeconds : 0, requestedSeconds)
+            return .seconds(3) + .seconds(slowest) * 4
+        }
     }
 
     public let isManual: Bool

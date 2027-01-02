@@ -18,7 +18,7 @@
             guard let device = input?.device, ObjectIdentifier(device) == deviceID else { return }
             eventDelivery.yield(.pressure(pressure))
             let rate = pressure.throttledFrameRate
-            guard !isChangingExposure, rate != throttledRates[deviceID] else { return }
+            guard !isChangingExposure, rate != throttledRate else { return }
             if let rate,
                 !device.activeFormat.videoSupportedFrameRateRanges.contains(where: {
                     ($0.minFrameRate...$0.maxFrameRate).contains(Double(rate))
@@ -33,8 +33,8 @@
                 if $0.exposureMode != .custom || (duration.isValid && CMTimeCompare(duration, $0.exposureDuration) >= 0) {
                     $0.activeVideoMaxFrameDuration = duration
                 }
+                throttledRate = rate
             }
-            throttledRates[deviceID] = rate
         }
 
         /// Registered before the session starts: `startRunning` itself may interrupt it.

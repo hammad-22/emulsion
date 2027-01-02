@@ -17,10 +17,18 @@
             session.startRunningBesideOtherApps()
             #expect(session.calls == [.start])
         }
+
+        /// An interrupted session isn't running, but restarts after the interruption unless it is told to stop.
+        @Test func stoppingAnInterruptedCameraCancelsItsRestart() async {
+            nonisolated(unsafe) let session = SessionStub(supportsMultitasking: false)
+            #expect(!session.isRunning)
+            await AVCameraSource(session: session).stop()
+            #expect(session.calls == [.stop])
+        }
     }
 
     private final class SessionStub: AVCaptureSession {
-        enum Call { case enableMultitasking, disableMultitasking, start }
+        enum Call { case enableMultitasking, disableMultitasking, start, stop }
 
         private(set) var calls: [Call] = []
         private let supportsMultitasking: Bool
@@ -36,5 +44,6 @@
             set { calls.append(newValue ? .enableMultitasking : .disableMultitasking) }
         }
         override func startRunning() { calls.append(.start) }
+        override func stopRunning() { calls.append(.stop) }
     }
 #endif

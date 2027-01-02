@@ -33,7 +33,8 @@
             return []
         }
 
-        func applyExposure(_ change: CameraExposure.Change, to device: AVCaptureDevice) async throws(CameraError) {
+        func applyExposure(_ change: CameraExposure.Change) async throws(CameraError) {
+            guard let device = input?.device else { throw .exposureUnavailable }
             do { try device.lockForConfiguration() } catch { throw .exposureUnavailable }
             defer { device.unlockForConfiguration() }
             let format = device.activeFormat
@@ -81,7 +82,7 @@
         func restoreAutomaticExposure(on device: AVCaptureDevice) throws(CameraError) {
             guard device.isExposureModeSupported(.continuousAutoExposure) else { throw .exposureUnavailable }
             device.exposureMode = .continuousAutoExposure
-            let defaultDuration = throttledRates[ObjectIdentifier(device)].map { CMTime(value: 1, timescale: $0) } ?? .invalid
+            let defaultDuration = throttledRate.map { CMTime(value: 1, timescale: $0) } ?? .invalid
             device.activeVideoMaxFrameDuration = defaultDuration
         }
     }

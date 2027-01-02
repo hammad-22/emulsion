@@ -44,13 +44,18 @@ struct CameraControls: View {
 
     private var recipe: some View {
         RecipeButton(recipe: model.recipe, isShowingRecipes: isShowingRecipes, toggle: toggleRecipes)
-            // The recipes would open behind the pause message.
-            .disabled(toggleRecipes != nil && model.visibleInterruption != nil)
+            .disabled(toggleRecipes != nil && !hasRoomForRecipes)
+    }
+
+    /// The recipes open over the viewfinder, which a message covers or replaces when the camera can't show a picture.
+    private var hasRoomForRecipes: Bool {
+        switch model.status {
+        case .unauthorized, .restricted, .unavailable: false
+        case .idle, .starting, .running, .interrupted: model.visibleInterruption == nil
+        }
     }
 
     private var library: some View {
-        LibraryButton(
-            photo: model.lastCapture ?? store.photos.first, savingCount: model.unsavedPhotoCount, transition: transition
-        ) { showsLibrary = true }
+        LibraryButton(photo: store.photos.first, savingCount: model.unsavedPhotoCount, transition: transition) { showsLibrary = true }
     }
 }
