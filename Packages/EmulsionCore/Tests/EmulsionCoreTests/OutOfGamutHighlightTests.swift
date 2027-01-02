@@ -26,9 +26,7 @@ struct OutOfGamutHighlightTests {
     static func hueDrift(_ prints: [SIMD3<Double>]) throws -> Double {
         let labs = prints.map(OutputGamut.oklab(fromLinearP3:))
         let middle = labs[try #require(stops.firstIndex(of: 0))]
-        return labs.filter { hypot($0.y, $0.z) > hueChroma }.map { lab in
-            abs(atan2(middle.y * lab.z - middle.z * lab.y, middle.y * lab.y + middle.z * lab.z)) * 180 / .pi
-        }.max() ?? 0
+        return labs.filter { Fixtures.chroma($0) > hueChroma }.map { Fixtures.hueDifference($0, middle) }.max() ?? 0
     }
 
     static func ramp(_ light: SIMD3<Double>) -> [SIMD3<Double>] { stops.map { light * 0.18 * exp2($0) } }
@@ -63,8 +61,8 @@ struct OutOfGamutHighlightTests {
             let edit = RegressionCase.adjust(.neutral) { ($0.stock, $0.printMaterial, $0.color) = (stock, material, color) }
             let gpu = EmulsionTestCase.codes(try EmulsionTestCase.render(scene, edit))
             for (light, code) in zip(colors, gpu) {
-                let print = OutputGamut.fitP3(edit.model.render(light, lights: edit.printerLights, saturation: edit.printSaturation))
-                let expected = SIMD3((0..<3).map { Fixtures.encode(print[$0]) * 255 })
+                let print = edit.model.render(light, lights: edit.printerLights, saturation: edit.printSaturation)
+                let expected = ColorVolumeTests.encoded(print) * 255
                 #expect(simd_abs(code - expected).max() < 0.6, "\(light) at Color \(color): \(code) vs \(expected)")
             }
         }

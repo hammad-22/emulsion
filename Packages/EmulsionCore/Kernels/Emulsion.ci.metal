@@ -520,12 +520,11 @@ RelativePrint printedRelative(float3 e, float3 s0, FilmArgs f, float4 ends, floa
     // exposed and saturated, so f's exposure and saturation don't enter).
     FilmArgs base=f; base.lights=base.untimedLights=baseLights;
     float3 E=max(layerExposure(s0,f),float3(layerExposureFloor));
+    float3 bb=filmPrint(max(s0,0.0),logExposure(E),base);
 #ifdef SLIDE_FILM
-    e=comparable(e);
-    float3 bb=max(comparable(filmPrint(max(s0,0.0),logExposure(E),base)),float3(1e-6));
-#else
-    float3 bb=max(filmPrint(max(s0,0.0),logExposure(E),base),float3(1e-6));
+    e=comparable(e); bb=comparable(bb);
 #endif
+    bb=max(bb,float3(1e-6));
     // Clamped to what the soft ends produce for display 0…1, so the inverse stays in 0…1 (the outer
     // clamp only removes rounding at the ends).
     float lo=compressEnds(0.0,ends), hi=compressEnds(1.0,ends);
