@@ -21,6 +21,24 @@ struct PhotoStoreTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: library.folder.path).isEmpty)
     }
 
+    /// Tokyo's clock on 4 May is still on 3 May in the Americas.
+    @Test func anImportIsDescribedByTheClockWhereItWasTaken() async throws {
+        let library = TestLibrary()
+        let before = Date.now
+        let photo = try await library.store.add(TestPhoto.located(taken: "2019:05:04 08:00:00", offset: "+09:00"))
+        let day = Date.FormatStyle(locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt).day().month().year()
+
+        #expect(photo.dateTaken(day) == "May 4, 2019")
+        #expect(library.reopened().photo(photo.id)?.dateTaken(day) == "May 4, 2019")
+        #expect(photo.created >= before, "rolls follow when a photo joined the library")
+    }
+
+    @Test func anImportWithoutACaptureDateUsesWhenItJoined() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.jpeg)
+        #expect(photo.dateTaken(.dateTime) == photo.created.formatted(.dateTime))
+    }
+
     @Test func deleteForgetsCachedPreviews() async throws {
         let library = TestLibrary()
         let store = library.store

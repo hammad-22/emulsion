@@ -19,13 +19,15 @@ enum TestPhoto {
     }()
 
     /// A small gray JPEG with a capture date and a location.
-    static func located() throws -> Data {
+    static func located(taken: String = "2026:12:01 09:15:00", offset: String? = nil) throws -> Data {
         let gray = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
         let image = try #require(CIContext(options: [.useSoftwareRenderer: true]).createCGImage(gray, from: gray.extent))
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
         let properties: [CFString: Any] = [
-            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:12:01 09:15:00"],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: taken, kCGImagePropertyExifOffsetTimeOriginal: offset,
+            ].compactMapValues { $0 },
             kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.77, kCGImagePropertyGPSLatitudeRef: "N"],
         ]
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
@@ -70,7 +72,9 @@ final class TestLibrary {
     /// MOV-127: both CI crashes came as parallel tests each started their own context.
     /// `Renderer` holds only immutable state and a `CIContext`, which is thread-safe.
     /// Nil if the kernels fail to load; each service then reports that itself.
-    static let renderer = try? Renderer()
+    nonisolated static let renderer = try? Renderer()
+
+    nonisolated init() {}
 
     let folder = URL.temporaryDirectory.appending(path: "EmulsionKitTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     /// Where this library's services keep thumbnails on disk, as the app's Caches folder.
@@ -92,7 +96,7 @@ final class TestLibrary {
     }
 
     /// A service as the app makes one, sharing this library's thumbnails on disk, as a relaunch does.
-    func makeRenderService() -> RenderService {
+    nonisolated func makeRenderService() -> RenderService {
         RenderService(
             renderer: TestLibrary.renderer,
             thumbnails: ThumbnailCache(purgesUnderMemoryPressure: false, files: ThumbnailFiles(parent: thumbnailsFolder)),

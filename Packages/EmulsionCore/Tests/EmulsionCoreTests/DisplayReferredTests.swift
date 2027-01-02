@@ -24,8 +24,7 @@ struct DisplayReferredTests {
         }
     }
 
-    /// Measured: |ΔL| ≤ 1.2e-4 and hue ≤ 0.03°. Chroma is kept (ratio 1.000) below 85% of the P3
-    /// boundary; above it the output gamut fit (`fitP3`) compresses it, to 0.943 at the primaries.
+    /// The primaries too, at the P3 boundary: the output gamut fit starts no lower than the photo's own chroma (MOV-132).
     @Test func saturatedColorsKeepHueAndLightness() throws {
         let source = Fixtures.row(DisplayFixtures.patches.map(\.code), space: DisplayFixtures.displayP3)
         let input = Fixtures.oklab(source)
@@ -33,8 +32,22 @@ struct DisplayReferredTests {
         for (i, patch) in DisplayFixtures.patches.enumerated() {
             #expect(Fixtures.hueDifference(input[i], output[i]) <= 5, "\(patch.name) hue")
             #expect(abs(output[i].x - input[i].x) <= 0.02, "\(patch.name) lightness")
-            #expect(Fixtures.chroma(output[i]) / Fixtures.chroma(input[i]) >= 0.94, "\(patch.name) chroma")
+            #expect(Fixtures.chroma(output[i]) / Fixtures.chroma(input[i]) >= 0.999, "\(patch.name) chroma")
         }
+    }
+
+    /// Every color a Display P3 photo can hold: the code cube in steps of 15, faces, edges and corners included.
+    /// Within half a code, so 8-bit output is the photo's own. Measured: 0.31 at worst.
+    @Test func everyPhotoColorRoundTripsAtZeroEdits() throws {
+        let levels = (0...17).map { Float($0) / 17 }
+        let cube = levels.flatMap { r in levels.flatMap { g in levels.map { b in SIMD3(r, g, b) } } }
+        try expectRoundTrip(cube)
+    }
+
+    /// A gradient of saturated colors toward the P3 boundary, where the output gamut fit used to move colors that
+    /// needed no fitting (MOV-132). Measured: 0.07 codes at worst.
+    @Test func saturatedGradientRoundTripsAtZeroEdits() throws {
+        try expectRoundTrip((0...255).map { SIMD3(0.05 + 0.9 * Float($0) / 255, 0.05, 0.95 - 0.9 * Float($0) / 255) })
     }
 
     // MARK: Edits
@@ -79,9 +92,10 @@ struct DisplayReferredTests {
     /// all. So halving the step must about halve the asymmetry, and at a hundredth of a stop it stays
     /// within 4%. Measured (worst channel): 4.0% at a fiftieth, 1.0% at a hundredth; at most 0.0019
     /// above half the fiftieth's (the first patch's red). The lift before MOV-25's fix jumped by
-    /// (1 − g)²/g, up to 7% here; the two-branch formula before it by 12.9%.
+    /// (1 − g)²/g, up to 7% here; the two-branch formula before it by 12.9%. Colors on the P3 boundary are
+    /// left out: they have no room to rise in (`colorsOnTheBoundaryLeaveZeroEditsWithoutAJump`).
     @Test func exposureResponseIsSmoothThroughZeroEdits() throws {
-        let patches: [SIMD3<Float>] = [[0.2, 0.5, 1], [0.3, 0.7, 0.3], [0.9, 0.3, 0.2], [0.6, 0.45, 0.35], [0.3, 0.35, 0.75]]
+        let patches: [SIMD3<Float>] = [[0.2, 0.5, 0.9], [0.3, 0.7, 0.3], [0.9, 0.3, 0.2], [0.6, 0.45, 0.35], [0.3, 0.35, 0.75]]
         let negative = try developed(Fixtures.row(patches, space: DisplayFixtures.displayP3))
         func out(_ stops: Double) throws -> [SIMD3<Double>] {
             var a = Adjustments.neutral
@@ -105,6 +119,26 @@ struct DisplayReferredTests {
                 let label = "\(patches[i]) channel \(c): \(step[i][c]) at the step, \(half[i][c]) at half"
                 #expect(abs(half[i][c]) <= abs(step[i][c]) / 2 + Self.asymmetryNotShrinking, "\(label)")
                 #expect(abs(half[i][c]) <= Self.maxAsymmetry, "\(label)")
+            }
+        }
+    }
+
+    /// A color with a channel at 0 or 255 can only move inward, so its slope differs either side of zero edits, but the
+    /// color doesn't jump: a hundredth of a stop moves it by OKLab ΔE×100 0.56 at worst (yellow), and a thousandth by 0.02. In
+    /// codes a zero channel moves fast (yellow's blue by 32), as the encoding is steep near 0.
+    @Test func colorsOnTheBoundaryLeaveZeroEditsWithoutAJump() throws {
+        let patches: [SIMD3<Float>] = [[0.2, 0.5, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0.6, 0.6], [1, 1, 0], [0.8, 0, 0.3]]
+        let photo = Fixtures.row(patches, space: DisplayFixtures.displayP3)
+        func shifts(_ stops: Double) throws -> [Double] {
+            var a = Adjustments.neutral
+            a.exposure = stops
+            return zip(Fixtures.oklab(try renderer.render(try developed(photo), a)), Fixtures.oklab(photo)).map(Fixtures.deltaE)
+        }
+        for direction in [-1.0, 1] {
+            let (step, tenth) = (try shifts(direction * 0.01), try shifts(direction * 0.001))
+            for (i, patch) in patches.enumerated() {
+                #expect(step[i] <= 0.7, "\(patch), \(direction * 0.01) stops: \(step[i])")
+                #expect(tenth[i] <= max(step[i] / 3, 0.05), "\(patch), \(direction * 0.001) stops: \(tenth[i])")
             }
         }
     }
@@ -183,11 +217,12 @@ struct DisplayReferredTests {
         #expect(abs(with[far].x - without[far].x) <= 0.5, "glow stays local")
     }
 
+    /// A primary's zero channel comes back 0.03 codes under black at worst (half-float storage in the working space).
     @Test func halationOnAPhotoStaysFinite() throws {
         var a = Adjustments.neutral
         a.halation = 1
         let out = try renderedCodes(DisplayFixtures.proofChart(), a)
-        #expect(out.allSatisfy { code in (0..<3).allSatisfy { code[$0].isFinite && (0...255.01).contains(code[$0]) } })
+        #expect(out.allSatisfy { code in (0..<3).allSatisfy { code[$0].isFinite && (-0.05...255.01).contains(code[$0]) } })
     }
 
     // MARK: Scene estimate
@@ -320,8 +355,7 @@ struct DisplayReferredTests {
     // MARK: A real JPEG
 
     /// The kernel input is the same decode, so only half-float storage and float32 math remain.
-    /// Measured: 0.068 codes. Mild chroma: near the P3 boundary the output gamut fit lifts a low
-    /// channel (up to 10 codes on a 0.15…0.85 gradient).
+    /// Measured: 0.068 codes.
     @Test func jpegAtZeroEditsMatchesItsOwnDecode() throws {
         let picture = Fixtures.image(width: 64, height: 48, space: DisplayFixtures.displayP3) { x, y in
             SIMD3(0.3 + 0.4 * Float(x) / 63, 0.3 + 0.4 * Float(y) / 47, 0.6 - 0.25 * Float(x + y) / 110)
@@ -347,6 +381,17 @@ struct DisplayReferredTests {
             }
             return a
         }
+    }
+
+    private func expectRoundTrip(_ photo: [SIMD3<Float>], sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let out = try renderedCodes(Fixtures.row(photo, space: DisplayFixtures.displayP3))
+        let shifts = zip(out, photo).map { (code, color) -> Double in
+            let source = 255 * SIMD3<Double>(color)
+            return simd_abs(code - source).max()
+        }
+        let worst = try #require(shifts.indices.max { shifts[$0] < shifts[$1] })
+        print(String(format: "DISPLAY round trip: worst %.3f codes", shifts[worst]))
+        #expect(shifts[worst] <= 0.5, "\(255 * photo[worst]) → \(out[worst])", sourceLocation: sourceLocation)
     }
 
     private func grayRamp() -> CIImage { Fixtures.row(Fixtures.grayRamp(), space: DisplayFixtures.displayP3) }

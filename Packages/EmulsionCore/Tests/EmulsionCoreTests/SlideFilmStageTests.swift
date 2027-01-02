@@ -144,7 +144,7 @@ struct SlideFilmStageTests {
                     estimate: estimates[i], edited: estimates[i] * pow(2, exposure), lights: .zero, saturation: saturation)
                 #expect(swift.max() < 1.6 && swift.min() > 0, "\(photo) at \(exposure) EV, saturation \(saturation): \(swift)")
                 if exposure == 0, saturation == 1 { #expect(simd_abs(swift - photo).max() < 1e-6) }
-                worst = max(worst, simd_abs(shown[i] - ReferenceFit.fit(swift)).max())
+                worst = max(worst, simd_abs(shown[i] - ReferenceFit.fit(swift, photo: photo)).max())
             }
             #expect(worst < 2e-3, "GPU differs by \(worst) at \(exposure) EV, saturation \(saturation)")
         }
