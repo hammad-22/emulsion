@@ -4,12 +4,28 @@ import SwiftUI
 extension View {
     /// Shows imports that take a while at the bottom, with a count and Cancel.
     public func importProgress(_ activity: ImportActivity) -> some View {
+        let title =
+            activity.total > 1
+            ? Text("Importing \(min(activity.finished + 1, activity.total)) of \(activity.total)")
+            : Text("Importing Photo")
+        return photoProgress(
+            title, finished: activity.finished, total: activity.isSlow ? activity.total : 0,
+            isCanceling: activity.isCanceling, cancel: activity.cancel)
+    }
+
+    /// Pass zero for total when the progress bar should be hidden.
+    public func photoProgress(
+        _ title: Text, finished: Int, total: Int, isCanceling: Bool, cancel: @escaping () -> Void
+    ) -> some View {
         safeAreaInset(edge: .bottom) {
-            if activity.isSlow {
-                ImportProgressBar(activity: activity).transition(.opacity)
+            if total > 0 {
+                PhotoProgressBar(
+                    title: isCanceling ? Text("Canceling…") : title.monospacedDigit(),
+                    finished: finished, total: total, isCanceling: isCanceling, cancel: cancel
+                ).transition(.opacity)
             }
         }
-        .animation(.default, value: activity.isSlow)
+        .animation(.default, value: total > 0)
     }
 
     /// Tells VoiceOver when an import that takes a while starts and ends.
@@ -25,8 +41,12 @@ func importedAnnouncement(count: Int) -> AttributedString {
     AttributedString(localized: "Imported ^[\(count) photo](inflect: true)")
 }
 
-private struct ImportProgressBar: View {
-    let activity: ImportActivity
+private struct PhotoProgressBar: View {
+    let title: Text
+    let finished: Int
+    let total: Int
+    let isCanceling: Bool
+    let cancel: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let widestBar: CGFloat = 360
 
@@ -36,24 +56,18 @@ private struct ImportProgressBar: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: FilmLabLayout.gap))
             : AnyLayout(HStackLayout(spacing: FilmLabLayout.space))
         layout {
-            if activity.total > 1 {
-                ProgressView(value: Double(activity.finished), total: Double(activity.total)) { title }
+            if total > 1 {
+                ProgressView(value: Double(finished), total: Double(total)) { title }
             } else {
                 ProgressView { title }.progressViewStyle(.linear)
             }
-            Button("Cancel") { activity.cancel() }
-                .disabled(activity.isCanceling)
+            Button("Cancel") { cancel() }
+                .disabled(isCanceling)
         }
         .padding(.horizontal, FilmLabLayout.space)
         .padding(.vertical, FilmLabLayout.gap)
         .glassEffect(.regular, in: .rect(cornerRadius: FilmLabLayout.space))
         .frame(maxWidth: widestBar)
         .padding(FilmLabLayout.gap)
-    }
-
-    private var title: Text {
-        if activity.isCanceling { return Text("Canceling…") }
-        guard activity.total > 1 else { return Text("Importing Photo") }
-        return Text("Importing \(min(activity.finished + 1, activity.total)) of \(activity.total)").monospacedDigit()
     }
 }

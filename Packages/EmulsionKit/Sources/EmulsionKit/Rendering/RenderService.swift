@@ -19,8 +19,10 @@ public actor RenderService {
     /// white balance replaces it, so dragging the temperature doesn't fill the cache. A photo that
     /// isn't RAW (no `asShotWhiteBalance`) is never developed again for a white balance. The open
     /// photo develops again from its kept decoder (`openDecoder`); any other reads its file again.
-    /// `measured` records that the preview carries the photo's measured clipped light (`clippedLights`).
-    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, measured: Bool)] = [:]
+    /// `light` is which of the photo's measured clipped light (`clippedLights`) the preview carries.
+    private var previews: [String: (negative: Negative, whiteBalance: CameraWhiteBalance?, light: CarriedLight)] = [:]
+    /// Measured at the render's own white balance, or borrowed from another one until it is measured there.
+    private enum CarriedLight { case none, own, borrowed }
     /// Least recently used first; the oldest previews are dropped past `previewCacheBytes` or
     /// `maxCachedPreviews`, so library scrolling keeps a dozen thumbnail develops, not 128 MB of them.
     private var lruKeys: [String] = []
@@ -106,13 +108,14 @@ public actor RenderService {
     ) throws -> Negative {
         let maxDimension = Self.previewDimension(for: requested)
         let key = Self.previewKey(url) + "\(Int(maxDimension))"
+        let light: CarriedLight = clippedLight == nil ? .none : measured ? .own : .borrowed
         let renderer = try engine()
         if let cached = previews[key], cached.negative.asShotWhiteBalance == nil || cached.whiteBalance == whiteBalance {
             markUsed(key)
-            guard let clippedLight, !cached.measured else { return cached.negative }
+            guard let clippedLight, cached.light != .own else { return cached.negative }
             // The measurement arrived after this preview was made: attach it, without rendering the image again.
             let attached = try renderer.attaching(clippedLight, to: cached.negative, atItsWhiteBalance: measured)
-            previews[key] = (attached, cached.whiteBalance, measured)
+            previews[key] = (attached, cached.whiteBalance, light)
             return attached
         }
         let developed =
@@ -124,7 +127,7 @@ public actor RenderService {
         let fitted = try renderer.preview(
             developed, longestEdge: maxDimension, clippedLight: clippedLight, atItsWhiteBalance: measured)
         previewBuildCount += 1
-        previews[key] = (fitted, whiteBalance, measured)
+        previews[key] = (fitted, whiteBalance, light)
         markUsed(key)
         while lruKeys.count > maxCachedPreviews || (lruKeys.count > 1 && cachedPreviewBytes > Self.previewCacheBytes) {
             previews[lruKeys.removeFirst()] = nil
@@ -284,11 +287,11 @@ public actor RenderService {
         try Task.checkCancellation()
         let carried = try attaching(map, to: preview.negative, of: url, whiteBalance: whiteBalance, defersFit: true)
         let image = try renderer.cgImage(renderer.render(carried.negative, adjustments, tuning: tuning))
-        // A transform fitted at another white balance stood in: not this edit's thumbnail.
+        // Light measured or a transform fitted at another white balance stood in: not this edit's thumbnail.
         let thumbnail =
-            carried.pendingFit == nil
+            carried.pendingFit == nil && preview.light != .borrowed
             ? ThumbnailCache.Key(
-                url, adjustments, maxDimension: maxDimension, measuredClippedLight: preview.measured, measuredHighlights: map != nil,
+                url, adjustments, maxDimension: maxDimension, measuredClippedLight: preview.light == .own, measuredHighlights: map != nil,
                 tuning: tuning)
             : nil
         if let thumbnail { thumbnails.keep(image, thumbnail) }
@@ -322,19 +325,21 @@ public actor RenderService {
 
     /// The preview develop a render of `adjustments` reads: at its white balance and, when it uses the clipped-highlight
     /// estimate, with the measured clipped light if held (queuing the measurement when it wasn't measured at this white
-    /// balance); `measured`: it carries the light measured at this white balance.
+    /// balance).
     private func previewNegative(
         _ url: URL, _ adjustments: Adjustments, maxDimension: CGFloat
-    ) throws -> (negative: Negative, measured: Bool, atThisWhiteBalance: Bool) {
+    ) throws -> (negative: Negative, light: CarriedLight, atThisWhiteBalance: Bool) {
         let whiteBalance = adjustments.developWhiteBalance
         let clippedLight =
             adjustments.usesClippedHighlightEstimate
             ? measuredClippedLight(url, whiteBalance: whiteBalance) : (light: nil, atThisWhiteBalance: true)
-        let measured = clippedLight.atThisWhiteBalance && clippedLight.light != nil
+        // Closing clears the light before `release` runs, and a measurement can fail: no cached preview keeps it then.
+        if adjustments.usesClippedHighlightEstimate, clippedLight.light == nil { dropPreviewsCarryingLight(url) }
+        let light: CarriedLight = clippedLight.light == nil ? .none : clippedLight.atThisWhiteBalance ? .own : .borrowed
         let negative = try negative(
             url, maxDimension: frameDimension(for: maxDimension, of: url, adjustments.framing), whiteBalance: whiteBalance,
-            clippedLight: clippedLight.light, measured: measured)
-        return (negative, measured, clippedLight.atThisWhiteBalance)
+            clippedLight: clippedLight.light, measured: light == .own)
+        return (negative, light, clippedLight.atThisWhiteBalance)
     }
 
     /// The last editor-sized film render of this photo without a framing, whatever its edit or size: a stand-in while a
@@ -566,13 +571,17 @@ public actor RenderService {
         return Task { await release(url) }
     }
 
-    /// Releases a closed photo's decoder, and its previews that carry the measured clipped light it no longer holds.
+    /// Releases a closed photo's decoder, and its previews that carry measured clipped light it no longer holds.
     private func release(_ url: URL) async {
         await releaseGate?()
         if openDecoder?.url != openPhoto.withLock({ $0 }) { openDecoder = nil }
         guard openPhoto.withLock({ $0 }) != url else { return }
-        if queuedWhiteBalanceFit?.url == url { queuedWhiteBalanceFit?.task.cancel() }
-        for (key, entry) in previews where entry.measured && key.hasPrefix(Self.previewKey(url)) {
+        cancelQueuedWhiteBalanceFit(url)
+        dropPreviewsCarryingLight(url)
+    }
+
+    private func dropPreviewsCarryingLight(_ url: URL) {
+        for (key, entry) in previews where entry.light != .none && key.hasPrefix(Self.previewKey(url)) {
             previews[key] = nil
             lruKeys.removeAll { $0 == key }
         }
