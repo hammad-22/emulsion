@@ -879,9 +879,9 @@ def main():
     parser.add_argument("--manifests", type=pathlib.Path, help="also write each manifest.json here (the repository's StockData)")
     parser.add_argument("--overlays", type=pathlib.Path)
     parser.add_argument("--traces", type=pathlib.Path)
-    parser.add_argument("--only", help="digitize just this stock id")
-    args = parser.parse_args()
     config = json.loads(CONFIG.read_text())
+    parser.add_argument("--only", choices=[stock["id"] for stock in config["stocks"]], help="digitize just this stock id")
+    args = parser.parse_args()
     errata_guards.validate_charts_config(config)
     for directory in (args.overlays, args.traces):
         if directory:
