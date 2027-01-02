@@ -68,6 +68,8 @@ final class LibraryBatch {
             }
             var message = Text("\(summary.succeeded) completed, \(summary.failed) failed.")
             if skipped > 0 { message = Text("\(message) \(skipped) skipped.") }
+            // A share is all or nothing: stopping it drops the files already made.
+            if case .share = action, skipped > 0 { message = Text("Nothing was shared.") }
             if let error = summary.errorToReport { message = Text("\(message)\n\(error.localizedDescription)") }
             result = Result(
                 title: title, message: message, undo: summary.undo, denied: summary.errorToReport?.isPhotosAccessDenied == true,

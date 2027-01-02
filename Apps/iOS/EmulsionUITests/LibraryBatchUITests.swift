@@ -19,6 +19,7 @@ final class LibraryBatchUITests: XCTestCase {
         XCTAssertEqual(done.identifier, "Awake")
         cancel.tap()
         XCTAssertTrue(app.alerts["Canceled"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts["Nothing was shared."].exists)
         app.alerts.buttons["OK"].tap()
         XCTAssertTrue(done.isEnabled && delete.isEnabled)
         XCTAssertEqual(done.identifier, "AutoLock")
