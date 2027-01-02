@@ -65,6 +65,30 @@ struct PhotoStoreTests {
         #expect(!FileManager.default.fileExists(atPath: library.store.url(for: photos[0]).path(percentEncoded: false)))
     }
 
+    /// The library shows the photos gone at once, so their files must be too: the app can be closed while the renderer is busy.
+    @Test func deletingASelectionRemovesEveryFileBeforeWaitingForTheRenderer() async throws {
+        let library = TestLibrary()
+        let photos = try await library.addPhotos(3)
+        let store = library.store
+
+        let deletion = Task { await store.delete(photos.map(\.id)) }
+        while !store.photos.isEmpty { await Task.yield() }
+
+        #expect(try library.storedFileNames == [StoredFileName.libraryIndex])
+        await deletion.value
+    }
+
+    @Test func anImportCutShortLeavesNothingAfterARelaunch() async throws {
+        let library = TestLibrary()
+        let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg")
+        let staging = library.folder.appending(path: "\(StoredFileName.importStagingPrefix)\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+        try TestPhoto.jpeg.write(to: staging.appending(path: "\(UUID()).jpg"))
+
+        #expect(library.reopened().photos.map(\.id) == [photo.id])
+        #expect(try Set(library.storedFileNames) == [StoredFileName.libraryIndex, photo.fileName])
+    }
+
     @Test func changingTheEditLeavesTheOriginalUntouched() async throws {
         let library = TestLibrary()
         let photo = try await library.store.add(TestPhoto.jpeg, fileExtension: "jpg", look: TestLooks.curated(3).adjustments)
