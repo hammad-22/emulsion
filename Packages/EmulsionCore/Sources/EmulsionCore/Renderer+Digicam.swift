@@ -51,15 +51,7 @@ extension Renderer {
     /// the sensor size.
     static func sensorFrame(_ image: CIImage, keepsWholePhoto: Bool) -> CIImage {
         let source = image.extent
-        let long = max(source.width, source.height)
-        let short = min(source.width, source.height)
-        let aspect = DigicamLook.aspectRatio
-        var (cropLong, cropShort) = (long, short)
-        if !keepsWholePhoto {
-            (cropLong, cropShort) =
-                long / short > aspect ? ((short * aspect).rounded(.down), short) : (long, (long / aspect).rounded(.down))
-        }
-        let size = source.width >= source.height ? CGSize(width: cropLong, height: cropShort) : CGSize(width: cropShort, height: cropLong)
+        let size = keepsWholePhoto ? source.size : sensorShape(within: source.size)
         let origin = CGPoint(
             x: source.minX + ((source.width - size.width) / 2).rounded(.down),
             y: source.minY + ((source.height - size.height) / 2).rounded(.down))
@@ -70,6 +62,16 @@ extension Renderer {
         let output = CGRect(x: 0, y: 0, width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
         // Clamped first so the edge pixels don't blend with transparency.
         return frame.clampedToExtent().lanczosScaled(by: scale).cropped(to: output)
+    }
+
+    /// The largest 4:3 frame in a picture of `size`, in whole pixels.
+    static func sensorShape(within size: CGSize) -> CGSize {
+        let (long, short) = (max(size.width, size.height), min(size.width, size.height))
+        let aspect = DigicamLook.aspectRatio
+        let (frameLong, frameShort) =
+            long / short > aspect ? ((short * aspect).rounded(.down), short) : (long, (long / aspect).rounded(.down))
+        return size.width >= size.height
+            ? CGSize(width: frameLong, height: frameShort) : CGSize(width: frameShort, height: frameLong)
     }
 
     private static func blurred(_ image: CIImage, sigma: Double) -> CIImage {

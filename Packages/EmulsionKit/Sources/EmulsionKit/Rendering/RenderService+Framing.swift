@@ -12,6 +12,9 @@ extension RenderService {
         return Self.previewDimension(for: requested) * framing.enlargement(of: size)
     }
 
+    /// The size the crop screen measures a crop on, read off the main actor.
+    @concurrent public nonisolated func uprightSize(of url: URL) async -> CGSize? { photoSize(url) }
+
     /// The upright photo's size, from its file's header without decoding it; nil when it has none. The primary
     /// image is the one Core Image develops; in a HEIC it needn't be the first.
     private nonisolated func photoSize(_ url: URL) -> CGSize? {

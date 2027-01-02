@@ -30,7 +30,7 @@ public struct Framing: Codable, Hashable, Sendable {
         }
 
         /// A crop side is never less of the photo than this, so a damaged value can't leave an empty picture.
-        static let minimumSide = 0.02
+        public static let minimumSide = 0.02
         /// A crop of a wide photo straightened by 45° can be √2 times as tall as the photo.
         static let maximumSide = 2.0.squareRoot()
 
@@ -46,7 +46,8 @@ public struct Framing: Codable, Hashable, Sendable {
 
     public init() {}
 
-    func clamped() -> Framing {
+    /// Every value brought into range, as the render does.
+    public func clamped() -> Framing {
         var framing = self
         framing.quarterTurns = ((quarterTurns % 4) + 4) % 4
         framing.straightenDegrees = straightenDegrees.clamped(to: Self.straightenRange)
@@ -95,13 +96,33 @@ extension Framing {
         let resamples: Bool
     }
 
-    /// The placement of a photo of `photo` pixels. A crop that reaches past the photo is shrunk around its center, then
-    /// moved, until all of it is on the photo, so no straightening shows an empty corner.
+    /// The placement of a photo of `photo` pixels, its crop fitted onto it.
     func placement(of photo: CGSize) -> Placement {
         let framing = clamped()
         let (turn, turned) = framing.turning(photo)
-        let crop = framing.crop ?? Crop()
+        let (center, fitted) = framing.fittedCrop(on: turned)
         let angle = framing.straightenDegrees * .pi / 180
+        let (x, y) = (center.x, turned.height - center.y)
+        guard angle != 0 else {
+            // The size first, so moving a crop never changes it and a square one stays square.
+            let size = CGSize(width: max(1, fitted.width.rounded()), height: max(1, fitted.height.rounded()))
+            let origin = CGPoint(
+                x: (x - size.width / 2).rounded().clamped(to: 0...(turned.width - size.width)),
+                y: (y - size.height / 2).rounded().clamped(to: 0...(turned.height - size.height)))
+            return Placement(
+                transform: turn.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y)), size: size, resamples: false)
+        }
+        let size = CGSize(width: max(1, fitted.width.rounded(.down)), height: max(1, fitted.height.rounded(.down)))
+        let straighten = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
+            .rotated(by: -angle).translatedBy(x: -x, y: -y)
+        return Placement(transform: turn.concatenating(straighten), size: size, resamples: true)
+    }
+
+    /// The crop's center, from the top left, and size in pixels of the `turned` photo. A crop that reaches past the photo
+    /// is shrunk around its center, then moved, until all of it is on the photo, so no straightening shows an empty corner.
+    private func fittedCrop(on turned: CGSize) -> (center: CGPoint, size: CGSize) {
+        let crop = crop ?? Crop()
+        let angle = straightenDegrees * .pi / 180
         let (cosine, sine) = (cos(angle), abs(sin(angle)))
         let (width, height) = (crop.width * turned.width, crop.height * turned.height)
         // The half-sides of the box on the photo around the turned crop.
@@ -111,21 +132,24 @@ extension Framing {
             let margin = min(scale * half, side / 2)
             return (fraction * side).clamped(to: margin...(side - margin))
         }
-        let x = center(crop.centerX, turned.width, halfWidth)
-        let y = turned.height - center(crop.centerY, turned.height, halfHeight)
-        guard angle != 0 else {
-            // The size first, so moving a crop never changes it and a square one stays square.
-            let size = CGSize(width: max(1, (scale * width).rounded()), height: max(1, (scale * height).rounded()))
-            let origin = CGPoint(
-                x: (x - size.width / 2).rounded().clamped(to: 0...(turned.width - size.width)),
-                y: (y - size.height / 2).rounded().clamped(to: 0...(turned.height - size.height)))
-            return Placement(
-                transform: turn.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y)), size: size, resamples: false)
-        }
-        let size = CGSize(width: max(1, (scale * width).rounded(.down)), height: max(1, (scale * height).rounded(.down)))
-        let straighten = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
-            .rotated(by: -angle).translatedBy(x: -x, y: -y)
-        return Placement(transform: turn.concatenating(straighten), size: size, resamples: true)
+        let point = CGPoint(
+            x: center(crop.centerX, turned.width, halfWidth), y: center(crop.centerY, turned.height, halfHeight))
+        return (point, CGSize(width: scale * width, height: scale * height))
+    }
+
+    /// The crop as the render shows it: fitted onto a photo of `photo` pixels, before rounding to whole ones.
+    public func shownCrop(of photo: CGSize) -> Crop {
+        let framing = clamped()
+        let turned = framing.turnedSize(of: photo)
+        let (center, size) = framing.fittedCrop(on: turned)
+        return Crop(
+            centerX: center.x / turned.width, centerY: center.y / turned.height,
+            width: size.width / turned.width, height: size.height / turned.height)
+    }
+
+    /// A photo's size once its quarter turns are made.
+    public func turnedSize(of photo: CGSize) -> CGSize {
+        quarterTurns.isMultiple(of: 2) ? photo : CGSize(width: photo.height, height: photo.width)
     }
 
     /// How much longer a photo's long edge is than its framed picture's: a preview develops this much larger, so a tight
@@ -138,13 +162,22 @@ extension Framing {
     /// The flip and quarter turns, exact in whole pixels, and the turned photo's size.
     private func turning(_ photo: CGSize) -> (CGAffineTransform, CGSize) {
         let (width, height) = (photo.width, photo.height)
-        let onItsSide = CGSize(width: height, height: width)
+        let turned = turnedSize(of: photo)
         let flip = isFlipped ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: width, ty: 0) : .identity
         switch quarterTurns {
-        case 1: return (flip.concatenating(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: width)), onItsSide)
-        case 2: return (flip.concatenating(CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: width, ty: height)), photo)
-        case 3: return (flip.concatenating(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: height, ty: 0)), onItsSide)
-        default: return (flip, photo)
+        case 1: return (flip.concatenating(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: width)), turned)
+        case 2: return (flip.concatenating(CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: width, ty: height)), turned)
+        case 3: return (flip.concatenating(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: height, ty: 0)), turned)
+        default: return (flip, turned)
         }
+    }
+}
+
+extension RenderProcess {
+    /// What a photo without a crop of its own shows, as a crop of the upright photo: all of it, or the digicam's 4:3 frame.
+    public func uncroppedFrame(of photo: CGSize) -> Framing.Crop {
+        guard self == .digicam else { return Framing.Crop() }
+        let frame = Renderer.sensorShape(within: photo)
+        return Framing.Crop(width: frame.width / photo.width, height: frame.height / photo.height)
     }
 }

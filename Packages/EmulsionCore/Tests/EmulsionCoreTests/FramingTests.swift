@@ -209,6 +209,31 @@ struct FramingTests {
         }
     }
 
+    /// What the crop screen opens on is what the photo showed before it.
+    @Test(arguments: RenderProcess.allCases, [(240.0, 160.0), (160, 240), (200, 200)])
+    func theUncroppedFrameIsWhatRendersWithoutACrop(process: RenderProcess, photo: (Double, Double)) throws {
+        let size = CGSize(width: photo.0, height: photo.1)
+        let frame = process.uncroppedFrame(of: size)
+        let shown =
+            process == .digicam
+            ? Renderer.sensorFrame(CIImage.black.cropped(to: CGRect(origin: .zero, size: size)), keepsWholePhoto: false).extent.size : size
+        #expect(Self.framing(crop: frame).placement(of: size).size == shown)
+    }
+
+    @Test(arguments: [0.0, -6, 30], 0..<4)
+    func theShownCropIsTheOneThatRenders(straighten: Double, turns: Int) {
+        let photo = CGSize(width: 300, height: 200)
+        let framing = Self.framing(
+            turns: turns, straighten: straighten, crop: Framing.Crop(centerX: 0.9, centerY: 0.2, width: 0.8, height: 0.5))
+        let shown = framing.shownCrop(of: photo)
+        let (turned, rendered) = (framing.turnedSize(of: photo), framing.placement(of: photo).size)
+        #expect(abs(shown.width * turned.width - rendered.width) <= 1)
+        #expect(abs(shown.height * turned.height - rendered.height) <= 1)
+        var again = framing
+        again.crop = shown
+        #expect(abs(again.shownCrop(of: photo).width - shown.width) < 1e-9, "a shown crop already fits")
+    }
+
     @Test func aRecipeNeverCarriesAFraming() throws {
         let cropped = Self.everything(.film, Self.framing(turns: 1, crop: .init(width: 0.5)))
         let recipe = try Recipe(name: "Cropped", adjustments: cropped)

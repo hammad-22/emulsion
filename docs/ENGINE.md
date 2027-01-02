@@ -398,6 +398,7 @@ The test limits on the largest are 1.2 and 10 at 65 points, 2.5 and 14 at 33. Th
 - **Everywhere:** preview, thumbnails, the original in Compare (`Framing.applied(to:)`), the export and the DPX negative.
 - **Digicam:** the process keeps its own 4:3 frame until the photo has a crop, which replaces it, so changing looks never moves a crop.
 - **Not in recipes:** a framing belongs to its photo, like its grain seed.
+- **Crop screen** (`CropDraft`, EmulsionKit; `CropStage`, EmulsionUI): draws the same crop from `Framing.shownCrop(of:)`, so what is inside the frame is what renders. It stores the crop asked for, not the one straightening shrank, so leveling the photo again gives all of it back. A full-size level crop is stored as none.
 
 ### Preview grain (MOV-230)
 - **Why:** grain cells are 1/2400 of the photo's long edge, so a preview up to 2400 px has cells of a pixel or less. `printGrain` can only put one noise value in a pixel, which made a preview's grain weaker than its export's at the same size (σ ratio 0.72 at 1179 px, 0.80 at 1600), stronger near full size (1.15 at 2560), and a different pattern.

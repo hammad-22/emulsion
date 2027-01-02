@@ -7,7 +7,10 @@ struct EditorToolbar: ToolbarContent {
     @Binding var isComparing: Bool
     let showsAdjustments: Bool
     let showsLookTray: Bool
+    /// A folded Duo's side bar has no room for every button, and the system would hide Crop and Adjust.
+    let isTight: Bool
     @Binding var showsLooks: Bool
+    @Binding var showsCrop: Bool
     let toggleLookTray: () -> Void
     let toggleAdjustments: () -> Void
 
@@ -25,14 +28,15 @@ struct EditorToolbar: ToolbarContent {
             LooksButton(session: session, isPresented: $showsLooks).disabled(isComparing || showsLookTray)
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) {
+        ToolbarItemGroup(placement: .bottomBar) {
+            Button("Crop", systemImage: "crop.rotate") { showsCrop = true }
+                .disabled(isComparing || showsLookTray)
             adjustmentButton
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Toggle("Compare", systemImage: "square.split.2x1", isOn: $isComparing)
                 .tint(.white)
-            Button("Reset Edits", systemImage: "arrow.counterclockwise") { session.reset() }
-                .disabled(!session.isEdited || showsLookTray)
+            if !isTight { resetButton }
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) {
@@ -64,6 +68,7 @@ struct EditorToolbar: ToolbarContent {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
             Toggle("Include Location", systemImage: "location", isOn: $settings.includeLocationOnExport)
+            if isTight { resetButton }
             Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
         }
         .confirmationDialog("Delete this photo?", isPresented: $isConfirmingDelete) {
@@ -76,6 +81,11 @@ struct EditorToolbar: ToolbarContent {
         } message: {
             Text("The original file and its edits are removed from Emulsion.")
         }
+    }
+
+    private var resetButton: some View {
+        Button("Reset Edits", systemImage: "arrow.counterclockwise") { session.reset() }
+            .disabled(!session.isEdited || showsLookTray)
     }
 
     private var adjustmentButton: some View {
